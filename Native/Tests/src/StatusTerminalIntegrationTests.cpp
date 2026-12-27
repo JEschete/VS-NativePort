@@ -32,6 +32,9 @@ Entry ModuleEntry(unsigned address, Entry expected) {
 }
 
 struct ReloadFixture : Fixture {
+  const VS::Content::ItemCatalog* catalog =
+      VS::Content::DataStore::Get()->Items();
+
   void Prime() {
     REQUIRE(st::LiveUpdateEquipmentDetails(2) == 0);
     REQUIRE(st::LiveUpdateEquipmentList(0) == 0);
@@ -78,9 +81,9 @@ struct ReloadFixture : Fixture {
 
   void CheckBorrowedOwners(bool cold) {
     CHECK(VS::Menu::Framework::SessionWorkspace().rows.data() == workspace);
-    CHECK(VS::Menu::Framework::ItemNames() == text);
     CHECK(memory::LivePayloadCapacity(workspace).has_value());
-    CHECK(memory::LivePayloadCapacity(text).has_value());
+    REQUIRE(fw::LiveItemTextReady());
+    CHECK(VS::Content::DataStore::Get()->Items() == catalog);
     CHECK(VS::Battle::actors[0] == &actor);
     CHECK(actor.stats == &stats);
     CHECK(VS::Menu::Framework::SessionState().equipment_row == 5);
@@ -336,8 +339,10 @@ TEST_CASE("Framework status frames hand the State the menu fields it owns",
   REQUIRE(fixture.QuitFromInspect() == Quit::kWaitQuitBattle);
   REQUIRE(DispatchFixture::Run(Quit::kWaitQuitBattle) == Quit::kQuitBattle);
   CHECK(fw::SessionState().control.current_menu == Quit::kOpenStatus);
+  CHECK(fw::LiveItemTextReady());
   CHECK(fixture.DrawUntilExit(Quit::kQuitBattle, Quit::kFrameLimit));
   CHECK(fw::SessionState().control.current_menu == Quit::kBattleMenu);
+  CHECK_FALSE(fw::LiveItemTextReady());
   CHECK(st::RefusedLiveTerminalControllerCount() == refused);
 }
 
@@ -390,10 +395,13 @@ TEST_CASE("A reset framework status screen reloads the entry view",
                            st::terminal_live::LoadView());
   static_cast<void>(DispatchFixture::Run(7));
   fw::DestroyLiveMenuScreens();
+  REQUIRE(fw::UnloadLiveItemTextWhenReady() == 1);
+  REQUIRE_FALSE(fw::LiveItemTextReady());
   auto entry_view = st::terminal_live::LoadView();
   entry_view.translation.x += 123;
   st::terminal_live::StoreView(entry_view);
   static_cast<void>(DispatchFixture::Run(3));
+  CHECK(fw::LiveItemTextReady());
   CHECK(st::terminal_live::LoadView().translation.x ==
         entry_view.translation.x);
 }

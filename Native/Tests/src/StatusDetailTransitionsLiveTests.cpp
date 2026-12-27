@@ -1,19 +1,17 @@
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
-#include <iterator>
 #include <stdexcept>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Content/DataStore.hpp"
 #include "Content/ModuleData.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Menu/CommandTextFixture.hpp"
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
+#include "Menu/Framework/ItemRowsLive.hpp"
 #include "Menu/Status/ActorStatus.hpp"
 #include "Menu/Status/DetailTransitionsLive.hpp"
 #include "Menu/StatusTransitionsWorld.hpp"
@@ -22,21 +20,48 @@ namespace {
 namespace status = VS::Menu::Status;
 namespace fw = VS::Menu::Framework;
 namespace data = vs_test::status_transitions;
-using equipment_detail_tests::ArrayRestore;
 using equipment_detail_tests::ValueRestore;
 
 struct LiveTransitionFixture : equipment_detail_tests::LiveFixture {
-  VS::test_support::CommandTextFixture catalog;
-  ArrayRestore<std::uint8_t, VS::Menu::Framework::kWeaponHandCategories>
-      saved_hands{VS::Menu::Framework::BladeCategoryHands().data()};
-  vs_test::status_components::World text;
+  VS::Content::DataStore::ScopedOverride store;
+  ValueRestore<decltype(fw::SessionState().row_text)> saved_labels{
+      fw::SessionState().row_text};
+  VS::Items::WeaponLoadout weapon = data::Weapon();
+  VS::Items::ShieldLoadout shield = data::Shield();
 
   LiveTransitionFixture() {
-    std::memcpy(help.data(), text.help.data(), text.help.size());
-    std::memcpy(names.data(), text.names.data(), text.names.size());
-    std::ranges::copy(text.hands,
-                      VS::Menu::Framework::BladeCategoryHands().begin());
+    const auto opened = VS::Content::DataStore::OpenShared(R"(Native\data)");
+    if (!opened) throw std::runtime_error(opened.error());
+    if (fw::LoadLiveItemText(1) != 1 || !fw::LiveItemTextReady()) {
+      throw std::runtime_error("missing status transition catalogs");
+    }
+    const auto catalog = VS::Content::DataStore::Get()->ItemsShared();
+    VS::Items::ReplaceLiveInventory(VS::test_support::InventoryValue(
+        VS::Items::InventoryModel::Create(catalog, VS::Items::kCarriedPolicy)));
+    BindInventory();
+    const auto bind = [&](VS::Items::EquipmentPart& part, std::uint16_t id) {
+      const auto ref = catalog->FindLegacy(id);
+      const auto* item = ref ? catalog->Get(*ref) : nullptr;
+      if (!item || item->kind != part.kind || item->name.empty()) {
+        throw std::runtime_error("missing named status component");
+      }
+      part.id = id;
+      part.definition = item->id;
+    };
+    bind(weapon.blade, 17);
+    bind(weapon.grip, 101);
+    bind(weapon.gems[0], 261);
+    bind(weapon.gems[2], 262);
+    shield.gems = weapon.gems;
+    fw::SessionState().row_text = {};
     VS::Battle::stringContext = {};
+  }
+  ~LiveTransitionFixture() { fw::UnloadLiveItemTextWhenReady(); }
+
+  static void CheckLabel(int row) {
+    const auto slot = static_cast<std::size_t>(row);
+    CHECK(fw::SessionState().row_text.at(slot).label);
+    CHECK(fw::LiveMenuRow(row).native_text_slot == slot + 1);
   }
 };
 
@@ -96,7 +121,7 @@ TEST_CASE("Status title module entry creates real category and equipment rows",
   const auto& title = fw::LiveMenuRow(32);
   CHECK(title.state == fw::RowState::kDismiss);
   CHECK(title.row_icon == icons[static_cast<std::size_t>(selected)]);
-  CHECK(fw::SessionState().row_text.at(32).label);
+  fixture.CheckLabel(32);
   CHECK(title.x == -164);
   CHECK(title.target0 == 16);
   CHECK(fw::LiveMenuRow(selected + 10).state == fw::RowState::kSlideY);
@@ -122,11 +147,12 @@ TEST_CASE("Status weapon module entry formats real parts and empty sockets",
   LiveTransitionFixture fixture;
   const int component = GENERATE(1, 2, 3, 4, 5);
   const int init = GENERATE(0, 1);
-  const auto typed = data::Weapon();
+  const auto typed = fixture.weapon;
   auto weapon = typed;
   ModuleEntry(0x80104C40, &status::SetLiveWeaponComponentRow)(component,
                                                               &weapon, init);
   const auto& row = fw::LiveMenuRow(component + 20);
+  fixture.CheckLabel(component + 20);
   CHECK(row.row_icon == (component == 1 ? 9 : component == 2 ? 14 : 22));
   CHECK(row.material == (component == 1 ? typed.blade.material : 0));
   CHECK(row.unselectable == (component == 4));
@@ -141,11 +167,12 @@ TEST_CASE("Status shield module entry masks slide flags and preserves loadouts",
   LiveTransitionFixture fixture;
   const int component = GENERATE(1, 2, 3);
   const int init = GENERATE(2, 3);
-  const auto typed = data::Shield();
+  const auto typed = fixture.shield;
   auto shield = typed;
   ModuleEntry(0x80104DFC, &status::SetLiveShieldGemRow)(component, &shield,
                                                         init);
   const auto& row = fw::LiveMenuRow(component + 20);
+  fixture.CheckLabel(component + 20);
   CHECK(row.row_icon == 22);
   CHECK(row.unselectable == (component == 2));
   CHECK(row.x == ((init & 1) != 0 ? 320 : 169));
@@ -183,8 +210,8 @@ TEST_CASE("Status exit module entry drives real rows and optional DP PP hiding",
 TEST_CASE("Status Live transitions refuse absent workspace without text writes",
           "[status-transitions-live]") {
   LiveTransitionFixture fixture;
-  auto weapon = data::Weapon();
-  auto shield = data::Shield();
+  auto weapon = fixture.weapon;
+  auto shield = fixture.shield;
   fixture.description.fill('Q');
   const auto before = fixture.description;
   VS::Menu::Framework::SessionWorkspace().rows = {};

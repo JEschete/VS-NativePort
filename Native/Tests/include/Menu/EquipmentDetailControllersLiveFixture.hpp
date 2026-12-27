@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <iterator>
+#include <memory>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -14,6 +15,7 @@
 #include <vector>
 
 #include "Battle/TargetingState.hpp"
+#include "Content/DataStore.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Items/InventoryLive.hpp"
@@ -26,7 +28,7 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/ItemRows.hpp"
-#include "Menu/Framework/ItemRowsLiveState.hpp"
+#include "Menu/Framework/ItemRowsLive.hpp"
 #include "Menu/Framework/Program.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
 #include "Menu/Inventory/EquipmentDetailControllersLive.hpp"
@@ -50,7 +52,6 @@ namespace test = VS::test_support;
 constexpr std::size_t kPrimitiveBytes = 0x20000;
 constexpr std::size_t kOrderingEntries = 32;
 constexpr std::size_t kSceneOrderingEntry = 18;
-constexpr std::size_t kHelpEntries = 700;
 constexpr int kPreviewOffset = 5;
 constexpr int kMaxDp = 1000;
 constexpr int kMaxPp = 100;
@@ -144,9 +145,7 @@ struct LiveFixture {
       fw::SessionEquipmentDetails()};
   ValueRestore<VS::Menu::Framework::ShownItems> saved_shown{
       VS::Menu::Framework::SessionShownItems()};
-  ValueRestore<std::uint16_t*> saved_help{VS::Menu::Framework::itemHelp};
-  ValueRestore<VS::Menu::Framework::ItemNameRows> saved_names{
-      VS::Menu::Framework::ItemNames()};
+  VS::Content::DataStore::ScopedOverride item_store;
   ValueRestore<std::span<char>> saved_buffer{
       VS::Menu::Framework::SessionWorkspace().strings};
   ValueRestore<decltype(VS::Battle::stringContext)> saved_arguments{
@@ -166,10 +165,6 @@ struct LiveFixture {
 
   std::array<fw::MenuRow, fw::kRowCount> rows{};
   std::array<char, fw::kStringBufferBytes> description{};
-  std::array<std::uint16_t, fw::kItemHelpBytes / 2> help{};
-  std::array<std::array<char, fw::kItemNameRowBytes>,
-             fw::kItemNamesBytes / fw::kItemNameRowBytes>
-      names{};
   std::vector<std::uint32_t> primitives =
       std::vector<std::uint32_t>(kPrimitiveBytes / sizeof(std::uint32_t) + 2);
   std::array<std::uint32_t, kOrderingEntries> ordering{};
@@ -177,8 +172,11 @@ struct LiveFixture {
   LiveFixture() {
     inventory::ResetLiveEquipmentDetailControllers();
     fw::EndProgramState(fw::MenuProgram::kMainMenu);
-    BindInventory();
     BuildText();
+    VS::Items::ReplaceLiveInventory(
+        test::InventoryValue(VS::Items::InventoryModel::Create(
+            MenuCatalog(), VS::Items::kCarriedPolicy)));
+    BindInventory();
     VS::Render::SetLiveMenuFontStyle(0);
     ResetFrame();
   }
@@ -199,21 +197,32 @@ struct LiveFixture {
     VS::Menu::Inventory::AshleyPreview().y_offset = kPreviewOffset;
   }
   void BuildText() {
-    constexpr std::size_t kTextOffset = 2048;
-    auto bytes = std::as_writable_bytes(std::span(help));
-    std::fill(bytes.begin(), bytes.end(),
-              static_cast<std::byte>(VS::Render::kTextTerminator));
-    std::fill_n(help.begin(), kHelpEntries,
-                static_cast<std::uint16_t>(kTextOffset));
-    bytes[kTextOffset * sizeof(std::uint16_t)] = std::byte{1};
-    for (auto& name : names) {
-      name.fill(static_cast<char>(VS::Render::kTextTerminator));
-      name[0] = 1;
-    }
-    VS::Menu::Framework::itemHelp = help.data();
-    VS::Menu::Framework::ItemNames() =
-        reinterpret_cast<char (*)[fw::kItemNameRowBytes]>(names.data());
+    const auto opened = VS::Content::DataStore::OpenShared(R"(Native\data)");
+    if (!opened) throw std::runtime_error(opened.error());
+    if (!fw::LoadLiveItemText(1)) throw std::runtime_error("missing item text");
     VS::Menu::Framework::SessionWorkspace().strings = description;
+  }
+  static const VS::Items::InventoryModel::Catalog& MenuCatalog() {
+    static const auto catalog = [] {
+      const auto* store = VS::Content::DataStore::Get();
+      if (!store || !store->Items())
+        throw std::runtime_error("missing item definitions");
+      const auto source = test::InventoryCatalog()->Definitions();
+      std::vector<VS::Content::ItemDefinition> definitions(source.begin(),
+                                                           source.end());
+      for (auto& item : definitions) {
+        const auto ref = store->Items()->FindLegacy(item.legacy_id.value_or(0));
+        if (!ref) continue;
+        const auto* original = store->Items()->Get(*ref);
+        if (!original) throw std::runtime_error("invalid test item reference");
+        item.name = original->name;
+        item.help = original->help;
+      }
+      return std::make_shared<const VS::Content::ItemCatalog>(
+          test::InventoryValue(
+              VS::Content::ItemCatalog::Create(std::move(definitions))));
+    }();
+    return catalog;
   }
   void ResetFrame() {
     VS::Render::frameBuf = 0;
@@ -274,7 +283,7 @@ struct LiveFixture {
     state.order.grips = {0, VS::Items::kGripSlots - 1};
     VS::Items::ReplaceLiveInventory(
         test::InventoryValue(VS::Items::InventoryModel::FromState(
-            test::InventoryCatalog(), owner.Policy(), std::move(state))));
+            MenuCatalog(), owner.Policy(), std::move(state))));
     fw::SessionShownItems().Show(VS::Items::LiveInventory());
   }
   void AddWeapon() {

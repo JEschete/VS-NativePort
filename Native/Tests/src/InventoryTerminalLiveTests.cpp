@@ -74,7 +74,6 @@ constexpr std::string_view kItemModule = "MENU/MENU3.PRG";
 constexpr std::string_view kLootModule = "MENU/MENUB.PRG";
 constexpr unsigned kItemNavigation = 0x801053EC;
 constexpr unsigned kLootNavigation = 0x80105454;
-constexpr std::size_t kReadBudget = 32;
 constexpr std::size_t kAnimationBudget = 32;
 constexpr std::uint8_t kLootTeardown = 5;
 constexpr std::uint8_t kContainerReturn = 8;
@@ -220,9 +219,7 @@ struct TextLoadingFixture : TerminalFixture {
     content::InitializeLiveDiscQueue();
   }
   ~TextLoadingFixture() {
-    if (VS::Core::Memory::LivePayloadCapacity(
-            VS::Menu::Framework::ItemNames()) &&
-        !UnloadText()) {
+    if (framework::LiveItemTextBound() && !UnloadText()) {
       VS::Core::Errorf("tests",
                        "menu terminal fixture could not drain its item text");
       std::abort();
@@ -230,14 +227,14 @@ struct TextLoadingFixture : TerminalFixture {
     content::ResetLiveDiscDrive();
   }
   bool CompleteTextRead() {
-    for (std::size_t tick = 0; tick < kReadBudget; ++tick) {
-      content::UpdateLiveDiscQueue();
-      if (framework::LoadLiveItemText(0) != 0) return true;
-    }
-    return false;
+    if (!framework::LiveItemTextReady()) return false;
+    framework::AdvanceItemMenuEntrance();
+    framework::AdvanceItemMenuEntrance();
+    return framework::LoadLiveItemText(0) != 0;
   }
   bool UnloadText() {
-    return CompleteTextRead() && framework::UnloadLiveItemTextWhenReady() != 0;
+    return framework::UnloadLiveItemTextWhenReady() != 0 &&
+           !framework::LiveItemTextBound();
   }
   bool SettleRows() {
     for (std::size_t tick = 0; tick < kAnimationBudget; ++tick) {
@@ -580,15 +577,14 @@ TEST_CASE("F02553 MAINMENU reload restarts the live shortcut title phase",
     CHECK(load.Complete() == 1);
   }
   inventory::UpdateLiveMiscItemShortcut(0);
-  CHECK(VS::Menu::Framework::ItemNames() == nullptr);
+  CHECK_FALSE(framework::LiveItemTextBound());
   menu_overlay_tests::Load load(
       logical_submenu,
       {Locate("MENU/MAINMENU.PRG").lba, Locate("MENU/MAINMENU.PRG").size});
   VS::Menu::Framework::SessionState().shortcut_invoked = kItemShortcut;
   CHECK(load.Complete() == 0);
   inventory::UpdateLiveMiscItemShortcut(0);
-  CHECK(VS::Core::Memory::LivePayloadCapacity(VS::Menu::Framework::ItemNames())
-            .has_value());
+  CHECK(framework::LiveItemTextReady());
   REQUIRE(fixture.UnloadText());
 }
 
@@ -597,7 +593,6 @@ TEST_CASE("MAINMENU reload restarts only MAINMENU program state",
           "[menu-program]") {
   VS::test_support::LiveInventoryScope inventory_scope;
   const int logical_submenu = GENERATE(0, 4);
-  ValueRestore<framework::ItemNameRows> saved_names{framework::ItemNames()};
   const auto saved_order =
       inventory::CategoryOrder(VS::Items::ItemCategory::kWeapon);
   ValueRestore<framework::AshleyPreviewState> saved_preview{
@@ -622,14 +617,14 @@ TEST_CASE("MAINMENU reload restarts only MAINMENU program state",
         framework::kStatusViewCursorPositions);
   CHECK(framework::StatusViewNavigationTable() ==
         framework::kStatusViewNavigation);
-  CHECK(framework::ItemNames() == nullptr);
+  CHECK_FALSE(framework::LiveItemTextBound());
   CHECK(inventory::AshleyPreview().y_offset == 5);
 }
 
 TEST_CASE("F02636 only MENU3 reload clears the live exit countdown",
           "[inventory-terminal-live][inventory-reload][F02636]") {
   TerminalFixture fixture;
-  VS::Menu::Framework::ItemNames() = nullptr;
+  REQUIRE(framework::UnloadLiveItemTextWhenReady());
   VS::Menu::Framework::SessionState().control.return_state = 1;
   std::uint8_t step = kContainerReturn;
   REQUIRE(inventory::UpdateLiveInventoryScreen(&step) == 0);
@@ -692,8 +687,7 @@ TEST_CASE("Inventory framework path leaves through the framework State",
   } cleanup;
   ValueRestore<std::uint8_t> saved_submenu{
       framework::SessionState().submenu_states[kStateIndex]};
-  ValueRestore<framework::ItemNameRows> saved_names{framework::ItemNames()};
-  framework::ItemNames() = nullptr;
+  REQUIRE(framework::UnloadLiveItemTextWhenReady());
   framework::SessionState().submenu_states[kStateIndex] = kContainerReturn;
   framework::SessionState().control.return_state = 1;
 

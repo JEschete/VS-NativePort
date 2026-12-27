@@ -136,7 +136,7 @@ class ItemCatalog {
   [[nodiscard]] std::optional<std::uint8_t> OriginalModel(
       std::string_view id) const;
   // Empty only for an imported name retained by the existing text catalog.
-  [[nodiscard]] std::expected<std::span<const std::uint8_t>, std::string>
+  [[nodiscard]] std::expected<std::span<const TextToken>, std::string>
   MaterialName(std::string_view id) const;
   [[nodiscard]] const MaterialCatalog& Materials() const {
     return m_materials_;
@@ -153,7 +153,7 @@ class ItemCatalog {
   std::array<std::uint32_t, kLegacyItemEnd> m_by_legacy_{};  // index + 1
   std::uint64_t m_token_ = 0;
   MaterialCatalog m_materials_;
-  std::vector<std::vector<std::uint8_t>> m_material_names_;
+  std::vector<NativeText> m_material_names_;
 };
 
 // A definition with the informational display_name label the table carries.

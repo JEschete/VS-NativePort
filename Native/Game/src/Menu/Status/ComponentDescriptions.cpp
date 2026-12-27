@@ -1,7 +1,5 @@
 #include "Menu/Status/ComponentDescriptions.hpp"
 
-#include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -14,23 +12,9 @@
 #include "Menu/Framework/EquipmentDetails.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/ItemRows.hpp"
-#include "Render/EncodedText.hpp"
 
 namespace VS::Menu::Status {  // NOLINT(readability-identifier-naming)
 namespace {
-using Bytes = std::span<const std::uint8_t>;
-namespace text = Framework::item_text;
-constexpr std::size_t kMaterialArgument = 9;
-constexpr std::size_t kCategoryArgument = 8;
-constexpr std::size_t kDamageArgument = 7;
-constexpr std::size_t kHandsArgument = 6;
-constexpr std::size_t kGripArgument = 5;
-constexpr std::array<std::size_t, 5> kArgumentOrder{
-    kMaterialArgument, kCategoryArgument, kDamageArgument,
-    kHandsArgument,    kGripArgument,
-};
-constexpr int kGripDescriptionBias = 6;
-constexpr int kGemDescriptionBias = 261 - text::kGemFeldspar;
 constexpr int kComponentRowBase = 20;
 constexpr int kBladeRow = 1;
 constexpr int kGripRow = 2;
@@ -43,10 +27,6 @@ constexpr std::uint32_t kSocketMask = 0xF;
 constexpr std::uint32_t kPpFlag = 1U << 5;
 constexpr std::uint32_t kDpFlag = 1U << 6;
 constexpr std::uint32_t kRangeRiskFlag = 1U << 4;
-constexpr Framework::TextRef kBufferText{
-    .source = Framework::TextSource::kBuffer,
-};
-
 enum class DetailElement {
   kPp = 0,
   kDp = 1,
@@ -77,61 +57,6 @@ ComponentDescription Refuse(Framework::ItemTextHost& host,
   return std::nullopt;
 }
 
-Bytes Help(Framework::ItemTextHost& host, int entry) {
-  const auto table = host.HelpText();
-  const auto reference = Framework::ItemHelpEntry(table, entry);
-  return reference ? table.subspan(reference->offset) : Bytes{};
-}
-
-// Stage both expansions before publishing: a malformed template cannot leave
-// an apparently successful partial description in the shared 96-byte buffer.
-class DescriptionBuilder {
- public:
-  explicit DescriptionBuilder(Framework::ItemTextHost& host)
-      : host_(host), arguments_(host.TextArguments()) {}
-
-  void Argument(std::size_t slot, Bytes value) {
-    valid_ &= !value.empty();
-    arguments_.strings[slot] = value;
-    changed_[slot] = true;
-  }
-
-  ComponentDescription Format(std::span<std::uint8_t> destination, Bytes first,
-                              std::size_t template_halfword) {
-    const auto table = host_.HelpText();
-    const auto second = Framework::ItemHelpText(table, template_halfword);
-    if (!valid_ || first.empty() || !second) {
-      return Refuse(host_, "status component: unavailable description text");
-    }
-    std::array<std::uint8_t, Framework::kRowDescriptionBufferBytes> scratch{};
-    const auto first_end =
-        Render::FormatEncodedText(scratch, first, arguments_);
-    if (!first_end) {
-      return Refuse(host_, "status component: invalid first template");
-    }
-    const auto second_end =
-        Render::FormatEncodedText(std::span(scratch).subspan(*first_end),
-                                  table.subspan(second->offset), arguments_);
-    if (!second_end || *first_end + *second_end >= destination.size()) {
-      return Refuse(host_, "status component: description exceeds its buffer");
-    }
-    for (const auto slot : kArgumentOrder) {
-      if (changed_[slot]) {
-        host_.SetStringArgument(slot, arguments_.strings[slot]);
-      }
-    }
-    std::copy_n(scratch.begin(), *first_end + *second_end + 1,
-                destination.begin());
-    return kBufferText;
-  }
-
- private:
-  Framework::ItemTextHost& host_;
-  Render::EncodedTextArguments arguments_;
-  std::array<bool, Render::kEncodedTextArgumentCount> changed_{};
-  bool valid_ = true;
-};
-
 ComponentDescription RowDescription(const Framework::ItemRowText& row) {
   if (row.help_id) return row.Detail();
   if (!row.description ||
@@ -145,16 +70,13 @@ ComponentDescription RowDescription(const Framework::ItemRowText& row) {
 std::optional<std::string_view> PartHelp(Framework::ItemTextHost& host,
                                          const Items::EquipmentPart& part,
                                          Content::ItemKind kind) {
-  const auto* item = host.NamedDefinition(part.definition);
+  const auto* item = host.PartDefinition(part);
   if (!item || item->kind != kind) return std::nullopt;
   return item->help;
 }
 
-ComponentDescription NoGems(Framework::ItemTextHost& host) {
-  const auto result =
-      Framework::ItemHelpText(host.HelpText(), text::kNoGemsOffset);
-  return result ? result
-                : Refuse(host, "status component: no-gems text unavailable");
+ComponentDescription NoGems() {
+  return Framework::TextRef{.help_id = "text.equipment.no-gems"};
 }
 
 bool ValidMenuRow(Framework::ItemTextHost& host, int row) {
@@ -180,7 +102,7 @@ ComponentDescription Highlight(ComponentContext& context, int row,
 ComponentDescription SelectGem(ComponentContext& context,
                                const Items::EquipmentPart& gem) {
   if (!Items::HasEquipment(gem)) {
-    const auto description = NoGems(context.text);
+    const auto description = NoGems();
     if (description) {
       context.display.HideComponentBars();
       context.display.ClearComponentStats();
@@ -198,75 +120,41 @@ ComponentDescription SelectGem(ComponentContext& context,
 
 // decomp: initBladeDescription (src/MENU/MENU4.PRG/120.c:234; was
 // _initBladeDescription); original MENU4.PRG [0x80102F64, 0x80103080).
-ComponentDescription FormatBladeDescription(Framework::ItemTextHost& host,
-                                            const Items::EquipmentPart& blade,
-                                            std::span<std::uint8_t> buffer) {
+ComponentDescription FormatBladeDescription(
+    Framework::ItemTextHost& host, const Items::EquipmentPart& blade,
+    std::span<std::uint8_t> /*buffer*/) {
   const auto help = PartHelp(host, blade, Content::ItemKind::kBlade);
   if (help) {
     auto detail = Framework::BladeDetail(host, blade);
     if (!detail) return Refuse(host, detail.error());
     return Framework::TextRef{.help_id = help, .detail = std::move(*detail)};
   }
-  if (Items::HasEquipment(blade) && blade.id == 0) {
-    return Refuse(host, "status component: blade has no legacy text mapping");
-  }
-  const auto hands = host.WeaponHands();
-  if (blade.category == 0 || blade.category > hands.size()) {
-    return Refuse(host, "status component: blade category outside hand table");
-  }
-  const auto material = host.MaterialText(blade);
-  if (!material) return Refuse(host, material.error());
-  DescriptionBuilder description(host);
-  description.Argument(kMaterialArgument, *material);
-  description.Argument(kCategoryArgument,
-                       Help(host, blade.category + text::kDagger - 1));
-  description.Argument(kDamageArgument,
-                       Help(host, blade.damage_type + text::kBlunt - 1));
-  description.Argument(
-      kHandsArgument, Help(host, hands[blade.category - 1] + text::kOneHanded));
-  return description.Format(buffer, Help(host, blade.id - 1),
-                            text::kWeaponDescTemplateOffset);
+  return Refuse(host, "status component: blade has no named definition");
 }
 
 // decomp: initGripInfo (src/MENU/MENU4.PRG/120.c:260; was _initGripInfo);
 // original MENU4.PRG [0x80103080, 0x80103118).
 ComponentDescription FormatGripDescription(Framework::ItemTextHost& host,
                                            const Items::EquipmentPart& grip,
-                                           std::span<std::uint8_t> buffer) {
+                                           std::span<std::uint8_t> /*buffer*/) {
   const auto help = PartHelp(host, grip, Content::ItemKind::kGrip);
   if (help) {
     auto detail = Framework::GripDetail(grip);
     if (!detail) return Refuse(host, detail.error());
     return Framework::TextRef{.help_id = help, .detail = std::move(*detail)};
   }
-  if (Items::HasEquipment(grip) && grip.id == 0) {
-    return Refuse(host, "status component: grip has no legacy text mapping");
-  }
-  DescriptionBuilder description(host);
-  description.Argument(kGripArgument,
-                       Help(host, grip.category + text::kShortGrip - 1));
-  return description.Format(buffer, Help(host, grip.id - kGripDescriptionBias),
-                            text::kGripTemplateOffset);
+  return Refuse(host, "status component: grip has no named definition");
 }
 
 // decomp: initGemInfo (src/MENU/MENU4.PRG/120.c:280; was _initGemInfo);
 // original MENU4.PRG [0x80103118, 0x8010317C).
 ComponentDescription CopyGemDescription(Framework::ItemTextHost& host,
                                         const Items::EquipmentPart& gem,
-                                        std::span<std::uint8_t> buffer) {
+                                        std::span<std::uint8_t> /*buffer*/) {
   if (const auto help = PartHelp(host, gem, Content::ItemKind::kGem)) {
     return Framework::TextRef{.help_id = help};
   }
-  if (Items::HasEquipment(gem) && gem.id == 0) {
-    return Refuse(host, "status component: gem has no legacy text mapping");
-  }
-  const auto source = Help(host, gem.id - kGemDescriptionBias);
-  constexpr auto kCopyBytes = Framework::kRowDescriptionBufferBytes;
-  if (source.size() < kCopyBytes || buffer.size() < kCopyBytes) {
-    return Refuse(host, "status component: gem copy outside text or buffer");
-  }
-  std::copy_n(source.begin(), kCopyBytes, buffer.begin());
-  return kBufferText;
+  return Refuse(host, "status component: gem has no named definition");
 }
 
 // decomp: drawWeaponInfoRow (src/MENU/MENU4.PRG/120.c:297; was
@@ -297,7 +185,7 @@ ComponentDescription SelectWeaponComponent(ComponentContext& context, int row,
         context,
         weapon.gems[static_cast<std::size_t>(row - kFirstWeaponGemRow)]);
   } else {
-    description = NoGems(context.text);
+    description = NoGems();
   }
   return Highlight(context, row, description);
 }
@@ -318,7 +206,7 @@ ComponentDescription SelectShieldComponent(ComponentContext& context, int row,
         context,
         shield.gems[static_cast<std::size_t>(row - kFirstShieldGemRow)]);
   } else {
-    description = NoGems(context.text);
+    description = NoGems();
   }
   return Highlight(context, row, description);
 }

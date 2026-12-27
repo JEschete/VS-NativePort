@@ -17,12 +17,7 @@
 namespace VS::Menu::Framework {
 struct Context;
 
-// ItemRowsHost over the item texts (ItemRowsLiveState.hpp), the model
-// the session shows (SessionShownItems), vs_battle_stringContext,
-// vs_battle_stringBuf and the menu rows. An explicit inventory overrides the
-// session binding. A Context routes string-buffer access and row writes
-// through its host; legacy callers use the compatibility globals. Refusals
-// are logged on the "menu.framework" channel.
+// An explicit inventory overrides the model shown by the current menu.
 class LiveItemRowsHost : public ItemRowsHost {
  public:
   explicit LiveItemRowsHost(Context* context = nullptr,
@@ -33,16 +28,10 @@ class LiveItemRowsHost : public ItemRowsHost {
       : LiveItemRowsHost(context, &inventory) {}
 
   void Refuse(std::string_view what) override;
-  [[nodiscard]] std::span<const std::uint8_t> HelpText() override;
-  [[nodiscard]] std::span<const std::uint8_t> NameText() override;
   [[nodiscard]] std::span<const std::uint8_t> WeaponHands() override;
-  [[nodiscard]] Render::EncodedTextArguments TextArguments() override;
-  void SetStringArgument(std::size_t slot,
-                         std::span<const std::uint8_t> text) override;
   [[nodiscard]] const Items::InventoryModel* Inventory() override;
   [[nodiscard]] std::span<std::uint8_t> StringBuffer() override;
   void DeactivateRow(int row) override;
-  MenuRow* SetMenuItem(const RowPlacement& placement, TextRef text) override;
   MenuRow* SetMenuItemLabel(const RowPlacement& placement,
                             std::string_view name_id) override;
 
@@ -56,13 +45,4 @@ class LiveItemRowsHost : public ItemRowsHost {
   const Items::InventoryModel* inventory_ = nullptr;
 };
 
-// The remaining registered char** entries cannot transport a catalog ID.
-// Keep their original encoded outputs isolated from typed screen callers.
-class RegisteredItemRowsHost final : public LiveItemRowsHost {
- public:
-  using LiveItemRowsHost::LiveItemRowsHost;
-  const Content::ItemDefinition* NamedDefinition(std::string_view) override {
-    return nullptr;
-  }
-};
 }  // namespace VS::Menu::Framework

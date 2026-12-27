@@ -30,9 +30,7 @@ class ScreenHost final : public HostBase<StatusTerminalHost> {
         equipment_detail_(&equipment_detail),
         equipment_list_(&equipment_list) {}
 
-  bool HasItemText() override {
-    return VS::Menu::Framework::ItemNames() != nullptr;
-  }
+  bool HasItemText() override { return Framework::LiveItemTextReady(); }
   std::optional<int> LoadItemText(bool start) override {
     return Invoke([start] {
       return Framework::LoadLiveItemText(static_cast<int>(start));
@@ -240,8 +238,7 @@ int UpdateStatusTerminalLive(StatusTerminalState& screen,
   if (!terminal_live::Workspace()) {
     return 0;
   }
-  if (VS::Menu::Framework::ItemNames() != nullptr &&
-      !terminal_live::ItemText()) {
+  if (Framework::LiveItemTextBound() && !terminal_live::ItemText()) {
     return 0;
   }
   if (frame == nullptr || view == nullptr || view_initialized == nullptr) {

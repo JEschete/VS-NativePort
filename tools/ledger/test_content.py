@@ -272,6 +272,43 @@ class ContentLedgerTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "incomplete or stale MENU12"):
             content.sync(self.fixture.root)
 
+    def test_item_tables_need_both_contributors_and_their_own_source_hashes(self) -> None:
+        self.fixture.write("Native/Content/include/Content/ItemCatalog.hpp",
+                           'inline constexpr std::string_view kItemConverterName = "item-csv";')
+        self.fixture.write("Native/Content/src/DataStore.cpp",
+                           "CatalogRegistration{kItemConverterName, kItemConverterVersion}")
+        names = {"source": "MENU/ITEMNAME.BIN", "source_sha256": "a" * 64}
+        help_source = {"source": "MENU/ITEMHELP.BIN", "source_sha256": "b" * 64}
+        path = "catalogs/items/import/items.json"
+        items = {**names, "id": "catalog.items.definitions", "converter": "item-csv", "files": [path]}
+        shared = {"id": "text.catalog.en", "converter": "text-catalog-json", "source": "MENU/MCMAN.BIN",
+                  "files": ["text/strings.en.json", "text/strings.import.json"], "dependencies": [names, help_source]}
+        files = [*FILES, ("MENU/MCMAN.BIN", 3014, "raw"), (names["source"], 12288, "raw"),
+                 (help_source["source"], 27580, "raw")]
+        self.fixture.data(files, [OUTPUT, items, shared])
+        self.fixture.write("Native/data/" + path, json.dumps({**names, "help": help_source}))
+        owners = {
+            name: {**source, "ids": [f"text.{prefix}.{name}-{i}" for i in range(count)]}
+            for name, source, prefix, count in (("items", names, "item", 394),
+                                                ("equipment-names", names, "equipment", 118),
+                                                ("item-help", help_source, "item", 314),
+                                                ("equipment-help", help_source, "equipment", 365))}
+        ownership = "Native/data/text/strings.import.json"
+        self.fixture.write(ownership, json.dumps({"owners": owners}))
+        content.sync(self.fixture.root)
+        rows = self.fixture.rows()
+        self.assertIn("item-csv", content.runtime_converters(self.fixture.root))
+        for source in (names, help_source):
+            self.assertEqual(rows[source["source"]]["status"], "converted")
+            self.assertIn(path, rows[source["source"]]["output"])
+        owners["equipment-help"]["ids"].pop()
+        self.fixture.write(ownership, json.dumps({"owners": owners}))
+        with self.assertRaisesRegex(SystemExit, "incomplete or stale ITEMHELP"):
+            content.sync(self.fixture.root)
+        self.fixture.write("Native/data/" + path, json.dumps({**names, "source_sha256": "b" * 64}))
+        with self.assertRaisesRegex(SystemExit, "stale item provenance for MENU/ITEMNAME"):
+            content.sync(self.fixture.root)
+
     def test_mcman_requires_the_complete_card_owner_and_matching_provenance(self) -> None:
         source = {"source": "MENU/MCMAN.BIN", "source_sha256": "a" * 64}
         shared = {**source, "id": "text.catalog.en", "converter": "text-catalog-json",

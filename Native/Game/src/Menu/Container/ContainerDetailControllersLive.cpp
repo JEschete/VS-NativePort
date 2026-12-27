@@ -124,12 +124,11 @@ void RequireAshleyStats() {
   }
 }
 
-void RequireText(bool names, bool buffer) {
-  if (VS::Menu::Framework::itemHelp == nullptr ||
-      (names && VS::Menu::Framework::ItemNames() == nullptr)) {
-    Refuse("missing used container item name or help text");
+void RequireText() {
+  if (!Framework::LiveItemTextReady()) {
+    Refuse("missing current container item text catalog");
   }
-  if (buffer && VS::Menu::Framework::SessionWorkspace().strings.empty()) {
+  if (VS::Menu::Framework::SessionWorkspace().strings.empty()) {
     Refuse("missing current container row description workspace");
   }
 }
@@ -357,7 +356,7 @@ class LiveControllerWorld final : public ControllerWorld {
       if (!inventory.HandleAt(Items::InventoryTable::kBlade, weapon.blade)) {
         Refuse("missing container weapon blade");
       }
-      RequireText(true, true);
+      RequireText();
       return;
     }
     const auto grip_handle =
@@ -365,7 +364,7 @@ class LiveControllerWorld final : public ControllerWorld {
     if (!grip_handle) Refuse("missing container weapon grip");
     const auto& grip = Required(inventory.Grip(*grip_handle));
     if (row == 2) {
-      RequireText(false, true);
+      RequireText();
     } else if (row >= kWeaponFirstGemRow &&
                std::cmp_less(row,
                              kWeaponFirstGemRow + Items::kWeaponGemCount) &&
@@ -374,7 +373,7 @@ class LiveControllerWorld final : public ControllerWorld {
           weapon.gems[static_cast<std::size_t>(row - kWeaponFirstGemRow)];
       RequireGem(gem);
       if (gem) {
-        RequireText(true, true);
+        RequireText();
       }
     }
   }
@@ -387,7 +386,7 @@ class LiveControllerWorld final : public ControllerWorld {
       const auto gem = shield.gems[static_cast<std::size_t>(row - 1)];
       RequireGem(gem);
       if (gem) {
-        RequireText(true, true);
+        RequireText();
       }
     }
   }

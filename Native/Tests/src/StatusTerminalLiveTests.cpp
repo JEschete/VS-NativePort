@@ -555,6 +555,10 @@ TEST_CASE("F02676 Live enters real list phase and resets before repeated entry",
   REQUIRE(st::LiveUpdateEquipmentList(0) == 0);
   CHECK(st::RefusedLiveTerminalControllerCount() == refused);
   CHECK(st::LiveEquipmentListControllerState().phase == 1);
+  const auto& labels = fw::SessionState().main_menu.list_text;
+  REQUIRE_FALSE(labels.empty());
+  CHECK(labels.front().name == "text.menu.status.equipment.none");
+  CHECK(labels.front().help == "text.menu.status.equipment.nothing-equipped");
   CHECK(static_cast<std::uint8_t>(VS::Input::LiveSettings().cursor_memory) ==
         0xA7);
   st::StatusScreen().selected_stat_row = 250;
@@ -570,10 +574,19 @@ TEST_CASE("Live equipment list names an equipped weapon from the actor",
           "[status-terminal][status-terminal-live][F02676]") {
   Fixture fixture;
   constexpr char kWeaponLetter = 0x52;
+  const auto& catalog = VS::Items::LiveInventory().Items();
+  const auto ref = catalog.FindLegacy(1);
+  REQUIRE(ref);
+  const auto* item = catalog.Get(*ref);
+  REQUIRE(item != nullptr);
+  REQUIRE(item->kind == content::ItemKind::kBlade);
   auto& blade = fixture.stats.weapon.blade;
   blade.id = 1;
+  blade.definition = item->id;
+  blade.kind = item->kind;
   blade.category = 1;
   blade.material = 1;
+  blade.material_id = "material.wood";
   blade.damage_type = 1;
   std::ranges::fill(fixture.stats.weapon.name, static_cast<char>(0xE7));
   fixture.stats.weapon.name[0] = kWeaponLetter;
@@ -584,6 +597,13 @@ TEST_CASE("Live equipment list names an equipped weapon from the actor",
   const auto* rows = VS::Menu::Framework::SessionItemRows().items;
   REQUIRE(rows != nullptr);
   CHECK(rows[0].name[0] == static_cast<std::uint8_t>(kWeaponLetter));
+  const auto& labels = fw::SessionState().main_menu.list_text;
+  REQUIRE_FALSE(labels.empty());
+  CHECK(labels.front().name.empty());
+  CHECK(labels.front().help == "");
+  CHECK(labels.front().detail.title == "text.equipment.base.dagger");
+  CHECK(labels.front().detail.material == "text.equipment.material.wood");
+  CHECK(labels.front().detail.hands == "text.equipment.hands.one");
 }
 
 TEST_CASE("F02677 and F02678 Live draw into the registered frame storage",
@@ -647,9 +667,8 @@ TEST_CASE("Terminal fixture leaves the GTE projection at its baseline",
   CHECK(VS::Render::projectionDistance == 0);
 }
 
-TEST_CASE(
-    "F02682 Live accepts only owner state bytes and current text allocation",
-    "[status-terminal][status-terminal-live][F02682]") {
+TEST_CASE("F02682 Live accepts only owner state bytes and current text catalog",
+          "[status-terminal][status-terminal-live][F02682]") {
   Fixture fixture;
   std::uint8_t forged = 3;
   const auto refused = st::RefusedLiveTerminalControllerCount();
@@ -657,21 +676,40 @@ TEST_CASE(
   CHECK(forged == 3);
   CHECK(st::RefusedLiveTerminalControllerCount() == refused + 1);
   *fixture.State() = 3;
-  ++VS::Menu::Framework::itemHelp;
-  CHECK(st::LiveUpdateStatusTerminal(fixture.State()) == 0);
-  CHECK(*fixture.State() == 3);
-  CHECK(st::RefusedLiveTerminalControllerCount() == refused + 2);
+  REQUIRE(fw::LiveItemTextReady());
+  const auto* original = content::DataStore::Get();
+  {
+    content::DataStore::ScopedOverride replaced;
+    const auto opened = content::DataStore::Open(original->Root());
+    if (!opened) FAIL(opened.error());
+    const auto* current = content::DataStore::Get();
+    REQUIRE(current != nullptr);
+    REQUIRE(current->SaveText() != nullptr);
+    REQUIRE(current->Items() != nullptr);
+    REQUIRE(current->Items() != original->Items());
+    CHECK_FALSE(fw::LiveItemTextReady());
+    CHECK(st::LiveUpdateStatusTerminal(fixture.State()) == 0);
+    CHECK(*fixture.State() == 3);
+    CHECK(st::RefusedLiveTerminalControllerCount() == refused + 2);
+  }
+  CHECK(fw::LiveItemTextReady());
 }
 
-TEST_CASE("Terminal Live rejects expired item text and preview allocations",
-          "[status-terminal][status-terminal-live]") {
+TEST_CASE(
+    "Terminal Live rejects missing item text and expired preview allocations",
+    "[status-terminal][status-terminal-live]") {
   Fixture fixture;
   const auto refused = st::RefusedLiveTerminalControllerCount();
-  memory::FreeLiveFromHighEnd(fixture.text);
   *fixture.State() = 3;
-  CHECK(st::LiveUpdateStatusTerminal(fixture.State()) == 0);
-  CHECK(*fixture.State() == 3);
-  CHECK(st::RefusedLiveTerminalControllerCount() == refused + 1);
+  {
+    content::DataStore::ScopedOverride missing;
+    REQUIRE(content::DataStore::Get() == nullptr);
+    CHECK_FALSE(fw::LiveItemTextReady());
+    CHECK(st::LiveUpdateStatusTerminal(fixture.State()) == 0);
+    CHECK(*fixture.State() == 3);
+    CHECK(st::RefusedLiveTerminalControllerCount() == refused + 1);
+  }
+  CHECK(fw::LiveItemTextReady());
   auto* expired_preview = VS::Actors::actorRecords[1];
   fw::ReleaseLiveActorPreview();
   VS::Actors::actorRecords[1] = expired_preview;
@@ -747,11 +785,16 @@ TEST_CASE(
 TEST_CASE("Terminal reload retains the actual allocations and text arguments",
           "[status-terminal][status-terminal-live]") {
   Fixture fixture;
+  const auto* preview = VS::Actors::actorRecords[1];
+  const auto* catalog = content::DataStore::Get()->Items();
   VS::Battle::stringContext.strings[0] =
       VS::Menu::Framework::SessionWorkspace().strings.data();
   fw::EndProgramState(fw::MenuProgram::kMenu4);
   CHECK(memory::LivePayloadCapacity(fixture.workspace).has_value());
-  CHECK(memory::LivePayloadCapacity(fixture.text).has_value());
+  CHECK(VS::Actors::actorRecords[1] == preview);
+  CHECK(memory::LivePayloadCapacity(preview).has_value());
+  REQUIRE(fw::LiveItemTextReady());
+  CHECK(content::DataStore::Get()->Items() == catalog);
   CHECK(VS::Battle::stringContext.strings[0] ==
         VS::Menu::Framework::SessionWorkspace().strings.data());
 }

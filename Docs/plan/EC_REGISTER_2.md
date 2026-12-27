@@ -81,7 +81,9 @@ Partial typed adoptions that do **not** retire any row above:
 - **Native text (#54/[#500](https://github.com/JEschete/VS-NativePort/issues/500)):** the indexed PRG tables,
   manual pages and file-picker notices and choices use semantic IDs and owned layouts.
   The action-name projection, map caption cache, MCMAN table rebuilder and room summary encoder are retired.
-  ITEMNAME/ITEMHELP and progressive dialogue still have encoded readers. This is not EC-01, EC-04, #54,
+  Item lists and Status use catalog leases, typed equipment values and owned layouts instead of the
+  ITEMNAME/ITEMHELP heap and registered byte formatters. Progressive dialogue still has encoded readers.
+  This is not EC-01, EC-04, #54,
   #498 or whole-module/font-source retirement (ASSET_PIPELINE §5.1).
 - **G01905 materials (#499):** raw module-data storage and address mapping are removed; the workshop reads
   `MaterialCatalog` definitions from the layered SQLite cache with no runtime material encoder. Native modifiers are

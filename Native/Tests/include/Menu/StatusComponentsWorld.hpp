@@ -1,90 +1,101 @@
 #pragma once
 
-#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <initializer_list>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "Content/ItemCatalog.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/ItemRows.hpp"
 #include "Menu/Status/ComponentDescriptions.hpp"
-#include "Render/EncodedText.hpp"
+#include "TestSupport/Inventory.hpp"
 
 namespace vs_test::status_components {
 namespace Framework = VS::Menu::Framework;
 namespace status = VS::Menu::Status;
 namespace Items = VS::Items;
-namespace Render = VS::Render;
+using VS::Content::ItemKind;
 
-inline constexpr std::uint32_t kHelpAddress = 0x80500000;
-inline constexpr std::uint32_t kNamesAddress = 0x80600000;
-inline constexpr std::uint32_t kBufferAddress = 0x80420000;
-inline constexpr std::size_t kEntryCount = 960;
-inline constexpr std::size_t kEntryBase = 2048;
-inline constexpr std::size_t kEntryStride = 16;
-inline constexpr std::uint8_t kEnd = Render::kTextTerminator;
+inline Items::InventoryModel NamedInventory() {
+  using VS::Content::ItemCatalog;
+  using VS::test_support::InventoryValue;
+  const auto catalog =
+      std::make_shared<const ItemCatalog>(InventoryValue(ItemCatalog::Create({
+          {.id = "blade.crossbow",
+           .kind = ItemKind::kBlade,
+           .name = "text.blade.crossbow",
+           .help = "text.blade.crossbow.help"},
+          {.id = "grip.stock",
+           .kind = ItemKind::kGrip,
+           .name = "text.grip.stock",
+           .help = "text.grip.stock.help"},
+          {.id = "gem.star",
+           .kind = ItemKind::kGem,
+           .name = "text.gem.star",
+           .help = "text.gem.star.help"},
+          {.id = "gem.moon",
+           .legacy_id = 261,
+           .kind = ItemKind::kGem,
+           .name = "text.gem.moon",
+           .help = "text.gem.moon.help"},
+          {.id = "gem.unnamed", .legacy_id = 262, .kind = ItemKind::kGem},
+          {.id = "helm.test", .kind = ItemKind::kHelm, .name = "text.helm"},
+          {.id = "accessory.ring",
+           .kind = ItemKind::kAccessory,
+           .name = "text.ring",
+           .help = "text.ring.help"},
+      })));
+  return InventoryValue(
+      Items::InventoryModel::Create(catalog, Items::kCarriedPolicy));
+}
 
 class World final : public Framework::ItemTextHost,
                     public status::ComponentDisplay {
  public:
-  explicit World(std::uint32_t seed = 0) { Initialize(seed); }
-  std::array<std::uint8_t, Framework::kItemHelpBytes> help{};
-  std::array<std::uint8_t, Framework::kItemNamesBytes> names{};
+  explicit World(std::uint32_t seed = 0) {
+    hands[8] = 1;
+    buffer.fill(0x93);
+    for (std::size_t index = 0; index < selected.size(); ++index) {
+      selected[index] = static_cast<std::uint8_t>(seed + index * 5);
+    }
+  }
+  std::optional<Items::InventoryModel> inventory = NamedInventory();
   std::array<std::uint8_t, 10> hands{};
   std::array<std::uint8_t, Framework::kRowDescriptionBufferBytes> buffer{};
-  Render::EncodedTextArguments arguments{};
   std::array<std::uint8_t, Framework::kRowCount> selected{};
   std::vector<std::string> refusals;
   std::vector<std::uint32_t> events;
   std::optional<Items::WeaponLoadout> shown_weapon;
   std::optional<Items::EquipmentPart> shown_part;
-  std::vector<std::size_t> string_slots;
   bool rows_available = true;
-  std::size_t help_extent = Framework::kItemHelpBytes;
-  std::size_t names_extent = Framework::kItemNamesBytes;
-  const Items::InventoryModel* inventory = nullptr;
 
   status::ComponentContext Context() { return {*this, buffer, *this}; }
   void Refuse(std::string_view reason) override {
     refusals.emplace_back(reason);
   }
-  std::span<const std::uint8_t> HelpText() override {
-    return std::span(help).first(help_extent);
-  }
-  std::span<const std::uint8_t> NameText() override {
-    return std::span(names).first(names_extent);
-  }
   std::span<const std::uint8_t> WeaponHands() override { return hands; }
-  Render::EncodedTextArguments TextArguments() override { return arguments; }
-  void SetStringArgument(std::size_t slot,
-                         std::span<const std::uint8_t> text) override {
-    arguments.strings.at(slot) = text;
-    string_slots.push_back(slot);
-  }
   const Items::InventoryModel* Inventory() override {
-    if (inventory) return inventory;
-    Refuse("unexpected inventory lookup");
-    return nullptr;
+    return inventory ? &*inventory : nullptr;
   }
 
   void ShowBladeStats(const Items::WeaponLoadout& weapon) override {
     shown_weapon = weapon;
-    Record(1);
+    events.push_back(1);
   }
   void ShowGripStats(const Items::EquipmentPart& grip) override {
     shown_part = grip;
-    Record(2);
+    events.push_back(2);
   }
   void ShowGemStats(const Items::EquipmentPart& gem) override {
     shown_part = gem;
-    Record(3);
+    events.push_back(3);
   }
   void HideComponentBars() override { events.insert(events.end(), {4, 8}); }
   void ClearComponentStats() override { events.push_back(5); }
@@ -97,113 +108,26 @@ class World final : public Framework::ItemTextHost,
     selected[static_cast<std::size_t>(row)] = 1;
     return true;
   }
-
-  void Entry(std::size_t index, std::size_t halfword) {
-    help.at(index * 2) = static_cast<std::uint8_t>(halfword);
-    help.at(index * 2 + 1) = static_cast<std::uint8_t>(halfword >> 8);
-  }
-  std::span<const std::uint8_t> EntryText(std::size_t index) const {
-    return std::span(help).subspan(kEntryBase + index * kEntryStride);
-  }
-  std::uint32_t Address(std::span<const std::uint8_t> value) const {
-    if (value.empty()) {
-      return 0;
-    }
-    const auto pointer = reinterpret_cast<std::uintptr_t>(value.data());
-    const auto in = [pointer](auto& storage, std::uint32_t base) {
-      const auto begin = reinterpret_cast<std::uintptr_t>(storage.data());
-      return pointer >= begin && pointer - begin < storage.size()
-                 ? base + static_cast<std::uint32_t>(pointer - begin)
-                 : 0U;
-    };
-    if (const auto address = in(help, kHelpAddress)) {
-      return address;
-    }
-    if (const auto address = in(names, kNamesAddress)) {
-      return address;
-    }
-    return in(buffer, kBufferAddress);
-  }
-  std::uint32_t Address(status::ComponentDescription value) const {
-    if (!value) {
-      return 0;
-    }
-    const auto offset = static_cast<std::uint32_t>(value->offset);
-    switch (value->source) {
-      case Framework::TextSource::kHelp:
-        return kHelpAddress + offset;
-      case Framework::TextSource::kNames:
-        return kNamesAddress + offset;
-      case Framework::TextSource::kBuffer:
-        return kBufferAddress + offset;
-      default:
-        return 0;
-    }
-  }
-
- private:
-  void Initialize(std::uint32_t seed) {
-    help.fill(kEnd);
-    names.fill(kEnd);
-    for (std::size_t entry = 0; entry < kEntryCount; ++entry) {
-      const auto start = kEntryBase + entry * kEntryStride;
-      Entry(entry, start / 2);
-      for (std::size_t byte = 0; byte < kEntryStride; ++byte) {
-        help[start + byte] =
-            static_cast<std::uint8_t>(1 + (seed + entry * 13 + byte * 7) % 220);
-      }
-      help[start + 3 + entry % 4] = kEnd;
-    }
-    for (std::size_t row = 0; row < names.size() / Framework::kItemNameRowBytes;
-         ++row) {
-      const auto start = row * Framework::kItemNameRowBytes;
-      names[start] = static_cast<std::uint8_t>(1 + (row + seed) % 220);
-      names[start + 1] = static_cast<std::uint8_t>(1 + row / 220);
-    }
-    Template(Framework::item_text::kWeaponDescTemplateOffset,
-             {0xFF, 9, 0x10, 0xFF, 8, 0x11, 0xFF, 7, 0x12, 0xFF, 6, kEnd});
-    Template(Framework::item_text::kGripTemplateOffset, {0x19, 0xFF, 5, kEnd});
-    Template(Framework::item_text::kClassTemplateOffset,
-             {0xFF, 0, 0x13, 0xFF, 1, kEnd});
-    Template(Framework::item_text::kArmorTemplateOffset,
-             {0xFF, 8, 0x14, 0xFF, 9, kEnd});
-    Template(Framework::item_text::kNoGemsOffset, {0x31, 0x32, kEnd});
-    for (std::size_t index = 0; index < hands.size(); ++index) {
-      hands[index] = static_cast<std::uint8_t>(seed + index * 29);
-      arguments.strings[index] = EntryText(900 + index);
-    }
-    for (std::size_t index = 0; index < buffer.size(); ++index) {
-      buffer[index] = static_cast<std::uint8_t>(seed + index * 3);
-    }
-    for (std::size_t index = 0; index < selected.size(); ++index) {
-      selected[index] = static_cast<std::uint8_t>(seed + index * 5);
-    }
-  }
-  void Template(std::size_t halfword,
-                std::initializer_list<std::uint8_t> bytes) {
-    std::ranges::copy(bytes,
-                      help.begin() + static_cast<std::ptrdiff_t>(
-                                         halfword * sizeof(std::uint16_t)));
-  }
-  void Record(std::uint32_t kind) {
-    events.push_back(kind);
-    events.insert(events.end(), buffer.begin(), buffer.end());
-    for (const auto argument : arguments.strings) {
-      events.push_back(Address(argument));
-    }
-  }
 };
 
 inline Items::EquipmentPart Blade() {
-  return {.id = 17, .category = 9, .damage_type = 3, .material = 6};
+  return {.category = 9,
+          .damage_type = 3,
+          .material = 6,
+          .material_id = "material.silver",
+          .definition = "blade.crossbow",
+          .kind = ItemKind::kBlade};
 }
 inline Items::WeaponLoadout Weapon() {
   Items::WeaponLoadout weapon{};
   weapon.blade = Blade();
-  weapon.grip.id = 101;
-  weapon.grip.category = 4;
-  weapon.gems[0].id = 261;
-  weapon.gems[2].id = 307;
+  weapon.grip = {.category = 4,
+                 .gem_slots = 3,
+                 .definition = "grip.stock",
+                 .kind = ItemKind::kGrip};
+  weapon.gems[0] = {.definition = "gem.star", .kind = ItemKind::kGem};
+  weapon.gems[2] = {
+      .id = 261, .definition = "gem.moon", .kind = ItemKind::kGem};
   return weapon;
 }
 }  // namespace vs_test::status_components

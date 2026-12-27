@@ -2,35 +2,36 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <span>
+#include <stdexcept>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Battle/ActionCatalogLive.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/ItemCatalog.hpp"
 #include "Content/ModuleData.hpp"
-#include "Core/Memory/HeapLive.hpp"
 #include "Items/Inventory.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
-#include "Menu/Framework/EquipmentDetailsLiveState.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/ItemRows.hpp"
-#include "Menu/Framework/ItemRowsLive.hpp"
-#include "Menu/Framework/ItemRowsLiveState.hpp"
+#include "Menu/Framework/ItemRowsLiveHost.hpp"
 #include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/Inventory.hpp"
 #include "Menu/Inventory/ItemList.hpp"
 #include "Menu/Inventory/ItemListRows.hpp"
 #include "Menu/Inventory/ItemListRowsLive.hpp"
 #include "Menu/InventorySortingLiveFixture.hpp"
-#include "Render/EncodedText.hpp"
 #include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/Inventory.hpp"
 
@@ -689,98 +690,83 @@ TEST_CASE("Inventory RestoreItemRows refuses stalls missing rows and cursors",
 }
 
 namespace {
-constexpr std::size_t kHeapBytes = 0x20000;
-constexpr std::size_t kPairBytes = 2 * sizeof(char*);
 constexpr std::size_t kCallerRows = 64;
-constexpr std::size_t kHelpEntries = 768;
-constexpr std::uint16_t kDescriptionHalfword = 1024;
 
-struct RowsLiveFixture : inventory::sorting_test::LiveFixture {
+items::InventoryModel NamedInventory(const items::InventoryModel& source) {
+  const auto definitions = source.Items().Definitions();
+  std::vector<VS::Content::ItemDefinition> named(definitions.begin(),
+                                                 definitions.end());
+  for (auto& item : named) {
+    item.name = "text." + item.id;
+    item.help = item.name + ".help";
+  }
+  const auto catalog = std::make_shared<const VS::Content::ItemCatalog>(
+      InventoryValue(VS::Content::ItemCatalog::Create(std::move(named))));
+  return InventoryValue(items::InventoryModel::FromState(
+      catalog, source.Policy(), source.State()));
+}
+
+struct ListedRow {
+  std::string_view name;
+  std::string_view help;
+  std::uint32_t type = 0;
+  friend bool operator==(const ListedRow&, const ListedRow&) = default;
+};
+
+struct RowsLiveFixture : inventory::sorting_test::LiveFixture,
+                         inventory::ItemRowsWorld {
   support::ActionRoot actions;
-  std::vector<std::byte> arena = std::vector<std::byte>(kHeapBytes);
-  VS::Core::Memory::ScopedLiveGameHeap heap{arena};
   std::vector<std::int32_t> saved_actions = inventory::miscActions;
-  framework::ShownItems saved_shown = framework::SessionShownItems();
-  framework::ItemNameRows saved_names = framework::ItemNames();
-  std::uint16_t* saved_help = framework::itemHelp;
-  std::vector<char> names =
-      std::vector<char>(framework::kItemNamesBytes,
-                        static_cast<char>(VS::Render::kTextTerminator));
-  std::vector<std::uint16_t> help = std::vector<std::uint16_t>(
-      framework::kItemHelpBytes / sizeof(std::uint16_t));
-  std::size_t types_offset = 0;
-  std::size_t texts_offset = 0;
-  std::size_t block_bytes = 0;
-  std::byte* block = nullptr;
+  std::vector<ListedRow> rows;
 
   explicit RowsLiveFixture(
       items::InventoryModel source = support::EmptyInventory(),
       std::size_t row_capacity = kCallerRows)
-      : inventory::sorting_test::LiveFixture(std::move(source)) {
-    types_offset = row_capacity * framework::kRowDescriptionBufferBytes;
-    const auto types_end = types_offset + row_capacity * sizeof(int);
-    texts_offset =
-        ((types_end + alignof(char*) - 1) / alignof(char*)) * alignof(char*);
-    block_bytes = texts_offset + row_capacity * kPairBytes;
-    block = static_cast<std::byte*>(
-        VS::Core::Memory::AllocateLiveFromHighEnd(block_bytes));
-    if (block == nullptr) FAIL("could not allocate native item row buffers");
-    // Valid synthetic descriptions exercise full row copies, not refused-text
-    // fallbacks.
-    const auto bytes = std::as_writable_bytes(std::span(help));
-    std::ranges::fill(bytes,
-                      static_cast<std::byte>(VS::Render::kTextTerminator));
-    std::fill_n(help.begin(), kHelpEntries, kDescriptionHalfword);
-    bytes[kDescriptionHalfword * sizeof(std::uint16_t)] = std::byte{0x41};
+      : inventory::sorting_test::LiveFixture(NamedInventory(source)),
+        rows(row_capacity) {
     inventory::miscActions.clear();
-    BindViews();
   }
-  ~RowsLiveFixture() {
-    if (block != nullptr) VS::Core::Memory::FreeLiveFromHighEnd(block);
+  ~RowsLiveFixture() override {
     inventory::miscActions = std::move(saved_actions);
-    framework::SessionShownItems() = saved_shown;
-    framework::ItemNames() = saved_names;
-    framework::itemHelp = saved_help;
   }
   RowsLiveFixture(const RowsLiveFixture&) = delete;
   RowsLiveFixture& operator=(const RowsLiveFixture&) = delete;
   RowsLiveFixture(RowsLiveFixture&&) = delete;
   RowsLiveFixture& operator=(RowsLiveFixture&&) = delete;
 
-  void BindViews() {
-    framework::SessionShownItems().Show(items::LiveInventory());
-    framework::ItemNames() =
-        reinterpret_cast<framework::ItemNameRows>(names.data());
-    framework::itemHelp = help.data();
+  bool ActionUnlocked(std::uint32_t action) override {
+    return VS::Battle::LiveActionUnlocked(static_cast<int>(action));
   }
-  [[nodiscard]] int* Types() const {
-    return reinterpret_cast<int*>(block + types_offset);
+  void FormatRow(ItemCategory category, std::size_t slot,
+                 std::size_t row) override {
+    const auto& owner = items::LiveInventory();
+    const auto item = items::Inventory::ItemOccupancyId(category, slot, owner);
+    REQUIRE(item);
+    const auto label = InventoryValue(framework::StandaloneRow(owner, *item));
+    REQUIRE(label);
+    rows.at(row) = {label->name, label->help, label->row_type};
   }
-  [[nodiscard]] char** Texts() const {
-    return reinterpret_cast<char**>(block + texts_offset);
+  void AddRowFlags(std::size_t row, std::uint32_t flags) override {
+    rows.at(row).type |= flags;
   }
-  [[nodiscard]] char* Buffer() const { return reinterpret_cast<char*>(block); }
-  [[nodiscard]] std::span<std::byte> Payload() const {
-    return {block, block_bytes};
+  void StoreMiscAction(std::size_t row, std::int32_t action) override {
+    inventory::miscActions.at(row) = action;
   }
-  [[nodiscard]] const char* Name(std::size_t id) const {
-    return names.data() + id * framework::kItemNameRowBytes;
-  }
-  int Build(int category, bool loot = false) const {
-    return loot ? inventory::LiveBuildLootItemRows(category, Texts(), Types(),
-                                                   Buffer())
-                : inventory::LiveBuildItemRows(category, Texts(), Types(),
-                                               Buffer());
+  std::expected<std::int32_t, ItemRowsRefusal> Build(
+      ItemCategory category,
+      ItemRowsContext context = ItemRowsContext::kItemMenu) {
+    const auto& owner = items::LiveInventory();
+    const auto order = inventory::CategoryOrder(category);
+    if (context == ItemRowsContext::kItemMenu) {
+      inventory::miscActions.resize(owner.Policy().Capacity(Table::kMisc));
+    }
+    auto input =
+        Input(category, order, VS::Battle::LiveActionCatalog(), context);
+    input.row_capacity = rows.size();
+    input.misc_action_capacity = inventory::miscActions.size();
+    return inventory::BuildItemRows(input, owner, *this);
   }
 };
-
-int FormattedMiscType(const items::MiscItem& misc) {
-  std::array<char*, 2> texts{};
-  int type = 0;
-  std::array<char, framework::kRowDescriptionBufferBytes> buffer{};
-  framework::FormatLiveMiscItemRow(&misc, texts.data(), &type, buffer.data());
-  return type;
-}
 }  // namespace
 
 TEST_CASE(
@@ -805,8 +791,7 @@ TEST_CASE("Inventory rows registry binds the MENU3 and MENUB addresses",
     unsigned address;
     const void* target;
   };
-  // items2.h is compiled into both overlays; MENUB.PRG's row builder is the
-  // build without _ITEMMENU (#406).
+  // Both overlays use the typed row builder, not the registered byte ABI.
   const std::array entries = {
       Entry{"MENU/MENU3.PRG", 0x80104EC0,
             reinterpret_cast<const void*>(&inventory::LiveParentWeaponIndex)},
@@ -816,10 +801,8 @@ TEST_CASE("Inventory rows registry binds the MENU3 and MENUB addresses",
             reinterpret_cast<const void*>(&inventory::LiveParentShieldIndex)},
       Entry{"MENU/MENUB.PRG", 0x80105044,
             reinterpret_cast<const void*>(&inventory::LiveParentShieldIndex)},
-      Entry{"MENU/MENU3.PRG", 0x80104F94,
-            reinterpret_cast<const void*>(&inventory::LiveBuildItemRows)},
-      Entry{"MENU/MENUB.PRG", 0x80105088,
-            reinterpret_cast<const void*>(&inventory::LiveBuildLootItemRows)},
+      Entry{"MENU/MENU3.PRG", 0x80104F94, nullptr},
+      Entry{"MENU/MENUB.PRG", 0x80105088, nullptr},
       Entry{"MENU/MENU3.PRG", 0x80105314,
             reinterpret_cast<const void*>(&inventory::LiveRestoreItemRows)},
       Entry{"MENU/MENUB.PRG", 0x8010537C,
@@ -843,13 +826,17 @@ TEST_CASE("Inventory live rows fill the caller heap block and misc actions",
   InventoryValue(source.Add(second));
   inventory::SetCategoryOrder(ItemCategory::kMisc,
                               std::array<std::uint16_t, 2>{2, 1});
-  REQUIRE(fixture.Build(kMisc) == 2);
-  CHECK(fixture.Types()[0] == FormattedMiscType(second));
-  CHECK(fixture.Types()[1] == FormattedMiscType(first));
-  CHECK(static_cast<const void*>(fixture.Texts()[0]) ==
-        static_cast<const void*>(fixture.Name(kFirstMisc + 1)));
-  CHECK(static_cast<const void*>(fixture.Texts()[2]) ==
-        static_cast<const void*>(fixture.Name(kFirstMisc)));
+  REQUIRE(fixture.Build(ItemCategory::kMisc) == 2);
+  CHECK(fixture.rows[0] == ListedRow{"text.consumable.item-324",
+                                     "text.consumable.item-324.help",
+                                     framework::StackRowType(second.count)});
+  CHECK(fixture.rows[1] == ListedRow{"text.consumable.item-323",
+                                     "text.consumable.item-323.help",
+                                     framework::StackRowType(first.count)});
+  const auto ref = source.Items().Find(second.definition);
+  REQUIRE(ref);
+  CHECK(fixture.rows[0].name.data() == source.Items().Get(*ref)->name.data());
+  CHECK(fixture.rows[0].help.data() == source.Items().Get(*ref)->help.data());
   CHECK(inventory::miscActions[0] == 225);
   CHECK(inventory::miscActions[1] == 224);
   CHECK(inventory::miscActions.size() ==
@@ -863,21 +850,18 @@ TEST_CASE("Inventory live loot rows leave the misc actions alone",
   const auto item = InventoryValue(source.Add(Misc(kFirstMisc)));
   InventoryOk(source.SetOrder(Table::kMisc, std::array{item}));
   inventory::miscActions.assign(source.Policy().Capacity(Table::kMisc), 0x55);
-  const auto before = inventory::ItemListRowsLiveRefusalCount();
-  REQUIRE(fixture.Build(kMisc, true) == 1);
+  REQUIRE(fixture.Build(ItemCategory::kMisc, ItemRowsContext::kLoot) == 1);
   CHECK(std::ranges::all_of(inventory::miscActions,
                             [](auto value) { return value == 0x55; }));
-  CHECK(static_cast<const void*>(fixture.Texts()[0]) ==
-        static_cast<const void*>(fixture.Name(kFirstMisc)));
-  CHECK(inventory::ItemListRowsLiveRefusalCount() == before);
-  const std::vector<std::byte> written(fixture.Payload().begin(),
-                                       fixture.Payload().end());
+  CHECK(fixture.rows[0].name == "text.consumable.item-323");
+  CHECK(fixture.rows[0].help == "text.consumable.item-323.help");
+  const auto written = fixture.rows;
   VS::Content::DataStore::ScopedOverride absent;
-  REQUIRE(fixture.Build(kMisc) == 0);
-  CHECK(std::ranges::equal(fixture.Payload(), written));
+  CHECK(fixture.Build(ItemCategory::kMisc) ==
+        std::unexpected(ItemRowsRefusal::kMiscItem));
+  CHECK(fixture.rows == written);
   CHECK(std::ranges::all_of(inventory::miscActions,
                             [](auto value) { return value == 0x55; }));
-  CHECK(inventory::ItemListRowsLiveRefusalCount() == before + 1);
 }
 
 TEST_CASE(
@@ -895,19 +879,18 @@ TEST_CASE(
     state.order.gems.push_back(slot);
   }
   RowsLiveFixture fixture(FromState(std::move(state)));
-  const auto refusals = inventory::ItemListRowsLiveRefusalCount();
-  const auto damaged = VS::Core::Memory::DamagedLiveHeapGuardCount();
-  CHECK(fixture.Build(kMisc) == static_cast<int>(kCallerRows));
-  CHECK(fixture.Types()[kCallerRows - 1] == FormattedMiscType(Misc()));
-  CHECK(static_cast<const void*>(fixture.Texts()[2 * kCallerRows - 1]) ==
-        static_cast<const void*>(fixture.Buffer() +
-                                 (kCallerRows - 1) *
-                                     framework::kRowDescriptionBufferBytes));
-  CHECK(fixture.Build(kGem) == items::kCarriedPolicy.Capacity(Table::kGem));
-  CHECK(inventory::ItemListRowsLiveRefusalCount() == refusals);
-  VS::Core::Memory::FreeLiveFromHighEnd(fixture.block);
-  fixture.block = nullptr;
-  CHECK(VS::Core::Memory::DamagedLiveHeapGuardCount() == damaged);
+  REQUIRE(fixture.Build(ItemCategory::kMisc) == static_cast<int>(kCallerRows));
+  const ListedRow misc{"text.consumable.item-323",
+                       "text.consumable.item-323.help",
+                       framework::StackRowType(1)};
+  CHECK(std::ranges::all_of(fixture.rows,
+                            [&](const auto& row) { return row == misc; }));
+  const auto gems = items::kCarriedPolicy.Capacity(Table::kGem);
+  REQUIRE(fixture.Build(ItemCategory::kGem) == gems);
+  CHECK(fixture.rows[gems - 1] == ListedRow{"text.gem.item-261",
+                                            "text.gem.item-261.help",
+                                            framework::kGemRowType});
+  CHECK(fixture.rows[gems] == misc);
 }
 
 TEST_CASE(
@@ -921,15 +904,12 @@ TEST_CASE(
     state.order.misc.push_back(slot);
   }
   RowsLiveFixture fixture(FromState(std::move(state), policy), 300);
-  const auto refusals = inventory::ItemListRowsLiveRefusalCount();
-  REQUIRE(fixture.Build(kMisc) == 300);
+  REQUIRE(fixture.Build(ItemCategory::kMisc) == 300);
   REQUIRE(inventory::miscActions.size() == 300);
   CHECK(inventory::miscActions.back() == kMiscAction);
-  CHECK(fixture.Types()[299] == FormattedMiscType(Misc(kFirstMisc, 2)));
-  CHECK(static_cast<const void*>(fixture.Texts()[599]) ==
-        static_cast<const void*>(fixture.Buffer() +
-                                 299 * framework::kRowDescriptionBufferBytes));
-  CHECK(inventory::ItemListRowsLiveRefusalCount() == refusals);
+  CHECK(fixture.rows.back() == ListedRow{"text.consumable.item-323",
+                                         "text.consumable.item-323.help",
+                                         framework::StackRowType(2)});
 }
 
 TEST_CASE(
@@ -944,20 +924,23 @@ TEST_CASE(
   RowsLiveFixture fixture(FromState(std::move(state), policy));
   const auto previous =
       InventoryHandle(items::LiveInventory(), Table::kMisc, 299);
-  REQUIRE(fixture.Build(kMisc) == 1);
+  REQUIRE(fixture.Build(ItemCategory::kMisc) == 1);
+  CHECK(fixture.rows.front().name == "text.consumable.item-323");
   CHECK(inventory::miscActions.size() == 300);
   auto replacement = support::EmptyInventory();
   const auto misc = Misc(kFirstMisc + 1, 3);
   const auto item = InventoryValue(replacement.Add(misc));
   InventoryOk(replacement.SetOrder(Table::kMisc, std::array{item}));
-  items::ReplaceLiveInventory(std::move(replacement));
-  fixture.BindViews();
-  REQUIRE(fixture.Build(kMisc) == 1);
+  items::ReplaceLiveInventory(NamedInventory(replacement));
+  REQUIRE(fixture.Build(ItemCategory::kMisc) == 1);
   CHECK(inventory::miscActions.size() ==
         items::kCarriedPolicy.Capacity(Table::kMisc));
   CHECK(inventory::miscActions[0] == 225);
-  CHECK(fixture.Types()[0] == FormattedMiscType(misc));
+  CHECK(fixture.rows.front() == ListedRow{"text.consumable.item-324",
+                                          "text.consumable.item-324.help",
+                                          framework::StackRowType(misc.count)});
   CHECK_FALSE(items::LiveInventory().Check(previous));
+  CHECK_FALSE(framework::StandaloneRow(items::LiveInventory(), previous));
 }
 
 TEST_CASE(
@@ -969,45 +952,49 @@ TEST_CASE(
   const auto second = InventoryValue(source.Add(Misc(kFirstMisc + 1)));
   InventoryOk(source.SetOrder(Table::kMisc, std::array{first, second}));
   RowsLiveFixture fixture(std::move(source), 1);
-  std::ranges::fill(fixture.Payload(), std::byte{0x5A});
-  const std::vector<std::byte> before(fixture.Payload().begin(),
-                                      fixture.Payload().end());
+  fixture.rows.front() = {"text.previous", "text.previous.help", 0x5A};
+  const auto before = fixture.rows;
   inventory::miscActions.assign(
       items::LiveInventory().Policy().Capacity(Table::kMisc), 0x55);
   const auto actions = inventory::miscActions;
-  const auto refusals = inventory::ItemListRowsLiveRefusalCount();
-  CHECK(fixture.Build(kMisc) == 0);
-  CHECK(std::ranges::equal(fixture.Payload(), before));
+  CHECK(fixture.Build(ItemCategory::kMisc) ==
+        std::unexpected(ItemRowsRefusal::kRows));
+  CHECK(fixture.rows == before);
   CHECK(inventory::miscActions == actions);
-  CHECK(inventory::ItemListRowsLiveRefusalCount() == refusals + 1);
 }
 
 TEST_CASE("Inventory live rows refuse row buffers outside the live heap",
           "[inventory-rows-live][F02595]") {
-  const RowsLiveFixture fixture;
+  RowsLiveFixture fixture(support::EmptyInventory(), 0);
   auto& source = items::LiveInventory();
   const auto gem = InventoryValue(source.Add(support::InventoryGem()));
   InventoryOk(source.SetOrder(Table::kGem, std::array{gem}));
-  const auto before = inventory::ItemListRowsLiveRefusalCount();
-  std::array<char*, 2> texts{};
-  std::array<int, 1> types{};
-  std::array<char, framework::kRowDescriptionBufferBytes> buffer{};
-  CHECK(inventory::LiveBuildItemRows(kGem, texts.data(), types.data(),
-                                     buffer.data()) == 0);
-  CHECK(types[0] == 0);
-  CHECK(inventory::ItemListRowsLiveRefusalCount() == before + 1);
+  CHECK(fixture.Build(ItemCategory::kGem) ==
+        std::unexpected(ItemRowsRefusal::kRows));
+  CHECK(fixture.rows.empty());
+  framework::LiveItemRowsHost host(source);
+  const auto row = InventoryValue(host.DetailRow(gem));
+  CHECK(row.View().name_id == "text.gem.item-261");
+  CHECK(row.View().help_id == "text.gem.item-261.help");
+  InventoryOk(source.Remove(gem));
+  CHECK_FALSE(host.DetailRow(gem));
 }
 
 TEST_CASE("Inventory live rows refuse categories without an order table",
           "[inventory-rows-live][F02595]") {
   RowsLiveFixture fixture;
-  const auto before = inventory::ItemListRowsLiveRefusalCount();
-  CHECK(fixture.Build(kManage) == 0);
-  CHECK(fixture.Build(-1) == 0);
-  CHECK(fixture.Build(std::numeric_limits<int>::max()) == 0);
-  CHECK(inventory::ItemListRowsLiveRefusalCount() == before + 3);
-  CHECK(fixture.Build(kWeapon) == 0);
-  CHECK(inventory::ItemListRowsLiveRefusalCount() == before + 3);
+  const std::array<std::uint16_t, 1> order{1};
+  const auto before = fixture.rows;
+  CHECK(inventory::BuildItemRows(Input(ItemCategory::kManage, order),
+                                 items::LiveInventory(), fixture) ==
+        std::unexpected(ItemRowsRefusal::kSlot));
+  for (auto invalid : {8U, 255U}) {
+    REQUIRE_THROWS_AS(
+        inventory::CategoryOrder(static_cast<ItemCategory>(invalid)),
+        std::invalid_argument);
+  }
+  CHECK(fixture.Build(ItemCategory::kWeapon) == 0);
+  CHECK(fixture.rows == before);
 }
 
 TEST_CASE("Inventory native row ordering and flags survive reload and reentry",
@@ -1016,24 +1003,27 @@ TEST_CASE("Inventory native row ordering and flags survive reload and reentry",
   const auto weapon =
       InventoryHandle(items::LiveInventory(), Table::kWeapon, 299);
   const auto order = inventory::CategoryOrder(ItemCategory::kGem);
-  REQUIRE(fixture.Build(kGem) == 4);
-  const std::array<int, 4> types{fixture.Types()[0], fixture.Types()[1],
-                                 fixture.Types()[2], fixture.Types()[3]};
+  REQUIRE(fixture.Build(ItemCategory::kGem) == 4);
+  const auto rows = fixture.rows;
+  CHECK(rows[0].type ==
+        (framework::kGemRowType | inventory::kEquippedRowFlags));
+  CHECK(rows[1].type == framework::kGemRowType);
+  CHECK(rows[2].type ==
+        (framework::kGemRowType | inventory::kAssembledRowFlags));
   for (const auto program : std::array{framework::MenuProgram::kMenu3,
                                        framework::MenuProgram::kMenuB,
                                        framework::MenuProgram::kMainMenu}) {
     framework::EndProgramState(program);
-    fixture.BindViews();
-    REQUIRE(fixture.Build(kGem) == 4);
-    CHECK(std::ranges::equal(std::span(fixture.Types(), 4), types));
+    REQUIRE(fixture.Build(ItemCategory::kGem) == 4);
+    CHECK(fixture.rows == rows);
     CHECK(inventory::CategoryOrder(ItemCategory::kGem) == order);
     CHECK(items::LiveInventory().Check(weapon));
   }
   inventory::SetCategoryOrder(ItemCategory::kGem,
                               std::array<std::uint16_t, 4>{257, 300, 1, 299});
-  REQUIRE(fixture.Build(kGem) == 4);
-  CHECK(std::vector<int>(fixture.Types(), fixture.Types() + 4) ==
-        std::vector<int>{types[2], types[0], types[1], types[3]});
+  REQUIRE(fixture.Build(ItemCategory::kGem) == 4);
+  CHECK(std::ranges::equal(std::span(fixture.rows).first(4),
+                           std::array{rows[2], rows[0], rows[1], rows[3]}));
 }
 
 TEST_CASE("Inventory live restore settles the live menu rows",

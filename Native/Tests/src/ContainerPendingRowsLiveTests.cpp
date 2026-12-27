@@ -118,12 +118,10 @@ TEST_CASE(
   rows::RebuildLivePendingTransfers();
   REQUIRE(fixture.Build(kPendingCategory) == 1);
   REQUIRE(replacement.items_to_transfer[0] == item);
-  REQUIRE(fixture.workspace.texts[0].name.size() == framework::kItemNameBytes);
-  REQUIRE(std::ranges::equal(
-      std::as_bytes(
-          fixture.workspace.texts[0].name.first(framework::kItemNameRowBytes)),
-      std::as_bytes(
-          std::span(VS::Menu::Framework::ItemNames()[data::kMiscId + 1]))));
+  CHECK(fixture.workspace.texts[0].name_id ==
+        "text.item.consumable.cure-bulb.name");
+  CHECK(fixture.workspace.texts[0].help_id ==
+        "text.item.consumable.cure-bulb.help");
   REQUIRE(fixture.containers.storage->items_to_transfer.empty());
 }
 
@@ -152,8 +150,10 @@ TEST_CASE(
           VS::Render::kTextTerminator);
   REQUIRE((fixture.workspace.types[0] & data::kRestrictionMask) ==
           data::kEquipped);
-  REQUIRE(fixture.workspace.texts[0].description.data() ==
-          fixture.workspace.descriptions.data());
+  CHECK(fixture.workspace.texts[0].detail.category ==
+        "text.equipment.type.dagger");
+  CHECK(fixture.workspace.texts[0].detail.material ==
+        "text.equipment.material.bronze");
 }
 
 TEST_CASE(
@@ -181,18 +181,11 @@ TEST_CASE(
   }
   owner.RebuildOrders();
   REQUIRE(fixture.Build(kMiscCategory) == data::kRowCount);
-  REQUIRE(fixture.workspace.texts.back().name.data() ==
-          fixture.workspace.names.back().data());
-  REQUIRE(fixture.workspace.texts.back().name.size() ==
-          framework::kItemNameBytes);
-  REQUIRE(std::ranges::equal(
-      std::as_bytes(fixture.workspace.texts.back().name.first(
-          framework::kItemNameRowBytes)),
-      std::as_bytes(
-          std::span(VS::Menu::Framework::ItemNames()[data::kMiscId]))));
-  REQUIRE(fixture.workspace.texts.back().description.data() ==
-          fixture.workspace.descriptions.data() +
-              (data::kRowCount - 1) * framework::kRowDescriptionBufferBytes);
+  const auto& last = fixture.workspace.texts.back();
+  CHECK(last.name_id == "text.item.consumable.cure-root.name");
+  CHECK(last.help_id == "text.item.consumable.cure-root.help");
+  CHECK(last.name_id.data() == fixture.workspace.labels.back().name.data());
+  CHECK(last.name_id.data() != fixture.workspace.texts.front().name_id.data());
 }
 
 namespace {

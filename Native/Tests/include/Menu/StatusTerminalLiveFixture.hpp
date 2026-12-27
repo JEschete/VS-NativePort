@@ -45,6 +45,7 @@
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
+#include "Menu/Framework/ItemRowsLive.hpp"
 #include "Menu/Framework/Program.hpp"
 #include "Menu/MenuSessionRestore.hpp"
 #include "Menu/Status/ActorStatus.hpp"
@@ -256,9 +257,6 @@ struct Fixture {
       VS::Menu::Framework::SessionWorkspace().row_types};
   ValueRestore<VS::Menu::Framework::TrackedItems> saved_list_text{
       VS::Menu::Framework::SessionItemRows()};
-  ValueRestore<VS::Menu::Framework::ItemNameRows> saved_names{
-      VS::Menu::Framework::ItemNames()};
-  ValueRestore<std::uint16_t*> saved_help{VS::Menu::Framework::itemHelp};
   ValueRestore<VS::Menu::Framework::MenuMemory> saved_memory{
       VS::Menu::Framework::SessionMenuMemory()};
   ValueRestore<VS::Menu::StringContext> saved_context{
@@ -303,7 +301,6 @@ struct Fixture {
   VS::Battle::ActorStats stats{};
   VS::Battle::Actor actor{};
   void* workspace = nullptr;
-  void* text = nullptr;
 
   Fixture() {
     fw::EndProgramState(fw::MenuProgram::kMenu4);
@@ -318,8 +315,7 @@ struct Fixture {
       limb.hp = limb.max_hp = 100;
     }
     workspace = memory::AllocateLiveFromHighEnd(kWorkspaceBytes);
-    text = memory::AllocateLiveFromHighEnd(fw::kItemTextBytes);
-    if (workspace == nullptr || text == nullptr) {
+    if (workspace == nullptr) {
       throw std::runtime_error("terminal Live fixture allocation failed");
     }
     std::memset(workspace, 0, kWorkspaceBytes);
@@ -336,7 +332,10 @@ struct Fixture {
     BindPreview();
     BindFrame();
   }
-  ~Fixture() { fw::EndProgramState(fw::MenuProgram::kMenu4); }
+  ~Fixture() {
+    fw::EndProgramState(fw::MenuProgram::kMenu4);
+    fw::UnloadLiveItemTextWhenReady();
+  }
 
   static VS::Content::AssetAddress Address(const void* pointer) {
     return static_cast<VS::Content::AssetAddress>(
@@ -430,8 +429,6 @@ struct Fixture {
         VS::Content::modelParseBoundRecord) {
       throw std::runtime_error("terminal fixture requires an idle asset queue");
     }
-    const auto opened = VS::Content::DataStore::OpenShared(R"(Native\data)");
-    if (!opened) throw std::runtime_error(opened.error());
     LoadTextureOrigins();
     VS::Actors::InitializeLiveActorModelResources();
     preview_owner.source = static_cast<VS::Actors::ActorRecord*>(
@@ -467,16 +464,16 @@ struct Fixture {
   }
 
   void BindText() const {
-    auto bytes =
-        std::span(static_cast<std::uint8_t*>(text), fw::kItemTextBytes);
-    std::ranges::fill(bytes, std::uint8_t{0xE7});
-    VS::Menu::Framework::ItemNames() =
-        static_cast<char (*)[fw::kItemNameRowBytes]>(text);
-    VS::Menu::Framework::itemHelp =
-        reinterpret_cast<std::uint16_t*>(bytes.data() + fw::kItemNamesBytes);
-    std::fill_n(VS::Menu::Framework::itemHelp,
-                equipment_detail_tests::kHelpEntries, std::uint16_t{4000});
-    VS::Menu::Framework::itemHelp[4000] = 0xE751;
+    const auto opened = VS::Content::DataStore::OpenShared(R"(Native\data)");
+    if (!opened) throw std::runtime_error(opened.error());
+    if (fw::LoadLiveItemText(1) != 1 || !fw::LiveItemTextReady()) {
+      throw std::runtime_error("missing terminal item or text catalog");
+    }
+    VS::Items::ReplaceLiveInventory(
+        VS::test_support::InventoryValue(VS::Items::InventoryModel::Create(
+            VS::Content::DataStore::Get()->ItemsShared(),
+            VS::Items::kCarriedPolicy)));
+    fw::SessionShownItems().Show(VS::Items::LiveInventory());
     std::ranges::fill(VS::Menu::Framework::animationIndices, std::uint8_t{10});
   }
   void BindFrame() {

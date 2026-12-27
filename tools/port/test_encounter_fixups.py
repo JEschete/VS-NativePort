@@ -3792,8 +3792,8 @@ int func_800F9800(void) {
         # PollEffectResourceRead (#276 row 38); #216 retired it, as effect packages bind converted textures and
         # name native behaviors, so no effect resource read remains. F00176 left it for the owned ActorSpawning.cpp
         # SpawnRoomEnemy (#276 row 19c), whose ActorSpawningLive.cpp BeginZudRead keeps the guard below. F02503
-        # left it for the owned ItemRows.cpp LoadItemText (#276 row 46), whose ItemRowsLive.cpp StartItemTextLoad
-        # keeps the guard below. F00645 (two reads) left it for the owned Background.cpp QueueTiledBackgroundLoad
+        # now binds the native item and text catalogs (#500), with no request to guard.
+        # F00645 (two reads) left it for the owned Background.cpp QueueTiledBackgroundLoad
         # (#276 row 24), which completes a refused read through the host's CompleteRefusedRead (BackgroundLive.cpp).
         # F02899 left it for the owned Combination.cpp LoadCombinationRecipes (#276 row 49); since #499
         # SetupLive.cpp StartRecipeLoad reads the converted workshop tables, so no recipe disc read remains.
@@ -4022,8 +4022,8 @@ int func_800F9800(void) {
         # and row 45 moved the menu overlay load into FrameworkLive.cpp BeginOverlayLoad.
         # Row 38 moved EffectResources.cpp's resource
         # read into the owned PollEffectResourceRead, which #216 retired. Row 19c moved ActorLoading.cpp's ZUD read into
-        # ActorSpawningLive.cpp BeginZudRead, and row 46 moved ItemRows.cpp's item text load into
-        # ItemRowsLive.cpp StartItemTextLoad. Row 24 moved Background.cpp's reads into owned code; #210 retired
+        # ActorSpawningLive.cpp BeginZudRead. #500 retired row 46's item text read.
+        # Row 24 moved Background.cpp's reads into owned code; #210 retired
         # the background disc queue in favor of checked, owned native layouts (asserted above).
         # Row 49 moved Combination.cpp's recipe read into SetupLive.cpp StartRecipeLoad, which since #499 builds
         # the recipe book from the converted workshop tables instead. Row 25c moved
@@ -4171,8 +4171,9 @@ int func_800F9800(void) {
         # #200: a room enemy binds its native archetype resources, so no ZUD disc request remains to guard.
         self.assertNotIn("DiscRequest", spawning)
         items = "".join((root / r"Native\Game\src\Menu\Framework\ItemRowsLive.cpp").read_text(encoding="utf-8").split())
-        self.assertIn("if(itemTextRequest!=nullptr){Content::EnqueueLiveDiscRequest(itemTextRequest,", items)
-        self.assertIn("}else{itemTextRequest=Content::CompleteLiveRefusedDiscRequest(&file,block);}", items)
+        self.assertNotIn("DiscRequest", items)
+        self.assertNotIn("AllocateLiveFromHighEnd", items)
+        self.assertIn("LoadItemText(state,Content::DataStore::Get())", items)
         setup = "".join((root / r"Native\Game\src\Menu\Setup\SetupLive.cpp").read_text(encoding="utf-8").split())
         # #499: the recipes come from the converted workshop tables, so no recipe disc request remains to guard.
         self.assertNotIn("DiscRequest", setup)

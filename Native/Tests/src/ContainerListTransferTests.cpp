@@ -2,14 +2,18 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include "Content/DiscLayout.hpp"
+#include "Content/ItemCatalog.hpp"
+#include "Content/ModuleData.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Input/Actions.hpp"
 #include "Input/ControllerLive.hpp"
@@ -24,6 +28,7 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Menu/Framework/ItemRowsLiveHost.hpp"
 #include "Menu/Framework/OwnedScreensLive.hpp"
 #include "Menu/Framework/Program.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
@@ -33,6 +38,7 @@ namespace world_data = container_list_transfer_tests;
 namespace transfer = world_data::transfer;
 namespace items = world_data::items;
 namespace model = container_test_models;
+namespace fw = VS::Menu::Framework;
 using Table = items::InventoryTable;
 using Category = items::ItemCategory;
 using world_data::Event;
@@ -75,61 +81,67 @@ std::int32_t List(ItemListState& state, World& world) {
 std::int32_t Direction(TransferDirectionState& state, World& world) {
   return transfer::UpdateTransferDirection(0, state, world);
 }
+
+items::ContainerStorage NamedRows() {
+  const auto definitions = model::Catalog()->Definitions();
+  std::vector<VS::Content::ItemDefinition> named(definitions.begin(),
+                                                 definitions.end());
+  for (auto& item : named) item.name = "text." + item.id;
+  const auto catalog = std::make_shared<const VS::Content::ItemCatalog>(
+      model::Take(VS::Content::ItemCatalog::Create(std::move(named))));
+  rows_data::Records records;
+  records.storage = items::ContainerStorage(model::Take(
+      items::InventoryModel::Create(catalog, items::kStoragePolicy)));
+  rows_data::Populate(records);
+  return std::move(records.storage);
+}
 }  // namespace
 
 TEST_CASE("F02951 weapon rows name the weapon record and report stat status",
           "[container-transfer][F02951]") {
-  rows_data::RowTextHost host;
-  rows_data::Records records;
-  rows_data::Populate(records);
-  host.inventory = &records.storage.items;
-  const auto weapon = model::Handle(records.storage.items, Table::kWeapon);
-  std::array<std::uint8_t, VS::Menu::Framework::kRowDescriptionBufferBytes>
-      buffer{};
-  const auto row = transfer::BuildWeaponRow(host, weapon, records, buffer);
+  auto records = NamedRows();
+  fw::LiveItemRowsHost host(records.items);
+  const auto weapon = model::Handle(records.items, Table::kWeapon);
+  const auto row = transfer::BuildWeaponRow(host, weapon, records, {});
   REQUIRE(row.status == items::ItemsStatus::kOk);
   REQUIRE(row.text.name ==
           std::optional(VS::Menu::Framework::TextRef{
               .source = VS::Menu::Framework::TextSource::kWeaponName,
               .item = weapon}));
-  REQUIRE(row.text.description.has_value());
+  REQUIRE(row.text.help_id == "");
+  CHECK(row.text.DetailLine().title == "text.equipment.base.dagger");
+  CHECK(row.text.DetailLine().material == "text.equipment.material.bronze");
   REQUIRE(row.text.row_type != 0);
 }
 
 TEST_CASE("F02951 a stale native weapon handle is refused",
           "[container-transfer][F02951]") {
-  rows_data::RowTextHost host;
-  rows_data::Records records;
-  rows_data::Populate(records);
-  host.inventory = &records.storage.items;
-  const auto weapon = model::Handle(records.storage.items, Table::kWeapon);
-  model::Accept(records.storage.items.Remove(weapon));
-  std::array<std::uint8_t, VS::Menu::Framework::kRowDescriptionBufferBytes>
-      buffer{};
-  REQUIRE_THROWS(transfer::BuildWeaponRow(host, weapon, records, buffer));
+  auto records = NamedRows();
+  fw::LiveItemRowsHost host(records.items);
+  const auto weapon = model::Handle(records.items, Table::kWeapon);
+  model::Accept(records.items.Remove(weapon));
+  REQUIRE_THROWS_AS(transfer::BuildWeaponRow(host, weapon, records, {}),
+                    std::out_of_range);
 }
 
 TEST_CASE("F02952 shield rows keep the formatted shield text",
           "[container-transfer][F02952]") {
-  rows_data::RowTextHost host;
-  rows_data::Records records;
-  rows_data::Populate(records);
-  host.inventory = &records.storage.items;
-  const auto shield = model::Handle(records.storage.items, Table::kShield);
-  std::array<std::uint8_t, VS::Menu::Framework::kRowDescriptionBufferBytes>
-      buffer{};
-  const auto row = transfer::BuildShieldRow(host, shield, records, buffer);
-  REQUIRE(row.name.has_value());
-  REQUIRE(row.name !=
-          std::optional(VS::Menu::Framework::TextRef{
-              .source = VS::Menu::Framework::TextSource::kWeaponName}));
+  auto records = NamedRows();
+  fw::LiveItemRowsHost host(records.items);
+  const auto shield = model::Handle(records.items, Table::kShield);
+  const auto row = transfer::BuildShieldRow(host, shield, records, {});
+  CHECK_FALSE(row.name);
+  REQUIRE(row.name_id == "text.shield.item-127");
+  REQUIRE(row.help_id == "");
+  CHECK(row.DetailLine().title == "text.equipment.base.shield");
+  CHECK(row.DetailLine().material == "text.equipment.material.iron");
   REQUIRE(row.row_type != 0);
-  REQUIRE(transfer::BuildShieldRow(host, shield, records, buffer).name);
-  const auto gem = model::Handle(records.storage.items, Table::kGem);
-  model::Accept(records.storage.items.SetGems(shield, {gem}));
-  REQUIRE(transfer::BuildShieldRow(host, shield, records, buffer).name);
-  REQUIRE(model::Take(records.storage.items.Parent(gem)) ==
-          std::optional{shield});
+  const auto gem = model::Handle(records.items, Table::kGem);
+  model::Accept(records.items.SetGems(shield, {gem}));
+  const auto socketed = transfer::BuildShieldRow(host, shield, records, {});
+  CHECK(socketed.name_id == row.name_id);
+  CHECK(socketed.DetailLine() == row.DetailLine());
+  REQUIRE(model::Take(records.items.Parent(gem)) == std::optional{shield});
 }
 
 TEST_CASE("F02986 initialization forgets the direction only on first entry",
@@ -1113,88 +1125,69 @@ std::vector<DirectionFrame> RunDirection(Entry entry) {
   }
   return frames;
 }
-
-std::array<char*, 2> WeaponStrings(items::InventoryModel& owner,
-                                   void (*entry)(items::InventoryModel*, char**,
-                                                 int*, char*,
-                                                 items::ItemHandle),
-                                   int& type, std::span<char> buffer) {
-  std::array<char*, 2> strings{};
-  const auto table =
-      entry == transfer::LiveBuildWeaponRow ? Table::kWeapon : Table::kShield;
-  entry(&owner, strings.data(), &type, buffer.data(),
-        model::Handle(owner, table));
-  return strings;
-}
-
-using RowEntry = void (*)(items::InventoryModel*, char**, int*, char*,
-                          items::ItemHandle);
-constexpr auto kRowBytes = VS::Menu::Framework::kRowDescriptionBufferBytes;
-using RowBuffer = std::array<char, kRowBytes>;
-
-void RequireRowTextInBuffer(items::InventoryModel& owner, RowEntry entry) {
-  RowBuffer buffer{};
-  int type = 0;
-  const auto strings = WeaponStrings(owner, entry, type, buffer);
-  REQUIRE(type != 0);
-  REQUIRE(strings[0] != nullptr);
-  REQUIRE(strings[1] >= buffer.data());
-  REQUIRE(strings[1] < buffer.data() + buffer.size());
-  REQUIRE(buffer.front() != 0);
-}
-
-void RequireRowRepeats(items::InventoryModel& owner, RowEntry entry) {
-  RowBuffer buffer{};
-  RowBuffer again{};
-  int type = 0;
-  int again_type = 0;
-  const auto strings = WeaponStrings(owner, entry, type, buffer);
-  const auto repeated = WeaponStrings(owner, entry, again_type, again);
-  REQUIRE(again_type == type);
-  REQUIRE(repeated[0] == strings[0]);
-  REQUIRE(again == buffer);
-  REQUIRE(repeated[1] - again.data() == strings[1] - buffer.data());
-}
-
-void CommitRows(items::InventoryModel& owner) {
-  rows_data::Records source;
-  rows_data::Populate(source);
-  owner = std::move(source.storage.items);
-}
 }  // namespace
 
 TEST_CASE("F02951 F02952 live rows store their text in the caller buffer",
           "[container-transfer-live][F02951][F02952]") {
   LiveFixture fixture;
-  auto& owner = fixture.containers.storage->container.items;
-  CommitRows(owner);
-  for (const RowEntry entry :
-       {transfer::LiveBuildWeaponRow, transfer::LiveBuildShieldRow}) {
-    RequireRowTextInBuffer(owner, entry);
-    RequireRowRepeats(owner, entry);
+  auto& storage = fixture.containers.storage->container;
+  storage = NamedRows();
+  fw::LiveItemRowsHost host(storage.items);
+  for (const auto address : {0x801041E0U, 0x8010425CU}) {
+    CHECK(VS::Content::ResolveModuleAddress(VS::Content::ModuleSymbols(),
+                                            "MENU/MENUD.PRG",
+                                            address) == nullptr);
   }
-  int type = 0;
-  RowBuffer buffer{};
-  REQUIRE(WeaponStrings(owner, transfer::LiveBuildWeaponRow, type, buffer)[0] ==
-          owner.Weapon(model::Handle(owner, Table::kWeapon))->name.data());
+  for (const auto table : {Table::kWeapon, Table::kShield}) {
+    const auto item = model::Handle(storage.items, table);
+    const auto expected = model::Take(host.DetailRow(item));
+    const auto category = static_cast<int>(items::ContainerCategory(item));
+    for (int pass = 0; pass < 2; ++pass) {
+      REQUIRE(fixture.Build(category) == 1);
+      const auto& row = fixture.workspace.texts.front();
+      CHECK(fixture.workspace.types.front() ==
+            static_cast<int>(expected.row_type));
+      CHECK(row.help_id == expected.View().help_id);
+      CHECK(row.description.empty());
+      CHECK(row.detail == expected.detail);
+      REQUIRE_FALSE(row.detail.empty());
+      if (table == Table::kWeapon) {
+        const auto& name = storage.items.Weapon(item)->name;
+        CHECK(expected.name.data() == name.data());
+        REQUIRE(row.name.data() == fixture.workspace.names.front().data());
+        REQUIRE(row.name.size() >= name.size());
+        CHECK(std::ranges::equal(std::as_bytes(row.name.first(name.size())),
+                                 std::as_bytes(std::span(name))));
+      } else {
+        CHECK(row.name.empty());
+        CHECK(row.name_id == "text.shield.item-127");
+        CHECK(row.name_id.data() ==
+              fixture.workspace.labels.front().name.data());
+      }
+    }
+  }
 }
 
 TEST_CASE("F02951 F02952 live rows refuse missing outputs and records",
           "[container-transfer-live][F02951][F02952]") {
-  LiveFixture fixture;
-  auto& owner = fixture.containers.storage->container.items;
-  int type = -1;
-  std::array<char*, 2> strings{};
-  std::array<char, VS::Menu::Framework::kRowDescriptionBufferBytes> buffer{};
-  transfer::LiveBuildWeaponRow(nullptr, strings.data(), &type, buffer.data(),
-                               {});
-  transfer::LiveBuildShieldRow(&owner, nullptr, &type, buffer.data(), {});
-  transfer::LiveBuildWeaponRow(&owner, strings.data(), &type, buffer.data(),
-                               {});
-  transfer::LiveBuildShieldRow(&owner, strings.data(), &type, buffer.data(),
-                               {});
-  REQUIRE(type == -1);
-  REQUIRE(strings == std::array<char*, 2>{});
+  auto storage = NamedRows();
+  const auto other = NamedRows();
+  fw::LiveItemRowsHost host(storage.items);
+  fw::LiveItemRowsHost foreign(other.items);
+  const auto before = storage.items.State();
+  const auto weapon = model::Handle(storage.items, Table::kWeapon);
+  const auto shield = model::Handle(storage.items, Table::kShield);
+  REQUIRE_THROWS_AS(transfer::BuildWeaponRow(foreign, weapon, storage, {}),
+                    std::out_of_range);
+  REQUIRE_THROWS_AS(transfer::BuildShieldRow(foreign, shield, storage, {}),
+                    std::out_of_range);
+  REQUIRE_THROWS_AS(transfer::BuildWeaponRow(host, {}, storage, {}),
+                    std::out_of_range);
+  REQUIRE_THROWS_AS(transfer::BuildShieldRow(host, {}, storage, {}),
+                    std::out_of_range);
+  CHECK_FALSE(foreign.DetailRow(weapon));
+  CHECK_FALSE(foreign.DetailRow(shield));
+  CHECK(storage.items.State() == before);
 }
 
 TEST_CASE("F02986 live direction menu replays after its MENUD reset",
@@ -1485,7 +1478,7 @@ TEST_CASE("The framework container screen returns through the State",
   live::equipment::ValueRestore<VS::Menu::Framework::MenuControl> control{
       VS::Menu::Framework::SessionState().control};
   // No item text to release on the close frame.
-  VS::Menu::Framework::ItemNames() = nullptr;
+  REQUIRE(fw::UnloadLiveItemTextWhenReady());
   VS::Menu::Framework::SessionState().control.current_menu =
       ContainerOwnerFixture::kStateIndex;
   VS::Menu::Framework::SessionState().control.return_state = kCaller;

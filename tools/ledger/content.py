@@ -107,8 +107,7 @@ SECTION_CONVERTERS = {
     "material-csv": ("SLUS_010.40", "catalog.items.materials", "G01905 at 0x3F5DC, 240 bytes"),
     "item-csv": (
         "MENU/ITEMNAME.BIN", "catalog.items.definitions",
-        "native item identities, use actions and shared name/help references; original records and text "
-        "extents preserved offline; numeric-only item presentation readers remain",
+        "item definitions without complete shared equipment text contributions",
     ),
     "learning-csv": (
         "SLUS_010.40", "catalog.battle.learning",
@@ -248,6 +247,7 @@ DROPPED = {
 }
 # The code that reads each converter's source format.
 DECODERS = {
+    "item-csv": "Extract::DecodeItemNames + Extract::ReconstructItemHelp",
     "text-catalog-json": "Extract::DecodeIndexedText",
     "battle-notices-json": "Extract::DecodeBattleNotices",
     "action-category-csv": "Extract::DecodeActionCategories",
@@ -295,6 +295,8 @@ DECODERS = {
 }
 # The disc-corpus tests that prove each converter preserves its sources (ASSET_PIPELINE section 7).
 EVIDENCE = {
+    "item-csv": ("Original ITEMNAME corpus upgrades and reconstructs offline without editing real data",
+                 "Equipment roles keep independent edits and reject broken templates"),
     "text-catalog-json": ("Setup strings reconstruct the complete MENU12 file including the repair wait",),
     "battle-notices-json": (
         "Battle notice catalog and provenance reproduce every original slot",
@@ -437,6 +439,12 @@ def runtime_converters(root: Path) -> set[str]:
         match = re.search(r'kNativeTextCatalogConverter\s*\{\s*"([^"]+)"', shared.read_text(encoding="utf-8"))
         if match:
             converters.add(match.group(1))
+    items = path.with_name("ItemCatalog.hpp")
+    store = root / "Native" / "Content" / "src" / "DataStore.cpp"
+    if items.is_file() and store.is_file() and "CatalogRegistration{kItemConverterName," in store.read_text(encoding="utf-8"):
+        match = re.search(r'kItemConverterName\s*=\s*"([^"]+)"', items.read_text(encoding="utf-8"))
+        if match:
+            converters.add(match.group(1))
     return converters
 
 
@@ -552,11 +560,39 @@ def check_text_owner(data: Path, output: dict, dependency: dict, name: str, pref
         raise SystemExit(f"incomplete or stale {source} text contribution")
 
 
+def complete_item_sources(data: Path, items: dict, shared: dict) -> set[str]:
+    """Each item source has an item-owned subset and an independent equipment contribution."""
+    path = "catalogs/items/import/items.json"
+    if path not in items["files"] or shared.get("converter") != "text-catalog-json":
+        return set()
+    if items["id"] != "catalog.items.definitions" or items.get("alias_of") or items["source"] != "MENU/ITEMNAME.BIN":
+        raise SystemExit("invalid item definition registration")
+    provenance = json.loads((data / path).read_text(encoding="utf-8"))
+    sources = {dep["source"]: dep for dep in shared.get("dependencies", [])}
+    result: set[str] = set()
+    for source, original, primary, count, extra, remaining in (
+        ("MENU/ITEMNAME.BIN", provenance, "items", 394, "equipment-names", 118),
+        ("MENU/ITEMHELP.BIN", provenance.get("help", {}), "item-help", 314, "equipment-help", 365),
+    ):
+        if source not in sources:
+            continue
+        if (original.get("source") != source or original.get("source_sha256") != sources[source].get("source_sha256")
+                or (source == items["source"] and original.get("source_sha256") != items.get("source_sha256"))):
+            raise SystemExit(f"missing or stale item provenance for {source}")
+        check_text_owner(data, shared, original, primary, "text.item.", count)
+        check_text_owner(data, shared, original, extra, "text.equipment.", remaining)
+        result.add(source)
+    return result
+
+
 def expected_rows(root: Path, evidence: Evidence) -> list[dict[str, str]]:
     """The ledger the extracted data under Native\\data gives."""
     data = data_root(root)
     manifest = json.loads((data / "manifest.json").read_text(encoding="utf-8"))
     by_id = {output["id"]: output for output in manifest["outputs"]}
+    items = by_id.get("catalog.items.definitions", {})
+    item_sources = (complete_item_sources(data, items, by_id.get("text.catalog.en", {}))
+                    if items.get("converter") == "item-csv" else set())
     completed_section_sources: set[str] = set()
     for output in manifest["outputs"]:
         if output["converter"] == "dis-puzzle-challenges":
@@ -576,7 +612,9 @@ def expected_rows(root: Path, evidence: Evidence) -> list[dict[str, str]]:
             sections.setdefault(output["source"], []).append(
                 "shared native text catalog; source importers account for byte coverage")
             for dependency in output.get("dependencies", []):
-                if dependency["source"] == "MENU/MENU12.BIN":
+                if dependency["source"] in item_sources:
+                    outputs.setdefault(dependency["source"], []).extend([items, output])
+                elif dependency["source"] == "MENU/MENU12.BIN":
                     check_text_owner(data, output, dependency, "menu-setup", "text.setup.", 87)
                     outputs.setdefault(dependency["source"], []).append(output)
                 else:
@@ -590,10 +628,12 @@ def expected_rows(root: Path, evidence: Evidence) -> list[dict[str, str]]:
                 raise SystemExit(f"{output['id']}: invalid section-only image registration")
             section_images.setdefault(image_key, []).append(output["id"])
             if output["source"] not in completed_section_sources:
-                for dependency in output.get("dependencies", []):
-                    dependents.setdefault(dependency["source"], []).append(output["id"])
                 continue
         section = SECTION_CONVERTERS.get(output["converter"])
+        if output is items and output["source"] in item_sources:
+            for dependency in output.get("dependencies", []):
+                dependents.setdefault(dependency["source"], []).append(output["id"])
+            continue
         if output["converter"] in ("save-text-json", "file-font-json"):
             table = TEXT_SECTIONS if output["converter"] == "save-text-json" else FILE_FONT_SECTIONS
             text_section = table.get(output["id"])

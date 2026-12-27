@@ -22,7 +22,6 @@
 #include "Items/ContainerIndexingLive.hpp"
 #include "Items/ContainerTransfersLive.hpp"
 #include "Items/ItemRecords.hpp"
-#include "Items/ItemRecordsLive.hpp"
 #include "Menu/Container/ContainerCapacityLive.hpp"
 #include "Menu/Container/ContainerDetailControllersLive.hpp"
 #include "Menu/Container/ContainerDetailHelpersLive.hpp"
@@ -641,43 +640,6 @@ class LiveTransferWorld final : public TransferWorld {
   Framework::Context* framework_;
 };
 
-struct RowArguments {
-  Items::InventoryModel* container;
-  char** row_strings;
-  int* row_types;
-  char* buffer;
-  Items::ItemHandle item;
-};
-
-std::span<std::uint8_t> RowBuffer(char* buffer) {
-  if (buffer == nullptr) return {};
-  return {reinterpret_cast<std::uint8_t*>(buffer),
-          Framework::kRowDescriptionBufferBytes};
-}
-
-void StoreRowText(const Framework::ItemRowText& text,
-                  const RowArguments& arguments) {
-  if (text.name) {
-    arguments.row_strings[0] = Framework::ResolveLiveItemRowText(
-        *text.name, arguments.buffer, arguments.container);
-  }
-  if (text.description) {
-    arguments.row_strings[1] = Framework::ResolveLiveItemRowText(
-        *text.description, arguments.buffer, arguments.container);
-  }
-  *arguments.row_types = static_cast<int>(text.row_type);
-}
-
-void RequireRow(const RowArguments& arguments) {
-  if (arguments.container == nullptr || arguments.row_strings == nullptr ||
-      arguments.row_types == nullptr) {
-    Refuse("missing item row output");
-  }
-  if (!arguments.container->Check(arguments.item)) {
-    Refuse("item row has a stale or foreign inventory handle");
-  }
-}
-
 template <typename Entry>
 auto Guard(std::string_view name, Entry&& entry) -> decltype(entry()) {
   try {
@@ -688,35 +650,6 @@ auto Guard(std::string_view name, Entry&& entry) -> decltype(entry()) {
   }
 }
 }  // namespace
-
-void LiveBuildWeaponRow(Items::InventoryModel* container, char** row_strings,
-                        int* row_types, char* buffer, Items::ItemHandle item) {
-  Guard("BuildWeaponRow", [&] {
-    const RowArguments arguments{container, row_strings, row_types, buffer,
-                                 item};
-    if (container == nullptr) Refuse("missing item row output");
-    RequireRow(arguments);
-    RecordView records(container);
-    Framework::LiveItemRowsHost host(nullptr, container);
-    const auto row = BuildWeaponRow(host, item, records, RowBuffer(buffer));
-    Items::Live::WarnRefusal("BuildContainerWeaponRow", row.status);
-    StoreRowText(row.text, arguments);
-  });
-}
-
-void LiveBuildShieldRow(Items::InventoryModel* container, char** row_strings,
-                        int* row_types, char* buffer, Items::ItemHandle item) {
-  Guard("BuildShieldRow", [&] {
-    const RowArguments arguments{container, row_strings, row_types, buffer,
-                                 item};
-    if (container == nullptr) Refuse("missing item row output");
-    RequireRow(arguments);
-    RecordView records(container);
-    Framework::RegisteredItemRowsHost host(nullptr, container);
-    const auto text = BuildShieldRow(host, item, records, RowBuffer(buffer));
-    StoreRowText(text, arguments);
-  });
-}
 
 int LiveUpdateItemList(int transfer_direction_selection) {
   return Guard("UpdateItemList", [&] {

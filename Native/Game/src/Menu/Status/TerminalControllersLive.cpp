@@ -18,7 +18,7 @@
 #include "Menu/Framework/ActorPreviewLive.hpp"
 #include "Menu/Framework/EquipmentDetailsLiveState.hpp"
 #include "Menu/Framework/ItemRows.hpp"
-#include "Menu/Framework/ItemRowsLiveState.hpp"
+#include "Menu/Framework/ItemRowsLive.hpp"
 #include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/ItemList.hpp"
 #include "Menu/Status/ActorStatus.hpp"
@@ -214,15 +214,8 @@ bool Workspace() {
   return true;
 }
 bool ItemText() {
-  if (!InPayload(VS::Menu::Framework::ItemNames(), Framework::kItemTextBytes)) {
-    Refuse("missing or expired MAINMENU item text allocation");
-    return false;
-  }
-  const auto* names =
-      reinterpret_cast<const std::uint8_t*>(VS::Menu::Framework::ItemNames());
-  if (reinterpret_cast<const std::uint8_t*>(VS::Menu::Framework::itemHelp) !=
-      names + Framework::kItemNamesBytes) {
-    Refuse("ITEMHELP is not the current MAINMENU text owner's view");
+  if (!Framework::LiveItemTextReady()) {
+    Refuse("missing or expired MAINMENU item text catalog");
     return false;
   }
   return true;

@@ -39,8 +39,6 @@ class ContainerItemRowsWorld : public PendingTransferWorld {
   [[nodiscard]] virtual Items::ContainerWorld& ActiveRecords() = 0;
   [[nodiscard]] virtual Framework::ItemTextHost& TextHost(
       const Items::InventoryModel& inventory) = 0;
-  [[nodiscard]] virtual std::span<std::uint8_t> Description(
-      std::size_t row) = 0;
   virtual void StoreRow(const ContainerRowOutput& output) = 0;
   virtual void AddRowFlags(std::size_t row, std::uint32_t flags) = 0;
   virtual void ReportItemStatus(Items::ItemsStatus status) = 0;

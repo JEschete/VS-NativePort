@@ -176,5 +176,8 @@ Commit consumes that instance only. A cancelled or stale selection cannot spend 
 Desktop and Combat Lab draw catalog labels, inline item names and item help on the
 [native field target](../plan/SYSTEMS.md#62-graphics-enginerender) ([#648](https://github.com/JEschete/VS-NativePort/issues/648)).
 Rows retain their place between backgrounds and foreground icons and cursors,
-including the feathered edges of scrolling lists. The legacy number-only
-entry points are separate from the named presentation path.
+including the feathered edges of scrolling lists. The item screen binds
+the current catalog, not a private copy of the original text files.
+An identity-only definition is not a display label. Supply a `name` ID
+before displaying it. Imported parts without a native identity resolve
+through the bound inventory's original-number map, never a different owner.

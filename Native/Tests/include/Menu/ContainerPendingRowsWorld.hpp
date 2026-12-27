@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <fstream>
 #include <functional>
 #include <iterator>
 #include <span>
@@ -36,41 +35,27 @@ inline constexpr std::size_t kLastMiscSlot = kRowCount - 1;
 inline constexpr std::size_t kLastGemSlot = 191;
 inline constexpr std::size_t kLastPartSlot = 63;
 
-inline std::vector<std::uint8_t> ReadText(const char* path) {
-  std::ifstream stream(path, std::ios::binary);
-  if (!stream) throw std::runtime_error("missing required original item text");
-  return {std::istreambuf_iterator<char>(stream), {}};
+inline items::ContainerStorage NamedStorage(
+    const items::InventoryPolicy& policy = items::kStoragePolicy,
+    items::InventoryState state = {}) {
+  static const auto catalog = VS::test_support::AllItemCatalog(true);
+  return items::ContainerStorage(container_test_models::Take(
+      items::InventoryModel::FromState(catalog, policy, std::move(state))));
 }
 
 struct RowTextHost final : framework::ItemTextHost {
-  std::vector<std::uint8_t> help =
-      ReadText(R"(Native\data\disc\MENU\ITEMHELP.BIN)");
-  std::vector<std::uint8_t> names =
-      ReadText(R"(Native\data\disc\MENU\ITEMNAME.BIN)");
   std::array<std::uint8_t, kHandCategories> hands{0, 0, 1, 0, 1, 0, 1, 1, 1, 0};
-  VS::Render::EncodedTextArguments arguments{};
-  std::function<void()> on_string;
   const items::InventoryModel* inventory = nullptr;
 
   void Refuse(std::string_view reason) override {
     throw std::out_of_range(std::string(reason));
   }
-  std::span<const std::uint8_t> HelpText() override { return help; }
-  std::span<const std::uint8_t> NameText() override { return names; }
   std::span<const std::uint8_t> WeaponHands() override { return hands; }
-  VS::Render::EncodedTextArguments TextArguments() override {
-    return arguments;
-  }
-  void SetStringArgument(std::size_t slot,
-                         std::span<const std::uint8_t> text) override {
-    arguments.strings.at(slot) = text;
-    if (on_string) on_string();
-  }
   const items::InventoryModel* Inventory() override { return inventory; }
 };
 
 struct Records final : items::ContainerWorld {
-  items::ContainerStorage storage = container_test_models::Storage();
+  items::ContainerStorage storage = NamedStorage();
   std::function<void()> on_read;
   unsigned reads = 0;
 
@@ -86,6 +71,7 @@ struct Records final : items::ContainerWorld {
 
 struct StoredRow {
   framework::ItemRowText text{};
+  std::optional<framework::StandaloneItemRow> label{};
   rows::ItemRowStorage storage{};
   items::ItemHandle item;
   Records* records = nullptr;
@@ -105,14 +91,10 @@ struct World final : rows::ContainerItemRowsWorld {
   std::vector<items::ItemHandle> first_pending;
   std::vector<items::ItemHandle> second_pending;
   std::vector<items::ItemHandle>* pending = &first_pending;
-  std::array<std::array<std::uint8_t, framework::kRowDescriptionBufferBytes>,
-             kRowCount>
-      descriptions{};
   std::array<std::uint32_t, kRowCount> types{};
   std::array<StoredRow, kRowCount> output{};
   std::function<void(Event)> callback;
   std::function<void(std::size_t)> on_store;
-  std::size_t short_description = kRowCount;
   unsigned staging_queries = 0;
   unsigned active_queries = 0;
   unsigned order_queries = 0;
@@ -147,13 +129,10 @@ struct World final : rows::ContainerItemRowsWorld {
     host.inventory = &inventory;
     return host;
   }
-  std::span<std::uint8_t> Description(std::size_t row) override {
-    auto buffer = std::span(descriptions.at(row));
-    return row == short_description ? buffer.first(buffer.size() - 1) : buffer;
-  }
   void StoreRow(const rows::ContainerRowOutput& value) override {
     output.at(value.row) = {
         .text = value.text,
+        .label = value.label,
         .storage = value.storage,
         .item = value.item,
         .records = value.storage == rows::ItemRowStorage::kStaged

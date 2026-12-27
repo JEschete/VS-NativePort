@@ -9,7 +9,7 @@
 #include <utility>
 #include <vector>
 
-#include "Content/GameTextCodec.hpp"
+#include "Content/VariableLabel.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Content {
@@ -115,10 +115,9 @@ std::expected<MaterialCatalog, std::string> FromRows(
                                        "unknown palette appearance"));
     }
     if (!material.name.empty()) {
-      if (const auto encoded = EncodeGameText(material.name, material.id);
-          !encoded) {
+      if (const auto name = ParseMaterialName(material); !name) {
         return std::unexpected(
-            CellError(row.source, row.line, "name", encoded.error()));
+            CellError(row.source, row.line, "name", name.error()));
       }
     }
     if (row.cells.at(1).empty()) {
@@ -153,6 +152,16 @@ std::expected<MaterialCatalog, std::string> FromRows(
 }
 
 }  // namespace
+
+std::expected<NativeText, std::string> ParseMaterialName(
+    const MaterialDefinition& material) {
+  auto name = ParseNativeText(material.name, material.id);
+  if (!name) return std::unexpected(name.error());
+  if (auto valid = ValidateVariableLabel(*name, material.id); !valid) {
+    return std::unexpected(valid.error());
+  }
+  return name;
+}
 
 MaterialCatalog OriginalMaterialDefinitions() {
   MaterialCatalog materials;

@@ -83,7 +83,7 @@ TEST_CASE("F02980 pending selections do not truncate misc slots above 255",
   policy.capacities[static_cast<std::size_t>(Table::kMisc)] = 601;
   items::InventoryState state;
   state.misc.push_back({600, sample::Misc()});
-  world.second.storage = sample::Storage(policy, state);
+  world.second.storage = tests::NamedStorage(policy, state);
   const auto item =
       sample::Handle(world.second.storage.items, Table::kMisc, 600);
   rows::AppendPendingTransfer(item, world);
@@ -124,7 +124,7 @@ TEST_CASE("F02981 last default misc slot remains a visible pending row",
   World world;
   items::InventoryState state;
   state.misc.push_back({255, sample::Misc()});
-  world.second.storage = sample::Storage(items::kStoragePolicy, state);
+  world.second.storage = tests::NamedStorage(items::kStoragePolicy, state);
   rows::RebuildPendingTransfers(world);
   const auto item =
       sample::Handle(world.second.storage.items, Table::kMisc, 255);
@@ -157,9 +157,14 @@ TEST_CASE(
     const auto category = static_cast<Category>(value);
     CHECK(rows::BuildItemRows(category, world) == 1);
     CHECK(world.output[0].stored);
-    CHECK(world.output[0].text.description.has_value());
-    CHECK(world.descriptions[0].front() != 0);
-    CHECK(world.host.inventory == &world.first.storage.items);
+    const auto& row = world.output[0];
+    if (row.label) {
+      CHECK_FALSE(row.label->name.empty());
+      CHECK_FALSE(row.label->help.empty());
+    } else {
+      CHECK_FALSE(row.text.DetailLine().empty());
+      CHECK(world.host.inventory == &world.first.storage.items);
+    }
   }
   CHECK(world.types[0] == (1U << 9));
 }
@@ -167,7 +172,7 @@ TEST_CASE(
 TEST_CASE("F02982 native parent and equipment handles determine restrictions",
           "[container-pending-rows][F02982]") {
   World world;
-  world.first.storage = sample::Storage(items::kCarriedPolicy);
+  world.first.storage = tests::NamedStorage(items::kCarriedPolicy);
   tests::Populate(world.first);
   auto& inventory = world.first.storage.items;
   const auto weapon = sample::Handle(inventory, Table::kWeapon);
@@ -181,7 +186,7 @@ TEST_CASE("F02982 native parent and equipment handles determine restrictions",
 TEST_CASE("Equipped shield gems retain transfer restrictions",
           "[container-pending-rows][F02982]") {
   World world;
-  world.first.storage = sample::Storage(items::kCarriedPolicy);
+  world.first.storage = tests::NamedStorage(items::kCarriedPolicy);
   auto& inventory = world.first.storage.items;
   const auto shield =
       sample::Take(inventory.Deliver(sample::Shield({sample::Gem()})));
@@ -249,7 +254,7 @@ TEST_CASE("F02982 equipment flags never follow an equal-slot foreign owner",
           "[container-pending-rows][F02982]") {
   World world;
   tests::Populate(world.first);
-  world.second.storage = sample::Storage(items::kCarriedPolicy);
+  world.second.storage = tests::NamedStorage(items::kCarriedPolicy);
   tests::Populate(world.second);
   sample::Accept(world.second.storage.items.SetEquipped(
       sample::Handle(world.second.storage.items, Table::kWeapon), true));
@@ -285,7 +290,9 @@ TEST_CASE("F02982 formats all 256 default misc rows without byte truncation",
   CHECK(rows::BuildItemRows(Category::kMisc, world) == tests::kRowCount);
   CHECK(world.output.back().stored);
   CHECK(world.output.back().item.slot == tests::kLastMiscSlot);
-  CHECK(world.descriptions.back().front() != 0);
+  const auto& label = world.output.back().label;
+  if (!label) FAIL("missing last stack label");
+  CHECK(label->help == "text.consumable.item-323.help");
 }
 
 TEST_CASE("F02982 short descriptions preserve earlier rows and native contents",
@@ -295,9 +302,10 @@ TEST_CASE("F02982 short descriptions preserve earlier rows and native contents",
   sample::Take(world.first.storage.items.Add(sample::Misc()));
   world.first.storage.RebuildOrders();
   const auto before = world.first.storage.items.State();
-  world.short_description = 1;
-  CHECK_THROWS(rows::BuildItemRows(Category::kMisc, world));
+  CHECK(rows::BuildItemRows(Category::kMisc, world) == 2);
   CHECK(world.output[0].stored);
-  CHECK_FALSE(world.output[1].stored);
+  CHECK(world.output[1].stored);
+  CHECK(world.output[1].item.slot == 1);
+  CHECK(world.output[1].label.has_value());
   CHECK(world.first.storage.items.State() == before);
 }

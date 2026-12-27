@@ -8,6 +8,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -42,7 +43,6 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
-#include "Menu/Framework/ItemRowsLiveState.hpp"
 #include "Menu/Framework/OwnedScreensLive.hpp"
 #include "Menu/Inventory/Inventory.hpp"
 #include "Menu/Inventory/InventoryTerminalLive.hpp"
@@ -374,26 +374,14 @@ struct WorkshopChoicesFixture {
       VS::test_support::StockFonts().advances};
   WorkshopGateFixture setup{6, 0, false};
   decltype(VS::Battle::stringContext) saved_context = VS::Battle::stringContext;
-  VS::Menu::Framework::ItemNameRows saved_names =
-      VS::Menu::Framework::ItemNames();
-  std::uint16_t* saved_help = VS::Menu::Framework::itemHelp;
   VS::Menu::Framework::ShownItems saved_shown =
       VS::Menu::Framework::SessionShownItems();
-  std::array<std::uint16_t, 16384> help{};
-  char names[512][24]{};
   std::array<int, 49> types{};
 
   WorkshopChoicesFixture() {
     const auto opened = VS::Content::DataStore::OpenShared(R"(Native\data)");
     if (!opened) FAIL(opened.error());
-    std::fill(help.begin(), help.end(), 0xE7E7);
-    std::fill_n(help.begin(), 768, 1024);
-    for (auto& name : names) {
-      std::fill_n(name, std::size(name), static_cast<char>(0xE7));
-      name[0] = 10;
-    }
-    VS::Menu::Framework::itemHelp = help.data();
-    VS::Menu::Framework::ItemNames() = names;
+    ResetItems();
     VS::Menu::Framework::SessionWorkspace().row_types = types;
     VS::Menu::Framework::SessionShownItems().Show(VS::Items::LiveInventory());
     setup.session.state.combination.workshop = 6;
@@ -406,33 +394,51 @@ struct WorkshopChoicesFixture {
 
   ~WorkshopChoicesFixture() {
     VS::Battle::stringContext = saved_context;
-    VS::Menu::Framework::ItemNames() = saved_names;
-    VS::Menu::Framework::itemHelp = saved_help;
     VS::Menu::Framework::SessionShownItems() = saved_shown;
+  }
+
+  static void ResetItems() {
+    const auto* store = VS::Content::DataStore::Get();
+    if (!store || !store->Items()) FAIL("missing workshop catalog");
+    auto inventory = VS::Items::InventoryModel::Create(
+        store->ItemsShared(), VS::Items::kCarriedPolicy);
+    if (!inventory) FAIL(inventory.error());
+    VS::Items::ReplaceLiveInventory(std::move(*inventory));
+    VS::Menu::Framework::SessionShownItems().Show(VS::Items::LiveInventory());
+  }
+
+  static auto Part(auto item, std::uint32_t number) {
+    const auto& items = VS::Items::LiveInventory().Items();
+    const auto ref = items.FindLegacy(number);
+    const auto* definition = ref ? items.Get(*ref) : nullptr;
+    if (!definition || definition->name.empty())
+      FAIL("missing workshop part " << number);
+    item.definition = definition->id;
+    return item;
   }
 
   void FillParts() {
     for (int index = 0; index < 16; ++index) {
-      auto blade = workshop_tests::Blade();
+      auto blade = Part(workshop_tests::Blade(), 1);
       blade.damage_type = 1;
       REQUIRE(VS::Items::LiveInventory().Add(blade).has_value());
-      auto grip = workshop_tests::Grip();
-      grip.definition = workshop_tests::Definition(97);
+      auto grip = Part(workshop_tests::Grip(), 97);
       REQUIRE(VS::Items::LiveInventory().Add(grip).has_value());
     }
     for (int index = 0; index < 48; ++index) {
-      REQUIRE(
-          VS::Items::LiveInventory().Add(workshop_tests::Gem()).has_value());
+      REQUIRE(VS::Items::LiveInventory()
+                  .Add(Part(workshop_tests::Gem(), 261))
+                  .has_value());
     }
   }
 
   void FillProtection() {
     for (int index = 0; index < 16; ++index) {
-      auto armor = workshop_tests::Armor(161, 3);
+      auto armor = Part(workshop_tests::Armor(161, 3), 161);
       armor.durability.max_dp = 1000;
       REQUIRE(VS::Items::LiveInventory().Add(armor).has_value());
       if (index < 8) {
-        auto base = workshop_tests::Armor(132, 1);
+        auto base = Part(workshop_tests::Armor(132, 1), 132);
         base.durability.max_dp = 1000;
         REQUIRE(VS::Items::LiveInventory()
                     .Deliver(VS::Items::ShieldDelivery{.base = base})
@@ -474,8 +480,15 @@ struct WorkshopChoicesFixture {
     return setup.session.state.item_list;
   }
 
-  void CheckRows(int capacity) const {
+  void CheckRows(int capacity, std::string_view expected) const {
     const auto& items = List().items;
+    const auto& labels = List().labels;
+    REQUIRE(labels.size() == items.size());
+    const auto* store = VS::Content::DataStore::Get();
+    if (!store || !store->SaveText()) FAIL("missing workshop labels");
+    const auto label = store->SaveText()->catalog.Find(expected);
+    if (!label || label->empty())
+      FAIL("unresolved workshop label " << expected);
     CHECK((items[0].flags & 1) == 1);
     for (int row = 1; row <= capacity; ++row) {
       CAPTURE(row);
@@ -485,8 +498,8 @@ struct WorkshopChoicesFixture {
       CHECK(selected->slot == row - 1);
       CHECK(VS::Items::LiveInventory().Check(*selected).has_value());
       CHECK((items[row].flags & 1) == 0);
-      CHECK(items[row].name[0] == 0x0A);
-      CHECK(items[row].name[1] == 0xE7);
+      CHECK(labels[row].name == expected);
+      CHECK(labels[row].help.has_value());
     }
   }
 };
@@ -530,7 +543,7 @@ struct WorkshopRepairFixture {
 
   WorkshopRepairFixture(int missing_dp, int pp) {
     sfx_offsets.fill(UINT32_MAX);
-    VS::Items::ReplaceLiveInventory(workshop_tests::Inventory());
+    setup.ResetItems();
     auto& inventory = VS::Items::LiveInventory();
     auto initialize = [missing_dp, pp](auto item) {
       item.durability = {.dp = static_cast<std::uint16_t>(10000 - missing_dp),
@@ -540,15 +553,19 @@ struct WorkshopRepairFixture {
       return item;
     };
     REQUIRE(
-        inventory.Add(initialize(workshop_tests::Blade(14, 2))).has_value());
+        inventory.Add(initialize(setup.Part(workshop_tests::Blade(14, 2), 14)))
+            .has_value());
     REQUIRE(inventory
                 .Deliver(VS::Items::ShieldDelivery{
-                    .base = initialize(workshop_tests::Armor(132, 1))})
+                    .base = initialize(
+                        setup.Part(workshop_tests::Armor(132, 1), 132))})
                 .has_value());
-    REQUIRE(
-        inventory.Add(initialize(workshop_tests::Armor(161, 3))).has_value());
-    REQUIRE(
-        inventory.Add(initialize(workshop_tests::Armor(223, 7))).has_value());
+    REQUIRE(inventory
+                .Add(initialize(setup.Part(workshop_tests::Armor(161, 3), 161)))
+                .has_value());
+    REQUIRE(inventory
+                .Add(initialize(setup.Part(workshop_tests::Armor(223, 7), 223)))
+                .has_value());
     for (int category : {1, 3, 4}) {
       VS::Items::Inventory::RebuildLiveDisplayIndices(category);
     }
@@ -578,7 +595,7 @@ struct WorkshopRepairFixture {
     actor.stats = &stats;
     const auto blade =
         workshop_tests::At(inventory, VS::Items::InventoryTable::kBlade, 0);
-    const auto grip = inventory.Add(workshop_tests::Grip());
+    const auto grip = inventory.Add(setup.Part(workshop_tests::Grip(), 96));
     REQUIRE(grip.has_value());
     const auto weapon = inventory.Assemble({.blade = blade, .grip = *grip});
     REQUIRE(weapon.has_value());
@@ -1260,7 +1277,8 @@ void PrepareCombinationIngredients(WorkshopChoicesFixture& fixture) {
   }
   REQUIRE(inventory.Remove(workshop_tests::At(inventory, Table::kArmor, 15))
               .has_value());
-  REQUIRE(inventory.Add(workshop_tests::Armor(207, 7)).has_value());
+  REQUIRE(inventory.Add(fixture.Part(workshop_tests::Armor(223, 7), 223))
+              .has_value());
   REQUIRE(inventory.RebuildOrder(Table::kArmor).has_value());
 }
 
@@ -1302,21 +1320,25 @@ TEST_CASE("Workshop selectors copy full stock-capacity component lists",
     WorkshopChoicesFixture::Selector select;
     int initial;
     int capacity;
+    std::string_view name;
   };
   constexpr std::array kSelectors{
-      Selector{SelectWorkshopBlade, 1, 16},
-      Selector{SelectWorkshopGrip, 1, 16},
-      Selector{SelectWorkshopGem, 1, 48},
-      Selector{setup::SelectCombinationBlade, 1, 16},
-      Selector{setup::SelectCombinationShield, 1, 8},
-      Selector{setup::SelectCombinationArmor, 1, 16}};
+      Selector{SelectWorkshopBlade, 1, 16, "text.item.blade.battle-knife.name"},
+      Selector{SelectWorkshopGrip, 1, 16, "text.item.grip.swept-hilt.name"},
+      Selector{SelectWorkshopGem, 1, 48, "text.item.gem.talos-feldspar.name"},
+      Selector{setup::SelectCombinationBlade, 1, 16,
+               "text.item.blade.battle-knife.name"},
+      Selector{setup::SelectCombinationShield, 1, 8,
+               "text.item.shield.tower-shield.name"},
+      Selector{setup::SelectCombinationArmor, 1, 16,
+               "text.item.armor.wizard-robe.name"}};
   const auto index = GENERATE(0, 1, 2, 3, 4, 5);
   CAPTURE(index);
   const auto& selector = kSelectors[index];
   WorkshopChoicesFixture fixture;
   const auto inventory = fixture.InventoryState();
   fixture.Open(selector.select, selector.initial, selector.capacity);
-  fixture.CheckRows(selector.capacity);
+  fixture.CheckRows(selector.capacity, selector.name);
   CHECK(inventory == fixture.InventoryState());
 }
 

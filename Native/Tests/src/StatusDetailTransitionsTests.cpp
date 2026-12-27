@@ -1,19 +1,17 @@
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <memory>
 #include <span>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Content/NativeText.hpp"
 #include "Menu/Framework/EquipmentDetails.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Status/DetailTransitions.hpp"
 #include "Menu/StatusTransitionsWorld.hpp"
-#include "TestSupport/Inventory.hpp"
 
 namespace {
 namespace fixture = vs_test::status_transitions;
@@ -107,7 +105,7 @@ TEST_CASE("F02669 unavailable rows refuse before flyout",
 }
 
 TEST_CASE(
-    "F02670 category title uses table offsets and slides selected row "
+    "F02670 category title uses named labels and slides selected row "
     "vertically",
     "[status-transitions][F02670]") {
   const int selected = GENERATE(0, 1, 2, 8);
@@ -124,20 +122,28 @@ TEST_CASE(
   CHECK(row.state == Framework::RowState::kSlideY);
   CHECK(row.target0 == 18);
   CHECK(row.sub_text == before.sub_text);
-  CHECK(world.events[6] ==
-        fixture::kStatusAddress + 64 + (selected < 2 ? selected + 9 : 11) * 8);
+  CHECK(world.labels[32] == (selected == 0 ? "text.menu.status.equipment.weapon"
+                             : selected == 1
+                                 ? "text.menu.status.equipment.shield"
+                                 : "text.menu.status.equipment.armor"));
+  CHECK(world.events ==
+        std::vector<std::uint32_t>{2, 32, static_cast<std::uint32_t>(-164), 18,
+                                   164, 8});
 }
 
-TEST_CASE("F02670 missing or unterminated titles refuse without row writes",
+TEST_CASE("F02670 missing or unbound titles refuse without row writes",
           "[status-transitions][F02670]") {
   World world;
   const auto before = fixture::RowBytes(world.rows[10]);
-  world.status_extent = 2;
+  const auto title = fixture::RowBytes(world.rows[32]);
+  world.catalog.strings.erase("text.menu.status.equipment.weapon");
   CHECK_FALSE(status::BeginDetailTransition(world, 0));
-  world.status_extent = world.status_text.size();
-  world.status_text.fill(0);
+  world.catalog.strings["text.menu.status.equipment.weapon"] = {
+      {.kind = VS::Content::TextTokenKind::kArgument, .identity = "unknown"}};
   CHECK_FALSE(status::BeginDetailTransition(world, 0));
   CHECK(fixture::RowBytes(world.rows[10]) == before);
+  CHECK(fixture::RowBytes(world.rows[32]) == title);
+  CHECK(world.labels[32].empty());
   CHECK(world.events.empty());
   CHECK(world.text.refusals.size() == 2);
 }
@@ -162,7 +168,10 @@ TEST_CASE("F02671 initializes the title before stat pages and primary panel",
   const int pages = GENERATE(-1, 0, 7, 255);
   World world;
   REQUIRE(status::InitializeDetailPanel(world, 1, pages));
-  REQUIRE(world.events.size() >= 4);
+  REQUIRE(world.events.size() == 10);
+  CHECK(world.events.front() ==
+        static_cast<std::uint32_t>(fixture::Event::kCreate));
+  CHECK(world.labels[32] == "text.menu.status.equipment.shield");
   const auto tail = std::span(world.events).last(4);
   CHECK(std::vector(tail.begin(), tail.end()) ==
         std::vector<std::uint32_t>{4, static_cast<std::uint32_t>(pages), 5, 1});
@@ -174,7 +183,7 @@ TEST_CASE("F02671 initializes the title before stat pages and primary panel",
 TEST_CASE("F02671 refuses initialization without proceeding to panel callbacks",
           "[status-transitions][F02671]") {
   World world;
-  world.status_extent = 0;
+  world.catalog.strings.clear();
   CHECK_FALSE(status::InitializeDetailPanel(world, 0, 7));
   CHECK(world.events.empty());
   CHECK(world.text.refusals.size() == 1);
@@ -190,6 +199,7 @@ TEST_CASE(
   REQUIRE(row != nullptr);
   if (row == nullptr) return;
   CHECK(row == &world.rows[21]);
+  CHECK(world.labels[21] == "text.blade.crossbow");
   CHECK(row->row_icon == 9);
   CHECK(row->material == 6);
   CHECK(row->x == 320);
@@ -203,7 +213,7 @@ TEST_CASE("Status component rows refuse mismatched native definition kinds",
           "[status-transitions][F02672]") {
   World world;
   auto weapon = fixture::Weapon();
-  weapon.blade.id = 0x111;
+  weapon.blade.definition = "gem.star";
   const auto before = weapon;
   CHECK(status::SetWeaponComponentRow(world, 1, weapon, true) == nullptr);
   CHECK(weapon == before);
@@ -219,13 +229,14 @@ TEST_CASE(
       status::SetWeaponComponentRow(world, 2, fixture::Weapon(), false);
   REQUIRE(row != nullptr);
   if (row == nullptr) return;
+  CHECK(world.labels[22] == "text.grip.stock");
   CHECK(row->row_icon == 14);
   CHECK(row->material == 0);
   CHECK(row->state == before.state);
   CHECK(row->x == before.x);
   CHECK(row->target0 == before.target0);
-  CHECK(world.events[0] == 3);
-  CHECK(world.events[1] == 22);
+  CHECK(world.events ==
+        std::vector<std::uint32_t>{3, 22, 2, 22, 162, 50, 158, 0});
 }
 
 TEST_CASE("F02672 populated and empty gems retain socket selection semantics",
@@ -236,6 +247,10 @@ TEST_CASE("F02672 populated and empty gems retain socket selection semantics",
       status::SetWeaponComponentRow(world, component, fixture::Weapon(), true);
   REQUIRE(row != nullptr);
   if (row == nullptr) return;
+  CHECK(world.labels.at(static_cast<std::size_t>(component) + 20) ==
+        (component == 3   ? "text.gem.star"
+         : component == 4 ? "text.equipment.none"
+                          : "text.gem.moon"));
   CHECK(row->row_icon == 22);
   CHECK(row->material == 0);
   CHECK(row->unselectable == (component == 4 ? 1 : 0));
@@ -252,6 +267,7 @@ TEST_CASE("F02672 sockets beyond grip capacity deactivate without formatting",
   const auto before = world.text.buffer;
   CHECK(status::SetWeaponComponentRow(world, 3, weapon, true) == nullptr);
   CHECK(world.events == std::vector<std::uint32_t>{3, 23});
+  CHECK(world.labels[23].empty());
   CHECK(world.text.buffer == before);
   CHECK(world.text.refusals.empty());
 }
@@ -276,32 +292,24 @@ TEST_CASE(
   World world;
   const auto weapon = fixture::Weapon();
   const auto before = fixture::RowBytes(world.rows[21]);
-  world.text.names_extent = 0;
+  world.catalog.strings.erase("text.blade.crossbow");
   CHECK(status::SetWeaponComponentRow(world, 1, weapon, true) == nullptr);
-  CHECK(world.events.empty());
-  world.text.names_extent = world.text.names.size();
+  CHECK(world.events == std::vector<std::uint32_t>{3, 21});
+  CHECK(world.labels[21].empty());
+  CHECK(fixture::RowBytes(world.rows[21]) == before);
+  world.catalog.strings["text.blade.crossbow"] = {{.identity = "B"}};
   world.refuse_creation = true;
   CHECK(status::SetWeaponComponentRow(world, 1, weapon, true) == nullptr);
   CHECK(fixture::RowBytes(world.rows[21]) == before);
+  CHECK(world.labels[21].empty());
+  CHECK(world.text.refusals.size() == 2);
 }
 
 TEST_CASE("Status resolves a named socket without projecting an item number",
           "[status-transitions][F02673][named-parts]") {
-  using VS::test_support::InventoryValue;
   World world;
-  auto catalog = std::make_shared<const VS::Content::ItemCatalog>(
-      InventoryValue(VS::Content::ItemCatalog::Create({
-          {.id = "gem.star",
-           .kind = VS::Content::ItemKind::kGem,
-           .name = "text.gem.star"},
-      })));
-  world.inventory = InventoryValue(
-      VS::Items::InventoryModel::Create(catalog, VS::Items::kCarriedPolicy));
-  auto shield = fixture::Shield();
-  shield.gems[0].id = 0;
-  shield.gems[0].definition = "gem.star";
-  shield.gems[0].kind = VS::Content::ItemKind::kGem;
-  world.text.names_extent = 0;
+  const auto shield = fixture::Shield();
+  REQUIRE(shield.gems[0].id == 0);
   CHECK(status::SetShieldGemRow(world, 1, shield, true) == &world.rows[21]);
   CHECK(world.labels[21] == "text.gem.star");
   CHECK(world.rows[21].unselectable == 0);
@@ -319,6 +327,10 @@ TEST_CASE("F02673 shield gems preserve material while assigning the gem icon",
   const auto* row = status::SetShieldGemRow(world, component, shield, true);
   REQUIRE(row != nullptr);
   if (row == nullptr) return;
+  CHECK(world.labels.at(static_cast<std::size_t>(component) + 20) ==
+        (component == 1   ? "text.gem.star"
+         : component == 2 ? "text.equipment.none"
+                          : "text.gem.moon"));
   CHECK(row->row_icon == 22);
   CHECK(row->material == material);
   CHECK(row->unselectable == (component == 2 ? 1 : 0));
@@ -354,9 +366,13 @@ TEST_CASE(
   CHECK(status::SetShieldGemRow(world, 20, shield, false) == nullptr);
   shield.base.gem_slots = 255;
   CHECK(status::SetShieldGemRow(world, 4, shield, false) == nullptr);
-  world.text.help_extent = 0;
-  CHECK(status::SetShieldGemRow(world, 2, shield, false) == nullptr);
   CHECK(world.events.empty());
+  world.catalog.strings.erase("text.equipment.none");
+  const auto before = fixture::RowBytes(world.rows[22]);
+  CHECK(status::SetShieldGemRow(world, 2, shield, false) == nullptr);
+  CHECK(world.events == std::vector<std::uint32_t>{3, 22});
+  CHECK(world.labels[22].empty());
+  CHECK(fixture::RowBytes(world.rows[22]) == before);
   CHECK(world.text.refusals.size() == 4);
 }
 

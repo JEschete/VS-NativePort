@@ -77,12 +77,9 @@ void RequireInventoryShown() {
   }
 }
 
-void RequireText(bool names, bool buffer) {
-  if (VS::Menu::Framework::itemHelp == nullptr) {
-    Refuse("missing item help text");
-  }
-  if (names && VS::Menu::Framework::ItemNames() == nullptr) {
-    Refuse("missing item name text");
+void RequireText(bool buffer) {
+  if (!Framework::LiveItemTextReady()) {
+    Refuse("missing current equipment text catalog");
   }
   if (buffer && VS::Menu::Framework::SessionWorkspace().strings.empty()) {
     Refuse("missing item description workspace");
@@ -241,7 +238,7 @@ class LiveWorld final : public LiveDetailWorld<EquipmentDetailWorld> {
         inventory.Weapon(Referenced(Category::kWeapon, slot.one_based));
     if (weapon == nullptr) Refuse("missing weapon instance");
     if (row == 1) {
-      RequireText(true, true);
+      RequireText(true);
       return;
     }
     const auto grip_handle =
@@ -249,10 +246,10 @@ class LiveWorld final : public LiveDetailWorld<EquipmentDetailWorld> {
     const auto* grip = grip_handle ? inventory.Grip(*grip_handle) : nullptr;
     if (grip == nullptr) Refuse("weapon grip is missing");
     if (row == 2) {
-      RequireText(false, true);
+      RequireText(true);
     } else if (row >= kFirstWeaponGemRow && row <= kLastWeaponGemRow &&
                row - kFirstWeaponGemRow < grip->gem_capacity) {
-      RequireText(false, false);
+      RequireText(false);
     }
   }
   void RequireShieldRow(int row, InventorySlot slot) const {
@@ -262,7 +259,7 @@ class LiveWorld final : public LiveDetailWorld<EquipmentDetailWorld> {
     if (shield == nullptr) Refuse("missing shield instance");
     if (row >= 1 && row <= kLastShieldGemRow &&
         row - 1 < shield->base.gem_capacity) {
-      RequireText(false, false);
+      RequireText(false);
     }
   }
   Category category_;

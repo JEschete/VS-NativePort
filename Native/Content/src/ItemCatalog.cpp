@@ -14,7 +14,6 @@
 #include <vector>
 
 #include "Content/ConversionManifest.hpp"
-#include "Content/GameTextCodec.hpp"
 #include "Content/NativeText.hpp"
 #include "Content/TextCatalogRegistration.hpp"
 #include "Content/WepModelFiles.hpp"
@@ -262,16 +261,13 @@ std::expected<void, std::string> ItemCatalog::BindMaterials(
       return std::unexpected("native material requires a display name: " +
                              material.id);
     }
-    std::vector<std::uint8_t> name;
-    if (!material.name.empty()) {
-      const auto encoded = EncodeGameText(material.name, material.id);
-      if (!encoded) return std::unexpected(encoded.error());
-      name.reserve(encoded->size());
-      for (const auto byte : *encoded) {
-        name.push_back(std::to_integer<std::uint8_t>(byte));
-      }
+    if (material.name.empty()) {
+      m_material_names_.emplace_back();
+    } else {
+      auto name = ParseMaterialName(material);
+      if (!name) return std::unexpected(name.error());
+      m_material_names_.push_back(std::move(*name));
     }
-    m_material_names_.push_back(std::move(name));
   }
   if (!std::ranges::all_of(imported, std::identity{})) {
     return std::unexpected(
@@ -293,7 +289,7 @@ const MaterialDefinition* ItemCatalog::Material(std::string_view id) const {
   return FindMaterial(m_materials_, id);
 }
 
-std::expected<std::span<const std::uint8_t>, std::string>
+std::expected<std::span<const TextToken>, std::string>
 ItemCatalog::MaterialName(std::string_view id) const {
   const auto found =
       std::ranges::find(m_materials_, id, &MaterialDefinition::id);

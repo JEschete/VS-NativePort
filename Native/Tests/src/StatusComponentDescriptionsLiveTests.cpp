@@ -3,64 +3,94 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <iterator>
-#include <span>
+#include <memory>
 #include <stdexcept>
+#include <string_view>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Content/DiscLayout.hpp"
+#include "Content/ItemCatalog.hpp"
 #include "Content/ModuleData.hpp"
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
+#include "Menu/Framework/FrameworkLive.hpp"
+#include "Menu/Framework/ItemRowsLiveHost.hpp"
+#include "Menu/Framework/ItemRowsLiveState.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
 #include "Menu/Status/ComponentDescriptionsLive.hpp"
-#include "Menu/StatusComponentsWorld.hpp"
+#include "TestSupport/Inventory.hpp"
 
 using VS::Content::disc::Locate;
 
 namespace {
 namespace status = VS::Menu::Status;
 namespace fw = VS::Menu::Framework;
-namespace data = vs_test::status_components;
-using PartEntry = void (*)(VS::Items::EquipmentPart*, char*[], int*);
+using VS::test_support::InventoryValue;
 constexpr auto kPartAddresses = std::to_array<unsigned>({
     0x80102F64U,
     0x80103080U,
     0x80103118U,
 });
-constexpr auto kPartEntries = std::to_array<PartEntry>({
-    &status::FormatLiveBladeDescription,
-    &status::FormatLiveGripDescription,
-    &status::CopyLiveGemDescription,
-});
 constexpr int kWeaponStrength = 17;
 constexpr int kComponentRow = 21;
-constexpr std::size_t kAccessoryHelp = 641;
-constexpr std::size_t kMaterialArgument = 9;
-constexpr std::size_t kGripArgument = 5;
+
+VS::Items::WeaponLoadout Weapon() {
+  VS::Items::WeaponLoadout weapon{};
+  weapon.blade = {.category = 9,
+                  .strength = kWeaponStrength,
+                  .damage_type = 3,
+                  .material = 6,
+                  .definition = "blade.test"};
+  weapon.grip = {.category = 4, .definition = "grip.test"};
+  weapon.gems[0].definition = "gem.test";
+  return weapon;
+}
 
 struct LiveFixture : equipment_detail_tests::LiveFixture {
   equipment_detail_tests::ArrayRestore<
       std::uint8_t, VS::Menu::Framework::kWeaponHandCategories>
       saved_hands{VS::Menu::Framework::BladeCategoryHands().data()};
-  data::World text;
 
   LiveFixture() {
-    std::memcpy(help.data(), text.help.data(), text.help.size());
-    std::memcpy(names.data(), text.names.data(), text.names.size());
-    std::ranges::copy(text.hands,
-                      VS::Menu::Framework::BladeCategoryHands().begin());
+    using VS::Content::ItemCatalog;
+    using VS::Content::ItemKind;
+    const auto catalog =
+        std::make_shared<const ItemCatalog>(InventoryValue(ItemCatalog::Create({
+            {.id = "blade.test",
+             .kind = ItemKind::kBlade,
+             .name = "text.blade",
+             .help = "text.blade.help"},
+            {.id = "grip.test",
+             .kind = ItemKind::kGrip,
+             .name = "text.grip",
+             .help = "text.grip.help"},
+            {.id = "gem.test",
+             .kind = ItemKind::kGem,
+             .name = "text.gem",
+             .help = "text.gem.help"},
+            {.id = "helm.test", .kind = ItemKind::kHelm, .name = "text.helm"},
+            {.id = "accessory.test",
+             .kind = ItemKind::kAccessory,
+             .name = "text.charm",
+             .help = "text.charm.help"},
+        })));
+    VS::Items::ReplaceLiveInventory(InventoryValue(
+        VS::Items::InventoryModel::Create(catalog, VS::Items::kCarriedPolicy)));
+    BindInventory();
+    fw::BladeCategoryHands()[8] = 1;
+    description.fill('Q');
     VS::Battle::stringContext = {};
   }
-  char* HelpEntry(std::size_t index) {
-    return reinterpret_cast<char*>(&help[help[index]]);
-  }
-  char* NoGems() {
-    return reinterpret_cast<char*>(&help[fw::item_text::kNoGemsOffset]);
-  }
 };
+
+void CheckRetired(unsigned address) {
+  CAPTURE(address);
+  CHECK(VS::Content::ResolveModuleAddress(VS::Content::ModuleSymbols(),
+                                          "MENU/MENU4.PRG",
+                                          address) == nullptr);
+}
 
 template <typename Entry>
 Entry ModuleEntry(unsigned address, Entry expected) {
@@ -78,43 +108,54 @@ TEST_CASE("Status part module entries preserve name and row outputs",
           "[status-components-live][F02647][F02648][F02649]") {
   LiveFixture fixture;
   const std::size_t kind = GENERATE(0U, 1U, 2U);
-  const std::array parts{data::Blade(),
-                         VS::Items::EquipmentPart{.id = 101, .category = 4},
-                         VS::Items::EquipmentPart{.id = 261}};
-  auto part = parts[kind];
-  const std::array<std::size_t, 3> help_indices{16, 95,
-                                                fw::item_text::kGemFeldspar};
-  std::array<char, 2> name{};
-  std::array<char*, 2> output{name.data(), nullptr};
-  int row_type = 0x1234;
-  ModuleEntry(kPartAddresses[kind], kPartEntries[kind])(&part, output.data(),
-                                                        &row_type);
-  CHECK(output[0] == name.data());
-  REQUIRE(output[1] == fixture.description.data());
-  CHECK(row_type == 0x1234);
-  CHECK(output[1][0] == fixture.HelpEntry(help_indices[kind])[0]);
+  CheckRetired(kPartAddresses[kind]);
+  const auto weapon = Weapon();
+  const std::array parts{weapon.blade, weapon.grip, weapon.gems[0]};
+  const std::array format{status::FormatBladeDescription,
+                          status::FormatGripDescription,
+                          status::CopyGemDescription};
+  constexpr std::array<std::string_view, 3> help{
+      "text.blade.help", "text.grip.help", "text.gem.help"};
+  fw::LiveItemRowsHost host;
+  const auto buffer = fixture.description;
+  fixture.rows[kComponentRow].text.front() = 0x41;
+  fixture.rows[kComponentRow].row_icon = 7;
+  const auto rows =
+      std::bit_cast<std::array<std::byte, sizeof(fixture.rows)>>(fixture.rows);
+  const auto output = format[kind](host, parts[kind], host.StringBuffer());
+  REQUIRE(output);
+  CHECK(output->help_id == help[kind]);
+  CHECK(fixture.description == buffer);
+  CHECK((std::bit_cast<std::array<std::byte, sizeof(fixture.rows)>>(
+             fixture.rows) == rows));
+  CHECK(std::ranges::all_of(VS::Battle::stringContext.strings,
+                            [](auto* value) { return value == nullptr; }));
   if (kind == 0) {
-    CHECK(VS::Battle::stringContext.strings[kMaterialArgument] ==
-          fixture.names[parts[kind].material + fw::item_text::kWoodName - 1]
-              .data());
+    CHECK(output->detail.line == "text.equipment.line.weapon");
+    CHECK(output->detail.material == "text.equipment.material.silver");
+    CHECK(output->detail.category == "text.equipment.type.crossbow");
+    CHECK(output->detail.damage == "text.equipment.type.piercing");
+    CHECK(output->detail.hands == "text.equipment.hands.two");
   } else if (kind == 1) {
-    CHECK(VS::Battle::stringContext.strings[kGripArgument] ==
-          fixture.HelpEntry(parts[kind].category + fw::item_text::kShortGrip -
-                            1));
+    CHECK(output->detail.line == "text.equipment.line.grip");
+    CHECK(output->detail.grip == "text.equipment.grip.crossbow");
   } else {
-    CHECK(std::equal(fixture.description.begin(), fixture.description.end(),
-                     fixture.HelpEntry(help_indices[kind])));
+    CHECK(output->detail.empty());
   }
 }
 
 TEST_CASE("Status weapon module entry publishes real blade stats and highlight",
           "[status-components-live][F02650]") {
   LiveFixture fixture;
-  auto typed = data::Weapon();
-  typed.blade.strength = kWeaponStrength;
+  CheckRetired(0x8010317C);
+  const auto typed = Weapon();
   auto weapon = typed;
-  auto entry = ModuleEntry(0x8010317C, &status::SelectLiveWeaponComponent);
-  CHECK(entry(1, &weapon) == fixture.description.data());
+  const auto text = fw::WithLiveContext([&](fw::Context& ctx) {
+    return status::DescribeWeaponComponent(ctx, 1, weapon);
+  });
+  REQUIRE(text);
+  CHECK(text->help_id == "text.blade.help");
+  CHECK(text->detail.material == "text.equipment.material.silver");
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().primary[0] ==
         kWeaponStrength);
   CHECK(fixture.rows[kComponentRow].selected == 1);
@@ -124,10 +165,16 @@ TEST_CASE("Status weapon module entry publishes real blade stats and highlight",
 TEST_CASE("Status shield module entry clears an empty socket but not its owner",
           "[status-components-live][F02651]") {
   LiveFixture fixture;
+  CheckRetired(0x801032C4);
   VS::Items::ShieldLoadout shield{};
   VS::Menu::Framework::SessionEquipmentDetails().stats[0] = 37;
-  auto entry = ModuleEntry(0x801032C4, &status::SelectLiveShieldComponent);
-  CHECK(entry(1, &shield) == fixture.NoGems());
+  const auto text = fw::WithLiveContext([&](fw::Context& ctx) {
+    return status::DescribeShieldComponent(ctx, 1, shield);
+  });
+  REQUIRE(text);
+  CHECK(text->help_id == "text.equipment.no-gems");
+  CHECK(text->detail.empty());
+  CHECK(shield == VS::Items::ShieldLoadout{});
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().stats[0] == 0);
   CHECK(fixture.rows[kComponentRow].selected == 1);
   CHECK(VS::Menu::Framework::SessionWorkspace().strings.data() ==
@@ -137,17 +184,28 @@ TEST_CASE("Status shield module entry clears an empty socket but not its owner",
 TEST_CASE("Status armor and accessory module entries use real item text",
           "[status-components-live][F02652][F02653]") {
   LiveFixture fixture;
-  VS::Items::ArmorLoadout typed_armor{};
-  typed_armor.armor = {.id = 145, .category = 2, .material = 3};
-  auto armor = typed_armor;
-  CHECK(ModuleEntry(0x801033A4, &status::LiveArmorDescription)(&armor) ==
-        fixture.description.data());
-  VS::Items::AccessorySpawnLoadout typed_accessory{};
-  typed_accessory.accessory = {.id = 254, .category = 7, .strength = -128};
-  auto accessory = typed_accessory;
+  CheckRetired(0x801033A4);
+  CheckRetired(0x801033D4);
+  fw::LiveItemRowsHost host;
   const auto buffer = fixture.description;
-  CHECK(ModuleEntry(0x801033D4, &status::LiveAccessoryDescription)(
-            &accessory) == fixture.HelpEntry(kAccessoryHelp));
+  VS::Items::ArmorLoadout typed_armor{};
+  typed_armor.armor = {.category = 2, .material = 3, .definition = "helm.test"};
+  auto armor = typed_armor;
+  const auto helm = status::ArmorDescription(host, armor, host.StringBuffer());
+  REQUIRE(helm);
+  CHECK(helm->help_id == "");
+  CHECK(helm->detail.title == "text.equipment.base.helm");
+  CHECK(helm->detail.material == "text.equipment.material.bronze");
+  CHECK(armor == typed_armor);
+  VS::Items::AccessorySpawnLoadout typed_accessory{};
+  typed_accessory.accessory = {
+      .category = 7, .strength = -128, .definition = "accessory.test"};
+  auto accessory = typed_accessory;
+  const auto charm =
+      status::AccessoryDescription(host, accessory, host.StringBuffer());
+  REQUIRE(charm);
+  CHECK(charm->help_id == "text.charm.help");
+  CHECK(charm->detail.empty());
   CHECK(fixture.description == buffer);
   CHECK(accessory == typed_accessory);
 }
@@ -162,7 +220,9 @@ TEST_CASE("Empty live accessory refuses without buffer context or row writes",
   const auto arguments = VS::Battle::stringContext;
   const auto rows =
       std::bit_cast<std::array<std::byte, sizeof(fixture.rows)>>(fixture.rows);
-  CHECK(status::LiveAccessoryDescription(&accessory) == nullptr);
+  fw::LiveItemRowsHost host;
+  CHECK_FALSE(
+      status::AccessoryDescription(host, accessory, host.StringBuffer()));
   CHECK(fixture.description == buffer);
   CHECK(std::equal(std::begin(arguments.strings), std::end(arguments.strings),
                    std::begin(VS::Battle::stringContext.strings)));
@@ -186,14 +246,24 @@ TEST_CASE("Status selectable module entry reads the current stat page",
 TEST_CASE("MENU4 completion preserves borrowed component text and row owners",
           "[status-components-live][menu-overlay-reload]") {
   LiveFixture fixture;
-  auto weapon = data::Weapon();
-  REQUIRE(status::SelectLiveWeaponComponent(1, &weapon) ==
-          fixture.description.data());
+  const auto weapon = Weapon();
+  const auto text = fw::WithLiveContext([&](fw::Context& ctx) {
+    return status::DescribeWeaponComponent(ctx, 1, weapon);
+  });
+  REQUIRE(text);
+  REQUIRE(text->help_id == "text.blade.help");
+  const auto* owner = fw::SessionShownItems().Get();
+  REQUIRE(owner == &VS::Items::LiveInventory());
+  const auto blade = owner->Items().Find(weapon.blade.definition);
+  REQUIRE(blade);
+  REQUIRE(text->help_id->data() == owner->Items().Get(*blade)->help.data());
   const auto buffer = fixture.description;
   menu_overlay_tests::Load load(
       5, {Locate("MENU/MENU4.PRG").lba, Locate("MENU/MENU4.PRG").size});
   CHECK(load.Complete() == 1);
-  CHECK(VS::Menu::Framework::itemHelp == fixture.help.data());
+  REQUIRE(fw::SessionShownItems().Get() == owner);
+  CHECK(text->help_id == "text.blade.help");
+  CHECK(text->detail.hands == "text.equipment.hands.two");
   CHECK(VS::Menu::Framework::SessionWorkspace().strings.data() ==
         fixture.description.data());
   CHECK(VS::Menu::Framework::SessionWorkspace().rows.data() ==

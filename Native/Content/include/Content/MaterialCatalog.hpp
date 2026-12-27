@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "Content/CatalogDatabase.hpp"
+#include "Content/NativeText.hpp"
 
 namespace VS::Content {
 
@@ -50,6 +51,8 @@ struct MaterialDefinition {
 
 using MaterialCatalog = std::vector<MaterialDefinition>;
 
+[[nodiscard]] std::expected<NativeText, std::string> ParseMaterialName(
+    const MaterialDefinition& material);
 [[nodiscard]] MaterialCatalog OriginalMaterialDefinitions();
 [[nodiscard]] const MaterialDefinition* FindMaterial(
     const MaterialCatalog& materials, std::string_view id);

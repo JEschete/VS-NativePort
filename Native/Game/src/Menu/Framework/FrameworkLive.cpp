@@ -1388,7 +1388,10 @@ class LiveHost final : public Host {
 // A menu frame or submenu run: the screens it runs act on their contexts.
 class OwnedFrame {
  public:
-  OwnedFrame() { ++ownedFrameDepth; }
+  OwnedFrame() {
+    if (ownedFrameDepth == 0) AdvanceItemMenuEntrance();
+    ++ownedFrameDepth;
+  }
   ~OwnedFrame() { --ownedFrameDepth; }
   OwnedFrame(const OwnedFrame&) = delete;
   OwnedFrame& operator=(const OwnedFrame&) = delete;

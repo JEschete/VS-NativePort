@@ -1,9 +1,6 @@
-#include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <memory>
 #include <span>
 #include <vector>
 
@@ -11,16 +8,14 @@
 
 #include "Content/ItemCatalog.hpp"
 #include "Items/ItemRecords.hpp"
-#include "Menu/Framework/ItemRows.hpp"
 #include "Menu/Status/ComponentDescriptions.hpp"
 #include "Menu/StatusComponentsWorld.hpp"
-#include "TestSupport/Inventory.hpp"
 
 namespace {
 namespace fixture = vs_test::status_components;
 namespace status = VS::Menu::Status;
-namespace Framework = VS::Menu::Framework;
 using fixture::World;
+using VS::Content::ItemKind;
 
 void CheckNativeComponent(const World& world,
                           const VS::Items::WeaponLoadout& weapon, int row) {
@@ -43,15 +38,14 @@ TEST_CASE("F02647 blade description expands material category damage and hands",
   const auto result =
       status::FormatBladeDescription(world, blade, world.buffer);
   REQUIRE(result);
-  CHECK(world.Address(result) == fixture::kBufferAddress);
-  CHECK(world.arguments.strings[9].data() ==
-        world.names.data() + std::size_t{259} * 24);
-  CHECK(world.arguments.strings[8].data() == world.EntryText(407).data());
-  CHECK(world.arguments.strings[7].data() == world.EntryText(411).data());
-  CHECK(world.arguments.strings[6].data() == world.EntryText(644).data());
-  CHECK(world.buffer[0] == world.EntryText(16)[0]);
-  CHECK(world.buffer.back() == before.back());
-  CHECK(world.string_slots == std::vector<std::size_t>{9, 8, 7, 6});
+  CHECK(result->help_id == "text.blade.crossbow.help");
+  CHECK(result->detail.line == "text.equipment.line.weapon");
+  CHECK(result->detail.material == "text.equipment.material.silver");
+  CHECK(result->detail.category == "text.equipment.type.crossbow");
+  CHECK(result->detail.damage == "text.equipment.type.piercing");
+  CHECK(result->detail.hands == "text.equipment.hands.two");
+  CHECK(world.buffer == before);
+  CHECK(world.refusals.empty());
 }
 
 TEST_CASE("F02647 missing hand category refuses without publishing text",
@@ -59,86 +53,90 @@ TEST_CASE("F02647 missing hand category refuses without publishing text",
   World world;
   auto blade = fixture::Blade();
   const auto before = world.buffer;
-  const auto strings = world.arguments.strings;
   for (const auto category : {0, 11, 255}) {
     blade.category = static_cast<std::uint8_t>(category);
     CHECK_FALSE(status::FormatBladeDescription(world, blade, world.buffer));
   }
   CHECK(world.buffer == before);
-  CHECK(world.arguments.strings[9].data() == strings[9].data());
   CHECK(world.refusals.size() == 3);
 }
 
-TEST_CASE("F02647 malformed expansion and short destination are refused",
+TEST_CASE("F02647 invalid material damage and hand roles are refused",
           "[status-components][F02647]") {
   World world;
   const auto before = world.buffer;
   auto blade = fixture::Blade();
-  CHECK_FALSE(status::FormatBladeDescription(world, blade,
-                                             std::span(world.buffer).first(2)));
-  world.help[Framework::item_text::kWeaponDescTemplateOffset * 2 + 1] = 10;
+  blade.material_id = "material.missing";
+  CHECK_FALSE(status::FormatBladeDescription(world, blade, world.buffer));
+  blade = fixture::Blade();
+  blade.damage_type = 4;
+  CHECK_FALSE(status::FormatBladeDescription(world, blade, world.buffer));
+  blade = fixture::Blade();
+  world.hands[blade.category - 1] = 2;
   CHECK_FALSE(status::FormatBladeDescription(world, blade, world.buffer));
   CHECK(world.buffer == before);
-  CHECK(world.refusals.size() == 2);
+  CHECK(world.refusals.size() == 3);
 }
 
-TEST_CASE("F02648 grip uses full unsigned category and id-minus-six entry",
-          "[status-components][F02648]") {
-  World world;
-  VS::Items::EquipmentPart grip{.id = 701, .category = 255};
-  const auto untouched = world.arguments.strings[6].data();
-  const auto result = status::FormatGripDescription(world, grip, world.buffer);
-  REQUIRE(result);
-  CHECK(world.arguments.strings[5].data() == world.EntryText(895).data());
-  CHECK(world.arguments.strings[6].data() == untouched);
-  CHECK(world.buffer[0] == world.EntryText(695)[0]);
-  CHECK(world.buffer[1] == world.EntryText(695)[1]);
-  CHECK(world.refusals.empty());
-  CHECK(world.string_slots == std::vector<std::size_t>{5});
-}
-
-TEST_CASE("F02648 negative entry and truncated help refuse without writes",
+TEST_CASE("F02648 grip uses its named help and category role",
           "[status-components][F02648]") {
   World world;
   const auto before = world.buffer;
-  VS::Items::EquipmentPart grip{.id = 5, .category = 1};
-  CHECK_FALSE(status::FormatGripDescription(world, grip, world.buffer));
-  world.help_extent = 2;
-  grip.id = 101;
-  CHECK_FALSE(status::FormatGripDescription(world, grip, world.buffer));
+  const auto grip = fixture::Weapon().grip;
+  const auto result = status::FormatGripDescription(
+      world, grip, std::span(world.buffer).first(2));
+  REQUIRE(result);
+  CHECK(result->help_id == "text.grip.stock.help");
+  CHECK(result->detail.line == "text.equipment.line.grip");
+  CHECK(result->detail.grip == "text.equipment.grip.crossbow");
   CHECK(world.buffer == before);
-  CHECK(world.refusals.size() == 2);
-}
-
-TEST_CASE("F02649 gem copies exactly 96 bytes including bytes after terminator",
-          "[status-components][F02649]") {
-  World world;
-  VS::Items::EquipmentPart gem{.id = 322};
-  std::array<std::uint8_t, 98> destination{};
-  destination.fill(0x93);
-  const auto result = status::CopyGemDescription(
-      world, gem, std::span(destination).subspan(1, 96));
-  REQUIRE(result);
-  CHECK(std::ranges::equal(std::span(destination).subspan(1, 96),
-                           world.EntryText(182).first(96)));
-  CHECK(destination.front() == 0x93);
-  CHECK(destination.back() == 0x93);
   CHECK(world.refusals.empty());
 }
 
-TEST_CASE("F02649 short copy or invalid help offset leaves buffer unchanged",
-          "[status-components][F02649]") {
+TEST_CASE("F02648 invalid category and missing grip refuse without writes",
+          "[status-components][F02648]") {
   World world;
-  VS::Items::EquipmentPart gem{.id = 261};
   const auto before = world.buffer;
-  CHECK_FALSE(status::CopyGemDescription(world, gem,
-                                         std::span(world.buffer).first(95)));
-  world.Entry(121, world.help.size() / 2 - 47);
-  CHECK_FALSE(status::CopyGemDescription(world, gem, world.buffer));
-  gem.id = 139;
-  CHECK_FALSE(status::CopyGemDescription(world, gem, world.buffer));
+  auto grip = fixture::Weapon().grip;
+  grip.category = 255;
+  CHECK_FALSE(status::FormatGripDescription(world, grip, world.buffer));
+  grip.category = 1;
+  grip.definition = "grip.missing";
+  CHECK_FALSE(status::FormatGripDescription(world, grip, world.buffer));
+  CHECK_FALSE(
+      status::FormatGripDescription(world, fixture::Blade(), world.buffer));
   CHECK(world.buffer == before);
   CHECK(world.refusals.size() == 3);
+}
+
+TEST_CASE("F02649 imported gem resolves named help without copying bytes",
+          "[status-components][F02649]") {
+  World world;
+  const auto before = world.buffer;
+  const auto result =
+      status::CopyGemDescription(world, {.id = 261}, world.buffer);
+  REQUIRE(result);
+  REQUIRE(result->help_id == "text.gem.moon.help");
+  const auto* gem = world.NamedDefinition("gem.moon");
+  REQUIRE(gem != nullptr);
+  CHECK(result->help_id->data() == gem->help.data());
+  CHECK(result->detail.empty());
+  CHECK(world.buffer == before);
+  CHECK(world.refusals.empty());
+}
+
+TEST_CASE("F02649 missing unnamed or wrong-kind gem leaves buffer unchanged",
+          "[status-components][F02649]") {
+  World world;
+  const auto before = world.buffer;
+  CHECK_FALSE(status::CopyGemDescription(world, {.id = 263}, world.buffer));
+  CHECK_FALSE(status::CopyGemDescription(world, {.id = 262}, world.buffer));
+  CHECK_FALSE(
+      status::CopyGemDescription(world, fixture::Blade(), world.buffer));
+  CHECK_FALSE(status::CopyGemDescription(
+      world, {.id = 261, .definition = "gem.missing"}, world.buffer));
+  CHECK(world.buffer == before);
+  CHECK(world.refusals.size() == 4);
 }
 
 TEST_CASE("F02650 weapon parts format before stats and highlight the right row",
@@ -149,21 +147,29 @@ TEST_CASE("F02650 weapon parts format before stats and highlight the right row",
     auto context = world.Context();
     const auto result = status::SelectWeaponComponent(context, row, weapon);
     REQUIRE(result);
-    REQUIRE(world.events.size() > 5);
-    CHECK(world.events.front() == (row < 3 ? row : 3));
-    CHECK(world.events[world.events.size() - 2] == 6);
-    CHECK(world.events.back() == row + 20);
+    const auto help = row == 1   ? "text.blade.crossbow.help"
+                      : row == 2 ? "text.grip.stock.help"
+                      : row == 3 ? "text.gem.star.help"
+                                 : "text.gem.moon.help";
+    CHECK(result->help_id == help);
+    CHECK(world.events == std::vector<std::uint32_t>{
+                              static_cast<std::uint32_t>(row < 3 ? row : 3), 6,
+                              static_cast<std::uint32_t>(row + 20)});
     CHECK(world.selected[static_cast<std::size_t>(row + 20)] == 1);
     CHECK(world.refusals.empty());
     CheckNativeComponent(world, weapon, row);
+
+    world.inventory.reset();
+    world.events.clear();
+    CHECK_FALSE(status::SelectWeaponComponent(context, row, weapon));
+    CHECK(world.events.empty());
+    CHECK(world.refusals.size() == 1);
   }
 }
 
 TEST_CASE("Alias-free gems refuse numeric descriptions instead of showing none",
           "[status-components][native-equipment-identity]") {
   World world;
-  const auto inventory = VS::test_support::EmptyInventory();
-  world.inventory = &inventory;
   auto weapon = fixture::Weapon();
   weapon.gems[0] = {.definition = "gem.native",
                     .kind = VS::Content::ItemKind::kGem};
@@ -174,30 +180,19 @@ TEST_CASE("Alias-free gems refuse numeric descriptions instead of showing none",
   CHECK(world.buffer == before);
   CHECK(world.events.empty());
   REQUIRE(world.refusals.size() == 1);
-  CHECK(world.refusals.front().contains("no legacy text mapping"));
+  CHECK(world.refusals.front().contains("no named definition"));
 }
 
 TEST_CASE("Status uses the inspected gem definition for named help",
           "[status-components][named-equipment]") {
-  using VS::test_support::InventoryValue;
   World world;
-  auto catalog = std::make_shared<const VS::Content::ItemCatalog>(
-      InventoryValue(VS::Content::ItemCatalog::Create({
-          {.id = "gem.native",
-           .kind = VS::Content::ItemKind::kGem,
-           .name = "text.star",
-           .help = "text.star.help"},
-      })));
-  const auto inventory = InventoryValue(
-      VS::Items::InventoryModel::Create(catalog, VS::Items::kCarriedPolicy));
-  world.inventory = &inventory;
   auto weapon = fixture::Weapon();
-  weapon.gems[0] = {.definition = "gem.native",
-                    .kind = VS::Content::ItemKind::kGem};
+  REQUIRE(weapon.gems[0].id == 0);
   auto context = world.Context();
   const auto result = status::SelectWeaponComponent(context, 3, weapon);
-  if (!result) FAIL("missing named gem help");
-  CHECK(result->help_id == "text.star.help");
+  REQUIRE(result);
+  CHECK(result->help_id == "text.gem.star.help");
+  CHECK(result->detail.empty());
   CHECK(world.shown_part == weapon.gems[0]);
   CHECK(world.selected[23] == 1);
   CHECK(world.refusals.empty());
@@ -209,8 +204,9 @@ TEST_CASE("F02650 empty socket hides bars before clearing stats",
   const auto weapon = fixture::Weapon();
   auto context = world.Context();
   const auto result = status::SelectWeaponComponent(context, 4, weapon);
-  CHECK(world.Address(result) ==
-        fixture::kHelpAddress + Framework::item_text::kNoGemsOffset * 2);
+  REQUIRE(result);
+  CHECK(result->help_id == "text.equipment.no-gems");
+  CHECK(result->detail.empty());
   CHECK(world.events == std::vector<std::uint32_t>{4, 8, 5, 6, 24});
   CHECK(world.selected[24] == 1);
 }
@@ -223,6 +219,14 @@ TEST_CASE("F02650 whole weapon and default rows retain original boundaries",
     auto context = world.Context();
     const auto result = status::SelectWeaponComponent(context, row, weapon);
     REQUIRE(result);
+    if (row == 0) {
+      CHECK(result->help_id == "");
+      CHECK(result->detail.title == "text.equipment.base.crossbow");
+      CHECK(result->detail.prefix == "text.equipment.prefix.none");
+    } else {
+      CHECK(result->help_id == "text.equipment.no-gems");
+      CHECK(result->detail.empty());
+    }
     CHECK(world.events ==
           std::vector<std::uint32_t>{6, static_cast<std::uint32_t>(row + 20)});
     CHECK(world.selected[static_cast<std::size_t>(row + 20)] == 1);
@@ -249,11 +253,14 @@ TEST_CASE("F02651 shield has three selectable gem slots not four",
     World world;
     VS::Items::ShieldLoadout shield{};
     for (auto& gem : shield.gems) {
-      gem.id = 261;
+      gem = {.definition = "gem.star", .kind = ItemKind::kGem};
     }
     auto context = world.Context();
     const auto result = status::SelectShieldComponent(context, row, shield);
     REQUIRE(result);
+    CHECK(result->help_id ==
+          (row == 4 ? "text.equipment.no-gems" : "text.gem.star.help"));
+    REQUIRE_FALSE(world.events.empty());
     CHECK(world.events.front() == (row == 4 ? 6 : 3));
     CHECK(world.events.back() == row + 20);
     CHECK(world.selected[static_cast<std::size_t>(row + 20)] == 1);
@@ -271,7 +278,9 @@ TEST_CASE("F02651 empty shield socket resets but negative row only highlights",
   World world;
   VS::Items::ShieldLoadout shield{};
   auto context = world.Context();
-  CHECK(status::SelectShieldComponent(context, 3, shield));
+  const auto result = status::SelectShieldComponent(context, 3, shield);
+  REQUIRE(result);
+  CHECK(result->help_id == "text.equipment.no-gems");
   CHECK(world.events == std::vector<std::uint32_t>{4, 8, 5, 6, 23});
   world.events.clear();
   CHECK(status::SelectShieldComponent(context, -1, shield));
@@ -279,16 +288,33 @@ TEST_CASE("F02651 empty shield socket resets but negative row only highlights",
   CHECK_FALSE(status::SelectShieldComponent(context, 20, shield));
 }
 
-TEST_CASE("F02652 armor returns buffer text or borrowed accessory help",
+TEST_CASE("F02652 armor returns native roles or borrowed accessory help",
           "[status-components][F02652]") {
   World world;
+  const auto before = world.buffer;
   VS::Items::ArmorLoadout armor{};
-  armor.armor = {.id = 145, .category = 2, .material = 3};
-  CHECK(world.Address(status::ArmorDescription(world, armor, world.buffer)) ==
-        fixture::kBufferAddress);
-  armor.armor = {.id = 223, .category = 7};
-  CHECK(world.Address(status::ArmorDescription(world, armor, world.buffer)) ==
-        world.Address(world.EntryText(610)));
+  armor.armor = {.category = 2,
+                 .material = 3,
+                 .definition = "helm.test",
+                 .kind = ItemKind::kHelm};
+  const auto helm = status::ArmorDescription(world, armor, world.buffer);
+  REQUIRE(helm);
+  CHECK(helm->help_id == "");
+  CHECK(helm->detail.line == "text.equipment.line.armor");
+  CHECK(helm->detail.title == "text.equipment.base.helm");
+  CHECK(helm->detail.category == "text.equipment.type.helm");
+  CHECK(helm->detail.material == "text.equipment.material.bronze");
+  armor.armor = {.category = 7,
+                 .definition = "accessory.ring",
+                 .kind = ItemKind::kAccessory};
+  const auto ring = status::ArmorDescription(world, armor, world.buffer);
+  REQUIRE(ring);
+  REQUIRE(ring->help_id == "text.ring.help");
+  const auto* definition = world.NamedDefinition("accessory.ring");
+  REQUIRE(definition != nullptr);
+  CHECK(ring->help_id->data() == definition->help.data());
+  CHECK(ring->detail.empty());
+  CHECK(world.buffer == before);
   CHECK(world.events.empty());
   CHECK(world.refusals.empty());
 }
@@ -297,8 +323,10 @@ TEST_CASE("F02652 unavailable shared item text is refused",
           "[status-components][F02652]") {
   World world;
   VS::Items::ArmorLoadout armor{};
-  armor.armor = {.id = 223, .category = 7};
-  world.help_extent = 0;
+  armor.armor = {.category = 7,
+                 .definition = "accessory.ring",
+                 .kind = ItemKind::kAccessory};
+  world.inventory.reset();
   CHECK_FALSE(status::ArmorDescription(world, armor, world.buffer));
   CHECK_FALSE(world.refusals.empty());
 }
@@ -307,12 +335,17 @@ TEST_CASE("F02653 accessory uses inventory conversion and preserves source",
           "[status-components][F02653]") {
   World world;
   VS::Items::AccessorySpawnLoadout accessory{};
-  accessory.accessory = {.id = 254, .category = 7, .strength = -128};
+  accessory.accessory = {.category = 7,
+                         .strength = -128,
+                         .definition = "accessory.ring",
+                         .kind = ItemKind::kAccessory};
   const auto before = accessory;
   const auto buffer = world.buffer;
-  CHECK(world.Address(
-            status::AccessoryDescription(world, accessory, world.buffer)) ==
-        world.Address(world.EntryText(641)));
+  const auto result =
+      status::AccessoryDescription(world, accessory, world.buffer);
+  REQUIRE(result);
+  CHECK(result->help_id == "text.ring.help");
+  CHECK(result->detail.empty());
   CHECK(accessory == before);
   CHECK(world.buffer == buffer);
   CHECK(world.refusals.empty());

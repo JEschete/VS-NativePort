@@ -288,8 +288,7 @@ TEST_CASE("F02944 merged header does not require unused container text owners",
   VS::Menu::Framework::SessionMenuMemory().container_cursors.category = 1;
   fixture.rows[kHeader].x = kMergeX;
   VS::Menu::container::containerData = nullptr;
-  VS::Menu::Framework::ItemNames() = nullptr;
-  VS::Menu::Framework::itemHelp = nullptr;
+  REQUIRE(VS::Menu::Framework::UnloadLiveItemTextWhenReady());
   fixture.ResetFrame();
   detail::DrawLiveCategoryIcons(0, 1);
   CHECK(fixture.rows[kHeader].row_icon == kFirstCategoryIcon);

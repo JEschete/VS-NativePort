@@ -818,20 +818,24 @@ TEST_CASE("Owned Status item rows use Context storage",
   host.DeactivateRow(5);
   CHECK(fixture.host.rows[5].state == fw::RowState::kInactive);
 
-  std::copy(kSampleText.begin(), kSampleText.end(),
-            fixture.host.strings.begin());
-  const auto* row = host.SetMenuItem({.row = 6,
-                                      .x = kRowX,
-                                      .y = kRowY,
-                                      .w = kRowWidth,
-                                      .background_width = kRowBackground},
-                                     {.source = fw::TextSource::kBuffer});
+  std::array<std::uint16_t, VS::Render::kVariableFontGlyphCount> widths{};
+  widths.fill(6);
+  fixture.tables.glyph_widths = widths;
+  const auto tokens = content::ParseNativeText("AB", "text.test");
+  if (!tokens) FAIL(tokens.error());
+  fixture.host.catalog.strings["text.test"] = *tokens;
+  const auto* row = host.SetMenuItemLabel({.row = 6,
+                                           .x = kRowX,
+                                           .y = kRowY,
+                                           .w = kRowWidth,
+                                           .background_width = kRowBackground},
+                                          "text.test");
   REQUIRE(row == &fixture.host.rows[6]);
   CHECK(row->state == fw::RowState::kIdle);
   CHECK(row->x == kRowX);
   CHECK(row->y == kRowY);
-  CHECK(row->text[0] == kGlyphA);
-  CHECK(row->text[1] == kGlyphB);
+  CHECK(fixture.state.row_text[6].label);
+  CHECK(row->native_text_slot == 7);
 }
 
 TEST_CASE("Status detail transitions resolve the selected equipment page",

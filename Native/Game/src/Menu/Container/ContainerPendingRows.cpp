@@ -18,7 +18,7 @@ Item ReadItem(const Item* item, Items::ContainerWorld& records) {
   return *item;
 }
 
-Framework::ItemRowText FormatRow(Items::ItemHandle item, std::size_t row,
+Framework::ItemRowText FormatRow(Items::ItemHandle item,
                                  const Items::InventoryModel& inventory,
                                  Items::ContainerWorld& records,
                                  ContainerItemRowsWorld& world) {
@@ -26,7 +26,7 @@ Framework::ItemRowText FormatRow(Items::ItemHandle item, std::size_t row,
   if (host.Inventory() != &inventory) {
     world.Refuse("container row text has a different inventory owner");
   }
-  const auto buffer = world.Description(row);
+  const std::span<std::uint8_t> buffer{};
   switch (item.table) {
     case Items::InventoryTable::kWeapon: {
       const auto weapon = BuildWeaponRow(host, item, records, buffer);
@@ -85,7 +85,7 @@ void BuildRow(Items::ItemHandle item, std::size_t row, ItemRowStorage storage,
   if (output.label) {
     output.text.row_type = output.label->row_type;
   } else {
-    output.text = FormatRow(item, row, inventory, records, world);
+    output.text = FormatRow(item, inventory, records, world);
   }
   world.StoreRow(output);
   world.AddRowFlags(row, RowFlags(item, storage, records));

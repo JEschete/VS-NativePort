@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -15,16 +16,13 @@
 #include "Render/EncodedText.hpp"
 
 namespace VS::Content {
+class DataStore;
+class ItemCatalog;
 struct ItemDefinition;
-}
+}  // namespace VS::Content
 
-// MAINMENU.PRG's item rows (2D10.c, C48.c): the title ranks an item's class
-// and affinity totals earn, the name, description and row type an item list
-// row shows (the description formatted from the ITEMHELP.BIN templates into a
-// caller buffer), the weapon and shield component rows of the detail screens
-// and the ITEMNAME/ITEMHELP text load. The functions reach the text,
-// the inventory tables, the battle string context and the menu rows through
-// an ItemRowsHost (ItemRowsLive.hpp binds it).
+// Catalog labels and composed equipment help are independent of the
+// player-assigned weapon name, which is resolved from a checked instance.
 namespace VS::Menu::Framework {
 struct MenuRow;
 struct RowPlacement;
@@ -41,12 +39,6 @@ struct DetailRowText {
   [[nodiscard]] RowText View() const;
 };
 
-// ITEMNAME.BIN and ITEMHELP.BIN (Content/DiscLayout.hpp), loaded
-// as one block in that order.
-inline constexpr std::size_t kItemNamesBytes = 12288;
-inline constexpr std::size_t kItemHelpBytes = 28672;
-inline constexpr std::size_t kItemTextBytes{kItemNamesBytes + kItemHelpBytes};
-inline constexpr std::size_t kItemNameRowBytes = 24;
 // The bytes a row description is formatted into: vs_battle_stringBuf and the
 // callers' description buffers.
 inline constexpr std::size_t kRowDescriptionBufferBytes = 96;
@@ -56,52 +48,10 @@ inline constexpr std::uint32_t kGemRowType = 0x58000000;
   return static_cast<std::uint32_t>(count) << kRowCountShift;
 }
 
-// ITEMHELP.BIN's halfword offset table entries (VS::Content::text::
-// itemhelp_bin::index) and the halfword offsets of its fixed texts
-// (itemhelp_bin::offset); ITEMNAME.BIN's rows (itemname_bin::index).
-// ItemRowsLive.cpp pins them.
-namespace item_text {
-inline constexpr int kBattleKnifeDesc = 0;
-inline constexpr int kGemFeldspar = 121;
-inline constexpr int kCureRootDesc = 183;
-inline constexpr int kWarriorEquipment = 373;
-inline constexpr int kWeaponBasePrestige = 383;
-inline constexpr int kArmorBasePrestige = 392;
-inline constexpr int kDagger = 399;
-inline constexpr int kBlunt = 409;
-inline constexpr int kOneHanded = 412;
-inline constexpr int kWeaponPrestige = 558;
-inline constexpr int kArmorPrestige = 584;
-inline constexpr int kRoodNecklace = 610;
-inline constexpr int kShortGrip = 641;
-inline constexpr int kArmorCategory = 645;
-inline constexpr std::size_t kArmorBasePrestigeOffset = 9849;
-inline constexpr std::size_t kArmorCategoryOffset = 13261;
-inline constexpr std::size_t kClassTemplateOffset = 13301;
-inline constexpr std::size_t kWeaponDescTemplateOffset = 13307;
-inline constexpr std::size_t kGripTemplateOffset = 13317;
-inline constexpr std::size_t kArmorTemplateOffset = 13319;
-inline constexpr std::size_t kNoneOffset = 13323;
-inline constexpr std::size_t kNoGemsOffset = 13326;
-inline constexpr int kItem0Name = 0;
-inline constexpr int kWoodName = 254;
-}  // namespace item_text
-
-// Where a row text points: nowhere (null), an empty text, a byte offset into
-// ITEMHELP.BIN or ITEMNAME.BIN, the caller's description buffer or the
-// inventory weapon's own name.
-enum class TextSource : std::uint8_t {
-  kNone,
-  kEmpty,
-  kHelp,
-  kNames,
-  kBuffer,
-  kWeaponName,
-};
+enum class TextSource : std::uint8_t { kNone, kEmpty, kWeaponName };
 
 struct TextRef {
   TextSource source = TextSource::kNone;
-  std::size_t offset = 0;
   // A weapon name is resolved from its current owner, never a loadout copy.
   std::optional<Items::ItemHandle> item{};
   std::optional<std::string_view> help_id{};
@@ -142,28 +92,18 @@ struct StandaloneItemRow {
 [[nodiscard]] std::expected<std::optional<StandaloneItemRow>, std::string>
 StandaloneRow(const Items::InventoryModel& inventory, Items::ItemHandle item);
 
-// The text tables, the battle string context and the native inventory whose
-// catalog and checked instances the rows use.
 class ItemTextHost {
  public:
   virtual ~ItemTextHost() = default;
   virtual void Refuse(std::string_view what) = 0;
-  // vs_mainMenu_itemHelp and vs_mainMenu_itemNames; empty before the load.
-  [[nodiscard]] virtual std::span<const std::uint8_t> HelpText() = 0;
-  [[nodiscard]] virtual std::span<const std::uint8_t> NameText() = 0;
   // vs_mainMenu_weaponHands: per blade category, the ITEMHELP hand text.
   [[nodiscard]] virtual std::span<const std::uint8_t> WeaponHands() = 0;
-  // vs_battle_stringContext: the arguments a template formats with.
-  [[nodiscard]] virtual Render::EncodedTextArguments TextArguments() = 0;
-  // Points vs_battle_stringContext.strings[slot] at `text`.
-  virtual void SetStringArgument(std::size_t slot,
-                                 std::span<const std::uint8_t> text) = 0;
   // Null when no model is bound. Never substitute another owner's items.
   [[nodiscard]] virtual const Items::InventoryModel* Inventory() = 0;
-  [[nodiscard]] virtual const Content::ItemDefinition* NamedDefinition(
+  [[nodiscard]] const Content::ItemDefinition* NamedDefinition(
       std::string_view id);
-  [[nodiscard]] std::expected<std::span<const std::uint8_t>, std::string>
-  MaterialText(const Items::EquipmentPart& part);
+  [[nodiscard]] const Content::ItemDefinition* PartDefinition(
+      const Items::EquipmentPart& part);
   [[nodiscard]] virtual std::optional<Items::WeaponLoadout>
   InventoryWeaponLoadout(Items::ItemHandle weapon);
   [[nodiscard]] virtual std::optional<Items::ShieldLoadout>
@@ -176,41 +116,16 @@ class ItemRowsHost : public ItemTextHost {
  public:
   [[nodiscard]] virtual std::span<std::uint8_t> StringBuffer() = 0;
   virtual void DeactivateRow(int row) = 0;
-  // SetMenuItem with the text `text` resolves to; null when refused.
-  virtual MenuRow* SetMenuItem(const RowPlacement& placement, TextRef text) = 0;
   virtual MenuRow* SetMenuItemLabel(const RowPlacement& placement,
                                     std::string_view name_id) = 0;
   [[nodiscard]] MenuRow* SetDefinitionRow(const RowPlacement& placement,
                                           std::string_view definition);
 };
 
-// The ITEMNAME/ITEMHELP read: the request a load queued, its
-// completion and the block it fills.
-class ItemTextLoadHost {
- public:
-  virtual ~ItemTextLoadHost() = default;
-  virtual void Refuse(std::string_view what) = 0;
-  // Allocates the block from the heap's high end, points the two tables
-  // into it and queues the read.
-  virtual void StartItemTextLoad() = 0;
-  // Whether the queued read finished; nothing when no read is queued.
-  [[nodiscard]] virtual std::optional<bool> ItemTextLoaded() = 0;
-  virtual void ReleaseItemTextRequest() = 0;
-  [[nodiscard]] virtual bool ItemTextAllocated() = 0;
-  // Frees the block and clears vs_mainMenu_itemNames.
-  virtual void FreeItemText() = 0;
-};
-
 struct ItemTextLoadState {
-  bool loading = false;
+  std::shared_ptr<const Content::ItemCatalog> owner;
+  [[nodiscard]] bool Ready(const Content::DataStore* store) const;
 };
-
-// The ITEMHELP text at a halfword offset, and the text the offset table's
-// entry `index` names; nothing outside the text.
-[[nodiscard]] std::optional<TextRef> ItemHelpText(
-    std::span<const std::uint8_t> help, std::size_t halfword);
-[[nodiscard]] std::optional<TextRef> ItemHelpEntry(
-    std::span<const std::uint8_t> help, int index);
 
 // MAINMENU.PRG vs_mainMenu_getEquipmentMaxStats (C48.c:87): over the second
 // class (six) and affinity (seven) totals, the greatest (bits 8-15 rank it
@@ -279,8 +194,7 @@ MenuRow* CreateWeaponComponentRow(ItemRowsHost& host, int row,
 MenuRow* CreateShieldGemRow(ItemRowsHost& host, int row,
                             Items::ItemHandle shield, bool slide_in);
 
-// Starts the text load (`load`) or polls it: 1 once the text is resident.
-int LoadItemText(ItemTextLoadState& state, ItemTextLoadHost& host, bool load);
-// 1 once the text is freed (or was never loaded); waits for a pending read.
-int UnloadItemTextWhenReady(ItemTextLoadState& state, ItemTextLoadHost& host);
+[[nodiscard]] std::expected<void, std::string> LoadItemText(
+    ItemTextLoadState& state, const Content::DataStore* store);
+void UnloadItemTextWhenReady(ItemTextLoadState& state);
 }  // namespace VS::Menu::Framework

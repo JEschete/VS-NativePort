@@ -809,28 +809,14 @@ std::uint8_t MaterialIndex(Context& context, std::string_view material) {
 
 std::span<const std::uint8_t> RowTextBytes(
     Context& context, std::optional<Framework::TextRef> text,
-    std::span<const std::uint8_t> buffer,
+    std::span<const std::uint8_t> /*buffer*/,
     std::span<const std::uint8_t> weapon_name) {
   if (!text) {
     return {};
   }
-  const auto tail = [&context, &text](std::span<const std::uint8_t> table) {
-    if (text->offset >= table.size()) {
-      context.host.Refuse(
-          std::format("row text at {} outside its table", text->offset));
-      return std::span<const std::uint8_t>{};
-    }
-    return table.subspan(text->offset);
-  };
   switch (text->source) {
     case Framework::TextSource::kEmpty:
       return TerminatorText();
-    case Framework::TextSource::kHelp:
-      return tail(context.host.ItemRows().HelpText());
-    case Framework::TextSource::kNames:
-      return tail(context.host.ItemRows().NameText());
-    case Framework::TextSource::kBuffer:
-      return tail(buffer);
     case Framework::TextSource::kWeaponName:
       if (text->item) {
         const auto* weapon = context.host.Inventory().Weapon(*text->item);

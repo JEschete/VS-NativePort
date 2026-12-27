@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <span>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "Content/DataStore.hpp"
@@ -35,7 +36,6 @@ inline constexpr int kListInfo = 0x19200;
 inline constexpr int kSettleFrames = 48;
 inline constexpr int kFirstListRow = 20;
 inline constexpr std::size_t kPacketLimit = 4096;
-inline constexpr std::size_t kHelpPayloadBytes = 27580;
 using RowWorkspace = rows::ItemRowsWorkspace;
 
 struct PendingRowsLiveFixture : equipment::LiveFixture {
@@ -52,19 +52,21 @@ struct PendingRowsLiveFixture : equipment::LiveFixture {
       VS::Input::LiveControllerState().buttons.held_ticks};
   equipment::ValueRestore<VS::Menu::TextBoxOrdering> saved_text_ordering{
       VS::Menu::SessionTextBoxOrdering()};
-  VS::Content::DataStore::ScopedOverride catalog;
   std::array<int, framework::kRowTypeCount> row_types{};
   RowWorkspace workspace;
 
   PendingRowsLiveFixture() {
     framework::ResetLiveMainMenuStatics();
-    CopyText(R"(Native\data\disc\MENU\ITEMHELP.BIN)",
-             std::as_writable_bytes(std::span(help)), kHelpPayloadBytes);
-    CopyText(R"(Native\data\disc\MENU\ITEMNAME.BIN)",
-             std::as_writable_bytes(std::span(names)),
-             framework::kItemNamesBytes);
-    const auto opened = VS::Content::DataStore::OpenShared(R"(Native\data)");
-    if (!opened) throw std::runtime_error(opened.error());
+    BuildText();
+    for (auto* storage :
+         {containers.storage.get(), containers.replacement.get()}) {
+      storage->container = VS::Items::ContainerStorage(
+          container_test_models::Take(VS::Items::InventoryModel::Create(
+              MenuCatalog(), VS::Items::kStoragePolicy)));
+      storage->staged_transfer =
+          container_test_models::Take(VS::Items::InventoryModel::Create(
+              MenuCatalog(), storage->staged_transfer.Policy()));
+    }
     VS::Menu::Framework::SessionWorkspace().row_types = row_types;
     VS::Menu::container::containerData = &containers.storage->container;
     VS::Menu::container::otherStorage = &containers.storage->container;
@@ -78,16 +80,6 @@ struct PendingRowsLiveFixture : equipment::LiveFixture {
   ~PendingRowsLiveFixture() {
     framework::ResetLiveMainMenuStatics();
     VS::Input::ResetLivePadLinks();
-  }
-  static void CopyText(const char* path, std::span<std::byte> target,
-                       std::size_t expected_bytes) {
-    const auto source = data::ReadText(path);
-    if (source.size() != expected_bytes || source.size() > target.size()) {
-      throw std::runtime_error("original item text has an unexpected extent");
-    }
-    std::ranges::fill(target, std::byte{0});
-    std::ranges::transform(source, target.begin(),
-                           [](std::uint8_t value) { return std::byte{value}; });
   }
   static void Buttons(std::uint32_t buttons) {
     VS::Input::SubmitLivePad(VS::Input::ControllerPort::kFirst,
@@ -120,7 +112,9 @@ struct PendingRowsLiveFixture : equipment::LiveFixture {
     VS::Items::InventoryState state;
     state.misc = {{0, container_test_models::Misc(1)},
                   {255, container_test_models::Misc(2, data::kMiscId + 1)}};
-    owner = container_test_models::Storage(VS::Items::kStoragePolicy, state);
+    owner = VS::Items::ContainerStorage(
+        container_test_models::Take(VS::Items::InventoryModel::FromState(
+            MenuCatalog(), VS::Items::kStoragePolicy, std::move(state))));
   }
   bool OwnsWords(const std::uint32_t* pointer, std::size_t count) const {
     const auto address = reinterpret_cast<std::uintptr_t>(pointer);

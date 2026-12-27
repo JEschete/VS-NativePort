@@ -297,23 +297,11 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
       Refuse("equipment row formatter omitted its text");
       return 0;
     }
-    const auto resolve = [&](Framework::TextRef reference) {
-      if (reference.source == Framework::TextSource::kBuffer) {
-        if (reference.offset >= buffer.size()) {
-          throw std::out_of_range(
-              "equipment description is outside its buffer");
-        }
-        return std::span<const std::uint8_t>(buffer.subspan(reference.offset));
-      }
-      return host.TextBytes(reference);
-    };
     *texts = {};
     texts->name_id = formatted.name_id;
     texts->help_id = formatted.help_id;
     texts->detail = formatted.DetailLine();
-    if (formatted.name) texts->name = resolve(*formatted.name);
-    if (formatted.description)
-      texts->description = resolve(*formatted.description);
+    if (formatted.name) texts->name = host.TextBytes(*formatted.name);
     return static_cast<std::int32_t>(formatted.row_type);
   }
   void CreateChoiceRows(std::span<const EquipmentChoice> choices) override {

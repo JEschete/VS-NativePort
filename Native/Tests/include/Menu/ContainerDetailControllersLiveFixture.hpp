@@ -148,8 +148,9 @@ struct ContainerLiveFixture : item_detail_tests::DispatchLiveFixture {
   void SetItems(items::InventoryState state, items::ItemCategory category,
                 std::initializer_list<std::uint16_t> slots) {
     auto& owner = containers.storage->container;
-    owner =
-        container_test_models::Storage(items::kStoragePolicy, std::move(state));
+    owner = items::ContainerStorage(
+        container_test_models::Take(items::InventoryModel::FromState(
+            MenuCatalog(), items::kStoragePolicy, std::move(state))));
     const auto table = items::Inventory::TableForCategory(category);
     if (!table) throw std::invalid_argument("missing native test category");
     std::vector<items::ItemHandle> order;

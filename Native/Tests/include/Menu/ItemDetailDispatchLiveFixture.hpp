@@ -36,7 +36,7 @@ struct DispatchLiveFixture : equipment_detail_tests::LiveFixture {
     state.order.armor = {15, 0};
     VS::Items::ReplaceLiveInventory(
         test::InventoryValue(VS::Items::InventoryModel::FromState(
-            test::InventoryCatalog(), owner.Policy(), std::move(state))));
+            MenuCatalog(), owner.Policy(), std::move(state))));
     VS::Menu::Framework::SessionShownItems().Show(VS::Items::LiveInventory());
   }
   void AddGems() {
@@ -53,7 +53,7 @@ struct DispatchLiveFixture : equipment_detail_tests::LiveFixture {
     state.order.gems = {47, 0};
     VS::Items::ReplaceLiveInventory(
         test::InventoryValue(VS::Items::InventoryModel::FromState(
-            test::InventoryCatalog(), owner.Policy(), std::move(state))));
+            MenuCatalog(), owner.Policy(), std::move(state))));
     VS::Menu::Framework::SessionShownItems().Show(VS::Items::LiveInventory());
   }
 };

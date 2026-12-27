@@ -33,9 +33,14 @@ inline std::vector<Content::ItemRow> AllItemRows() {
   return rows;
 }
 
-inline std::shared_ptr<const Content::ItemCatalog> AllItemCatalog() {
+inline std::shared_ptr<const Content::ItemCatalog> AllItemCatalog(
+    bool named = false) {
   std::vector<Content::ItemDefinition> definitions;
   for (auto& row : AllItemRows()) {
+    if (named) {
+      row.definition.name = "text." + row.definition.id;
+      row.definition.help = row.definition.name + ".help";
+    }
     definitions.push_back(std::move(row.definition));
   }
   auto catalog = Content::ItemCatalog::Create(std::move(definitions));

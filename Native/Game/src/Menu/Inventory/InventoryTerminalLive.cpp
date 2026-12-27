@@ -693,9 +693,7 @@ class LiveTerminalHost final : public InventoryTerminalHost,
     text.name_id = formatted.name_id;
     text.help_id = formatted.help_id;
     text.detail = formatted.DetailLine();
-    if (formatted.name) text.name = ResolveText(*formatted.name, row);
-    if (formatted.description)
-      text.description = ResolveText(*formatted.description, row);
+    if (formatted.name) text.name = ResolveText(*formatted.name);
     active_rows_->flags[row] = static_cast<std::int32_t>(formatted.row_type);
   }
   void AddRowFlags(std::size_t row, std::uint32_t flags) override {
@@ -782,9 +780,7 @@ class LiveTerminalHost final : public InventoryTerminalHost,
       return result;
     });
   }
-  bool ItemNamesLoaded() override {
-    return VS::Menu::Framework::ItemNames() != nullptr;
-  }
+  bool ItemNamesLoaded() override { return Framework::LiveItemTextReady(); }
   bool LoadItemText(bool initialize) override {
     return Call(
         [&] { return Framework::LoadLiveItemText(initialize ? 1 : 0) != 0; });
@@ -909,11 +905,9 @@ class LiveTerminalHost final : public InventoryTerminalHost,
   auto CallOut(Function&& function) -> std::invoke_result_t<Function> {
     return std::invoke(std::forward<Function>(function));
   }
-  std::span<const std::uint8_t> ResolveText(Framework::TextRef reference,
-                                            std::size_t row) {
+  std::span<const std::uint8_t> ResolveText(
+      const Framework::TextRef& reference) {
     if (!storage_) Refuse("text resolve without row storage");
-    Framework::LiveItemRowsHost texts;
-    std::span<const std::uint8_t> bytes;
     switch (reference.source) {
       case Framework::TextSource::kNone:
         return {};
@@ -922,9 +916,6 @@ class LiveTerminalHost final : public InventoryTerminalHost,
             Render::kTextTerminator};
         return kEmpty;
       }
-      case Framework::TextSource::kBuffer:
-        bytes = storage_->description[row];
-        break;
       case Framework::TextSource::kWeaponName: {
         if (!storage_->inventory || !reference.item) {
           Refuse("weapon name has no inventory instance");
@@ -933,20 +924,10 @@ class LiveTerminalHost final : public InventoryTerminalHost,
         if (weapon == nullptr) {
           Refuse("weapon name references a missing instance");
         }
-        bytes = ByteView(std::span<const char>(weapon->name));
-        break;
+        return ByteView(std::span<const char>(weapon->name));
       }
-      case Framework::TextSource::kHelp:
-        bytes = texts.HelpText();
-        break;
-      case Framework::TextSource::kNames:
-        bytes = texts.NameText();
-        break;
     }
-    if (reference.offset >= bytes.size()) {
-      Refuse("formatter text outside its owner");
-    }
-    return bytes.subspan(reference.offset);
+    Refuse("unknown inventory text source");
   }
   ItemRowsContext context_;
   ContextState& context_state_;

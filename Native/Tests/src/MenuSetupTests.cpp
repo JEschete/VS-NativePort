@@ -60,19 +60,10 @@ Record Combined(setup::CombinationResult<Record> built) {
 class StubItemRows final : public fw::ItemRowsHost {
  public:
   void Refuse(std::string_view what) override { refusals.emplace_back(what); }
-  std::span<const std::uint8_t> HelpText() override { return {}; }
-  std::span<const std::uint8_t> NameText() override { return {}; }
   std::span<const std::uint8_t> WeaponHands() override { return {}; }
-  VS::Render::EncodedTextArguments TextArguments() override { return {}; }
-  void SetStringArgument(std::size_t /*slot*/,
-                         std::span<const std::uint8_t> /*text*/) override {}
   const items::InventoryModel* Inventory() override { return inventory; }
   std::span<std::uint8_t> StringBuffer() override { return buffer; }
   void DeactivateRow(int /*row*/) override {}
-  fw::MenuRow* SetMenuItem(const fw::RowPlacement& /*placement*/,
-                           fw::TextRef /*text*/) override {
-    return nullptr;
-  }
   fw::MenuRow* SetMenuItemLabel(const fw::RowPlacement& placement,
                                 std::string_view name_id) override {
     if (refuse_label) {

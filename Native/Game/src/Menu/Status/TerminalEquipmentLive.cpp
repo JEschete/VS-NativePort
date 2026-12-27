@@ -41,12 +41,8 @@ constexpr std::int32_t kEquipmentListStyle = 0x19142;
   return LimbCount(names);
 }
 [[nodiscard]] std::span<const std::uint8_t> Resolve(
-    Framework::TextRef ref, std::span<std::uint8_t> buffer,
-    const VS::Battle::ActorStats& actor, Framework::LiveItemRowsHost& host) {
-  if (ref.source == Framework::TextSource::kBuffer) {
-    return ref.offset < buffer.size() ? Encoded(buffer.subspan(ref.offset))
-                                      : std::span<const std::uint8_t>{};
-  }
+    const Framework::TextRef& ref, const VS::Battle::ActorStats& actor,
+    Framework::LiveItemRowsHost& host) {
   if (ref.source == Framework::TextSource::kWeaponName) {
     return Encoded(
         ByteView(actor.weapon.name.data(), actor.weapon.name.size()));
@@ -181,10 +177,7 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
     const auto text = Nest([&] { return Format(*actor, row, buffer, items); });
     TerminalRowText row_text{{},           {},           text.row_type,
                              text.name_id, text.help_id, text.DetailLine()};
-    if (text.name) row_text.name = Resolve(*text.name, buffer, *actor, items);
-    if (text.description) {
-      row_text.description = Resolve(*text.description, buffer, *actor, items);
-    }
+    if (text.name) row_text.name = Resolve(*text.name, *actor, items);
     if (!row_text.Complete()) return std::nullopt;
     return row_text;
   }

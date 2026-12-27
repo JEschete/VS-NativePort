@@ -16,16 +16,11 @@ inline constexpr auto kItemRowCount{
 
 struct ItemRowsWorkspace {
   explicit ItemRowsWorkspace(std::size_t count = kItemRowCount)
-      : names(count),
-        descriptions(count * Framework::kRowDescriptionBufferBytes),
-        types(count),
-        labels(count),
-        texts(count) {}
+      : names(count), types(count), labels(count), texts(count) {}
   // The text views point into this workspace until CreateMenuRows copies them.
   ItemRowsWorkspace(const ItemRowsWorkspace&) = delete;
   ItemRowsWorkspace& operator=(const ItemRowsWorkspace&) = delete;
   std::vector<std::array<std::uint8_t, Framework::kItemNameBytes>> names;
-  std::vector<std::uint8_t> descriptions;
   std::vector<int> types;
   std::vector<Framework::ListTextIds> labels;
   std::vector<Framework::RowText> texts;

@@ -54,12 +54,6 @@ class LiveWorld final : public ContainerItemRowsWorld {
       const Items::InventoryModel& inventory) override {
     return host_.emplace(nullptr, &inventory);
   }
-  std::span<std::uint8_t> Description(std::size_t row) override {
-    auto& rows = Rows(row);
-    return std::span(rows.descriptions)
-        .subspan(row * Framework::kRowDescriptionBufferBytes,
-                 Framework::kRowDescriptionBufferBytes);
-  }
   void StoreRow(const ContainerRowOutput& output) override {
     auto& rows = Rows(output.row);
     const auto* const owner = output.storage == ItemRowStorage::kStaged
@@ -89,27 +83,13 @@ class LiveWorld final : public ContainerItemRowsWorld {
     }
     if (output.text.name &&
         output.text.name->source != Framework::TextSource::kNone) {
-      const auto source =
-          ResolveText(*output.text.name, *owner, Description(output.row));
+      const auto source = ResolveText(*output.text.name, *owner);
       auto& name = rows.names[output.row];
       name.fill(Render::kTextTerminator);
       std::copy_n(source.begin(),
                   std::min(source.size(), Framework::kRowNameCopyBytes),
                   name.begin());
       target.name = name;
-    }
-    if (output.text.description &&
-        output.text.description->source != Framework::TextSource::kNone) {
-      auto buffer = Description(output.row);
-      const auto source = ResolveText(*output.text.description, *owner, buffer);
-      std::array<std::uint8_t, Framework::kRowDescriptionBufferBytes>
-          description;
-      description.fill(Render::kTextTerminator);
-      std::copy_n(source.begin(),
-                  std::min(source.size(), Framework::kRowDescriptionCopyBytes),
-                  description.begin());
-      std::ranges::copy(description, buffer.begin());
-      target.description = buffer;
     }
   }
   void AddRowFlags(std::size_t row, std::uint32_t flags) override {
@@ -125,23 +105,13 @@ class LiveWorld final : public ContainerItemRowsWorld {
 
  private:
   std::span<const std::uint8_t> ResolveText(
-      Framework::TextRef text, const Items::InventoryModel& owner,
-      std::span<const std::uint8_t> buffer) {
+      const Framework::TextRef& text, const Items::InventoryModel& owner) {
     if (!host_) Refuse("missing native container text host");
     std::span<const std::uint8_t> source;
     switch (text.source) {
       case Framework::TextSource::kNone:
       case Framework::TextSource::kEmpty:
         return {};
-      case Framework::TextSource::kHelp:
-        source = host_->HelpText();
-        break;
-      case Framework::TextSource::kNames:
-        source = host_->NameText();
-        break;
-      case Framework::TextSource::kBuffer:
-        source = buffer;
-        break;
       case Framework::TextSource::kWeaponName: {
         const auto* weapon = text.item ? owner.Weapon(*text.item) : nullptr;
         if (weapon == nullptr) Refuse("missing native weapon row name");
@@ -150,23 +120,13 @@ class LiveWorld final : public ContainerItemRowsWorld {
         break;
       }
     }
-    if (text.offset >= source.size()) {
-      Refuse("container row text outside its owner");
-    }
-    source = source.subspan(text.offset);
-    if (text.source == Framework::TextSource::kNames) {
-      source =
-          source.first(std::min(source.size(), Framework::kItemNameRowBytes));
-    }
     return source;
   }
 
   ItemRowsWorkspace& Rows(std::size_t row) {
     if (rows_ == nullptr || row >= rows_->types.size() ||
         row >= rows_->names.size() || row >= rows_->texts.size() ||
-        row >= rows_->labels.size() ||
-        rows_->descriptions.size() / Framework::kRowDescriptionBufferBytes <=
-            row) {
+        row >= rows_->labels.size()) {
       Refuse("container row outside its native workspace");
     }
     return *rows_;
