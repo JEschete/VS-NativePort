@@ -4,8 +4,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
 #include "Items/ItemHandle.hpp"
@@ -23,6 +25,9 @@ namespace VS::Menu::Rename {
 inline constexpr std::size_t kNameColumns = 20;
 // vs_main_inventoryWeapon.name and _nameEditorNameBuffer.
 inline constexpr std::size_t kNameBytes = 24;
+using WeaponName = std::array<std::uint8_t, kNameBytes>;
+[[nodiscard]] std::expected<WeaponName, std::string> DefaultWeaponName(
+    const Content::NativeTextCatalog& catalog, std::string_view id);
 // _renderRenameMenuStrings (21A0.c): halfword offsets, the strings, then the
 // character grid.
 inline constexpr std::size_t kMenuStringHalfwords = 208;
@@ -66,7 +71,7 @@ struct State {
   std::uint8_t column = 0;
   std::uint8_t row = 0;
   std::uint8_t position = 0;
-  std::array<std::uint8_t, kNameBytes> confirmed_name{};
+  WeaponName confirmed_name{};
   // The temporary name referenced while formatting the confirmation prompt.
   std::array<std::uint8_t, kNameBytes + 1> prompt_name{};
   // vs_menu8_execRename's: the weapon, the frame's visibility and slide.
@@ -86,7 +91,7 @@ struct Request {
 struct Weapon {
   Items::ItemHandle blade{};
   bool equipped = false;
-  std::array<std::uint8_t, kNameBytes> name{};
+  WeaponName name{};
 };
 
 // A selection box: DrawSelectionBox's rectangle.
@@ -152,10 +157,8 @@ class Host {
   [[nodiscard]] virtual std::optional<Request> RenameRequest() = 0;
   [[nodiscard]] virtual std::optional<Weapon> LoadWeapon(
       Items::ItemHandle weapon) = 0;
-  [[nodiscard]] virtual std::optional<std::uint16_t> BladeItem(
+  [[nodiscard]] virtual std::expected<WeaponName, std::string> BladeName(
       Items::ItemHandle blade) = 0;
-  // The item's name in the loaded item names; empty when absent.
-  [[nodiscard]] virtual std::span<const std::uint8_t> ItemName(int item) = 0;
   [[nodiscard]] virtual bool StoreWeaponName(
       Items::ItemHandle weapon, std::span<const std::uint8_t> name) = 0;
   // vs_main_equipWeapon for the renamed equipped weapon.

@@ -2,6 +2,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
+#include <filesystem>
 #include <initializer_list>
 #include <optional>
 #include <span>
@@ -12,10 +14,14 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/DataStore.hpp"
+#include "Content/ItemCatalog.hpp"
 #include "Content/ModuleData.hpp"
+#include "Content/NativeText.hpp"
 #include "Menu/Rename.hpp"
 #include "Menu/RenameLive.hpp"
 #include "Render/EncodedText.hpp"
+#include "TestSupport/ScratchDataRoot.hpp"
 
 namespace {
 namespace rename = VS::Menu::Rename;
@@ -73,8 +79,7 @@ class FakeHost final : public rename::Host {
                                                24, 28, 32, 36, 40, 44};
   std::optional<rename::Request> request;
   std::optional<rename::Weapon> weapon;
-  std::optional<std::uint16_t> blade_item;
-  std::vector<std::uint8_t> item_name = std::vector<std::uint8_t>(24, 0x30);
+  VS::Content::NativeTextCatalog catalog;
 
   FakeQueue queue;
   std::array<framework::MenuRow, framework::kNoRow> rows{};
@@ -180,12 +185,15 @@ class FakeHost final : public rename::Host {
       VS::Items::ItemHandle /*weapon*/) override {
     return weapon;
   }
-  std::optional<std::uint16_t> BladeItem(
-      VS::Items::ItemHandle /*blade*/) override {
-    return blade_item;
+  void SetBladeName(std::string_view markup) {
+    auto tokens = VS::Content::ParseNativeText(markup, "text.blade");
+    if (!tokens) FAIL(tokens.error());
+    catalog.strings["text.blade"] = std::move(*tokens);
   }
-  std::span<const std::uint8_t> ItemName(int /*item*/) override {
-    return item_name;
+  std::expected<rename::WeaponName, std::string> BladeName(
+      VS::Items::ItemHandle blade) override {
+    if (blade != kBlade) return std::unexpected("stale blade");
+    return rename::DefaultWeaponName(catalog, "text.blade");
   }
   bool StoreWeaponName(VS::Items::ItemHandle target,
                        std::span<const std::uint8_t> name) override {
@@ -231,17 +239,33 @@ struct RenameFixture {
     return rename::UpdateNameEditor(ctx, false);
   }
 
-  // From the slid-away frame to the confirmation's chosen option.
-  int ConfirmName(bool yes) {
+  void StartConfirmation() {
     state.editor_step = rename::EditorStep::kInitConfirmation;
     state.animation_step = 10;
     state.weapon = kWeapon;
     host.buttons = {};
     rename::UpdateNameEditor(ctx, false);
+  }
+
+  int ConfirmName(bool yes) {
+    StartConfirmation();
+    if (state.editor_step != rename::EditorStep::kConfirmation) {
+      FAIL("expected a valid rename confirmation");
+    }
     OpenConfirmationRows();
     if (!yes) {
       Press(0, kDown);
     }
+    return Press(kCircle);
+  }
+
+  int CancelChange() {
+    StartConfirmation();
+    if (state.editor_step != rename::EditorStep::kConfirmation) {
+      FAIL("expected a valid rename confirmation");
+    }
+    OpenConfirmationRows();
+    Press(0, kUp);
     return Press(kCircle);
   }
 };
@@ -455,11 +479,12 @@ TEST_CASE("Rename offers the blade's name for a blank name",
           "[menu-files][menu][menu-rename]") {
   RenameFixture fixture;
   fixture.host.weapon = rename::Weapon{.blade = kBlade};
-  fixture.host.blade_item = 77;
+  fixture.host.SetBladeName("A{spacing:6}B");
   CHECK(fixture.ConfirmName(false) == 0);
   REQUIRE(fixture.host.prompt_names.size() == 1);
-  CHECK(fixture.host.prompt_names[0][0] == 0x30);
-  CHECK(fixture.host.prompt_names[0][23] == 0x30);
+  CHECK(fixture.host.prompt_names[0][1] == VS::Render::kTextSpacing);
+  CHECK(fixture.host.prompt_names[0][2] == 6);
+  CHECK(fixture.host.prompt_names[0][4] == kEnd);
   CHECK(fixture.state.editor_step == rename::EditorStep::kReturnToGrid);
   CHECK(fixture.state.show_interface);
   CHECK(fixture.host.sounds.back() == MenuSound::kLeave);
@@ -469,10 +494,112 @@ TEST_CASE("Rename offers the blade's name for a blank name",
 TEST_CASE("Rename refuses to name a weapon without a blade",
           "[menu-files][menu][menu-rename]") {
   RenameFixture fixture;
-  fixture.host.blade_item = 77;
   fixture.host.weapon = rename::Weapon{};
-  CHECK(fixture.ConfirmName(true) == 1);
-  CHECK(fixture.host.refusals.front() == "renamed weapon has no blade");
+  fixture.StartConfirmation();
+  CHECK(fixture.host.refusals ==
+        std::vector<std::string>{"renamed weapon has no blade"});
+  CHECK(fixture.host.prompt_names.empty());
+  CHECK(fixture.state.editor_step == rename::EditorStep::kReturnToGrid);
+}
+
+TEST_CASE("Blank rename confirms the resolved default and re-equips it",
+          "[menu-rename][named-weapon]") {
+  RenameFixture fixture;
+  fixture.host.weapon = rename::Weapon{.blade = kBlade, .equipped = true};
+  fixture.host.SetBladeName("Practice{spacing:6}Axe");
+  REQUIRE(fixture.ConfirmName(true) == 1);
+  REQUIRE(fixture.host.stored_names.size() == 1);
+  REQUIRE(fixture.host.prompt_names.size() == 1);
+  CHECK(fixture.host.stored_names.front().second ==
+        fixture.host.prompt_names.front());
+  CHECK(fixture.host.prompt_names.front()[13] == kEnd);
+  CHECK(fixture.host.equipped == std::vector{kWeapon});
+}
+
+TEST_CASE("Cancel change defaults only an initially unnamed weapon",
+          "[menu-rename][named-weapon]") {
+  RenameFixture fixture;
+  fixture.host.weapon = rename::Weapon{.blade = kBlade, .name = {kEnd}};
+  fixture.SetName({0x0A});
+  SECTION("already named") {
+    fixture.host.weapon = rename::Weapon{.blade = kBlade, .name = {0x0B, kEnd}};
+    CHECK(fixture.CancelChange() == 1);
+    CHECK(fixture.host.refusals.empty());
+    CHECK(fixture.host.stored_names.empty());
+  }
+  SECTION("new assembly") {
+    fixture.host.SetBladeName("Axe");
+    CHECK(fixture.CancelChange() == 1);
+    REQUIRE(fixture.host.stored_names.size() == 1);
+    CHECK(fixture.host.stored_names.front().second[3] == kEnd);
+  }
+}
+
+TEST_CASE("Cancel on an unnamed weapon cannot commit a missing default",
+          "[menu-rename][named-weapon]") {
+  RenameFixture fixture;
+  fixture.host.weapon = rename::Weapon{.blade = kBlade, .name = {kEnd}};
+  fixture.SetName({0x0A});
+  CHECK(fixture.CancelChange() == 0);
+  CHECK(fixture.state.editor_step == rename::EditorStep::kReturnToGrid);
+  CHECK(fixture.host.refusals.size() == 1);
+  CHECK(fixture.host.stored_names.empty());
+}
+
+TEST_CASE("Unavailable blade names cannot confirm or overwrite a weapon",
+          "[menu-rename][named-weapon]") {
+  RenameFixture fixture;
+  auto blade = kBlade;
+  SECTION("stale blade") {
+    ++blade.generation;
+    fixture.host.SetBladeName("Axe");
+  }
+  SECTION("missing name") {}
+  SECTION("blank label") { fixture.host.SetBladeName(" {spacing:6} "); }
+  SECTION("line break") { fixture.host.SetBladeName("A\nB"); }
+  SECTION("too many columns") {
+    fixture.host.SetBladeName(std::string(21, 'A'));
+  }
+  SECTION("spacing exceeds record") {
+    fixture.host.SetBladeName(
+        "A{spacing:6}A{spacing:6}A{spacing:6}A{spacing:6}ABCDEFGHJKLM");
+  }
+  fixture.host.weapon = rename::Weapon{.blade = blade, .equipped = true};
+  fixture.StartConfirmation();
+  CHECK(fixture.host.refusals.size() == 1);
+  CHECK(fixture.host.prompt_names.empty());
+  CHECK(fixture.host.stored_names.empty());
+  CHECK(fixture.host.equipped.empty());
+  CHECK(fixture.state.editor_step == rename::EditorStep::kReturnToGrid);
+}
+
+TEST_CASE("Default weapon names retain every original blade record",
+          "[named-weapon][extract]") {
+  namespace content = VS::Content;
+  const std::filesystem::path root("Native\\data");
+  const auto source = root / "disc" / content::kItemSource;
+  if (!std::filesystem::exists(source)) SKIP("No extracted item names");
+  REQUIRE(content::DataStore::OpenShared(root));
+  const auto* store = content::DataStore::Get();
+  if (!store || !store->Items() || !store->SaveText()) {
+    FAIL("missing item data");
+  }
+  const auto names = VS::test_support::ReadTestFile(source);
+  const auto bytes = std::as_bytes(std::span(names));
+  std::size_t count = 0;
+  for (const auto& item : store->Items()->Definitions()) {
+    if (item.kind != content::ItemKind::kBlade || !item.legacy_id) continue;
+    CAPTURE(item.id);
+    const auto name =
+        rename::DefaultWeaponName(store->SaveText()->catalog, item.name);
+    if (!name) FAIL(name.error());
+    const auto offset = *item.legacy_id * rename::kNameBytes;
+    REQUIRE(offset + name->size() <= bytes.size());
+    CHECK(std::ranges::equal(std::as_bytes(std::span(*name)),
+                             bytes.subspan(offset, name->size())));
+    ++count;
+  }
+  CHECK(count == 90);
 }
 
 TEST_CASE("Rename screen loads the weapon's name",

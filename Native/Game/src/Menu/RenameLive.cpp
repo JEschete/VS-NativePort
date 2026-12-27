@@ -6,18 +6,18 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
 #include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <utility>
 
 #include "Audio/SfxLive.hpp"
 #include "Battle/StringContextLive.hpp"
 #include "Battle/TargetingState.hpp"
-#include "Content/DiscLayout.hpp"
+#include "Content/ItemCatalog.hpp"
 #include "Core/Log.hpp"
 #include "Items/EquipmentLive.hpp"
 #include "Items/InventoryLive.hpp"
@@ -25,7 +25,6 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
-#include "Menu/Framework/ItemRowsLiveState.hpp"
 #include "Menu/Framework/Menus.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
 #include "Menu/Rename.hpp"
@@ -36,8 +35,6 @@
 #include "Render/EncodedTextLive.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/UiPacketsLive.hpp"
-
-using VS::Content::disc::Locate;
 
 // decomp: renderRenameMenuStrings (src/MENU/MENU8.PRG/21A0.c:129; was
 // _renderRenameMenuStrings)
@@ -50,10 +47,6 @@ static_assert(sizeof(renderRenameMenuStrings) ==
               kMenuStringHalfwords * sizeof(std::uint16_t));
 static_assert(sizeof(Items::WeaponItem::name) == kNameBytes);
 std::optional<Request> pendingRequest;
-// ITEMNAME.BIN: one 24-byte name an item.
-constexpr std::size_t kItemNameFileBytes = Locate("MENU/ITEMNAME.BIN").size;
-constexpr std::size_t kItemNames = kItemNameFileBytes / kNameBytes;
-constexpr int kItemNameCount = static_cast<int>(kItemNames);
 // The information text box and vs_battle_menuState.currentMenu's weapon menu.
 constexpr int kInformationTextBox = 7;
 constexpr char kWeaponMenu = 13;
@@ -260,23 +253,22 @@ class LiveHost final : public Host {
     std::memcpy(loaded.name.data(), source->name.data(), kNameBytes);
     return loaded;
   }
-  std::optional<std::uint16_t> BladeItem(Items::ItemHandle blade) override {
+  std::expected<WeaponName, std::string> BladeName(
+      Items::ItemHandle blade) override {
     const auto& inventory = Items::LiveInventory();
     const auto* part = inventory.Blade(blade);
-    if (part == nullptr) return std::nullopt;
+    if (!part) return std::unexpected("rename references a missing blade");
     const auto ref = inventory.Items().Find(part->definition);
     const auto* definition = ref ? inventory.Items().Get(*ref) : nullptr;
-    if (definition == nullptr || !definition->legacy_id) return std::nullopt;
-    return static_cast<std::uint16_t>(*definition->legacy_id);
-  }
-  std::span<const std::uint8_t> ItemName(int item) override {
-    if (VS::Menu::Framework::ItemNames() == nullptr || item < 0 ||
-        item >= kItemNameCount) {
-      return {};
+    if (!definition || definition->name.empty()) {
+      return std::unexpected("rename requires a named blade: " +
+                             part->definition);
     }
-    return {reinterpret_cast<const std::uint8_t*>(
-                VS::Menu::Framework::ItemNames()[item]),
-            kNameBytes};
+    const auto* catalog = ctx_ ? ctx_->host.TextCatalog() : nullptr;
+    if (!catalog) {
+      return std::unexpected("rename requires the menu text catalog");
+    }
+    return DefaultWeaponName(*catalog, definition->name);
   }
   bool StoreWeaponName(Items::ItemHandle weapon,
                        std::span<const std::uint8_t> name) override {

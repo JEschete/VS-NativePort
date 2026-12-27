@@ -45,6 +45,13 @@ renaming an authored definition does not silently rename its imported text.
 Names preserve native spacing markup rather than the informational label's
 normalization. Native text and catalog references have no 24-byte record limit.
 
+Leaving the weapon editor blank takes the blade's current `name`, not its
+import number. Cancel change preserves an existing instance name; a new unnamed
+assembly defaults to the blade. Only the editable instance is limited to 20
+columns and 24 bytes including the terminator. Spacing occupies one column and
+two bytes. Palette changes are label styling, not player input. An unavailable,
+blank or unrepresentable default returns to editing without storing a partial name.
+
 Unforced conversion upgrades registered versions 1-5, preserving existing
 cells, row/column order, labels and authored references. The importer fills a missing `use_action`
 column from original aliases and the action catalog, never from row order. Version 3 empty names stay
@@ -126,5 +133,5 @@ its low byte. A stack with no binding is not usable.
 
 Item selections retain the full action index and the inventory's checked stack handle separately.
 Commit consumes that instance only. A cancelled or stale selection cannot spend a replacement stack.
-Loose equipment text, composed descriptions, workshop setup, rename and remaining numbered model readers still
+Loose equipment text, composed descriptions, workshop setup and remaining numbered model readers still
 need native adoption and gameplay acceptance in [#648](https://github.com/JEschete/VS-NativePort/issues/648).

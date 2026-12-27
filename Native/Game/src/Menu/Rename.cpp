@@ -5,10 +5,15 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <format>
 #include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 
+#include "Content/GameTextCodec.hpp"
+#include "Content/NativeText.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/Sprites.hpp"
 
@@ -295,27 +300,23 @@ void Backspace(Context& ctx) {
   }
 }
 
-// The weapon's blade's name (itemNames[blades[blade - 1].id]); empty and
-// refused for a missing blade, slot or name.
-[[nodiscard]] std::span<const std::uint8_t> BladeName(Context& ctx,
-                                                      Items::ItemHandle blade) {
+bool UseBladeName(Context& ctx, Items::ItemHandle blade) {
   if (blade == Items::ItemHandle{}) {
     ctx.host.Refuse("renamed weapon has no blade");
-    return {};
+    return false;
   }
-  const std::optional<std::uint16_t> item = ctx.host.BladeItem(blade);
-  if (!item) {
-    ctx.host.Refuse(
-        std::format("renamed weapon's blade slot {} lies outside the inventory",
-                    blade.slot));
-    return {};
+  const auto name = ctx.host.BladeName(blade);
+  if (!name) {
+    ctx.host.Refuse(name.error());
+    return false;
   }
-  const std::span<const std::uint8_t> name = ctx.host.ItemName(*item);
-  if (name.size() < kNameBytes) {
-    ctx.host.Refuse(std::format("item name {} is not loaded", *item));
-    return {};
-  }
-  return name.first(kNameBytes);
+  ctx.state.confirmed_name = *name;
+  return true;
+}
+
+void ReturnToGrid(State& state) {
+  state.show_interface = true;
+  state.editor_step = EditorStep::kReturnToGrid;
 }
 
 // vs_menu8_execRename's opening: the weapon's name without its spaces and
@@ -654,10 +655,10 @@ void OpenConfirmation(Context& ctx) {
     if (!weapon) {
       ctx.host.Refuse(std::format(
           "renamed weapon {} lies outside the inventory", state.weapon.slot));
-    } else if (const std::span<const std::uint8_t> name =
-                   BladeName(ctx, weapon->blade);
-               !name.empty()) {
-      std::ranges::copy(name, state.confirmed_name.begin());
+    }
+    if (!weapon || !UseBladeName(ctx, weapon->blade)) {
+      ReturnToGrid(state);
+      return;
     }
   }
   ctx.host.ShowConfirmPrompt(state.confirmed_name,
@@ -677,8 +678,7 @@ int Confirm(Context& ctx) {
   host.DismissConfirmPrompt();
   if (choice == kChoseNo) {
     host.PlaySound(MenuSound::kLeave);
-    state.show_interface = true;
-    state.editor_step = EditorStep::kReturnToGrid;
+    ReturnToGrid(state);
     return 0;
   }
   const std::optional<Weapon> weapon = host.LoadWeapon(state.weapon);
@@ -689,8 +689,7 @@ int Confirm(Context& ctx) {
   }
   if (choice == kChoseYes) {
     if (!host.StoreWeaponName(state.weapon, state.confirmed_name)) {
-      state.show_interface = true;
-      state.editor_step = EditorStep::kReturnToGrid;
+      ReturnToGrid(state);
       return 0;
     }
     host.PlaySoundEffect(kRenamedEffect);
@@ -700,15 +699,11 @@ int Confirm(Context& ctx) {
     return 1;
   }
   host.PlaySound(MenuSound::kLeave);
-  if (weapon->name[0] == kTerminator) {
-    const std::span<const std::uint8_t> name = BladeName(ctx, weapon->blade);
-    if (!name.empty()) {
-      if (!host.StoreWeaponName(state.weapon, name)) {
-        state.show_interface = true;
-        state.editor_step = EditorStep::kReturnToGrid;
-        return 0;
-      }
-    }
+  if (weapon->name[0] == kTerminator &&
+      (!UseBladeName(ctx, weapon->blade) ||
+       !host.StoreWeaponName(state.weapon, state.confirmed_name))) {
+    ReturnToGrid(state);
+    return 0;
   }
   return 1;
 }
@@ -750,6 +745,43 @@ void DrawSlide(Context& ctx) {
   }
 }
 }  // namespace
+
+std::expected<WeaponName, std::string> DefaultWeaponName(
+    const Content::NativeTextCatalog& catalog, std::string_view id) {
+  const auto tokens = catalog.Find(id);
+  if (!tokens) return std::unexpected(tokens.error());
+  // The player-editable instance stores glyphs and spacing, not label colors.
+  Content::NativeText columns;
+  bool visible = false;
+  for (const auto& token : *tokens) {
+    if (token.kind == Content::TextTokenKind::kPalette) continue;
+    if (token.kind == Content::TextTokenKind::kGlyph) {
+      visible |= token.identity != " ";
+    } else if (token.kind != Content::TextTokenKind::kSpacing) {
+      return std::unexpected(std::format("{}: invalid weapon name token", id));
+    }
+    if (columns.size() == kNameColumns) {
+      return std::unexpected(
+          std::format("{}: too many weapon name columns", id));
+    }
+    columns.push_back(token);
+  }
+  if (!visible) {
+    return std::unexpected(std::format("{}: empty weapon name", id));
+  }
+  const auto markup = Content::FormatNativeText(columns, id);
+  if (!markup) return std::unexpected(markup.error());
+  const auto encoded = Content::EncodeGameText(*markup, id);
+  if (!encoded) return std::unexpected(encoded.error());
+  WeaponName name{};
+  if (encoded->size() > name.size()) {
+    return std::unexpected(std::format("{}: weapon name does not fit", id));
+  }
+  std::ranges::transform(*encoded, name.begin(), [](std::byte byte) {
+    return std::to_integer<std::uint8_t>(byte);
+  });
+  return name;
+}
 
 // decomp: MENU8.PRG insertDeleteHandler (src/MENU/MENU8.PRG/21A0.c:34; was
 // _insertDeleteHandler)
