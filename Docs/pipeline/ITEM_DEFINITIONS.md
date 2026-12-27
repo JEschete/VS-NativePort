@@ -86,6 +86,12 @@ exactly once, in any order: `class` takes `prefix` and `title`, `weapon` takes
 `category`, and `grip` takes `grip`. Include the desired line break in the
 second line. These arguments are not positions in a translated sentence.
 
+Inventory inspection and Status share `EquipmentStatHelp`. The selected page
+chooses class, affinity or damage type. Primary attributes use the `attack`
+roles for weapons, blades and grips, `defense` for shields and armour, and
+`stat` otherwise. Gauge selection starts with phantom points, then damage
+points. The empty socket explanation is independent of the empty row label.
+
 The shared text contributor owns its IDs without replacing save, bestiary or
 other contributors, even on a forced item reimport. Existing native font metrics
 remain unchanged. Foreign ownership and changed sources are refused by the

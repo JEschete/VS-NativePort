@@ -58,15 +58,6 @@ static_assert(item_text::kArmorBasePrestige ==
 static_assert(item_text::kDagger == itemhelp_text::index::kDagger);
 static_assert(item_text::kBlunt == itemhelp_text::index::kBlunt);
 static_assert(item_text::kOneHanded == itemhelp_text::index::kOneHanded);
-static_assert(item_text::kPhantomPointsDesc ==
-              itemhelp_text::index::kPhantomPointsDesc);
-static_assert(item_text::kHumanClassDesc ==
-              itemhelp_text::index::kHumanClassDesc);
-static_assert(item_text::kPhysicalAffinityDesc ==
-              itemhelp_text::index::kPhysicalAffinityDesc);
-static_assert(item_text::kBluntTypeDesc ==
-              itemhelp_text::index::kBluntTypeDesc);
-static_assert(item_text::kRangeDesc == itemhelp_text::index::kRangeDesc);
 static_assert(item_text::kWeaponPrestige ==
               itemhelp_text::index::kWeaponPrestige);
 static_assert(item_text::kArmorPrestige ==
@@ -75,8 +66,6 @@ static_assert(item_text::kRoodNecklace == itemhelp_text::index::kRoodNecklace);
 static_assert(item_text::kShortGrip == itemhelp_text::index::kShortGrip);
 static_assert(item_text::kArmorCategory ==
               itemhelp_text::index::kArmorCategory);
-static_assert(item_text::kAttackStr == itemhelp_text::index::kAttackStr);
-static_assert(item_text::kDefStr == itemhelp_text::index::kDefStr);
 static_assert(item_text::kArmorBasePrestigeOffset ==
               itemhelp_text::offset::kArmorBasePrestige);
 static_assert(item_text::kArmorCategoryOffset ==
@@ -91,7 +80,6 @@ static_assert(item_text::kArmorTemplateOffset ==
               itemhelp_text::offset::kArmorTemplate);
 static_assert(item_text::kNoneOffset == itemhelp_text::offset::kNone);
 static_assert(item_text::kNoGemsOffset == itemhelp_text::offset::kNoGems);
-static_assert(item_text::kEndsSetupOffset == itemhelp_text::offset::kEndsSetup);
 static_assert(item_text::kItem0Name == itemname_text::index::kItem0);
 static_assert(item_text::kWoodName == itemname_text::index::kWood);
 static_assert(sizeof(std::remove_pointer_t<ItemNameRows>) == kItemNameRowBytes);

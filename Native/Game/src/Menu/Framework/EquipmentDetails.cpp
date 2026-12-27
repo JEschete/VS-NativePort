@@ -7,9 +7,11 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <utility>
 
 #include "Battle/StatValues.hpp"
+#include "Content/ItemHelpText.hpp"
 #include "Items/InventoryModel.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Menu/Framework/Framework.hpp"
@@ -446,10 +448,6 @@ std::optional<TextRef> SelectWeaponComponent(
   return description.Detail();
 }
 
-std::optional<TextRef> NoGemsText(EquipmentDetailsContext& ctx) {
-  return ItemHelpText(ctx.host.Rows().HelpText(), item_text::kNoGemsOffset);
-}
-
 [[nodiscard]] bool IsComponentElementReachable(EquipmentDetailsContext& ctx,
                                                int element) {
   const auto& state = ctx.state;
@@ -627,50 +625,21 @@ std::optional<TextRef> ComponentDescription(EquipmentDetailsContext& ctx,
   return description;
 }
 
-std::optional<TextRef> StatPageHelp(EquipmentDetailsContext& ctx, int element) {
-  const auto help = ctx.host.Rows().HelpText();
-  const int row = element - kFirstStatPageElement;
-  switch (ctx.state.page) {
-    case stat_page::kClass:
-      return ItemHelpEntry(help, row + item_text::kHumanClassDesc);
-    case stat_page::kAffinity:
-      return ItemHelpEntry(help, row + item_text::kPhysicalAffinityDesc);
-    case stat_page::kType:
-      return ItemHelpEntry(help, row + item_text::kBluntTypeDesc);
-    default:
-      ctx.host.Refuse("detail help of a stat page past the type page");
-      return std::nullopt;
-  }
-}
-
 std::optional<TextRef> ItemDetailHelp(EquipmentDetailsContext& ctx) {
   const int element = ctx.state.selected;
-  if (element <= kLastGaugeElement) {
-    return ItemHelpEntry(ctx.host.Rows().HelpText(),
-                         item_text::kPhantomPointsDesc - element);
-  }
-  if (element <= kLastStatPageElement) {
-    return StatPageHelp(ctx, element);
-  }
-  if (element <= kLastComponentElement) {
+  if (element >= kFirstDetailElement && element <= kLastComponentElement) {
     return ComponentDescription(ctx, element - kFirstDetailElement);
   }
-  const auto help = ctx.host.Rows().HelpText();
   if (element == kUnusedElement) {
-    return ItemHelpText(help, item_text::kEndsSetupOffset);
+    return TextRef{.help_id = "text.equipment.ends-setup"};
   }
-  auto text =
-      ItemHelpEntry(help, element - kFirstRangeElement + item_text::kRangeDesc);
-  if (element >= kFirstPrimaryElement) {
-    const int row = element - kFirstPrimaryElement;
-    if ((ctx.state.subtype & kAttackSubtypes) != 0) {
-      text = ItemHelpEntry(help, row + item_text::kAttackStr);
-    }
-    if ((ctx.state.subtype & kDefenseSubtypes) != 0) {
-      text = ItemHelpEntry(help, row + item_text::kDefStr);
-    }
+  const auto help =
+      EquipmentStatHelp(element, ctx.state.page, ctx.state.subtype);
+  if (!help) {
+    ctx.host.Refuse("detail help of a stat page past the type page");
+    return std::nullopt;
   }
-  return text;
+  return TextRef{.help_id = help};
 }
 
 void DrawItemDetailCursor(EquipmentDetailsContext& ctx) {
@@ -1202,7 +1171,8 @@ void SetGemStats(EquipmentDetailsContext& ctx, int gem) {
 // _weaponStatusView)
 std::optional<TextRef> SelectWeaponDetailRow(EquipmentDetailsContext& ctx,
                                              int row) {
-  auto description = NoGemsText(ctx);
+  std::optional<TextRef> description =
+      TextRef{.help_id = "text.equipment.no-gems"};
   const std::uint16_t weapon_id = ctx.state.item;
   if (row >= 0 && row <= kWeaponLastGemRow) {
     const auto* inventory = ctx.host.Rows().Inventory();
@@ -1261,7 +1231,8 @@ std::optional<TextRef> GripDetailDescription(EquipmentDetailsContext& ctx) {
 // _shieldStatusView)
 std::optional<TextRef> SelectShieldDetailRow(EquipmentDetailsContext& ctx,
                                              int row) {
-  auto description = NoGemsText(ctx);
+  std::optional<TextRef> description =
+      TextRef{.help_id = "text.equipment.no-gems"};
   const std::uint16_t shield_id = ctx.state.item;
   if (row >= 0 && row <= kShieldLastGemRow) {
     auto& rows = ctx.host.Rows();
@@ -1328,6 +1299,45 @@ std::optional<TextRef> GemDetailDescription(EquipmentDetailsContext& ctx) {
 // (src/MENU/MAINMENU.PRG/2D10.c:736)
 void ResetItemDetailCursor(EquipmentDetailsState& state) {
   state.selected = kFirstDetailElement;
+}
+
+std::optional<std::string_view> EquipmentStatHelp(int element,
+                                                  std::uint8_t page,
+                                                  std::uint8_t subtype) {
+  if (element < 0 || element >= static_cast<int>(kStatusViewElementCount)) {
+    return std::nullopt;
+  }
+  if (element <= kLastGaugeElement) {
+    return Content::kEquipmentStatHelp.at(kLastGaugeElement - element);
+  }
+  if (element <= kLastStatPageElement) {
+    constexpr std::size_t kClass = 2;
+    constexpr auto kAffinity = kClass + Items::kClassCount;
+    constexpr auto kDamage = kAffinity + Items::kAffinityCount;
+    constexpr std::size_t kTypes = 3;
+    constexpr std::array kPages{
+        std::span(Content::kEquipmentStatHelp)
+            .subspan(kClass, Items::kClassCount),
+        std::span(Content::kEquipmentStatHelp)
+            .subspan(kAffinity, Items::kAffinityCount),
+        std::span(Content::kEquipmentStatHelp).subspan(kDamage, kTypes)};
+    if (page >= kPages.size()) return std::nullopt;
+    const auto row = static_cast<std::size_t>(element - kFirstStatPageElement);
+    const auto labels = kPages.at(page);
+    if (row >= labels.size()) return std::nullopt;
+    return labels[row];
+  }
+  if (element < kFirstRangeElement) return std::nullopt;
+  if (element >= kFirstPrimaryElement) {
+    const auto row = static_cast<std::size_t>(element - kFirstPrimaryElement);
+    if ((subtype & kDefenseSubtypes) != 0)
+      return Content::kDefenseStatHelp.at(row);
+    if ((subtype & kAttackSubtypes) != 0)
+      return Content::kAttackStatHelp.at(row);
+  }
+  constexpr std::size_t kRange = 18;
+  return Content::kEquipmentStatHelp.at(
+      kRange + static_cast<std::size_t>(element - kFirstRangeElement));
 }
 
 // decomp: MAINMENU.PRG isUiElementReachable (src/MENU/MAINMENU.PRG/2D10.c:752;

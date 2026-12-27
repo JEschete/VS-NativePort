@@ -157,7 +157,6 @@ class EquipmentTerminalHost : public TerminalCommonHost {
       std::uint8_t selected, std::uint32_t flags) = 0;
   [[nodiscard]] virtual TerminalRowText DescribeComponent(int equipment,
                                                           int component) = 0;
-  [[nodiscard]] virtual std::span<const std::uint8_t> HelpText(int index) = 0;
   [[nodiscard]] virtual bool Tabs() = 0;
   [[nodiscard]] virtual bool ExitDetail() = 0;
   [[nodiscard]] virtual bool ComparisonStats(int actor) = 0;

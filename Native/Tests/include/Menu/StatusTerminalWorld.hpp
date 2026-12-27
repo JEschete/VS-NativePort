@@ -71,7 +71,6 @@ enum class Event : std::uint32_t {
 inline constexpr std::size_t kViewWords = 21;
 inline constexpr std::size_t kCameraWords = 13;
 inline constexpr std::size_t kOriginalRowPrefix = 60;
-inline constexpr std::size_t kHelpEntries = 700;
 using Text = std::array<std::uint8_t, 4>;
 
 inline Text MakeText(std::uint32_t seed, std::size_t index) {
@@ -112,9 +111,6 @@ class World final : public status::EquipmentTerminalHost,
     for (std::size_t index = 0; index < cursors.size(); ++index) {
       cursors[index] = static_cast<std::uint32_t>(0x10000 + index * 0x10007);
     }
-    for (std::size_t index = 0; index < help_text.size(); ++index) {
-      help_text[index] = MakeText(seed + 11, index);
-    }
     for (std::size_t index = 0; index < names.size(); ++index) {
       names[index] = MakeText(seed + 21, index);
     }
@@ -151,7 +147,6 @@ class World final : public status::EquipmentTerminalHost,
   std::array<std::uint32_t, 21> cursors{};
   std::array<std::uint8_t, 96> description{};
   std::vector<std::uint32_t> row_flags;
-  std::array<Text, kHelpEntries> help_text{};
   std::vector<Text> names;
   std::array<Text, status::kInspectableActorSlots> weapon_names{};
   std::vector<Text> descriptions;
@@ -358,14 +353,6 @@ class World final : public status::EquipmentTerminalHost,
             std::span(component_text[static_cast<std::size_t>(row) * 7 +
                                      static_cast<std::size_t>(part)])
                 .first(3)};
-  }
-  std::span<const std::uint8_t> HelpText(int index) override {
-    return texts_present && index >= 0 &&
-                   static_cast<std::size_t>(index) < help_text.size()
-               ? std::span<const std::uint8_t>(
-                     help_text[static_cast<std::size_t>(index)])
-                     .first(3)
-               : std::span<const std::uint8_t>{};
   }
   bool Tabs() override {
     Record(Event::kTabs, {1});

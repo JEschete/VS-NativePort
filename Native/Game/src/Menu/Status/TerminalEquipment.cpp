@@ -2,11 +2,14 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include "Content/StatusText.hpp"
 #include "Content/StringTables.hpp"
+#include "Menu/Framework/EquipmentDetails.hpp"
 #include "Menu/Framework/ItemRows.hpp"
 #include "Menu/Status/TerminalControllers.hpp"
 
@@ -28,7 +31,6 @@ constexpr int kAnimationFrames = 10;
 constexpr int kModelSlide = 128;
 constexpr int kMainElement = 9;
 constexpr int kStatElementEnd = 16;
-constexpr int kPrimaryElement = 18;
 constexpr int kWeaponParts = 6;
 constexpr int kShieldParts = 4;
 constexpr std::uint32_t kWeaponStyle = 0xF000;
@@ -176,28 +178,14 @@ constexpr std::uint8_t kDetails = 5;
   return host.Tabs();
 }
 
-[[nodiscard]] std::span<const std::uint8_t> DetailHelp(
+[[nodiscard]] std::optional<std::string_view> DetailHelp(
     EquipmentTerminalHost& host, int row, int element, int limbs) {
-  if (element < 2) {
-    return host.HelpText(Framework::item_text::kPhantomPointsDesc - element);
-  }
-  if (element < kMainElement) {
-    constexpr std::array kHelpBases{414, 420, 427};
-    const auto page = host.Frame().stat_page;
-    return page < kHelpBases.size() ? host.HelpText(element + kHelpBases[page])
-                                    : std::span<const std::uint8_t>{};
-  }
-  int index = element + Framework::item_text::kHumanClassDesc;
-  if (element >= kPrimaryElement) {
-    if (row == 0) {
-      index = element + Framework::item_text::kShortGrip - 1;
-    } else if (row - 2 < limbs) {
-      // The signed comparison also includes the shield (row 1).
-      constexpr int kPolearmGrip = 643;
-      index = element + kPolearmGrip;
-    }
-  }
-  return host.HelpText(index);
+  // The signed comparison also includes the shield (row 1).
+  const auto subtype = row == 0 ? Framework::equipment_subtype::kWeapon
+                       : row - 2 < limbs
+                           ? Framework::equipment_subtype::kArmor
+                           : Framework::equipment_subtype::kAccessory;
+  return Framework::EquipmentStatHelp(element, host.Frame().stat_page, subtype);
 }
 
 [[nodiscard]] TerminalResult NavigateEquipment(EquipmentDetailState& state,
@@ -239,7 +227,8 @@ constexpr std::uint8_t kDetails = 5;
   const auto text =
       *selection >= kMainElement && *selection < kStatElementEnd
           ? host.DescribeComponent(equipment, *selection - kMainElement)
-          : TerminalRowText{{}, DetailHelp(host, equipment, *selection, limbs)};
+          : TerminalRowText{
+                {}, {}, 0, {}, DetailHelp(host, equipment, *selection, limbs)};
   if (text.description.empty() && !text.help_id) {
     return std::unexpected(TerminalError::kMissingText);
   }

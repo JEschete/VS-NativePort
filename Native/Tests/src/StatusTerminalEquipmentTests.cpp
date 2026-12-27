@@ -79,9 +79,22 @@ TEST_CASE("F02675 shield help retains signed limb comparison and byte cursor",
   REQUIRE(st::UpdateEquipmentDetails(world.detail, world, 0) == -1);
   CHECK(world.detail.cursor_animation == 0x34);
   CHECK(world.Count(Event::kVitalsBegin) == 0);
-  const auto& information = world.events[3];
-  CHECK(information[0] == static_cast<std::uint32_t>(Event::kInformation));
-  CHECK(information[2] == world.help_text[661][0]);
+  CHECK(world.shown_help == "text.equipment.defense.strength");
+}
+
+TEST_CASE("F02675 accessory and weapon help use independent stat roles",
+          "[status-terminal][F02675]") {
+  World world;
+  world.detail = {0, 2, 0, 0, 19};
+  world.detail_selection = 19;
+  REQUIRE(st::UpdateEquipmentDetails(world.detail, world, 0) == 0);
+  CHECK(world.shown_help == "text.equipment.attack.intelligence");
+  world.detail.selected_row = 8;
+  REQUIRE(st::UpdateEquipmentDetails(world.detail, world, 0) == 0);
+  CHECK(world.shown_help == "text.equipment.stat.intelligence");
+  world.detail_selection = 0;
+  REQUIRE(st::UpdateEquipmentDetails(world.detail, world, 0) == 0);
+  CHECK(world.shown_help == "text.equipment.stat.phantom-points");
 }
 
 TEST_CASE("F02675 refuses missing owners without indexing invalid actor",

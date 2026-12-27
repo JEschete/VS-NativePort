@@ -210,6 +210,16 @@ inline constexpr auto kDiscardHelp = std::to_array<std::string_view>({
     "text.equipment.discard.individual",
     "text.equipment.discard.forbidden",
 });
+inline constexpr auto kAttackStatHelp = std::to_array<std::string_view>({
+    "text.equipment.attack.strength",
+    "text.equipment.attack.intelligence",
+    "text.equipment.attack.agility",
+});
+inline constexpr auto kDefenseStatHelp = std::to_array<std::string_view>({
+    "text.equipment.defense.strength",
+    "text.equipment.defense.intelligence",
+    "text.equipment.defense.agility",
+});
 inline constexpr auto kItemDetailIds = std::to_array<std::string_view>({
     "text.equipment.category.empty",
     kClassLine,
@@ -219,12 +229,12 @@ inline constexpr auto kItemDetailIds = std::to_array<std::string_view>({
     "text.equipment.none",
     "text.equipment.no-gems",
     "text.equipment.ends-setup",
-    "text.equipment.attack.strength",
-    "text.equipment.attack.intelligence",
-    "text.equipment.attack.agility",
-    "text.equipment.defense.strength",
-    "text.equipment.defense.intelligence",
-    "text.equipment.defense.agility",
+    kAttackStatHelp[0],
+    kAttackStatHelp[1],
+    kAttackStatHelp[2],
+    kDefenseStatHelp[0],
+    kDefenseStatHelp[1],
+    kDefenseStatHelp[2],
     kDiscardHelp[1],
     kDiscardHelp[2],
     kDiscardHelp[3],

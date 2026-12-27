@@ -1391,7 +1391,7 @@ constexpr std::uint32_t kDim = fw::kStatTextDim;
 constexpr std::uint32_t kGain = fw::kStatTextGain;
 constexpr int kStatSlot = fw::detail_layer::kStatPage;
 constexpr int kPanelSlot = fw::detail_layer::kPrimaryPanel;
-constexpr TextRef kNoGems = Help(fw::item_text::kNoGemsOffset);
+constexpr TextRef kNoGems{.help_id = "text.equipment.no-gems"};
 // The shape of vs_mainMenu_rowAnimationSteps: a slide's offset by step.
 constexpr std::array<std::uint8_t, 16> kSlideSteps{
     0, 1, 2, 4, 8, 16, 24, 32, 48, 64, 80, 96, 112, 128, 144, 160,
@@ -2365,7 +2365,8 @@ TEST_CASE("Item details skip unreachable elements and play the move",
   d.host.input.repeat = 0x4000;
   fw::UpdateItemDetails(d.ctx);
   CHECK(d.state.selected == 18);
-  CHECK(d.host.messages == std::vector<TextRef>{Entry(661)});
+  CHECK(d.host.messages ==
+        std::vector<TextRef>{{.help_id = "text.equipment.defense.strength"}});
   CHECK(d.host.calls ==
         DetailFrame({"Sound(0)"}, {Call("Cursor", {0, Xy(152, 146)})}));
 }
@@ -2394,9 +2395,13 @@ TEST_CASE("Item detail help follows the selected element",
     d.state.selected = static_cast<std::uint8_t>(element);
     fw::UpdateItemDetails(d.ctx);
   }
-  CHECK(d.host.messages == std::vector<TextRef>{Entry(415), Entry(414),
-                                                Entry(422), Entry(432),
-                                                Entry(659)});
+  CHECK(
+      d.host.messages ==
+      std::vector<TextRef>{{.help_id = "text.equipment.stat.phantom-points"},
+                           {.help_id = "text.equipment.stat.damage-points"},
+                           {.help_id = "text.equipment.stat.affinity.physical"},
+                           {.help_id = "text.equipment.stat.range"},
+                           {.help_id = "text.equipment.attack.intelligence"}});
   CHECK(d.display.bars_target == 3);
   CHECK(d.state.page == fw::stat_page::kAffinity);
   CHECK(d.host.refusals.empty());
@@ -2414,7 +2419,9 @@ TEST_CASE("Item detail help names the stat page's row",
     fw::UpdateItemDetails(d.ctx);
   }
   CHECK(d.host.messages ==
-        std::vector<TextRef>{Entry(417), Entry(423), Entry(430)});
+        std::vector<TextRef>{{.help_id = "text.equipment.stat.class.beast"},
+                             {.help_id = "text.equipment.stat.affinity.air"},
+                             {.help_id = "text.equipment.stat.damage.edged"}});
   d.state.page = fw::stat_page::kNone;
   fw::UpdateItemDetails(d.ctx);
   CHECK(d.host.messages.size() == 3);
@@ -2431,7 +2438,7 @@ TEST_CASE("Item detail cursor offsets the unused element",
   d.display.element15_enabled = 1;
   fw::UpdateItemDetails(d.ctx);
   CHECK(d.host.messages ==
-        std::vector<TextRef>{Help(fw::item_text::kEndsSetupOffset)});
+        std::vector<TextRef>{{.help_id = "text.equipment.ends-setup"}});
   CHECK(d.host.calls.back() == Call("Cursor", {0, Xy(180, 24) + (1U << 20)}));
   CHECK(d.display.element15_enabled == 0);
 }

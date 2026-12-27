@@ -273,6 +273,8 @@ std::optional<TextRef> ArmorDetailDescription(EquipmentDetailsContext& ctx);
 std::optional<TextRef> GemDetailDescription(EquipmentDetailsContext& ctx);
 
 void ResetItemDetailCursor(EquipmentDetailsState& state);
+[[nodiscard]] std::optional<std::string_view> EquipmentStatHelp(
+    int element, std::uint8_t page, std::uint8_t subtype);
 [[nodiscard]] bool IsItemDetailElementReachable(EquipmentDetailsContext& ctx,
                                                 int element);
 // One frame of the detail screen: the selection, the stats it shows, its

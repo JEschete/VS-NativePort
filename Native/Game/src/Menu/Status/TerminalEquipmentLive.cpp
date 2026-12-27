@@ -275,15 +275,6 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
                ? OnContext(describe)
                : Invoke([&] { return Framework::WithLiveContext(describe); });
   }
-  std::span<const std::uint8_t> HelpText(int index) override {
-    if (!ItemText()) {
-      return {};
-    }
-    Framework::LiveItemRowsHost items;
-    const auto ref = Framework::ItemHelpEntry(items.HelpText(), index);
-    return ref ? Encoded(items.TextBytes(*ref))
-               : std::span<const std::uint8_t>{};
-  }
   bool Tabs() override {
     if (!RenderSpace()) {
       return false;
