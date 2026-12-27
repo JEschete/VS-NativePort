@@ -1,5 +1,5 @@
 #pragma once
-// The sound bank slot record (vs_main_soundData), the menu sound effects and
+// The sound bank slot record (vs_main_soundData) and
 // the wave bank file map that SoundBanksLive.cpp binds to SoundBanks.hpp.
 #include <cstddef>
 #include <cstdint>
@@ -13,7 +13,6 @@ struct DiscQueueSlot;
 namespace VS::Audio {
 // The original declares four id bytes for the three sound-effect bank slots.
 inline constexpr std::size_t kSfxBankIdSlots = 4;
-inline constexpr std::size_t kMenuSoundEffectWords = 11264;
 
 namespace layout {
 inline constexpr std::size_t kSoundReleaseViewLeadBytes = 0x30;
@@ -48,7 +47,7 @@ struct SoundState {
 };
 
 // decomp: _sfxData (_sfxData@SLUS_010.40)
-extern std::uint16_t menuSoundEffects[kMenuSoundEffectWords];
+// The menu bank now lives in SequenceSlots::shared.
 // decomp: vs_main_soundData (vs_main_soundData@SLUS_010.40)
 extern SoundState soundState;
 // decomp: _soundFileMap (_soundFileMap@SLUS_010.40)

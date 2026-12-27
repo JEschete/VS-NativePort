@@ -1329,8 +1329,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      sizeof VS::Content::discRequestCounts, 0u, 0u},
     {"SLUS_010.40", 0x80050468u, 8u, &VS::State::sceneTimer,
      sizeof VS::State::sceneTimer, 0u, 0u},
-    {"SLUS_010.40", 0x80050478u, 22528u, &VS::Audio::menuSoundEffects,
-     sizeof VS::Audio::menuSoundEffects, 1u, 1u},
     {"SLUS_010.40", 0x80055C80u, 8u, &VS::Render::legacyOrderingTables,
      sizeof VS::Render::legacyOrderingTables, 0u, 0u},
     {"SLUS_010.40", 0x80055D10u, 28u, &VS::Content::discDriveState,

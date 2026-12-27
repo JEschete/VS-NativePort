@@ -45,8 +45,8 @@ number. `bank` names one of the model's `sequences` by ID, and loads follow it (
 **Texture (`texture`).** An own texture is `{"image", "palette_row_colors"}`: its image ID and the colours each of
 its palette rows keeps. A borrowed texture is `{"lender", "legacy_lender", "uv_scale"}`: the lending model's ID,
 which loads resolve, the lender number of the original header, kept for reconstruction, and the lender texture's
-size, which scales the UVs. `sound` is the buffer view of the model's embedded sound bytes; their meaning and
-editing are #501.
+size, which scales the UVs. `sound` is the model's [sound bank ID](AUDIO_SEQUENCE_CONTROL.md) or `null`.
+Edit the named track file, not the geometry buffer.
 
 **Texture animation records.** Positions and sizes are texels of the model's texture.
 

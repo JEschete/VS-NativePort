@@ -178,19 +178,19 @@ class SoundBankHost {
   virtual void StoreWaveBank(const WaveBankSlot& bank) = 0;
   virtual void StoreSoundSlots(const SoundSlots& slots) = 0;
   virtual void StoreEffectTagCursors(const EffectTagCursors& cursors) = 0;
+  virtual bool LoadPrograms(std::size_t index, std::int32_t id,
+                            SfxBankSlot& slot) = 0;
+  virtual bool ProgramsPending(std::size_t) const { return false; }
+  virtual void LoadSharedPrograms() = 0;
 
   // The file tables; nullopt for an index past them or a file the asset
   // catalog does not name.
-  virtual std::optional<Content::DiscFileExtent> SfxBankFile(
-      std::int32_t id) = 0;
   virtual std::optional<Content::DiscFileExtent> WaveBankFile(
       std::int32_t file) = 0;
   // _soundFileMap: the wave bank file a zone or script names.
   virtual std::optional<std::int32_t> MappedWaveBankFile(std::int32_t id) = 0;
   virtual std::optional<Content::DiscFileExtent> MenuFile(
       MenuSoundFile file) = 0;
-  // The static buffer _loadMenuSound reads EFFECT00 into (_sfxData).
-  virtual BankBuffer MenuSoundEffects() = 0;
 
   // The disc request queue. A full queue allocates none; a refused request
   // is read without the queue into a record that reports Loaded or Error.
@@ -216,7 +216,6 @@ class SoundBankHost {
   // (SampleBanks.hpp).
   virtual void InitializePlayback() = 0;
   virtual void SetDiscMixVolume(std::uint32_t volume) = 0;
-  virtual void BindSoundEffectPrograms(BankBuffer blob) = 0;
   virtual void StopSoundEffects(Playback::EffectSelector selector,
                                 std::int32_t effect_tag_mask) = 0;
   virtual void SetMonoOutput(std::int32_t mono_enabled) = 0;
@@ -233,6 +232,18 @@ class SoundBankHost {
 
   virtual void Diagnose(std::uint32_t code) = 0;
   virtual void Refuse(SoundBankRefusal refusal) = 0;
+};
+
+// Source-queue comparisons only. Live slots never request program bytes.
+class QueuedSoundBankHost : public SoundBankHost {
+ public:
+  bool LoadPrograms(std::size_t index, std::int32_t id,
+                    SfxBankSlot& slot) final;
+  void LoadSharedPrograms() final;
+  virtual std::optional<Content::DiscFileExtent> SfxBankFile(
+      std::int32_t id) = 0;
+  virtual BankBuffer MenuSoundEffects() = 0;
+  virtual void BindSoundEffectPrograms(BankBuffer blob) = 0;
 };
 
 // Starts loading sound-effect bank `id` into `slot` (1 to 3) when the slot

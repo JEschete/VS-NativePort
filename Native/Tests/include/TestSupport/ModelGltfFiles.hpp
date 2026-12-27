@@ -4,7 +4,6 @@
 #include <cstddef>
 #include <filesystem>
 #include <memory>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -28,7 +27,7 @@ inline constexpr std::string_view kModelPayload = "/asset/extras/vs";
 
 // A model's glTF and where its files are.
 struct ModelFiles {
-  std::filesystem::path directory;
+  Content::ImageFileReader read;
   std::string stem;
   Content::JsonDocument gltf;
 };
@@ -43,7 +42,12 @@ struct ModelFiles {
       [](const std::string& file) { return file.ends_with(".gltf"); });
   REQUIRE(gltf != output->files.end());
   const std::filesystem::path path = store.Root() / *gltf;
-  return {.directory = path.parent_path(),
+  return {.read =
+              [read = Content::DirectoryFileReader(store.Root())](
+                  const std::string& name) {
+                return read(Content::ShpModelFilePath(
+                    Content::kShpModelDirectory, name));
+              },
           .stem = path.stem().string(),
           .gltf = Required(Content::ParseJsonText(ReadModel(path), id))};
 }
@@ -54,24 +58,18 @@ struct ModelFiles {
 DecodedModel(const ModelFiles& files, const Content::JsonDocument& gltf) {
   const std::string text = Content::FormatJsonText(gltf);
   const auto bytes = std::as_bytes(std::span(text));
-  const Content::ImageFileReader directory =
-      Content::DirectoryFileReader(files.directory);
   const std::string name = files.stem + ".gltf";
   const Content::ImageFileReader read =
       [&](const std::string& file) -> Content::ImageFileBytes {
     if (file == name) return std::vector<std::byte>(bytes.begin(), bytes.end());
-    return directory(file);
+    return files.read(file);
   };
   auto model = std::make_shared<const Content::ShpModelDocument>(
       Required(Content::DecodeShpModelFiles(files.stem, read)));
   Content::JsonDocument payload =
       gltf.at(Content::JsonDocument::json_pointer(std::string(kModelPayload)));
   payload.erase("display_name");
-  std::optional<std::size_t> sound;
-  if (!payload.at("sound").is_null()) {
-    sound = payload.at("sound").get<std::size_t>();
-  }
-  CHECK(Content::ShpModelPayload(*model, sound) == payload);
+  CHECK(Content::ShpModelPayload(*model) == payload);
   return model;
 }
 

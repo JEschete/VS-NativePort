@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "Content/AudioStream.hpp"
+#include "Content/EmbeddedAudio.hpp"
 
 namespace VS::Content {
 namespace {
@@ -1873,6 +1874,56 @@ void EncodeSoundPrograms(const std::vector<EffectSoundProgram>& programs,
   }
 }
 
+Result<void> ValidateSound(const EmbeddedAudio& sound, std::size_t index,
+                           std::string_view where) {
+  constexpr std::string_view kPrefix = "sequence.sfx.";
+  if (!sound.id.starts_with(kPrefix) || sound.id.ends_with('.') ||
+      !IsContentId(sound.id)) {
+    return std::unexpected(std::format(
+        "{}: /sound_programs/{} must name a sequence.sfx.* id", where, index));
+  }
+  if (!sound.sequence) return {};  // document parsed without a file reader
+  const auto& program = sound.sequence->program;
+  if (sound.sequence->id != sound.id || program.music ||
+      !program.channels.empty() || program.sounds.size() != 1 ||
+      !program.sounds.front() || program.sounds.front()->pairs.empty()) {
+    return std::unexpected(std::format(
+        "{}: /sound_programs/{} must resolve to one effect sound named '{}'",
+        where, index, sound.id));
+  }
+  return {};
+}
+
+void EncodeSoundSequences(const EffectSoundSequences& sounds,
+                          const ImageFileReader& read, Out& out) {
+  std::vector<EffectSoundProgram> programs(sounds.size());
+  for (std::size_t index = 1; index < sounds.size(); ++index) {
+    const auto& ref = *sounds[index];
+    if (!read) {
+      out.Fail(
+          std::format("{}: no sequence files for '{}'", out.Where(), ref.id));
+      return;
+    }
+    auto sound = ref.sequence ? Result<EmbeddedAudio>(ref)
+                              : ReadEmbeddedAudio(read, ref.id);
+    if (!sound) {
+      out.Fail(std::format("{}: {}", out.Where(), sound.error()));
+      return;
+    }
+    if (auto valid = ValidateSound(*sound, index, out.Where()); !valid) {
+      out.Fail(valid.error());
+      return;
+    }
+    auto bytes = RebuildEmbeddedAudio(read, *sound);
+    if (!bytes) {
+      out.Fail(std::format("{}: {}", out.Where(), bytes.error()));
+      return;
+    }
+    programs[index] = std::move(*bytes);
+  }
+  EncodeSoundPrograms(programs, out);
+}
+
 // --- The container
 
 struct RawBlock {
@@ -1984,7 +2035,7 @@ Result<void> DecodeBlock(const RawBlock& block,
     case BlockType::kVibrations:
       return package.vibrations.has_value();
     case BlockType::kSoundPrograms:
-      return package.sound_programs.has_value();
+      return package.sound_programs || package.sound_sequences;
     case BlockType::kAudioStream:
       return package.audio_stream.has_value();
   }
@@ -1992,7 +2043,8 @@ Result<void> DecodeBlock(const RawBlock& block,
 }
 
 void EncodePayload(const EffectPackage& package, BlockType type,
-                   const EffectStreamBytes& stream, Out& out) {
+                   const EffectStreamBytes& stream, const ImageFileReader& read,
+                   Out& out) {
   switch (type) {
     case BlockType::kSprites:
       EncodeSprites(*package.sprites, package.texture_binding, out);
@@ -2028,7 +2080,11 @@ void EncodePayload(const EffectPackage& package, BlockType type,
       EncodeVibrations(*package.vibrations, out);
       break;
     case BlockType::kSoundPrograms:
-      EncodeSoundPrograms(*package.sound_programs, out);
+      if (package.sound_sequences) {
+        EncodeSoundSequences(*package.sound_sequences, read, out);
+      } else {
+        EncodeSoundPrograms(*package.sound_programs, out);
+      }
       break;
     case BlockType::kAudioStream: {
       if (!stream) {
@@ -2058,12 +2114,13 @@ struct Encoded {
 Result<Encoded> EncodeAll(const EffectPackage& package,
                           const std::map<std::uint8_t, std::uint32_t>& sizes,
                           const EffectStreamBytes& stream,
-                          std::string_view where) {
+                          std::string_view where,
+                          const ImageFileReader& read = {}) {
   Encoded encoded{.out = Out(std::string(where)), .payloads = {}};
   for (const BlockType type : kBlockTypes) {
     if (!Holds(package, type)) continue;
     Out payload(std::format("{} block {}", where, TypeOf(type)));
-    EncodePayload(package, type, stream, payload);
+    EncodePayload(package, type, stream, read, payload);
     if (payload.Error()) return std::unexpected(*payload.Error());
     const auto size = sizes.find(TypeOf(type));
     if (size != sizes.end()) {
@@ -2265,7 +2322,8 @@ std::expected<DecodedEffectPackage, std::string> DecodeEffectPackage(
 
 std::expected<std::vector<std::byte>, std::string> EncodeEffectPackage(
     const EffectPackage& package, const EffectPackageImport* import,
-    const EffectStreamBytes& stream, std::string_view where) {
+    const EffectStreamBytes& stream, std::string_view where,
+    const ImageFileReader& read) {
   if (auto valid = ValidateEffectPackage(package, where); !valid) {
     return std::unexpected(valid.error());
   }
@@ -2275,7 +2333,7 @@ std::expected<std::vector<std::byte>, std::string> EncodeEffectPackage(
       sizes[size.type] = size.bytes;
     }
   }
-  auto encoded = EncodeAll(package, sizes, stream, where);
+  auto encoded = EncodeAll(package, sizes, stream, where, read);
   if (!encoded) return std::unexpected(encoded.error());
   std::vector<std::byte> bytes = encoded->out.Bytes();
   if (import == nullptr) return bytes;
@@ -2632,8 +2690,10 @@ Result<void> ValidateSprites(const EffectSprites& sprites,
 }
 
 // The bank numbers its programs from 1: entry 0 is unset and the rest are set.
+template <class Program>
 Result<void> ValidateSoundPrograms(
-    const std::vector<EffectSoundProgram>& programs, std::string_view where) {
+    const std::vector<std::optional<Program>>& programs,
+    std::string_view where) {
   if (programs.empty() || programs.front()) {
     return std::unexpected(std::format(
         "{}: /sound_programs/0 must be null, the bank's unset start", where));
@@ -2644,6 +2704,11 @@ Result<void> ValidateSoundPrograms(
           "{}: /sound_programs/{} is null; the bank numbers every program "
           "after the first",
           where, index));
+    }
+    if constexpr (std::is_same_v<Program, EmbeddedAudio>) {
+      if (auto valid = ValidateSound(*programs[index], index, where); !valid) {
+        return valid;
+      }
     }
   }
   return {};
@@ -2720,7 +2785,16 @@ std::expected<void, std::string> ValidateEffectPackage(
     return std::unexpected(std::format(
         "{}: parameters count transforms beside block 10's own", where));
   }
-  if (package.sound_programs) {
+  if (package.sound_sequences && package.sound_programs) {
+    return std::unexpected(std::format(
+        "{}: /sound_programs cannot hold both raw and named sounds", where));
+  }
+  if (package.sound_sequences) {
+    if (auto valid = ValidateSoundPrograms(*package.sound_sequences, where);
+        !valid) {
+      return valid;
+    }
+  } else if (package.sound_programs) {
     if (auto valid = ValidateSoundPrograms(*package.sound_programs, where);
         !valid) {
       return valid;

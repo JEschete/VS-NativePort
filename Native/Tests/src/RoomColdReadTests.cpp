@@ -10,8 +10,10 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include "Audio/SoundEffectBank.hpp"
 #include "Content/ConvertedRooms.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EmbeddedAudio.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/MpdFile.hpp"
@@ -119,8 +121,13 @@ void CheckWritesBack(const content::ConvertedRoomSource& source,
   CHECK(json == source.json);
   content::RoomGeometryGltfSpec spec;
   spec.textures = source.textures;
-  const auto files =
-      Required(content::RoomFiles(room.room, source.references, spec));
+  auto files = Required(content::RoomFiles(room.room, source.references, spec));
+  for (const auto& effect : room.room.gameplay.sound_effects) {
+    const auto text = Required(content::FormatAudioSequence(*effect.sequence));
+    const auto bytes = std::as_bytes(std::span(text));
+    files.push_back(
+        {content::EmbeddedAudioPath(effect.id), {bytes.begin(), bytes.end()}});
+  }
   const auto read = Required(content::RoomOf(json, source.references,
                                              content::FileListReader(files),
                                              source.textures, source.where));
@@ -130,12 +137,14 @@ void CheckWritesBack(const content::ConvertedRoomSource& source,
 
 // The edited room fits the room file it was converted from: its canonical
 // encoding decodes to it.
-void CheckFitsRoomFile(const content::RoomDefinition& room) {
+void CheckFitsRoomFile(const content::RoomDefinition& room,
+                       const content::ConvertedRoomSource& source) {
   const auto& backgrounds = VS::test_support::ExtractedBackgroundIds();
-  const auto file = Required(content::EncodeRoom(room, nullptr, backgrounds));
+  const auto file =
+      Required(content::EncodeRoom(room, nullptr, backgrounds, source.read));
   const auto bytes = Required(content::EncodeMpdFile(file));
   const auto decoded = Required(content::DecodeRoom(
-      Required(content::DecodeMpdFile(bytes)), backgrounds));
+      Required(content::DecodeMpdFile(bytes)), backgrounds, source.id));
   auto decoded_records = room;
   for (auto& placement : decoded_records.gameplay.placements) {
     if (auto* enemy = std::get_if<content::RoomEnemyPlacement>(&placement)) {
@@ -173,7 +182,7 @@ struct LoadedState {
   content::RoomDefinition room;
   std::vector<VS::Render::RoomGroupState> group_states;
   bool heights = false;
-  std::vector<std::byte> sound_bank;
+  std::vector<content::AudioSequence> sound_bank;
   std::vector<VS::Items::TreasureChest> chests;
   std::vector<std::pair<content::RoomFloorTrigger, std::uint8_t>> triggers;
   std::vector<std::pair<content::RoomLockTrigger, content::RoomLockKind>> locks;
@@ -194,9 +203,18 @@ LoadedState StateOf(const VS::Field::RoomInstance& instance) {
                     .platforms = {},
                     .minimap_visited = instance.minimap_visited,
                     .placement_hidden = instance.placement_hidden};
+  const auto& effects = instance.room.gameplay.sound_effects;
+  REQUIRE((instance.sound_bank == nullptr) == effects.empty());
   if (instance.sound_bank != nullptr) {
-    const auto bytes = instance.sound_bank->Bytes();
-    state.sound_bank.assign(bytes.begin(), bytes.end());
+    CHECK(instance.sound_bank->Sound(0).sound == nullptr);
+    for (std::size_t i = 0; i < effects.size(); ++i) {
+      const auto binding = instance.sound_bank->Sound(i + 1);
+      REQUIRE(binding.owner != nullptr);
+      CHECK(binding.owner == effects[i].sequence);
+      CHECK(binding.sound ==
+            &VS::test_support::Engaged(binding.owner->program.sounds.at(0)));
+      state.sound_bank.push_back(*binding.owner);
+    }
   }
   for (const VS::Field::FloorTrigger& trigger : instance.floor_triggers) {
     state.triggers.emplace_back(trigger.record, trigger.activation);
@@ -277,7 +295,7 @@ void CheckColdReadEdit(const content::DataStore& store,
       Required(content::ConvertedRoomOf(edited_source));
   CHECK(edited->room != original->room);
   CheckWritesBack(edited_source, *edited);
-  CheckFitsRoomFile(edited->room);
+  CheckFitsRoomFile(edited->room, edited_source);
   CheckLoads(original, edited);
 }
 

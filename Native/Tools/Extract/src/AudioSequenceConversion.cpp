@@ -28,7 +28,6 @@ template <class T>
 using Result = std::expected<T, std::string>;
 constexpr auto kConverter = Content::kAudioSequenceConverter;
 constexpr std::string_view kIndexPath = "audio/sequences.json";
-constexpr std::string_view kIndexId = "sequence.catalog";
 constexpr std::string_view kMusic = "MUSIC/MUSIC";
 constexpr std::string_view kEffect = "SE/EFFECT";
 constexpr std::string_view kBank = "SE/SEP";
@@ -151,7 +150,7 @@ struct AudioBatch {
     std::ranges::sort(sources, {}, &Content::SourceDependency::source);
     const auto primary = sources.front();
     Content::ConversionOutput output{
-        .id = std::string(kIndexId),
+        .id = std::string(Content::kAudioSequenceIndexId),
         .source = primary.source,
         .source_sha256 = primary.source_sha256,
         .converter = std::string(kConverter.name),

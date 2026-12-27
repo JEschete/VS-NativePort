@@ -29,17 +29,19 @@
 #include "Content/ConvertedRooms.hpp"
 #include "Content/ConvertedZones.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EmbeddedAudio.hpp"
 #include "Content/EnemyCatalog.hpp"
 #include "Content/GameTextCodec.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/MpdFields.hpp"
 #include "Content/MpdFile.hpp"
 #include "Content/NativeImage.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Content/RoomGameplay.hpp"
-#include "Content/RoomGameplayFormat.hpp"
 #include "Content/RoomGeometry.hpp"
 #include "Content/RoomNavigation.hpp"
+#include "Content/SourceBytes.hpp"
 #include "Content/TimFile.hpp"
 #include "Content/ZndFile.hpp"
 #include "Content/ZoneTables.hpp"
@@ -163,9 +165,10 @@ content::RoomDefinition SampleRoom() {
 }
 
 Bytes RoomBytes(const content::RoomDefinition& room,
-                std::span<const content::RoomBackgroundId> backgrounds = {}) {
+                std::span<const content::RoomBackgroundId> backgrounds = {},
+                const content::ImageFileReader& read = {}) {
   return Required(content::EncodeMpdFile(
-      Required(content::EncodeRoom(room, nullptr, backgrounds))));
+      Required(content::EncodeRoom(room, nullptr, backgrounds, read))));
 }
 
 // MAP001 in the zone's first slot, MAP002 (a placeholder) in no zone, then
@@ -177,6 +180,27 @@ std::vector<extract::SourceFile> Sources(const content::ZndFile& zone) {
           {.path = "MAP/MAP002.MPD", .bytes = RoomBytes({})},
           {.path = "MAP/ZONE001.ZND",
            .bytes = Required(content::EncodeZndFile(zone))}};
+}
+
+// Slot zero is empty. Two effects in one room exercise the local numbering
+// independently of the number of entry pairs within each sound.
+std::vector<extract::SourceFile> SoundSources() {
+  auto sources = Sources(SampleZone());
+  auto file = Required(content::DecodeMpdFile(sources.front().bytes));
+  auto& section =
+      VS::test_support::RoomSection(file, content::MpdRoomSection::kSoundData);
+  const auto first = VS::test_support::RoomSoundBlob(200);
+  const auto second = VS::test_support::RoomSoundBlob(201, 2);
+  constexpr std::uint32_t kFirst = 16;
+  content::mpd::AppendU32(section, 3);
+  content::mpd::AppendU32(section, 0);
+  content::mpd::AppendU32(section, kFirst);
+  content::mpd::AppendU32(section,
+                          kFirst + static_cast<std::uint32_t>(first.size()));
+  section.insert(section.end(), first.begin(), first.end());
+  section.insert(section.end(), second.begin(), second.end());
+  sources.front().bytes = Required(content::EncodeMpdFile(file));
+  return sources;
 }
 
 // Sources() with a trap of kind 1 (action 7, action.rend) on MAP001's first
@@ -332,12 +356,18 @@ void CheckExtractedRoom(const content::DataStore& store,
   CHECK(room->zone.empty() == output->unreferenced);
   const auto& backgrounds = VS::test_support::ExtractedBackgroundIds();
   const content::RoomDefinition unbound = Unbound(room->room);
-  CHECK(unbound ==
-        Required(content::DecodeRoom(extracted.file, backgrounds)).room);
-  CHECK(Required(content::DecodeRoom(Required(content::DecodeMpdFile(
-                                         RoomBytes(room->room, backgrounds))),
-                                     backgrounds))
-            .room == unbound);
+  const auto decoded =
+      Required(content::DecodeRoom(extracted.file, backgrounds, *id));
+  REQUIRE(unbound == decoded.room);
+  for (std::size_t i = 0; i < unbound.gameplay.sound_effects.size(); ++i) {
+    CHECK(*unbound.gameplay.sound_effects[i].sequence ==
+          *decoded.room.gameplay.sound_effects[i].sequence);
+  }
+  const auto read = content::DirectoryFileReader(
+      store.Root() / Required(content::RoomDirectoryOf(*id)));
+  const auto file = Required(
+      content::DecodeMpdFile(RoomBytes(room->room, backgrounds, read)));
+  CHECK(Required(content::DecodeRoom(file, backgrounds, *id)).room == unbound);
 }
 
 }  // namespace
@@ -459,6 +489,145 @@ TEST_CASE("Converting rooms again keeps edits until forced",
   // --force converts again, over the edit, to the same files.
   CHECK(Convert(root, true).converted == 2);
   CHECK(RoomFiles(root) == files);
+}
+
+namespace {
+constexpr auto kRoomSoundId = "sequence.sfx.room.untitled-001.sound-1";
+constexpr auto kFirstRoomPath = "rooms/untitled-001/room.json";
+
+auto PrepareLegacyRoomSounds(const ModelRoot& root) {
+  auto legacy = Manifest(root);
+  legacy.converters[std::string(content::kRoomConverterName)] = 15;
+  REQUIRE(extract::WriteConversionManifest(root.Root(), legacy));
+  const auto blob = VS::test_support::RoomSoundBlob(204);
+  for (const auto path : {kFirstRoomPath, "rooms/untitled-002/room.json"}) {
+    auto json = ReadJson(root, path);
+    json["schema_version"] = 10;
+    json["display_name"] = "Edited name";
+    if (json.at("id") == std::string(kRoomId)) {
+      json["gameplay"]["sound_effects"].push_back(
+          {{"sample_bank", 204},
+           {"entries", 1},
+           {"programs",
+            content::source_bytes::Hex(std::span(blob).subspan(16))}});
+    }
+    VS::test_support::WriteTestFile(root.Root(), path,
+                                    content::FormatJsonText(json));
+  }
+  return legacy;
+}
+
+void CheckUpgradedFiles(const ModelRoot& root,
+                        const std::map<std::string, std::string>& before,
+                        const std::string& sequence,
+                        const std::string& provenance) {
+  CHECK(Convert(root).converted == 2);
+  const auto files = RoomFiles(root);
+  for (const auto& [path, contents] : before) {
+    if (!path.ends_with("/room.json") || path.ends_with("/import/room.json")) {
+      CHECK(files.at(path) == contents);
+    }
+  }
+  CHECK(files.contains(sequence));
+  CHECK(files.contains(provenance));
+  CHECK(Convert(root).unchanged == 2);
+  CHECK(RoomFiles(root) == files);
+}
+
+void CheckUpgradedSound(const ModelRoot& root) {
+  const auto json = ReadJson(root, kFirstRoomPath);
+  CHECK(json.at("schema_version") == content::kRoomSchemaVersion);
+  CHECK(json.at("display_name") == "Edited name");
+  CHECK(json.at("gameplay").at("sound_effects") ==
+        content::JsonDocument::array({kRoomSoundId}));
+  const auto reader =
+      content::DirectoryFileReader(root.Root() / kRoomDirectory);
+  const auto sound = Required(content::ReadEmbeddedAudio(reader, kRoomSoundId));
+  CHECK(Required(content::RebuildEmbeddedAudio(reader, sound)) ==
+        VS::test_support::RoomSoundBlob(204));
+}
+
+void CheckSoundDependencies(const ModelRoot& root,
+                            const content::DataStore& store,
+                            const content::RoomDefinition& room,
+                            const std::string& path,
+                            content::JsonDocument& json) {
+  const auto directory = root.Root() / kRoomDirectory;
+  REQUIRE(
+      fs::remove(directory / content::EmbeddedAudioImportPath(kRoomSoundId)));
+  CHECK(content::LoadConvertedRoom(store, kRoomId).has_value());
+  CHECK_FALSE(content::EncodeRoom(room, nullptr, {},
+                                  content::DirectoryFileReader(directory)));
+  json.at("sounds").push_back(nullptr);
+  VS::test_support::WriteTestFile(root.Root(), path,
+                                  content::FormatJsonText(json));
+  CHECK_THAT(ErrorOf(content::LoadConvertedRoom(store, kRoomId)),
+             ContainsSubstring("expected one sound"));
+  REQUIRE(fs::remove(root.Root() / path));
+  CHECK_THAT(ErrorOf(content::LoadConvertedRoom(store, kRoomId)),
+             ContainsSubstring("missing sound sequence"));
+}
+}  // namespace
+
+TEST_CASE(
+    "Named v15 rooms upgrade their authored sounds without overwriting edits",
+    "[content-tables][mpd][room][audio-sequence-embedded]") {
+  const ModelRoot root(Sources(SampleZone()));
+  ConvertAll(root);
+  const auto legacy = PrepareLegacyRoomSounds(root);
+  const auto sequence = std::string(kRoomDirectory) + "/" +
+                        content::EmbeddedAudioPath(kRoomSoundId);
+  const auto provenance = std::string(kRoomDirectory) + "/" +
+                          content::EmbeddedAudioImportPath(kRoomSoundId);
+  const auto before = RoomFiles(root);
+  SECTION("The previous room and manifest survive an unowned sidecar") {
+    VS::test_support::WriteTestFile(root.Root(), sequence, "mine");
+    CHECK_THAT(ErrorOf(extract::ConvertDiscRooms(root.Root(), false)),
+               ContainsSubstring("foreign authoring file"));
+    CHECK(ReadTestFile(root.Root() / sequence) == "mine");
+    CHECK_FALSE(fs::exists(root.Root() / provenance));
+    CHECK(RoomFiles(root) == before);
+    CHECK(Manifest(root) == legacy);
+  }
+  SECTION("The unforced upgrade writes only sound files and room documents") {
+    CheckUpgradedFiles(root, before, sequence, provenance);
+    CheckUpgradedSound(root);
+  }
+}
+
+TEST_CASE("Room sound snapshots retain typed edits independently of provenance",
+          "[mpd][room][room-input-snapshot][audio-sequence-embedded]") {
+  const ModelRoot root(SoundSources());
+  ConvertAll(root);
+  content::DataStore::ScopedOverride restore;
+  const auto& store = OpenStore(root);
+  auto original = Required(content::RoomRecordsReader::Open(store));
+  const auto fingerprint = Required(original.Capture());
+  const auto path = std::string(kRoomDirectory) + "/" +
+                    content::EmbeddedAudioPath(kRoomSoundId);
+  auto json = ReadJson(root, path);
+  json.at("sounds").at(0).at("sample_bank") = 203;
+  auto& pairs = json.at("sounds").at(0).at("pairs");
+  const auto pair = pairs.at(0);
+  while (pairs.size() < 5) pairs.push_back(pair);
+  VS::test_support::WriteTestFile(root.Root(), path,
+                                  content::FormatJsonText(json));
+  CHECK(Convert(root).unchanged == 2);
+  auto current = Required(content::RoomRecordsReader::Open(store));
+  CHECK(Required(current.Capture()) != fingerprint);
+  const auto loaded = Required(content::LoadConvertedRoom(store, kRoomId));
+  const auto& edited = loaded->room.gameplay.sound_effects.at(0);
+  const auto& sound =
+      VS::test_support::Engaged(edited.sequence->program.sounds.at(0));
+  CHECK(sound.sample_bank == 203);
+  CHECK(sound.pairs.size() == 5);
+  const auto old = Required(original.Load(kRoomId));
+  CHECK(*old.gameplay.sound_effects.at(0).sequence != *edited.sequence);
+  const auto updated = Required(current.Load(kRoomId));
+  CHECK(*updated.gameplay.sound_effects.at(0).sequence == *edited.sequence);
+
+  CheckSoundDependencies(root, store, loaded->room, path, json);
+  CHECK(current.Load(kRoomId).has_value());
 }
 
 TEST_CASE("A changed zone converts its rooms again",
@@ -1367,8 +1536,7 @@ void RecordDiscFileRoomIds(const ModelRoot& root) {
     fs::rename(root.Root() / fs::path(directory),
                root.Root() / fs::path(legacy));
   }
-  manifest.converters[std::string(content::kRoomConverterName)] =
-      content::kRoomConverterVersion - 1;
+  manifest.converters[std::string(content::kRoomConverterName)] = 3;
   REQUIRE(extract::WriteConversionManifest(root.Root(), manifest).has_value());
 }
 }  // namespace
@@ -1492,40 +1660,59 @@ TEST_CASE("Clearing the room drops its instance and a test room has none",
   CHECK(VS::Field::CurrentRoomInstance() == nullptr);
 }
 
-TEST_CASE("A room's sound bank holds its sound effects as the room file did",
-          "[content-tables][mpd][room]") {
-  content::ConvertedRoom converted;
-  converted.id = "room.wine-guild-hall";
-  converted.room.gameplay.sound_effects = {
-      {.sample_bank = 200,
-       .entries = 1,
-       .programs = {std::byte{0x10}, std::byte{0x20}, std::byte{0x30},
-                    std::byte{0x40}}},
-      {.sample_bank = 201,
-       .entries = 2,
-       .programs = {std::byte{0xA0}, std::byte{0xA1}}}};
-  const auto section = content::room_gameplay::EncodeSoundEffects(
-      converted.room.gameplay.sound_effects);
-  REQUIRE(section.has_value());
-  VS::Field::SetCurrentRoomDefinition(
-      std::make_shared<const content::ConvertedRoom>(converted));
-  const VS::Field::RoomInstance* instance = VS::Field::CurrentRoomInstance();
-  REQUIRE(instance != nullptr);
-  if (instance != nullptr && section) {
-    REQUIRE(instance->sound_bank != nullptr);
-    if (instance->sound_bank != nullptr) {
-      CHECK(std::ranges::equal(instance->sound_bank->Bytes(), *section));
-    }
-  }
+namespace {
+void CheckRoomSound(const VS::Audio::SequenceSoundBinding& binding,
+                    const content::RoomGameplay& gameplay, std::size_t slot) {
+  REQUIRE(binding.owner != nullptr);
+  CHECK(binding.owner == gameplay.sound_effects.at(slot - 1).sequence);
+  CHECK(binding.owner->id ==
+        std::format("sequence.sfx.{}.sound-{}", kRoomId, slot));
+  REQUIRE(binding.owner->program.sounds.size() == 1);
+  CHECK(binding.sound ==
+        &VS::test_support::Engaged(binding.owner->program.sounds.front()));
+  REQUIRE(binding.sound != nullptr);
+  CHECK(binding.sound->sample_bank == 199 + slot);
+  CHECK(binding.sound->pairs.size() == slot);
+}
 
+auto CheckInstalledSounds(const content::RoomGameplay& gameplay) {
+  const auto* instance = VS::Field::CurrentRoomInstance();
+  REQUIRE(instance != nullptr);
+  const auto* bank = instance->sound_bank.get();
+  REQUIRE(bank != nullptr);
+  CHECK(bank->SoundCount() == 3);
+  CHECK(bank->Sound(0).sound == nullptr);
+  CheckRoomSound(bank->Sound(1), gameplay, 1);
+  const auto second = bank->Sound(2);
+  CheckRoomSound(second, gameplay, 2);
+  return second;
+}
+}  // namespace
+
+TEST_CASE("A room's sound bank holds its sound effects as the room file did",
+          "[content-tables][mpd][room][sound-effect-bank]") {
+  const auto sources = SoundSources();
+  const ModelRoot root(sources);
+  ConvertAll(root);
+  content::DataStore::ScopedOverride restore;
+  const auto& store = OpenStore(root);
+  auto converted = Required(content::LoadConvertedRoom(store, kRoomId));
+  const auto read = content::DirectoryFileReader(root.Root() / kRoomDirectory);
+  CHECK(RoomBytes(converted->room, {}, read) == sources.front().bytes);
+  VS::Field::SetCurrentRoomDefinition(converted);
+  const auto second = CheckInstalledSounds(converted->room.gameplay);
   // A room without sound effects has no bank, as its file had no section.
+  converted.reset();
   VS::Field::InstallCurrentRoom({});
-  instance = VS::Field::CurrentRoomInstance();
+  const auto* instance = VS::Field::CurrentRoomInstance();
   REQUIRE(instance != nullptr);
   if (instance != nullptr) {
     CHECK(instance->sound_bank == nullptr);
   }
   VS::Field::ClearCurrentRoom();
+  // An in-flight binding still owns its track after the room was freed.
+  CHECK(second.sound->sample_bank == 201);
+  CHECK(second.owner->program.events.size() == 1);
 }
 
 TEST_CASE("Every extracted room loads from its conversion",

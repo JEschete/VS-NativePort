@@ -151,8 +151,8 @@ std::expected<RoomDocument, std::string> RoomOf(
   auto effects =
       RoomEffectsOf(*families.effects, references, members.Where("effects"));
   if (!effects) return std::unexpected(effects.error());
-  auto gameplay =
-      RoomGameplayOf(*families.gameplay, references, members.Where("gameplay"));
+  auto gameplay = RoomGameplayOf(*families.gameplay, references,
+                                 members.Where("gameplay"), read);
   if (!gameplay) return std::unexpected(gameplay.error());
 
   RoomDocument document{
@@ -182,8 +182,8 @@ std::expected<RoomRecordsDocument, std::string> RoomRecordsOf(
       RoomNavigationOf(*families.navigation, references, read, kUncheckedGroups,
                        members.Where("navigation"));
   if (!navigation) return std::unexpected(navigation.error());
-  auto gameplay =
-      RoomGameplayOf(*families.gameplay, references, members.Where("gameplay"));
+  auto gameplay = RoomGameplayOf(*families.gameplay, references,
+                                 members.Where("gameplay"), read);
   if (!gameplay) return std::unexpected(gameplay.error());
   return RoomRecordsDocument{.id = std::move(header->id),
                              .navigation = *std::move(navigation),

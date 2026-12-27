@@ -23,15 +23,16 @@
 
 #include "Content/ActorAnimation.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EmbeddedAudio.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/SeqFile.hpp"
+#include "Content/SequenceDirectory.hpp"
 #include "Content/ShpFile.hpp"
 #include "Extract/AnimationAuthoring.hpp"
 #include "Extract/ImageConversion.hpp"
 #include "Extract/ImageFilesWriter.hpp"
 #include "Extract/ModelAuthoring.hpp"
 #include "Extract/ModelNaming.hpp"
-#include "Platform/Paths.hpp"
 
 namespace VS::Extract {
 using Content::ActorAnimationDocument;
@@ -554,14 +555,40 @@ Json GltfOf(const ModelGltfSpec& spec, Json payload, GltfParts parts,
   return gltf;
 }
 
+Result<std::vector<ImageFile>> ImportSound(ShpModelDocument& document) {
+  if (document.sound_sequence) {
+    return std::unexpected("cannot import over an authored model sound");
+  }
+  if (document.shp.sound.empty()) return std::vector<ImageFile>{};
+  const auto id = Content::ShpSoundId(document.id);
+  auto files = Content::EncodeEmbeddedAudio(document.shp.sound,
+                                            Content::SequenceSource::kBank, id);
+  if (!files) return std::unexpected(files.error());
+  auto audio = Content::ReadEmbeddedAudio(Content::FileListReader(*files), id);
+  if (!audio) return std::unexpected(audio.error());
+  for (ImageFile& file : *files) {
+    if (file.name == Content::EmbeddedAudioPath(id)) {
+      file.name = id + ".seq.json";
+    } else if (file.name == Content::EmbeddedAudioImportPath(id)) {
+      file.name = id + ".import.json";
+    } else {
+      return std::unexpected(id + ": unexpected audio file " + file.name);
+    }
+  }
+  document.sound_sequence = std::move(*audio);
+  document.shp.sound.clear();
+  return files;
+}
+
 // The model's own texture as image files named `stem`, if it has one. The
 // model starts `source_offset` bytes into its source file.
 Result<std::vector<ImageFile>> TextureFiles(
     const ShpModelDocument& document, std::string_view stem,
-    std::size_t source_offset, std::span<const std::uint8_t> event_lengths) {
+    std::size_t source_offset, std::span<const std::uint8_t> event_lengths,
+    const Content::ImageFileReader& read) {
   if (!document.shp.texture) return std::vector<ImageFile>{};
   const ShpTexture& texture = *document.shp.texture;
-  auto encoded = Content::EncodeShpModelDocument(document, event_lengths);
+  auto encoded = Content::EncodeShpModelDocument(document, event_lengths, read);
   if (!encoded) return std::unexpected(encoded.error());
   const std::size_t texture_bytes =
       kTextureHeaderBytes + (texture.palettes.size() * sizeof(std::uint16_t)) +
@@ -601,7 +628,8 @@ Check VerifyModel(const ShpModelDocument& document, std::string_view stem,
         std::format("{}: the converted model reads back to a different model",
                     source.path));
   }
-  auto encoded = Content::EncodeShpModelDocument(*decoded, lengths);
+  auto encoded = Content::EncodeShpModelDocument(
+      *decoded, lengths, Content::FileListReader(files));
   if (!encoded) {
     return std::unexpected(std::format("{}: {}", source.path, encoded.error()));
   }
@@ -771,7 +799,8 @@ Result<ShpModelDocument> DocumentOf(const ShpConversion& conversion,
                             .shp = std::move(*shp),
                             .embedded_sequence = std::move(*embedded),
                             .sequences = {},
-                            .sequence_bank_ids = conversion.sequence_bank_ids};
+                            .sequence_bank_ids = conversion.sequence_bank_ids,
+                            .sound_sequence = std::nullopt};
   if (document.shp.texture) document.image_id = ModelImageId(conversion.id);
   if (conversion.sequence_ids.size() != conversion.sequences.size()) {
     return std::unexpected(std::format("{} has {} banks but {} bank ids",
@@ -1157,16 +1186,67 @@ Result<ShpConversion> PlanConversion(const SourceFile& model,
   return conversion;
 }
 
-Check WriteModels(const fs::path& directory,
-                  const std::vector<ConvertedModel>& converted) {
-  std::vector<OutputBytes> files;
-  for (const ConvertedModel& model : converted) {
-    for (const ImageFile& file : model.files) {
-      files.push_back({.name = file.name, .bytes = file.bytes});
+// Animation dependencies can invalidate the glTF without invalidating the
+// model's score. Never replace an edited pair as a side effect of that run.
+Result<bool> KeepModelSound(const fs::path& root,
+                            const ConversionManifest& previous,
+                            const ConvertedModel& model, bool force) {
+  const auto audio = [](const std::string& path) {
+    return path.starts_with("audio/");
+  };
+  ConversionOutput sound = model.output;
+  std::erase_if(sound.files, std::not_fn(audio));
+  // The glTF and buffer may also be listed by seq-gltf companions. The
+  // score and import layout, in contrast, must have one exclusive owner.
+  if (auto owned = CheckAuthoringOwnership(previous, root, sound, true);
+      !owned) {
+    return std::unexpected(owned.error());
+  }
+  const auto* old = previous.Find(sound.id);
+  if (force || !old || std::ranges::none_of(old->files, audio)) return false;
+  std::vector<std::string> recorded;
+  std::ranges::copy_if(old->files, std::back_inserter(recorded), audio);
+  if (recorded != sound.files || old->source != sound.source) {
+    return std::unexpected(sound.id + ": model sound ownership changed");
+  }
+  const auto read = Content::DirectoryFileReader(root);
+  for (std::size_t i = 0; i < model.files.size(); ++i) {
+    const auto& path = model.output.files[i];
+    if (!audio(path)) continue;
+    auto existing = read(path);
+    if (!existing || (old->source_sha256 != sound.source_sha256 &&
+                      *existing != model.files[i].bytes)) {
+      return std::unexpected(path +
+                             ": missing or changed model sound; "
+                             "preserve edits or explicitly use --force");
     }
   }
-  if (files.empty()) return {};
-  return WriteOutputFiles(directory, files);
+  return true;
+}
+
+Result<std::size_t> PublishModels(const fs::path& root,
+                                  const ConversionManifest& previous,
+                                  const ModelConverterSpec& spec,
+                                  std::span<const ConverterBatch> batches,
+                                  std::span<const ConvertedModel> converted) {
+  std::vector<OutputBytes> files;
+  for (const ConvertedModel& model : converted) {
+    if (model.files.size() != model.output.files.size()) {
+      return std::unexpected(model.output.id + ": inconsistent model files");
+    }
+    auto keep = KeepModelSound(root, previous, model, spec.force);
+    if (!keep) return std::unexpected(keep.error());
+    for (std::size_t i = 0; i < model.files.size(); ++i) {
+      const auto& path = model.output.files[i];
+      const auto& file = model.files[i];
+      if (path != Content::ShpModelFilePath(spec.directory, file.name)) {
+        return std::unexpected(path + ": inconsistent model output path");
+      }
+      if (*keep && path.starts_with("audio/")) continue;
+      files.push_back({.name = path, .bytes = file.bytes});
+    }
+  }
+  return PublishPreparedBatches(root, previous, batches, files);
 }
 
 // The previous outputs `job` keeps, its model first and then its companions,
@@ -1303,7 +1383,7 @@ std::expected<std::vector<ImageFile>, std::string> EncodeModelGltf(
 }
 
 std::expected<std::vector<ImageFile>, std::string> EncodeShpModelFiles(
-    const ShpModelDocument& document, std::string_view stem,
+    ShpModelDocument& document, std::string_view stem,
     std::string_view image_uri, std::span<const std::uint8_t> event_lengths,
     std::size_t source_offset) {
   const ShpFile& shp = document.shp;
@@ -1319,6 +1399,11 @@ std::expected<std::vector<ImageFile>, std::string> EncodeShpModelFiles(
           std::format("{}: {}", document.source, valid.error()));
     }
   }
+  auto sound = ImportSound(document);
+  if (!sound) {
+    return std::unexpected(
+        std::format("{}: {}", document.source, sound.error()));
+  }
   const ModelGltfSpec spec{
       .stem = stem,
       .image_uri = image_uri,
@@ -1326,9 +1411,8 @@ std::expected<std::vector<ImageFile>, std::string> EncodeShpModelFiles(
       .uv_scale = Content::ShpUvScale(document).value_or(ShpTextureSize{}),
       .skeleton = Content::ShpSkeletonGltf(shp, 0),
       .payload =
-          [&](const ModelViewAdder& add_view) {
-            const std::optional<std::size_t> sound = add_view(shp.sound);
-            return Content::ShpModelPayload(document, sound);
+          [&](const ModelViewAdder&) {
+            return Content::ShpModelPayload(document);
           },
       .variants = {}};
   auto files = EncodeModelGltf(shp, spec);
@@ -1336,12 +1420,14 @@ std::expected<std::vector<ImageFile>, std::string> EncodeShpModelFiles(
     return std::unexpected(
         std::format("{}: {}", document.source, files.error()));
   }
-  auto texture = TextureFiles(document, stem, source_offset, event_lengths);
+  auto texture = TextureFiles(document, stem, source_offset, event_lengths,
+                              Content::FileListReader(*sound));
   if (!texture) {
     return std::unexpected(
         std::format("{}: {}", document.source, texture.error()));
   }
   std::ranges::move(*texture, std::back_inserter(*files));
+  std::ranges::move(*sound, std::back_inserter(*files));
   return files;
 }
 
@@ -1389,7 +1475,7 @@ ConvertedModel ConvertedModelOf(ConversionOutput output,
                                 std::vector<ImageFile> files,
                                 std::string_view directory) {
   for (const ImageFile& file : files) {
-    output.files.push_back(std::format("{}/{}", directory, file.name));
+    output.files.push_back(Content::ShpModelFilePath(directory, file.name));
   }
   return ConvertedModel{
       .output = std::move(output), .files = std::move(files), .companions = {}};
@@ -1470,11 +1556,7 @@ std::expected<ModelConversionReport, std::string> RunModelConverter(
     }
     converted.push_back(std::move(*model));
   }
-  const fs::path directory = root / Platform::Utf8Path(spec.directory);
-  if (auto written = WriteModels(directory, converted); !written) {
-    return std::unexpected(written.error());
-  }
-  auto removed = PublishBatches(root, previous, batches);
+  auto removed = PublishModels(root, previous, spec, batches, converted);
   if (!removed) return std::unexpected(removed.error());
   report.converted = converted.size();
   report.removed = *removed;

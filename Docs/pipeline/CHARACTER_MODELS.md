@@ -36,14 +36,14 @@ loads bind only the converted SHP, WEP and SEQ definitions (#203-#205); rebuildi
 **Also emitted** (optional, `--posed`): `<SHP>_posed.obj/.mtl/_0.png`, like the reference folder, for previews; the game never reads it.
 
 **SHP conversion (#203, #205).** `VS.Extract models <datadir>` (and `extract`) converts every `OBJ\*.SHP` with
-converter `shp-gltf` version 8 (`Extract/ShpModelConversion.hpp`, `Content/ShpModelFiles.hpp`,
+converter `shp-gltf` version 9 (`Extract/ShpModelConversion.hpp`, `Content/ShpModelFiles.hpp`,
 `Content/ShpFile.hpp`), and carries every `OBJ\*.SEQ` bank in its owner model's glTF (§6.2.1):
 
 - Each model writes `models\characters\<name>.gltf` + `.bin`; id `model.character.<name>`, named by the first enemy
   template, then Workshop entry, that shows it (`-2`, `-3` repeat; `untitled-<decimal number>` when none does;
   `Extract/ModelNaming.hpp`). `model.obj.<nn>` stays an alias. A model with its own texture also writes `<name>.png`,
   `.image.json` and `.palettes.png` (§6.4), image id `image.character.<name>`. A model that borrows another model's
-  texture writes only the glTF and buffer; its glTF shows the lender's PNG and its manifest entry lists the lender's SHP
+  texture references the lender's PNG and its manifest entry lists the lender's SHP
   as a dependency.
 - The glTF has one skinned mesh, a `root` node turned 180° about X and one `bone<N>` node per SHP bone. Positions
   are the SHP's integer units (scale 1) with each bone's rest origin added. Primitives are grouped by how the game
@@ -56,10 +56,10 @@ converter `shp-gltf` version 8 (`Extract/ShpModelConversion.hpp`, `Content/ShpMo
   none), `semi_transparent` and `blend` (`average`, `add`, `subtract`, `add_quarter`). `unread` holds values the game
   never reads that differ from the disc's usual ones (a plain polygon's `flags`, a split quad's `depth_bits`,
   `extra`).
-- `asset.extras.vs` holds the payload (schema `vs.shp-model` version 7): source and hash, bones, `polygon_counts`
+- `asset.extras.vs` holds the payload (schema `vs.shp-model` version 8): source and hash, bones, `polygon_counts`
   (`triangles`, `quads`, `styled`), `body_part_polygons` (how many of each part's polygons, from its start, belong to
   each body part; one entry per body part that has any), the layout block as named fields (e.g. editable
-  `collision_radius`) and `texture`. A buffer view holds the sound bytes. `sequence` is the SHP's embedded bank.
+  `collision_radius`) and `texture`. `sound` names a [score](AUDIO_SEQUENCE_CONTROL.md); `sequence` holds animation.
   `sequences` lists each owned `OBJ\*.SEQ` bank as `{id, animation}`, with the animation in `vs.actor-animation`
   form; `sequence_slots` names the bank each battle and special slot loads. `asset.generator` names the writing tool
   only; the converter version is the manifest's. [§6.2.6](SHP_FIELDS.md) explains every member; values no native

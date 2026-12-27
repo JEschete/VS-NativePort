@@ -1,6 +1,5 @@
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -21,6 +20,7 @@
 #include "Content/CatalogTable.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/EffectPackage.hpp"
+#include "Content/EmbeddedAudio.hpp"
 #include "Content/JsonText.hpp"
 
 namespace VS::Content {
@@ -814,7 +814,7 @@ struct Struct<EffectPackage> {
     v.Field("parameters", s.parameters);
     v.Field("transforms", s.transforms);
     v.Field("vibrations", s.vibrations);
-    v.Field("sound_programs", s.sound_programs);
+    v.Field("sound_programs", s.sound_sequences);
     v.Field("audio_stream", s.audio_stream);
     v.Field("dangling_references", s.dangling_references);
   }
@@ -917,15 +917,6 @@ template <class T>
   return json;
 }
 
-[[nodiscard]] Json HexJson(const std::vector<std::byte>& bytes) {
-  std::string text;
-  text.reserve(bytes.size() * 2);
-  for (const std::byte value : bytes) {
-    text += std::format("{:02x}", std::to_integer<unsigned>(value));
-  }
-  return text;
-}
-
 template <class V>
 [[nodiscard]] Json VariantJson(const V& value) {
   return std::visit(
@@ -948,8 +939,8 @@ Json ToJson(const T& value) {
     return EnumJson(value);
   } else if constexpr (std::is_integral_v<T>) {
     return static_cast<std::int64_t>(value);
-  } else if constexpr (std::is_same_v<T, std::vector<std::byte>>) {
-    return HexJson(value);
+  } else if constexpr (std::is_same_v<T, EmbeddedAudio>) {
+    return value.id;
   } else if constexpr (std::is_same_v<T, std::vector<EffectInstruction>>) {
     return ScriptJson(value);
   } else if constexpr (std::is_same_v<T, EffectActionKey>) {
@@ -1065,31 +1056,6 @@ Result<void> VariantOf(const Json& json, const std::string& where, V& value) {
                           VariantSpec<V>::kName));
   }
   return *read;
-}
-
-Result<void> HexOf(const Json& json, const std::string& where,
-                   std::vector<std::byte>& bytes) {
-  const auto error = [&] {
-    return std::unexpected(std::format(
-        "{} must be a string of lowercase hexadecimal byte pairs", where));
-  };
-  if (!json.is_string()) return error();
-  const auto& text = json.get_ref<const std::string&>();
-  if (text.size() % 2 != 0) return error();
-  bytes.clear();
-  constexpr int kHexBase = 16;
-  for (std::size_t at = 0; at < text.size(); at += 2) {
-    unsigned value = 0;
-    const char* first = text.data() + at;
-    const auto [end, code] = std::from_chars(first, first + 2, value, kHexBase);
-    if (code != std::errc() || end != first + 2 ||
-        std::any_of(first, first + 2,
-                    [](char c) { return c >= 'A' && c <= 'F'; })) {
-      return error();
-    }
-    bytes.push_back(static_cast<std::byte>(value));
-  }
-  return {};
 }
 
 using Labels = std::map<std::string, std::uint32_t, std::less<>>;
@@ -1369,8 +1335,8 @@ Result<void> FromJson(const Json& json, const std::string& where, T& value,
     return ScalarOf(json, where, value, limits);
   } else if constexpr (NamedEnum<T>) {
     return EnumOf(json, where, value);
-  } else if constexpr (std::is_same_v<T, std::vector<std::byte>>) {
-    return HexOf(json, where, value);
+  } else if constexpr (std::is_same_v<T, EmbeddedAudio>) {
+    return ScalarOf(json, where, value.id, limits);
   } else if constexpr (std::is_same_v<T, std::vector<EffectInstruction>>) {
     return ScriptOf(json, where, value);
   } else if constexpr (std::is_same_v<T, EffectActionKey>) {
@@ -1571,8 +1537,13 @@ Json SchemaOf(Json& defs, Limits limits) {
     return IntegerSchema(limits);
   } else if constexpr (std::is_same_v<T, std::string>) {
     return Json{{"type", "string"}, {"minLength", 1}};
-  } else if constexpr (std::is_same_v<T, std::vector<std::byte>>) {
-    return Json{{"type", "string"}, {"pattern", "^([0-9a-f]{2})*$"}};
+  } else if constexpr (std::is_same_v<T, EffectSoundSequences>) {
+    const Json id{{"type", "string"},
+                  {"pattern", "^sequence\\.sfx\\.[a-z0-9._-]*[a-z0-9_-]$"}};
+    return Json{{"type", "array"},
+                {"minItems", 1},
+                {"prefixItems", Json::array({Json{{"type", "null"}}})},
+                {"items", id}};
   } else if constexpr (std::is_same_v<T, std::vector<EffectInstruction>>) {
     return ScriptRef(defs);
   } else if constexpr (std::is_same_v<T, EffectActionKey>) {
@@ -1684,6 +1655,7 @@ Result<EffectPackageImport> ImportOf(const Json& json,
 }  // namespace
 
 std::string FormatEffectDocument(const EffectDocument& document) {
+  if (document.package.sound_programs) return {};
   Json json = Json::object();
   json["schema"] = kEffectPackageSchema;
   json["schema_version"] = kEffectPackageSchemaVersion;
@@ -1697,7 +1669,8 @@ std::string FormatEffectDocument(const EffectDocument& document) {
 }
 
 std::expected<EffectDocument, std::string> ParseEffectDocument(
-    std::span<const std::byte> text, std::string_view where) {
+    std::span<const std::byte> text, std::string_view where,
+    const ImageFileReader& read) {
   auto json = ParseJsonText(text, where);
   if (!json) return std::unexpected(json.error());
   const JsonMembers members(*json, std::string(where));
@@ -1729,10 +1702,22 @@ std::expected<EffectDocument, std::string> ParseEffectDocument(
   document.id = std::move(*id);
   auto package = members.Get("package");
   if (!package) return std::unexpected(package.error());
-  if (auto read = FromJson(**package, members.Where("package"),
-                           document.package, Limits{});
-      !read) {
-    return std::unexpected(read.error());
+  if (auto parsed = FromJson(**package, members.Where("package"),
+                             document.package, Limits{});
+      !parsed) {
+    return std::unexpected(parsed.error());
+  }
+  if (auto& sounds = document.package.sound_sequences; read && sounds) {
+    for (std::size_t index = 1; index < sounds->size(); ++index) {
+      auto& slot = (*sounds)[index];
+      if (!slot) continue;
+      auto audio = ReadEmbeddedAudio(read, slot->id);
+      if (!audio) {
+        return std::unexpected(std::format("{}: /sound_programs/{}: {}", where,
+                                           index, audio.error()));
+      }
+      slot->sequence = std::move(audio->sequence);
+    }
   }
   if (auto valid = ValidateEffectPackage(document.package, where); !valid) {
     return std::unexpected(valid.error());

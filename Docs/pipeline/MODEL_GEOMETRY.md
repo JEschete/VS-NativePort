@@ -140,8 +140,8 @@ epoch cannot release a new epoch's lease.
 
 Typed bodies retain and play model-local sound programs; the last same-ID actor
 release stops the bank. Texture-only reloads do not consume sound programs.
-The immutable model resource registers its sound bytes as bounded sequencer
-memory until its last owner releases it, including retained snapshots (#594).
+The immutable model resource registers its [typed sound bank](AUDIO_SEQUENCE_CONTROL.md)
+until its last owner releases it, including retained snapshots (#594, #501).
 Raw embedded sequence bytes are refused rather than reconstructed. Stable
 semantic lender authoring and the remaining SHP compatibility callers are still
 open under [#203](https://github.com/JEschete/VS-NativePort/issues/203).

@@ -4,9 +4,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -14,7 +16,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Audio/Cutscene/Stream.hpp"
 #include "Audio/Driver/SoundDriver.hpp"
+#include "Audio/MixControl.hpp"
 #include "Audio/Mixer/VoiceMixer.hpp"
 #include "Audio/Seq/Channel.hpp"
 #include "Audio/Seq/Sequencer.hpp"
@@ -24,10 +28,19 @@
 #include "Audio/SeqSequencer.hpp"
 #include "Audio/SeqSequencerLive.hpp"
 #include "Audio/SequenceSlots.hpp"
+#include "Audio/SfxChannelGroups.hpp"
+#include "Audio/SfxLive.hpp"
+#include "Audio/SoundBanksLive.hpp"
+#include "Audio/SoundEffectBank.hpp"
+#include "Audio/SoundEffectPrograms.hpp"
 #include "Audio/SoundEffects/SoundEffects.hpp"
+#include "Audio/SoundPlaybackLive.hpp"
 #include "Audio/VoiceMixerLive.hpp"
 #include "Audio/VoiceOutput.hpp"
 #include "Content/AudioSequence.hpp"
+#include "Content/AudioSequenceImport.hpp"
+#include "Content/EmbeddedAudio.hpp"
+#include "Content/JsonText.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Memory/Heap.hpp"
 #include "Core/Memory/HeapLive.hpp"
@@ -723,8 +736,9 @@ void CompareTicks(std::vector<TrackTick>& reference, ChannelGroup group,
   TrackClock host;
   Seq::PlaybackState driver;
   TrackClock::Capture(driver);
-  const std::size_t count =
-      group == ChannelGroup::kMusic ? Seq::kMusicChannelCount : 1;
+  const std::size_t count = group == ChannelGroup::kMusic
+                                ? Seq::kMusicChannelCount
+                                : Seq::kEffectChannelCount;
   const auto refused = Seq::LiveRefusalCount();
   for (std::size_t tick = 0; tick < 1024; ++tick) {
     Seq::TickPlayback(driver, host);
@@ -767,7 +781,277 @@ void CompareMusic(std::string_view source) {
     CompareTicks(reference, ChannelGroup::kMusic, typed);
   }
 }
+
+void StartBank(const void* handle, unsigned sound, bool typed) {
+  namespace audio = VS::Audio;
+  const auto before = Seq::LiveRefusalCount();
+  audio::Mixer::voiceScheduler.effect_tempo = 0x40000000;
+  audio::LivePlayBankSfxCentered(audio::kSharedEffectTags, handle, sound);
+  REQUIRE(audio::Mixer::voiceScheduler.active_voices != 0);
+  CHECK(Seq::LiveRefusalCount() == before);
+  if (typed) {
+    REQUIRE(std::ranges::any_of(
+        audio::LiveSequences().effects,
+        [](const auto& cursor) { return cursor.owner != nullptr; }));
+  }
+}
+
+void CompareBank(std::string_view source, unsigned sound) {
+  std::vector<TrackTick> reference;
+  auto bytes = VS::test_support::ReadTestFile(
+      std::filesystem::path("Native\\data\\disc") / source);
+  Seq::ProgramMemoryRegistration registered(std::as_bytes(std::span(bytes)));
+  for (bool typed : {false, true}) {
+    CAPTURE(source, sound, typed);
+    auto fixture = std::make_unique<game_clear_live_tests::Fixture>();
+    LoadTrackTables();
+    if (typed) {
+      auto cue =
+          VS::test_support::Required(VS::Content::LoadAudioSequenceForSource(
+              *VS::Content::DataStore::Get(), source));
+      const VS::Audio::SoundEffectBank bank(std::move(cue));
+      StartBank(bank.Handle(), sound, typed);
+    } else {
+      StartBank(bytes.data(), sound, typed);
+    }
+    CompareTicks(reference, ChannelGroup::kSoundEffects, typed);
+  }
+}
+
+void CompareShared(unsigned sound) {
+  namespace audio = VS::Audio;
+  constexpr auto kSource = "SE/EFFECT00.DAT";
+  auto bytes =
+      VS::test_support::ReadTestFile("Native\\data\\disc\\SE\\EFFECT00.DAT");
+  Seq::ProgramMemoryRegistration registered(std::as_bytes(std::span(bytes)));
+  audio::Playback::ScopedLiveEffectTables restore({});
+  std::vector<TrackTick> reference;
+  for (bool typed : {false, true}) {
+    CAPTURE(sound, typed);
+    auto fixture = std::make_unique<game_clear_live_tests::Fixture>();
+    LoadTrackTables();
+    if (typed) {
+      audio::Playback::BindLiveEffectTables({});
+      audio::LiveSequences().shared =
+          VS::test_support::Required(VS::Content::LoadAudioSequenceForSource(
+              *VS::Content::DataStore::Get(), kSource));
+    } else {
+      REQUIRE(audio::Playback::LiveBindSoundEffectPrograms(bytes.data()) == 0);
+    }
+    audio::Mixer::voiceScheduler.effect_tempo = 0x40000000;
+    CHECK(audio::Playback::LiveSharedEffectUsesTags(sound) == (sound == 21));
+    REQUIRE(audio::Playback::LivePlaySoundEffect(sound, 1, 128, 127) != -1);
+    REQUIRE(audio::Mixer::voiceScheduler.active_voices != 0);
+    CompareTicks(reference, ChannelGroup::kSoundEffects, typed);
+  }
+}
+
+struct SoundEdit {
+  std::string_view name;
+  std::size_t event;
+  int before;
+  int after;
+};
+
+VS::Content::EmbeddedAudio EditedSound(const SoundEdit& edit) {
+  namespace content = VS::Content;
+  using VS::test_support::Required;
+  const auto id = std::format("sequence.sfx.{}", edit.name);
+  std::filesystem::path root("Native\\data");
+  if (edit.name.starts_with("room.")) {
+    root /= "rooms";
+    root /= edit.name.substr(5, edit.name.find(".sound-") - 5);
+  }
+  const auto read = content::DirectoryFileReader(root);
+  const auto original = Required(content::ReadEmbeddedAudio(read, id));
+  const auto bytes = Required(content::RebuildEmbeddedAudio(read, original));
+  const auto kind = edit.name.starts_with("model.")
+                        ? content::SequenceSource::kBank
+                        : content::SequenceSource::kEffect;
+  CHECK(Required(content::ImportAudioSequence(bytes, kind, id)).sequence ==
+        *original.sequence);
+  const auto path = content::EmbeddedAudioPath(id);
+  const auto source = read(path);
+  if (!source) FAIL("missing embedded cue");
+  auto doc = Required(content::ParseJsonText(*source, id));
+  auto& event = doc.at("tracks").at(0).at("events").at(edit.event);
+  auto& field = event.at(event.at("op") == "octave" ? "octave" : "ticks");
+  REQUIRE(field == edit.before);
+  field = edit.after;
+  const auto text = content::FormatJsonText(doc);
+  const auto data = std::as_bytes(std::span(text));
+  const std::vector files{content::ImageFile{path, {data.begin(), data.end()}}};
+  return Required(
+      content::ReadEmbeddedAudio(content::FileListReader(files), id));
+}
+
+constexpr auto kFirstPair = VS::Audio::SoundEffects::kLastPairChannel;
+constexpr auto kPairBit = 1U << (Seq::kFirstEffectVoice + kFirstPair);
+
+void PlayEdit(const SoundEdit& edit) {
+  namespace audio = VS::Audio;
+  const auto sound = EditedSound(edit);
+  const auto& cue = sound.sequence;
+  const auto& sounds = cue->program.sounds;
+  const auto start = std::ranges::find_if(
+      sounds, [](const auto& item) { return item.has_value(); });
+  if (start == sounds.end()) FAIL("empty sound bank");
+  std::optional<audio::SoundEffectBank> bank;
+  if (edit.name.starts_with("model.")) {
+    bank.emplace(cue);
+    bank->PlayCentered(audio::kSharedEffectTags,
+                       static_cast<unsigned>(start - sounds.begin()));
+  } else {
+    const std::array<std::optional<VS::Content::EmbeddedAudio>, 2> entries{
+        std::nullopt, sound};
+    bank.emplace(entries);
+    bank->PlayCentered(audio::kSharedEffectTags, 1);
+  }
+  REQUIRE(audio::LiveSequences().effects.at(kFirstPair).owner == cue);
+  auto& channel = audio::SoundEffects::channels[kFirstPair];
+  channel.note_length = 0;
+  Seq::LiveExecuteChannelStep(&channel, kPairBit);
+  const auto op = cue->program.events.at(edit.event).op;
+  CHECK((op == VS::Core::SequenceOp::kOctave
+             ? channel.octave
+             : channel.note_length) == edit.after);
+}
 }  // namespace
+
+TEST_CASE("Embedded track edits reach the live channel without source layouts",
+          "[sequence-embedded-edits][extract]") {
+  constexpr auto kEdits = std::to_array<SoundEdit>({
+      {"model.character.untitled-123", 1, 7, 6},
+      {"model.character.dragon-zombie", 3, 2, 3},
+      {"model.character.untitled-160", 2, 3, 4},
+      {"model.character.crimson-blade", 0, 1, 4},
+      {"model.character.untitled-166", 0, 1, 5},
+      {"effect.rot-breath.sound-2", 2, 3, 4},
+      {"effect.tail-attack-2.sound-1", 4, 3, 2},
+      {"effect.tail-attack.sound-1", 4, 3, 4},
+      {"effect.fire-breath.sound-2", 0, 24, 12},
+      {"effect.searing-breath.sound-2", 1, 3, 2},
+      {"room.untitled-023.sound-1", 4, 1, 2},
+      {"room.torture-without-end.sound-1", 4, 1, 3},
+      {"room.corridor-of-tales.sound-1", 2, 5, 4},
+      {"room.crossroads-of-rest.sound-1", 2, 5, 3},
+      {"room.the-body-fragile-yields.sound-1", 2, 5, 6},
+      {"model.archetype.nothing-5", 1, 6, 5},
+      {"model.archetype.nothing-6", 2, 4, 5},
+      {"model.archetype.nothing-7", 1, 5, 6},
+      {"model.archetype.nothing-3", 1, 4, 3},
+  });
+  game_clear_live_tests::SavedModuleData restore;
+  LoadTrackTables();
+  for (const auto& edit : kEdits) {
+    CAPTURE(edit.name);
+    auto fixture = std::make_unique<game_clear_live_tests::Fixture>();
+    const auto before = Seq::LiveRefusalCount();
+    PlayEdit(edit);
+    CHECK(Seq::LiveRefusalCount() == before);
+  }
+}
+
+TEST_CASE("Shared menu effects keep original selectors and ticks",
+          "[sequence-sfx-live][extract]") {
+  CompareShared(1);
+  CompareShared(21);
+}
+
+namespace {
+void CheckLongEffect(const VS::Audio::SoundEffectBank& bank) {
+  namespace audio = VS::Audio;
+  auto& channel = audio::SoundEffects::channels[kFirstPair];
+  channel.note_length = 0;
+  Seq::LiveExecuteChannelStep(&channel, kPairBit);
+  CHECK(channel.note_length == 960);
+  CHECK(channel.program_counter == nullptr);
+  CHECK(audio::LiveSequences().effects.at(kFirstPair).position.counter ==
+        70001);
+  bank.FadeVolume(audio::kSharedEffectTags, 1, {.target = 40, .ticks = 17});
+  CHECK(channel.effect_volume_slide_length == 17);
+}
+}  // namespace
+
+TEST_CASE("Native sound voices retain long tracks through fades and pause",
+          "[sequence-sfx-live][extract]") {
+  namespace audio = VS::Audio;
+  using Op = VS::Core::SequenceOp;
+  auto fixture = std::make_unique<game_clear_live_tests::Fixture>();
+  auto cue = std::make_shared<VS::Content::AudioSequence>();
+  cue->id = "sequence.sfx.long";
+  cue->program.sounds = {std::nullopt,
+                         VS::Core::SequenceSound{.pairs = {{.first = 70000}}}};
+  cue->program.events.resize(70002);
+  cue->program.events[70000] = {.op = Op::kRest, .ticks = 960};
+  const audio::SoundEffectBank bank(cue);
+  const auto& cursor = audio::LiveSequences().effects.at(kFirstPair);
+  SECTION("addressed fade and stop") {
+    bank.PlayCentered(audio::kSharedEffectTags, 1);
+    REQUIRE(cursor.owner == cue);
+    CheckLongEffect(bank);
+  }
+  SECTION("stop a paused voice") {
+    audio::Cutscene::streamState.control_flags = audio::Mixer::kEffectsPaused;
+    bank.PlayCentered(audio::kSharedEffectTags, 1);
+    REQUIRE(cursor.owner == cue);
+    CHECK((audio::Mixer::voiceScheduler.paused_effect_voices & kPairBit) != 0);
+  }
+  bank.Stop(audio::kSharedEffectTags, 1);
+  CHECK_FALSE(cursor.owner);
+}
+
+TEST_CASE(
+    "Native bank pairs retain the original control ticks after bank release",
+    "[sequence-sfx-live][extract]") {
+  CompareBank("SE/SEP00002.DAT", 4);
+  CompareBank("SE/SEP00053.DAT", 3);
+  CompareBank("SE/SEP00054.DAT", 1);
+  CompareBank("SE/SEP00037.DAT", 1);
+}
+
+namespace {
+void SelectLoadedSoundBank() {
+  namespace audio = VS::Audio;
+  CHECK(audio::LivePollSfxBankLoads() == audio::kLoadInFlight);
+  audio::AdvanceSequenceLoads();
+  audio::AdvanceSequenceLoads();
+  REQUIRE(audio::LivePollSfxBankLoads() == audio::kLoadIdle);
+  REQUIRE(audio::LiveSelectSfxBankSlot(1) == 1);
+}
+
+void LoadMusicPair() {
+  namespace audio = VS::Audio;
+  Seq::primaryMusicConfig = {};
+  Seq::activeMusicConfig = &Seq::primaryMusicConfig;
+  REQUIRE(audio::LiveLoadMusicSlot(128, 1) == 1);
+  REQUIRE(audio::LiveLoadMusicSlot(131, 2) == 2);
+  audio::AdvanceSequenceLoads();
+  audio::AdvanceSequenceLoads();
+  REQUIRE(audio::LivePlayMusicSlot(1, 127, 0) != 0);
+}
+}  // namespace
+
+TEST_CASE(
+    "Native effect slots keep tag selection and release pending program owners",
+    "[sequence-sfx-live][extract]") {
+  namespace audio = VS::Audio;
+  auto fixture = std::make_unique<game_clear_live_tests::Fixture>();
+  auto& slots = audio::LiveSequences();
+  game_clear_live_tests::SavedGlobals<audio::nextSfxChannelGroupFF000> saved;
+  audio::nextSfxChannelGroupFF000 = audio::EffectTagCursors{}.group_ff000;
+  REQUIRE(audio::LiveLoadSfxBankSlot(37, 1) == 1);
+  const std::weak_ptr<const VS::Content::AudioSequence> life =
+      slots.banks.at(0).owner;
+  CHECK_FALSE(life.expired());
+  SelectLoadedSoundBank();
+  audio::LivePlaySfxCentered(audio::kSfxBankEffectTags, 1);
+  CHECK(audio::Mixer::voiceScheduler.active_voices != 0);
+  CHECK(audio::SoundEffects::channels[kFirstPair].effect_tags ==
+        audio::EffectTagCursors{}.group_ff000);
+  REQUIRE(audio::LiveFreeSfxBankSlot(1) == 1);
+  CHECK(life.expired());
+}
 
 TEST_CASE(
     "Native music matches original driver and channel controls every tick",
@@ -784,14 +1068,8 @@ TEST_CASE(
     "[sequence-ticks][extract]") {
   namespace audio = VS::Audio;
   auto fixture = std::make_unique<game_clear_live_tests::Fixture>();
-  Seq::primaryMusicConfig = {};
-  Seq::activeMusicConfig = &Seq::primaryMusicConfig;
+  LoadMusicPair();
   auto& slots = audio::LiveSequences();
-  REQUIRE(audio::LiveLoadMusicSlot(128, 1) == 1);
-  REQUIRE(audio::LiveLoadMusicSlot(131, 2) == 2);
-  audio::AdvanceSequenceLoads();
-  audio::AdvanceSequenceLoads();
-  REQUIRE(audio::LivePlayMusicSlot(1, 127, 0) != 0);
   const auto first = slots.music[0].owner;
   REQUIRE(slots.playing[0].owner == first);
   const auto position = slots.playing[0].position;

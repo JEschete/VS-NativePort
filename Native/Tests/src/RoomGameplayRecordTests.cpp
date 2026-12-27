@@ -12,6 +12,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include "Content/EmbeddedAudio.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/MpdFields.hpp"
@@ -237,6 +238,20 @@ content::RoomLoot SampleLoot() {
   return loot;
 }
 
+constexpr std::string_view kSound = "sequence.sfx.room.unnamed.sound-1";
+
+content::ImageFileReader SoundReader() {
+  static const auto files = Required(
+      content::EncodeEmbeddedAudio(VS::test_support::RoomSoundBlob(200),
+                                   content::SequenceSource::kEffect, kSound));
+  return content::FileListReader(files);
+}
+
+auto ReadGameplay(const content::JsonDocument& json,
+                  const content::RoomReferences& references) {
+  return content::RoomGameplayOf(json, references, "gameplay", SoundReader());
+}
+
 content::RoomGameplay SampleGameplay() {
   content::RoomGameplay records;
   records.doors = {SampleDoor()};
@@ -245,8 +260,8 @@ content::RoomGameplay SampleGameplay() {
   records.tiled_background =
       content::RoomTiledBackground{.id = std::string(kBackgroundId)};
   records.containers = {SampleContainer()};
-  records.sound_effects = {content::RoomSoundEffect{
-      .sample_bank = 200, .entries = 1, .programs = Bytes({4, 0, 0, 0, 0xA0})}};
+  records.sound_effects = {
+      Required(content::ReadEmbeddedAudio(SoundReader(), kSound))};
   records.triggers = {
       SampleTrigger(content::RoomTriggerRun::kDoorScript, 1),
       SampleTrigger(content::RoomTriggerRun::kEventFile, kEventFile)};
@@ -301,17 +316,17 @@ std::span<const content::RoomBackgroundId> SampleTable() {
 content::MpdFile Encoded(const content::RoomGameplay& records,
                          const content::RoomGameplayImport* import) {
   content::MpdFile file;
-  INFO(ErrorOf(
-      content::EncodeRoomGameplay(records, import, file, SampleTable())));
-  REQUIRE(content::EncodeRoomGameplay(records, import, file, SampleTable())
-              .has_value());
+  const auto encoded = content::EncodeRoomGameplay(
+      records, import, file, SampleTable(), SoundReader());
+  INFO(ErrorOf(encoded));
+  REQUIRE(encoded.has_value());
   return file;
 }
 
 std::string EncodeError(const content::RoomGameplay& records) {
   content::MpdFile file;
-  const auto encoded =
-      content::EncodeRoomGameplay(records, nullptr, file, SampleTable());
+  const auto encoded = content::EncodeRoomGameplay(
+      records, nullptr, file, SampleTable(), SoundReader());
   REQUIRE_FALSE(encoded.has_value());
   return encoded.error();
 }
@@ -352,6 +367,12 @@ TEST_CASE("Gameplay records encode canonically and decode back",
   const auto decoded = Required(Decode(file));
   CHECK(decoded.records == records);
   CHECK(decoded.import.sections.empty());
+  REQUIRE(decoded.sound_files.size() == 2);
+  const auto read = content::FileListReader(decoded.sound_files);
+  const auto sound = Required(content::ReadEmbeddedAudio(read, kSound));
+  CHECK(*sound.sequence == *records.sound_effects.at(0).sequence);
+  CHECK(Required(content::RebuildEmbeddedAudio(read, sound)) ==
+        VS::test_support::RoomSoundBlob(200));
 }
 
 TEST_CASE("A placeholder room holds only the file-level gameplay sections",
@@ -523,16 +544,14 @@ TEST_CASE("An untemplated enemy places on its whole surface byte",
   const content::JsonDocument& placed = json.at("placements").at(0);
   CHECK(placed.at("drops_in") == true);
   CHECK(placed.at("tile").at("layer") == 0);
-  CHECK(Required(content::RoomGameplayOf(Reparsed(json), references,
-                                         "gameplay")) == dropped);
+  CHECK(Required(ReadGameplay(Reparsed(json), references)) == dropped);
   content::JsonDocument platform = json;
   platform["placements"][0]["drops_in"] = false;
   platform["placements"][0]["tile"]["layer"] = 3;
   enemy.surface = 3;
-  CHECK(Required(content::RoomGameplayOf(platform, references, "gameplay")) ==
-        dropped);
+  CHECK(Required(ReadGameplay(platform, references)) == dropped);
   platform["placements"][0].erase("drops_in");
-  CHECK_THAT(ErrorOf(content::RoomGameplayOf(platform, references, "gameplay")),
+  CHECK_THAT(ErrorOf(ReadGameplay(platform, references)),
              ContainsSubstring("gameplay.placements[0].drops_in"));
 }
 
@@ -592,8 +611,7 @@ TEST_CASE("The gameplay JSON form matches its fixture and reads back",
   const auto json =
       Required(content::RoomGameplayJson(BoundGameplay(), references));
   CHECK(json == Fixture("room-gameplay.json"));
-  CHECK(Required(content::RoomGameplayOf(Reparsed(json), references,
-                                         "gameplay")) == BoundGameplay());
+  CHECK(Required(ReadGameplay(Reparsed(json), references)) == BoundGameplay());
   // Names without a catalog entry stay their legacy numbers.
   CHECK(json.at("loot").at("items").at(0).at("item") == kKeyItem);
 }
@@ -609,7 +627,7 @@ TEST_CASE("Room subroutine arguments do not require an action catalog",
                              {"argument", 0}},
                             {{"op", "finish_event"}}}}};
 
-  const auto read = content::RoomGameplayOf(json, references, "gameplay");
+  const auto read = ReadGameplay(json, references);
   if (!read) FAIL(read.error());
   REQUIRE(read->entry_script);
   CHECK(read->entry_script->instructions.front().arguments[1] == 0);
@@ -636,7 +654,7 @@ TEST_CASE("A placement names its enemy and the zone template it came from",
 
   content::JsonDocument unnamed = json;
   unnamed["placements"][0].erase("enemy");
-  CHECK(ErrorOf(content::RoomGameplayOf(unnamed, references, "gameplay")) ==
+  CHECK(ErrorOf(ReadGameplay(unnamed, references)) ==
         "gameplay.placements[0].enemy is missing");
 }
 
@@ -653,15 +671,14 @@ TEST_CASE(
   blade["item"] = "blade.practice";
   blade.erase("sub_id");
   json["loot"]["items"][0]["item"] = "consumable.tonic";
-  auto records =
-      Required(content::RoomGameplayOf(json, references, "gameplay"));
+  auto records = Required(ReadGameplay(json, references));
   CHECK(Required(content::RoomGameplayJson(records, references)) == json);
   CHECK_THAT(EncodeError(records), ContainsSubstring("blade.practice"));
   if (!records.loot) FAIL("missing native chest");
   records.loot->weapon.reset();
   CHECK_THAT(EncodeError(records), ContainsSubstring("consumable.tonic"));
   blade["sub_id"] = 1;
-  CHECK_THAT(ErrorOf(content::RoomGameplayOf(json, references, "gameplay")),
+  CHECK_THAT(ErrorOf(ReadGameplay(json, references)),
              ContainsSubstring("ambiguous native item"));
 }
 
@@ -674,16 +691,15 @@ TEST_CASE(
   auto json = Required(content::RoomGameplayJson(BoundGameplay(), references));
   auto& placement = json["placements"][0];
   placement["random_drop"]["item"] = "consumable.tonic";
-  auto records =
-      Required(content::RoomGameplayOf(json, references, "gameplay"));
+  auto records = Required(ReadGameplay(json, references));
   CHECK_THAT(EncodeError(records), ContainsSubstring("consumable.tonic"));
   placement["additional_drops"] = content::JsonDocument::array(
       {{{"item", "consumable.tonic"}, {"count", 7}}});
-  records = Required(content::RoomGameplayOf(json, references, "gameplay"));
+  records = Required(ReadGameplay(json, references));
   CHECK(Required(content::RoomGameplayJson(records, references)) == json);
   CHECK_THAT(EncodeError(records), ContainsSubstring("additional drops"));
   placement["additional_drops"][0]["count"] = 256;
-  CHECK_THAT(ErrorOf(content::RoomGameplayOf(json, references, "gameplay")),
+  CHECK_THAT(ErrorOf(ReadGameplay(json, references)),
              ContainsSubstring("additional drop count"));
 }
 
@@ -696,14 +712,14 @@ TEST_CASE("Loot cannot borrow an unknown identity or put a blade in a stack",
   auto json = Required(content::RoomGameplayJson(BoundGameplay(), references));
   auto& name = json["loot"]["items"][0]["item"];
   name = "consumable.missing";
-  CHECK_THAT(ErrorOf(content::RoomGameplayOf(json, references, "gameplay")),
+  CHECK_THAT(ErrorOf(ReadGameplay(json, references)),
              ContainsSubstring("unknown item id"));
   name = "blade.practice";
-  CHECK_THAT(ErrorOf(content::RoomGameplayOf(json, references, "gameplay")),
+  CHECK_THAT(ErrorOf(ReadGameplay(json, references)),
              ContainsSubstring("not a miscellaneous item"));
   name = 323;
   json["loot"]["weapon"]["grip"]["item"] = "blade.practice";
-  CHECK_THAT(ErrorOf(content::RoomGameplayOf(json, references, "gameplay")),
+  CHECK_THAT(ErrorOf(ReadGameplay(json, references)),
              ContainsSubstring("wrong equipment kind"));
 }
 
@@ -719,8 +735,7 @@ TEST_CASE("An enemy placed by its definition alone has no MPD form",
   const content::JsonDocument& placed = json.at("placements").at(0);
   CHECK(placed.at("enemy").get<std::string>() == kEnemyId);
   CHECK_FALSE(placed.contains("template"));
-  CHECK(Required(content::RoomGameplayOf(Reparsed(json), references,
-                                         "gameplay")) == authored);
+  CHECK(Required(ReadGameplay(Reparsed(json), references)) == authored);
   CHECK(EncodeError(authored) ==
         "placements record 0: enemy.zombie-fighter has no zone template "
         "slot; the MPD form names an enemy only by its zone's template");
@@ -744,7 +759,7 @@ void CheckReaderEdits(const std::vector<ReaderEdit>& edits) {
     content::JsonDocument edited = json;
     edited[content::JsonDocument::json_pointer(std::string(edit.pointer))] =
         edit.value;
-    const auto read = content::RoomGameplayOf(edited, references, "gameplay");
+    const auto read = ReadGameplay(edited, references);
     REQUIRE_FALSE(read.has_value());
     CHECK_THAT(read.error(), ContainsSubstring(std::string(edit.error)));
   }
@@ -756,6 +771,11 @@ TEST_CASE("The gameplay JSON reader names the member at fault",
           "[content-tables][mpd][room-play]") {
   using content::JsonDocument;
   CheckReaderEdits({
+      {"/sound_effects/0", JsonDocument::object(),
+       "gameplay.sound_effects[0]: expected a sound sequence id"},
+      {"/sound_effects/0", "sequence.sfx.room.unknown.sound-1",
+       "gameplay.sound_effects[0]: missing sound sequence"},
+      {"/sound_effects/0", "../sound", "invalid sound sequence id"},
       {"/doors/0/extra", 1, "gameplay.doors[0] has an unknown member 'extra'"},
       {"/doors/0/entry/drops_in", true,
        "gameplay.doors[0].entry.tile: a drop in lands on layer 0, not 2"},
@@ -873,8 +893,7 @@ TEST_CASE("Gameplay records past the MPD fields validate but do not encode",
   records.triggers.resize(17, records.triggers.at(1));
   REQUIRE(content::ValidateRoomGameplay(records).has_value());
   const auto json = Required(content::RoomGameplayJson(records, references));
-  CHECK(Required(content::RoomGameplayOf(Reparsed(json), references,
-                                         "gameplay")) == records);
+  CHECK(Required(ReadGameplay(Reparsed(json), references)) == records);
   CHECK(EncodeError(records) ==
         "triggers: 17 records do not fit the 16-entry table");
 }
@@ -891,7 +910,7 @@ TEST_CASE("Gameplay validation refuses what the runtime does not hold",
   content::JsonDocument json =
       Required(content::RoomGameplayJson(BoundGameplay(), references));
   json["doors"][0]["tile"]["x"] = 40;
-  const auto read = content::RoomGameplayOf(json, references, "gameplay");
+  const auto read = ReadGameplay(json, references);
   REQUIRE_FALSE(read.has_value());
   CHECK_THAT(read.error(), ContainsSubstring(std::string(kDoor)));
 
@@ -929,13 +948,13 @@ TEST_CASE("Gameplay decoding and import refusals name the section",
   import.sections = {same, same};
   content::MpdFile out;
   CHECK(ErrorOf(content::EncodeRoomGameplay(SampleGameplay(), &import, out,
-                                            SampleTable())) ==
+                                            SampleTable(), SoundReader())) ==
         "import section 1 is out of order or repeated");
   import.sections = {{.section = content::RoomGameplaySection::kDoors,
                       .bytes = kDoorBytes,
                       .patches = {{.offset = kDoorBytes, .bits = 1}}}};
   CHECK(ErrorOf(content::EncodeRoomGameplay(SampleGameplay(), &import, out,
-                                            SampleTable())) ==
+                                            SampleTable(), SoundReader())) ==
         "doors: an import patch at 12 is past its 12 bytes");
 
   content::RoomGameplay records = SampleGameplay();

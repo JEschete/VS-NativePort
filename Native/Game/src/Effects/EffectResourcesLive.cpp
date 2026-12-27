@@ -179,14 +179,19 @@ PrepareTextures(const Content::EffectPackage& source,
 
 [[nodiscard]] std::expected<SoundBankOwner, std::string> PrepareSoundBank(
     const Content::EffectPackage& source) {
-  auto effects = SoundBankEffectsOf(*source.sound_programs);
-  if (!effects) return std::unexpected(effects.error());
-  auto bank = Audio::SoundEffectBank::Build(*effects);
-  if (bank == nullptr) {
+  if (!source.sound_sequences || source.sound_programs) {
     return std::unexpected(
-        std::string("the sound programs overflow the bank's offsets"));
+        std::string("effect requires named sound sequences"));
   }
-  return bank;
+  for (const auto& entry : *source.sound_sequences) {
+    if (entry && (!entry->sequence || entry->sequence->id != entry->id ||
+                  entry->sequence->program.sounds.size() != 1 ||
+                  !entry->sequence->program.sounds.front())) {
+      return std::unexpected(entry->id + ": missing effect sound");
+    }
+  }
+  return std::make_unique<const Audio::SoundEffectBank>(
+      *source.sound_sequences);
 }
 
 [[nodiscard]] std::expected<Content::AudioStreamInfo, std::string>
@@ -220,7 +225,7 @@ PrepareStream(const std::string& id) {
       prepared.transforms->push_back(TransformDefinitionOf(transform));
     }
   }
-  if (source.sound_programs) {
+  if (source.sound_sequences || source.sound_programs) {
     auto bank = PrepareSoundBank(source);
     if (!bank) return std::unexpected(bank.error());
     prepared.sound_bank = std::move(*bank);
@@ -311,7 +316,7 @@ void Publish(LiveEffectPackage& package, PackageRecord& record,
   if (prepared.sound_bank != nullptr) {
     // The new bank is bound before the previous one is released.
     static_cast<void>(Audio::LiveBindRoomSfxBank(
-        reinterpret_cast<std::uintptr_t>(prepared.sound_bank->Bytes().data())));
+        reinterpret_cast<std::uintptr_t>(prepared.sound_bank->Handle())));
     record.sound_bank = std::move(prepared.sound_bank);
     package.sound_bank = record.sound_bank.get();
   }

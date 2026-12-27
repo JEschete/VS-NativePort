@@ -1,86 +1,118 @@
 #include "Audio/SoundEffectBank.hpp"
 
+#include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
-#include <memory>
 #include <span>
 #include <utility>
 #include <vector>
 
+#include "Audio/SequenceSlots.hpp"
 #include "Audio/Sfx.hpp"
 #include "Audio/SfxLive.hpp"
-#include "Audio/SoundEffectPrograms.hpp"
 #include "Audio/SoundPlayback.hpp"
 
 namespace VS::Audio {
 namespace {
-constexpr std::size_t kWordBytes = sizeof(std::uint32_t);
-constexpr unsigned kByteBits = 8;
-constexpr std::uint32_t kByteMask = 0xFF;
+using Playback::DataRef;
+// The registry must outlive the function-local actor and room caches.
+constinit std::optional<std::vector<const SoundEffectBank*>> registry;
 
-// An effect's AKAO header: the magic, the entry count, the sample bank
-// selector and a zero word, then the entry offsets the programs begin with.
-constexpr std::size_t kAkaoHeaderWords = 4;
-static_assert(SoundEffects::kBlobCountWord == 1);
-static_assert(SoundEffects::kBlobSelectorWord == 2);
-static_assert(SoundEffects::kBlobOffsetsStart == kAkaoHeaderWords * kWordBytes);
+auto& Banks() {
+  if (!registry) registry.emplace();
+  return *registry;
+}
 
-void AppendWord(std::vector<std::byte>& bytes, std::uint32_t word) {
-  for (unsigned shift = 0; shift < kWordBytes * kByteBits; shift += kByteBits) {
-    bytes.push_back(static_cast<std::byte>((word >> shift) & kByteMask));
-  }
+DataRef Token(const void* identity) {
+  return identity ? std::bit_cast<DataRef>(identity) : DataRef::kNone;
+}
+
+SequenceSoundBinding Select(const Content::AudioSequenceOwner& owner,
+                            std::size_t slot) {
+  if (!owner || slot >= owner->program.sounds.size()) return {};
+  const auto& sound = owner->program.sounds[slot];
+  return sound ? SequenceSoundBinding{owner, &*sound} : SequenceSoundBinding{};
 }
 }  // namespace
 
-std::unique_ptr<const SoundEffectBank> SoundEffectBank::Build(
-    std::span<const SoundBankEffect> effects) {
-  // The count word and an offset word for index 0 and each effect.
-  const std::size_t count = effects.size() + 1;
-  const std::size_t tables = (count + 1) * kWordBytes;
-  std::size_t size = tables;
-  for (const SoundBankEffect& effect : effects) {
-    size += SoundEffects::kBlobOffsetsStart + effect.programs.size();
-  }
-  if (size > std::numeric_limits<std::uint32_t>::max()) return nullptr;
-
-  Layout layout;
-  layout.bytes.reserve(size);
-  AppendWord(layout.bytes, static_cast<std::uint32_t>(count));
-  AppendWord(layout.bytes, 0);
-  std::size_t at = tables;
-  for (const SoundBankEffect& effect : effects) {
-    AppendWord(layout.bytes, static_cast<std::uint32_t>(at));
-    at += SoundEffects::kBlobOffsetsStart + effect.programs.size();
-  }
-  for (const SoundBankEffect& effect : effects) {
-    AppendWord(layout.bytes, Playback::kAkaoMagic);
-    AppendWord(layout.bytes, effect.entries);
-    AppendWord(layout.bytes, effect.sample_bank);
-    AppendWord(layout.bytes, 0);
-    layout.bytes.insert(layout.bytes.end(), effect.programs.begin(),
-                        effect.programs.end());
-  }
-  return std::make_unique<const SoundEffectBank>(std::move(layout));
+SoundEffectBank::SoundEffectBank(Content::AudioSequenceOwner sequence)
+    : sequence_(std::move(sequence)) {
+  Banks().push_back(this);
 }
 
-SoundEffectBank::SoundEffectBank(Layout layout)
-    : bytes_(std::move(layout.bytes)), registration_(bytes_) {}
+SoundEffectBank::SoundEffectBank(
+    std::span<const std::optional<Content::EmbeddedAudio>> sounds) {
+  for (const auto& sound : sounds) {
+    sounds_.push_back(sound ? sound->sequence : nullptr);
+  }
+  Banks().push_back(this);
+}
+
+SoundEffectBank::~SoundEffectBank() { std::erase(Banks(), this); }
+
+const void* SoundEffectBank::Handle() const noexcept {
+  return sequence_ ? static_cast<const void*>(sequence_.get()) : this;
+}
+
+SequenceSoundBinding SoundEffectBank::Sound(std::size_t index) const {
+  if (sequence_) return Select(sequence_, index);
+  if (index >= sounds_.size()) return {};
+  return Select(sounds_.at(index), 0);
+}
+
+std::size_t SoundEffectBank::SoundCount() const noexcept {
+  return sequence_ ? sequence_->program.sounds.size() : sounds_.size();
+}
+
+std::optional<DataRef> SoundInBank(DataRef bank, std::size_t index) {
+  if (bank == DataRef::kNone) return std::nullopt;
+  for (const auto& slot : LiveSequences().banks) {
+    if (slot.owner && Token(slot.owner.get()) == bank) {
+      return Token(Select(slot.owner, index).sound);
+    }
+  }
+  for (const auto* bound : Banks()) {
+    if (Token(bound->Handle()) == bank) return Token(bound->Sound(index).sound);
+  }
+  return std::nullopt;
+}
+
+SequenceSoundBinding BoundSound(DataRef sound) {
+  if (sound == DataRef::kNone) return {};
+  for (const auto& slot : LiveSequences().banks) {
+    if (!slot.owner) continue;
+    for (const auto& entry : slot.owner->program.sounds) {
+      if (entry && Token(&*entry) == sound) return {slot.owner, &*entry};
+    }
+  }
+  for (const auto* bank : Banks()) {
+    for (std::size_t i = 0; i < bank->SoundCount(); ++i) {
+      auto entry = bank->Sound(i);
+      if (Token(entry.sound) == sound) return entry;
+    }
+  }
+  return {};
+}
+
+SequenceSoundBinding SharedSound(std::size_t index) {
+  return Select(LiveSequences().shared, index);
+}
 
 void SoundEffectBank::PlayCentered(int group, unsigned index) const {
-  LivePlayBankSfxCentered(group, bytes_.data(), index);
+  LivePlayBankSfxCentered(group, Handle(), index);
 }
 
 void SoundEffectBank::Play(int group, unsigned index, const SfxMix& mix) const {
-  LivePlayBankSfx(group, bytes_.data(), index, mix.pan, mix.volume);
+  LivePlayBankSfx(group, Handle(), index, mix.pan, mix.volume);
 }
 
 void SoundEffectBank::Stop(int group, int index) const {
-  LiveStopBankSfx(group, bytes_.data(), index);
+  LiveStopBankSfx(group, Handle(), index);
 }
 
 void SoundEffectBank::FadeVolume(int group, int index,
                                  const SfxFadeSpec& fade) const {
-  LiveFadeBankSfxVolume(group, bytes_.data(), index, fade.target, fade.ticks);
+  LiveFadeBankSfxVolume(group, Handle(), index, fade.target, fade.ticks);
 }
 }  // namespace VS::Audio

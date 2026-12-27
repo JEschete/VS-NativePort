@@ -435,11 +435,6 @@ def kind_of(path: str) -> Kind | None:
 def runtime_converters(root: Path) -> set[str]:
     path = root / "Native" / "Content" / "include" / "Content" / "ConversionManifest.hpp"
     converters = {match.group("name") for match in RUNTIME_CONVERTER.finditer(path.read_text(encoding="utf-8"))}
-    sequences = path.with_name("AudioSequence.hpp")
-    reader = root / "Native" / "Content" / "src" / "AudioSequence.cpp"
-    if (sequences.is_file() and reader.is_file()
-            and "RequireConversion(id, kAudioSequenceConverter)" in reader.read_text(encoding="utf-8")):
-        converters.update(match.group("name") for match in RUNTIME_CONVERTER.finditer(sequences.read_text(encoding="utf-8")))
     shared = path.with_name("TextCatalogRegistration.hpp")
     if shared.is_file():
         # RegisteredCatalog checks the shared owner separately from kRequiredConverters.

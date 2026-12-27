@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "Content/ActorAnimation.hpp"
+#include "Content/EmbeddedAudio.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/NativeImage.hpp"
@@ -24,8 +25,9 @@
 // named by the id's last part, its stem:
 //   <stem>.gltf glTF 2.0: the skinned mesh, one node per bone and the VS
 //               payload in asset.extras.vs (schema vs.shp-model)
-//   <stem>.bin  the buffer: geometry, inverse bind matrices, and the sound
-//               bytes the payload names by buffer view
+//   <stem>.bin  the buffer: geometry and inverse bind matrices
+//   sound       null or the ID of the model's score in audio/sfx; only an
+//               original-format export needs the layout in audio/import
 //   <stem>.png  the model's own texture as a native image (§6.4), with its
 //               .image.json and .palettes.png; a model that borrows a texture
 //               shows its lender's <lender stem>.png instead
@@ -63,9 +65,9 @@
 namespace VS::Content {
 
 inline constexpr std::string_view kShpModelConverterName = "shp-gltf";
-inline constexpr std::uint32_t kShpModelConverterVersion = 8;
+inline constexpr std::uint32_t kShpModelConverterVersion = 9;
 inline constexpr std::string_view kShpModelSchema = "vs.shp-model";
-inline constexpr std::uint32_t kShpModelSchemaVersion = 7;
+inline constexpr std::uint32_t kShpModelSchemaVersion = 8;
 inline constexpr std::string_view kShpModelDirectory = "models/characters";
 inline constexpr std::string_view kShpExtension = ".SHP";
 // Each OBJ\*.SEQ bank's own output, which lists its owner's glTF and buffer.
@@ -161,7 +163,7 @@ struct ShpModelDocument {
   // A borrowed texture's lender by model ID; shp.lender keeps the disc's
   // lender number for reconstruction.
   std::string lender_model;
-  // Geometry and source metadata; shp.sequence stays empty in a document.
+  // Geometry and source metadata; shp.sequence and shp.sound stay empty.
   ShpFile shp;
   std::optional<SeqBank> embedded_sequence;
   // The OBJ\*.SEQ banks the model owns, sorted by source, each for the
@@ -170,6 +172,7 @@ struct ShpModelDocument {
   // Stable references for the original battle and special sequence slots.
   // The on-disc LBAs remain in `shp.layout` for import reconstruction.
   ShpSequenceBankReferences sequence_bank_ids;
+  std::optional<EmbeddedAudio> sound_sequence = std::nullopt;
 
   bool operator==(const ShpModelDocument&) const = default;
 };
@@ -239,11 +242,15 @@ struct ShpLayoutSlots {
 DecodeShpSequence(const ShpFile& shp,
                   std::span<const std::uint8_t> event_lengths);
 
-// The payload asset.extras.vs holds for `document`, naming the buffer view
-// that holds its sound (nothing when it is empty) and holding its typed
-// embedded and owned banks. The writer and reader share the schema definition.
-[[nodiscard]] JsonDocument ShpModelPayload(
-    const ShpModelDocument& document, std::optional<std::size_t> sound_view);
+// The payload asset.extras.vs holds for `document`, naming its score and
+// holding its typed embedded and owned animation banks.
+[[nodiscard]] JsonDocument ShpModelPayload(const ShpModelDocument& document);
+
+[[nodiscard]] std::string ShpSoundId(std::string_view model_id);
+// Standalone model file sets use <id>.seq.json and <id>.import.json beside
+// the glTF. A published set stores the same two files under the data root.
+[[nodiscard]] std::string ShpModelFilePath(std::string_view directory,
+                                           std::string_view name);
 
 // --- Shared by every model format whose glTF holds an ShpModel (SHP, WEP).
 
@@ -395,9 +402,11 @@ struct ModelMeshSpec {
 [[nodiscard]] std::expected<ShpModelDocument, std::string> LoadShpModelFiles(
     const std::filesystem::path& directory, std::string_view stem);
 
-// Explicit legacy reconstruction, including the typed embedded bank.
+// Explicit legacy reconstruction. `read` uses the same local names as
+// DecodeShpModelFiles and supplies the offline layout of a named score.
 [[nodiscard]] std::expected<std::vector<std::byte>, std::string>
 EncodeShpModelDocument(const ShpModelDocument& document,
-                       std::span<const std::uint8_t> event_lengths);
+                       std::span<const std::uint8_t> event_lengths,
+                       const ImageFileReader& read);
 
 }  // namespace VS::Content

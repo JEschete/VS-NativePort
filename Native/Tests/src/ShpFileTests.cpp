@@ -27,11 +27,13 @@
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/AnimationSet.hpp"
 #include "Content/AnimationSetRequests.hpp"
+#include "Content/AudioSequence.hpp"
 #include "Content/BodyPlanCatalog.hpp"
 #include "Content/CdDrive.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/ConvertedModels.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EmbeddedAudio.hpp"
 #include "Content/EnemyCatalog.hpp"
 #include "Content/EnemyCatalogLoading.hpp"
 #include "Content/EsqFile.hpp"
@@ -165,6 +167,18 @@ void NameBattleSequence(content::ShpFile& shp, std::uint32_t lba,
   shp.layout = *edited;
 }
 
+// Slots 0 and 2 alias one effect. Its pair shares a one-command program.
+Bytes SampleSound() {
+  Bytes bytes(0x35);
+  bytes[0] = std::byte{3};
+  bytes[4] = bytes[12] = std::byte{0x10};
+  std::memcpy(bytes.data() + 0x10, "AKAO", 4);
+  bytes[0x14] = std::byte{1};
+  bytes[0x18] = std::byte{7};
+  bytes[0x34] = std::byte{0xA0};
+  return bytes;
+}
+
 // A model of every part with fields set to values the encoder must keep. No
 // sequence field names a bank.
 content::ShpFile SampleShp(bool colored) {
@@ -228,7 +242,7 @@ content::ShpFile SampleShp(bool colored) {
       }
     }
   }
-  shp.sound = {std::byte{1}, std::byte{2}, std::byte{3}};
+  shp.sound = SampleSound();
   shp.sequence = SampleBankBytes();
   shp.colored = colored;
   content::ShpTexture texture{
@@ -543,7 +557,9 @@ void CheckOwnTextureOutput(const content::ConversionOutput& output) {
       "models/characters/untitled-079.bin",
       "models/characters/untitled-079.png",
       "models/characters/untitled-079.image.json",
-      "models/characters/untitled-079.palettes.png"};
+      "models/characters/untitled-079.palettes.png",
+      "audio/sfx/sequence.sfx.model.character.untitled-079.seq.json",
+      "audio/import/sequence.sfx.model.character.untitled-079.json"};
   CHECK(output.files == files);
 }
 
@@ -557,7 +573,18 @@ void CheckOwnTextureFiles(const extract::ConvertedModel& model,
   VS::test_support::CheckTypedShpDocument(*document, shp, {});
   CHECK(document->image_id == "image.character.untitled-079");
   CHECK_FALSE(document->lender_texture.has_value());
-  const auto rebuilt = content::EncodeShpModelDocument(*document, {});
+  REQUIRE(document->sound_sequence);
+  const auto& program = document->sound_sequence->sequence->program;
+  REQUIRE(program.sounds.size() == 3);
+  REQUIRE(program.sounds[0]);
+  CHECK_FALSE(program.sounds[1]);
+  CHECK(program.sounds[2] == program.sounds[0]);
+  REQUIRE(program.sounds[0]->pairs.size() == 1);
+  const auto& pair = program.sounds[0]->pairs.front();
+  CHECK(pair.first == pair.second);
+  CHECK(program.events.size() == 1);
+  const auto rebuilt = content::EncodeShpModelDocument(
+      *document, {}, content::FileListReader(model.files));
   REQUIRE(rebuilt.has_value());
   CHECK(*rebuilt == bytes);
 }
@@ -927,8 +954,11 @@ TEST_CASE("Authoring leaves a model whose polygons no style holds",
 // its manifest dependency on the lender.
 void CheckBorrowerOutput(const extract::ConvertedModel& model,
                          const extract::SourceFile& lender) {
-  const std::vector<std::string> files{"models/characters/untitled-080.gltf",
-                                       "models/characters/untitled-080.bin"};
+  const std::vector<std::string> files{
+      "models/characters/untitled-080.gltf",
+      "models/characters/untitled-080.bin",
+      "audio/sfx/sequence.sfx.model.character.untitled-080.seq.json",
+      "audio/import/sequence.sfx.model.character.untitled-080.json"};
   CHECK(model.output.id == kBorrowerId);
   CHECK(model.output.files == files);
   REQUIRE(model.output.dependencies.size() == 1);
@@ -1252,8 +1282,7 @@ TEST_CASE("The vs.shp-model payload writes the sample model's fixture",
   INFO(ErrorOf(document));
   REQUIRE(document.has_value());
   CHECK(document->sequence_bank_ids == ids);
-  CHECK(content::ShpModelPayload(
-            *document, payload.at("sound").get<std::size_t>()) == payload);
+  CHECK(content::ShpModelPayload(*document) == payload);
 }
 
 auto LoadSeq(const fs::path& root, const content::ConvertedModelRead& read) {
@@ -1287,6 +1316,82 @@ void WriteFile(const fs::path& path, std::span<const std::byte> bytes) {
   output.write(reinterpret_cast<const char*>(bytes.data()),
                static_cast<std::streamsize>(bytes.size()));
   REQUIRE(output.good());
+}
+
+TEST_CASE("SHP scores invalidate snapshots independently of offline layouts",
+          "[content-models][shp][model-cache][audio-sequence]") {
+  const auto original = SampleShp(false);
+  const ModelRoot root({{.path = "OBJ/4F.SHP", .bytes = Encoded(original)}});
+  REQUIRE(root.Convert().characters.converted == 1);
+  const auto id = content::ShpSoundId(kLenderId);
+  const auto score = root.Root() / content::EmbeddedAudioPath(id);
+  const auto layout = root.Root() / content::EmbeddedAudioImportPath(id);
+  const auto store = VS::test_support::Required(
+      content::DataStore::LoadResources(root.Root()));
+  const auto load = [&] {
+    return content::LoadCharacterModelDefinition(*store, kLenderId);
+  };
+  auto model = VS::test_support::Required(load());
+  REQUIRE(model->sound_sequence);
+  CHECK(model->shp.sound.empty());
+  const auto snapshot = model->sound_sequence->sequence;
+  REQUIRE(snapshot);
+  SECTION("Import layout is not a playback input") {
+    WriteFile(layout, Bytes{std::byte{'!'}});
+    CHECK(VS::test_support::Required(load()) == model);
+    CHECK_FALSE(LoadShp(root.Root(), root.Read(0)));
+  }
+  SECTION("Same-size edits reload without mutating the previous score") {
+    auto edited = *snapshot;
+    edited.program.sounds.at(0)->sample_bank = 8;
+    edited.program.sounds.at(2)->sample_bank = 8;
+    const auto text =
+        VS::test_support::Required(content::FormatAudioSequence(edited));
+    const auto stamp = fs::last_write_time(score);
+    const auto size = fs::file_size(score);
+    WriteFile(score, std::as_bytes(std::span(text)));
+    REQUIRE(fs::file_size(score) == size);
+    fs::last_write_time(score, stamp);
+    CHECK(root.Convert().characters.unchanged == 1);
+    const auto current = VS::test_support::Required(load());
+    REQUIRE(current->sound_sequence);
+    CHECK(*current->sound_sequence->sequence == edited);
+    CHECK(snapshot->program.sounds.at(0)->sample_bank == 7);
+    auto changed = original;
+    changed.sound[0x18] = std::byte{8};
+    CHECK(LoadShp(root.Root(), root.Read(0)) == Encoded(changed));
+  }
+  SECTION("Malformed score cannot fall back to the prior snapshot") {
+    WriteFile(score, Bytes{std::byte{'{'}});
+    CHECK_FALSE(load());
+    CHECK(snapshot->program.sounds.at(0)->sample_bank == 7);
+  }
+  SECTION("The score must be registered, never supplied by a sibling") {
+    root.EditGltf(content::kShpModelDirectory, kLenderStem, [](auto& gltf) {
+      gltf["asset"]["extras"]["vs"]["sound"] = content::ShpSoundId(kBorrowerId);
+    });
+    CHECK(ErrorOf(load()).contains(".sound must be"));
+  }
+  SECTION("A numeric buffer view is no longer a sound") {
+    root.EditGltf(content::kShpModelDirectory, kLenderStem, [](auto& gltf) {
+      gltf["asset"]["extras"]["vs"]["sound"] = 0;
+    });
+    CHECK(ErrorOf(load()).contains(".sound must be"));
+  }
+}
+
+TEST_CASE("SHP without a sound section needs neither score nor layout",
+          "[content-models][shp][audio-sequence]") {
+  auto silent = SampleShp(false);
+  silent.sound.clear();
+  const auto bytes = Encoded(silent);
+  const ModelRoot root({{.path = "OBJ/4F.SHP", .bytes = bytes}});
+  REQUIRE(root.Convert().characters.converted == 1);
+  const auto gltf = ParseGltf(ReadModel(SampleGltf(root)));
+  CHECK(gltf.at("asset").at("extras").at("vs").at("sound").is_null());
+  CHECK_FALSE(fs::exists(root.Root() / content::EmbeddedAudioPath(
+                                           content::ShpSoundId(kLenderId))));
+  CHECK(LoadShp(root.Root(), root.Read(0)) == bytes);
 }
 
 // Takes the bank off the disc: files.tsv stops listing it and its owner's
@@ -1548,9 +1653,8 @@ void WriteCharacterGeometry(const ModelRoot& root,
           content::ShpUvScale(document).value_or(content::ShpTextureSize{}),
       .skeleton = content::ShpSkeletonGltf(document.shp, 0),
       .payload =
-          [&document](const extract::ModelViewAdder& add_view) {
-            return content::ShpModelPayload(document,
-                                            add_view(document.shp.sound));
+          [&document](const extract::ModelViewAdder&) {
+            return content::ShpModelPayload(document);
           },
       .variants = {}};
   const auto files =
@@ -1715,9 +1819,19 @@ TEST_CASE("Typed models reject stale sources and authored provenance",
   SECTION("Changed authored model identity") {
     root.EditGltf(content::kShpModelDirectory, kLenderStem,
                   [](content::JsonDocument& gltf) {
-                    gltf["asset"]["extras"]["vs"]["id"] = "model.changed";
+                    auto& payload = gltf["asset"]["extras"]["vs"];
+                    payload["id"] = "model.changed";
+                    payload["sound"] = nullptr;
                   });
     error = "does not match its conversion manifest";
+  }
+  SECTION("Changed authored sound owner") {
+    root.EditGltf(content::kShpModelDirectory, kLenderStem,
+                  [](content::JsonDocument& gltf) {
+                    gltf["asset"]["extras"]["vs"]["sound"] =
+                        "sequence.sfx.model.changed";
+                  });
+    error = "sound must be 'sequence.sfx.model.character.untitled-079'";
   }
   SECTION("Editor re-export drops the required VS payload") {
     root.EditGltf(
@@ -1882,6 +1996,49 @@ void RewriteConvertedTexts(const fs::path& root, const TextRenames& renames) {
   }
 }
 
+// Reverse just the sound separation on the sample models so the legacy
+// upgrade exercises the actual final buffer view, not a future reference.
+void RestoreSoundViews(const ModelRoot& root) {
+  auto manifest =
+      VS::test_support::Required(content::LoadConversionManifest(root.Root()));
+  REQUIRE(manifest);
+  for (auto& output : manifest->outputs) {
+    if (!output.alias_of.empty()) continue;
+    const bool own = output.converter == content::kZudArchetypeConverterName;
+    if (!own && output.converter != content::kShpModelConverterName) continue;
+    const auto found = std::ranges::find_if(
+        output.files, [](const auto& path) { return path.ends_with(".gltf"); });
+    if (found == output.files.end()) continue;
+    const auto directory =
+        own ? content::kArchetypeDirectory : content::kShpModelDirectory;
+    const auto stem = extract::ModelFileStem(output.id);
+    const auto bin = root.Root() / directory / (stem + ".bin");
+    auto bytes = ReadModel(bin);
+    bytes.resize((bytes.size() + 3) / 4 * 4);
+    const auto start = bytes.size();
+    const auto sound = SampleSound();
+    bytes.insert(bytes.end(), sound.begin(), sound.end());
+    WriteFile(bin, bytes);
+    root.EditGltf(directory, stem, [&](content::JsonDocument& gltf) {
+      auto& payload = gltf["asset"]["extras"]["vs"];
+      auto& views = gltf["bufferViews"];
+      payload["schema_version"] = 7;
+      payload["sound"] = views.size();
+      views.push_back(
+          {{"buffer", 0}, {"byteOffset", start}, {"byteLength", sound.size()}});
+      gltf["buffers"][0]["byteLength"] = bytes.size();
+    });
+    std::erase_if(output.files, [&](const auto& file) {
+      if (!file.starts_with("audio/")) return false;
+      REQUIRE(fs::remove(root.Root() / file));
+      return true;
+    });
+    manifest->converters[output.converter] =
+        own ? extract::kSoundViewZudVersion : extract::kSoundViewShpVersion;
+  }
+  REQUIRE(extract::WriteConversionManifest(root.Root(), *manifest));
+}
+
 // Gives `root`'s SHP and SEQ outputs back the ids and files their disc paths
 // suggest (model.obj.4f, animation.obj.4f_bt1, models/characters/4F.gltf),
 // as the converter versions before naming wrote them.
@@ -1939,6 +2096,7 @@ TEST_CASE("Authoring gives disc-numbered models and banks their semantic ids",
        {.path = "OBJ/4F.SHP", .bytes = OwningShp(ModelRoot::kFirstLba)}});
   CHECK(root.Convert().characters.converted == 1);
   const auto converted = ConvertedFiles(root.Root());
+  RestoreSoundViews(root);
   WriteDiscPathModelIds(root);
   REQUIRE(fs::exists(root.Root() / "models/characters/4F.gltf"));
   REQUIRE(ConvertedFiles(root.Root()) != converted);
@@ -3037,6 +3195,7 @@ void AuthorFourBitLender(const ModelRoot& root,
           store, "model.character.untitled-079"));
   lender.shp = SampleShp(true);
   lender.shp.sequence.clear();
+  lender.shp.sound.clear();
   WriteCharacterGeometry(root, lender);
   auto borrower =
       *VS::test_support::Required(content::LoadCharacterModelDefinition(
@@ -3702,7 +3861,11 @@ void CheckArchetypeOutputs(const ModelRoot& root) {
                         .id = "archetype.untitled-z001u01",
                         .files = {"models/archetypes/untitled-z001u01.json",
                                   "models/archetypes/untitled-z001u01.gltf",
-                                  "models/archetypes/untitled-z001u01.bin"},
+                                  "models/archetypes/untitled-z001u01.bin",
+                                  "audio/sfx/sequence.sfx.model.archetype."
+                                  "untitled-z001u01.seq.json",
+                                  "audio/import/sequence.sfx.model.archetype."
+                                  "untitled-z001u01.json"},
                         .dependencies = {"BATTLE/BATTLE.PRG", "OBJ/4F.SHP"}});
   CheckArchetypeOutput(
       root, {.source = kTexturedZudPath,
@@ -3712,7 +3875,11 @@ void CheckArchetypeOutputs(const ModelRoot& root) {
                        "models/archetypes/untitled-z001u02.bin",
                        "models/archetypes/untitled-z001u02.png",
                        "models/archetypes/untitled-z001u02.image.json",
-                       "models/archetypes/untitled-z001u02.palettes.png"},
+                       "models/archetypes/untitled-z001u02.palettes.png",
+                       "audio/sfx/sequence.sfx.model.archetype."
+                       "untitled-z001u02.seq.json",
+                       "audio/import/sequence.sfx.model.archetype."
+                       "untitled-z001u02.json"},
              .dependencies = {"BATTLE/BATTLE.PRG"}});
 }
 
@@ -3887,6 +4054,36 @@ TEST_CASE("ZUD bundles convert to archetypes that load as their bytes",
   CheckEditedOwnBodyLoads(root, borrowing);
   CheckEditedArchetypeLoads(root);
   CheckRefusedArchetypeLoads(root);
+}
+
+TEST_CASE("Model sound upgrades protect authored SHP and ZUD bodies together",
+          "[content-models][shp][zud][audio-sequence]") {
+  const auto body = EncodedZud(ZudOf(ZudBody(true)));
+  const ModelRoot root(
+      ZudSources({{.path = std::string(kBorrowingZudPath), .bytes = body}}));
+  REQUIRE(root.Convert().archetypes.converted == 1);
+  const auto edit = [](content::JsonDocument& gltf) {
+    SetCollisionRadius(gltf, kEditedRadius);
+    gltf["asset"]["extras"]["vs"]["display_name"] = "Kept";
+  };
+  root.EditGltf(content::kShpModelDirectory, kLenderStem, edit);
+  root.EditGltf(content::kArchetypeDirectory, "untitled-z001u01", edit);
+  const auto expected = ConvertedFiles(root.Root());
+  RestoreSoundViews(root);
+  const auto path = root.Root() / content::EmbeddedAudioPath(
+                                      "sequence.sfx.model.archetype."
+                                      "untitled-z001u01");
+  WriteFile(path, Bytes{std::byte{'!'}});
+  const auto conflict = ConvertedFiles(root.Root());
+  CHECK(ErrorOf(extract::UpgradeModelAuthoring(root.Root()))
+            .contains("foreign authoring file"));
+  CHECK(ConvertedFiles(root.Root()) == conflict);
+  REQUIRE(fs::remove(path));
+  CHECK(root.Convert().characters.unchanged == 1);
+  CHECK(ConvertedFiles(root.Root()) == expected);
+  CHECK(VS::test_support::Required(extract::UpgradeModelAuthoring(root.Root()))
+            .written == 0);
+  CHECK(ConvertedFiles(root.Root()) == expected);
 }
 
 // The manifest and every archetype file of `first` and `second` are the same

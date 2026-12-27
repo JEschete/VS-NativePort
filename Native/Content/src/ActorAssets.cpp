@@ -1247,6 +1247,13 @@ bool ValidateNativeTextureLender(ActorAssetHost& host,
 bool ValidateNativeActorRequest(ActorAssetHost& host,
                                 ActorAssetRequest& request) {
   const auto& shp = request.native_model->shp;
+  const auto& sound = request.native_model->sound_sequence;
+  if (!shp.sound.empty() ||
+      (sound && (!sound->sequence || sound->sequence->program.music ||
+                 sound->id != sound->sequence->id))) {
+    host.Refuse("unbound native body sound", request.target_slot);
+    return false;
+  }
   if (request.data != AssetAddress::kNone || !shp.sequence.empty() ||
       request.model_id < 0 || request.native_weapon ||
       request.native_sequence || request.shared_weapon ||

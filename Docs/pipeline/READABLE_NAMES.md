@@ -59,5 +59,5 @@ Current name sources:
 | #209 GIM, #210 FAR, #211 DIS, #498 embedded/UI art | Label artwork, layers/layouts and challenge/result rows by source purpose and verified associations. |
 | #212 HF0 | Done: pages are `ui.help.<topic>` with their topic's menu title as display name, lines are `text.ui.help.<topic>.line-NNN`, and illustrations name their atlas sprite and palette by ID. The HF1 atlases carry the same topic slugs (#213). |
 | #216 effects and #502 module data | Label effect definitions/resources and tables by verified behavior/purpose; keep unknown meanings explicit. |
-| #501 music/SFX sequences | Label sequences and tracks through verified music/SFX associations; do not invent track titles. |
+| #501 music/SFX sequences | [Cue IDs](AUDIO_SEQUENCE_CONTROL.md) use verified associations or instrument profiles. Embedded sounds name their model, effect or room and the sound slot that selects them. No invented song titles. |
 | #203/#205/#206/#207 character inspection | Refine source-only model/clip/set/texture labels as verified character and animation associations become available. |

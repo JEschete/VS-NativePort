@@ -25,6 +25,7 @@
 #include "Audio/SequenceSlots.hpp"
 #include "Audio/SoundControlLive.hpp"
 #include "Audio/SoundDriverLive.hpp"
+#include "Audio/SoundEffectBank.hpp"
 #include "Audio/SoundEffects/SoundEffects.hpp"
 #include "Audio/SoundPlayback.hpp"
 #include "Legacy/Psx.hpp"
@@ -310,6 +311,18 @@ unsigned LiveQueueMusicTransition(void* sequence) {
 int LivePlaySoundEffect(std::uint32_t effect_id, int effect_tag, int pan,
                         int volume) {
   LivePlayback host("PlaySoundEffect");
+  if (LiveSequences().shared) {
+    const auto id = effect_id & kEffectIdMask;
+    const auto cue = SharedSound(id);
+    if (!cue.sound) return -1;
+    host.Dispatch(
+        Command::kPlaySoundEffect,
+        {.first = static_cast<std::intptr_t>(id),
+         .second = static_cast<std::uint32_t>(effect_tag) & kEffectTagMask,
+         .third = static_cast<std::uint32_t>(pan) & kPanMask,
+         .fourth = static_cast<std::uint32_t>(volume) & kVolumeMask});
+    return static_cast<int>(id);
+  }
   return PlaySoundEffect(host, static_cast<std::uint32_t>(effect_id),
                          effect_tag, pan, volume);
 }
@@ -319,6 +332,15 @@ int LivePlaySoundEffect(std::uint32_t effect_id, int effect_tag, int pan,
 std::uintptr_t LivePlaySoundEffectBlob(void* program, int effect_tag, int pan,
                                        int volume) {
   LivePlayback host("PlaySoundEffectBlob");
+  if (BoundSound(Reference(program)).sound) {
+    host.Dispatch(
+        Command::kPlaySoundEffectProgram,
+        {.first = Reference(program),
+         .second = static_cast<std::uint32_t>(effect_tag) & kEffectTagMask,
+         .third = static_cast<std::uint32_t>(pan) & kPanMask,
+         .fourth = static_cast<std::uint32_t>(volume) & kVolumeMask});
+    return static_cast<std::uintptr_t>(Reference(program));
+  }
   const std::optional<DataRef> played =
       PlaySoundEffectBlob(host, Reference(program), effect_tag, pan, volume);
   if (!played) return static_cast<std::uintptr_t>(-1);
@@ -343,6 +365,10 @@ std::intptr_t LiveSoundEffectIdForTag(int effect_tag) {
 // decomp: SLUS_010.40 Sound_SfxHasVoiceFlag (src/SLUS_010.40/25AC.c:440; was
 // func_800123C8)
 int LiveSharedEffectUsesTags(std::int32_t effect_id) {
+  if (LiveSequences().shared) {
+    const auto cue = SharedSound(static_cast<std::uint32_t>(effect_id));
+    return cue.sound && cue.sound->uses_tags ? 1 : 0;
+  }
   LivePlayback host("UsesSoundEffectTags");
   return UsesSoundEffectTags(
       host, SharedEffect{.id = static_cast<std::uint32_t>(effect_id)});
@@ -351,6 +377,9 @@ int LiveSharedEffectUsesTags(std::int32_t effect_id) {
 // decomp: SLUS_010.40 Sound_SfxHasVoiceFlag (src/SLUS_010.40/25AC.c:440; was
 // func_800123C8)
 int LiveProgramUsesTags(void* program) {
+  if (auto cue = BoundSound(Reference(program)); cue.sound) {
+    return cue.sound->uses_tags ? 1 : 0;
+  }
   LivePlayback host("UsesSoundEffectTags");
   return UsesSoundEffectTags(host, Reference(program));
 }

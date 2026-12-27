@@ -139,12 +139,10 @@ std::optional<ExtractedEffect> ReadExtractedEffect() {
     copy.dependencies.clear();
     effect.converters.emplace_back(copy.converter,
                                    manifest->converters.at(copy.converter));
-    if (!copy.id.starts_with(content::kEffectIdPrefix)) {
-      for (const std::string& file : copy.files) {
+    for (const std::string& file : copy.files) {
+      if (file != content::EffectPath(copy.id)) {
         effect.files.emplace_back(file, read(file));
       }
-    } else {
-      copy.files = {content::EffectPath(copy.id)};
     }
     effect.outputs.push_back(std::move(copy));
   }

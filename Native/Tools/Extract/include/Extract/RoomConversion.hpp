@@ -6,8 +6,9 @@
 #include <string>
 
 // The mpd-room converter (ASSET_PIPELINE.md §6.3, #198): every MAP\*.MPD
-// becomes rooms\<slug>\room.json, its glTF geometry, collision images and
-// import\room.json (Content/RoomDefinition.hpp), recorded in manifest.json.
+// becomes rooms\<slug>\room.json, its glTF geometry, collision images, local
+// audio\sfx\ sequences, audio\import\ provenance and import\room.json
+// (Content/RoomDefinition.hpp), recorded in manifest.json.
 // A room is named by its semantic id, room.<slug> (Extract/RoomNaming.hpp),
 // and room.json carries its area-map name as display_name; the id of its disc
 // file (room.map.map009) stays in the manifest as a compatibility alias.
@@ -35,7 +36,9 @@ struct RoomConversionReport {
 // and read back from its written files to the same records before anything
 // is written. When every room's source, dependencies and the converter
 // version are unchanged and the files exist, nothing is written (so edits to
-// room.json survive) unless `force`.
+// room.json survive) unless `force`. An unforced run on named version 15
+// rooms upgrades the existing documents, not the disc copies, and refuses
+// incomplete or stale conversions rather than discarding edits.
 [[nodiscard]] std::expected<RoomConversionReport, std::string> ConvertDiscRooms(
     const std::filesystem::path& root, bool force);
 

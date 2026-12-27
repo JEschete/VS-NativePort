@@ -10,7 +10,6 @@
 #include <vector>
 
 #include "Content/JsonText.hpp"
-#include "Content/RoomGameplayFormat.hpp"
 #include "Content/RoomGameplayJsonFormat.hpp"
 #include "Content/RoomReferences.hpp"
 
@@ -101,18 +100,6 @@ std::size_t JsonFields::Name(std::string_view key,
     return 0;
   }
   return static_cast<std::size_t>(found - names.begin());
-}
-
-std::vector<std::byte> JsonFields::Hex(std::string_view key) {
-  const std::string text = String(key);
-  if (errors_.Failed()) return {};
-  auto bytes = room_gameplay::BytesOfHex(text);
-  if (!bytes) {
-    errors_.Fail(
-        std::format("{} must be lowercase hex byte pairs", Where(key)));
-    return {};
-  }
-  return std::move(*bytes);
 }
 
 bool JsonFields::IsNull(std::string_view key) { return Member(key).is_null(); }

@@ -15,6 +15,7 @@
 #include "Audio/Sfx.hpp"
 #include "Audio/SfxChannelGroups.hpp"
 #include "Audio/SoundControlLive.hpp"
+#include "Audio/SoundEffectBank.hpp"
 #include "Audio/SoundPlaybackLive.hpp"
 #include "Audio/SoundState.hpp"
 #include "Core/Log.hpp"
@@ -189,6 +190,11 @@ class LiveSfxHost final : public SfxHost {
                                         spec.target);
         return;
     }
+  }
+
+  std::optional<DataRef> ProgramInBank(DataRef bank,
+                                       std::size_t index) override {
+    return SoundInBank(bank, index);
   }
 
   std::span<const std::byte> BankBytes(DataRef bank) override {

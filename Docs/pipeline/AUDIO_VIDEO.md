@@ -13,9 +13,10 @@ The game plays music and sound effects by sequencing sampled instruments at runt
 | Sound effects | `audio\sfx\<id>.seq.json` | Sound slots, paired track references, bank selection and tag policy. |
 | Index | `audio\sequences.json` | Stable cue IDs, source bindings and skipped placeholders. |
 
-- **Sequence import:** `VS.Extract audio-sequences Native\data` (also `extract`) publishes both families.
-  See the [authoring and playback contract](AUDIO_SEQUENCE_CONTROL.md) for the event schema, offline
-  reconstruction, and the remaining [#501](https://github.com/JEschete/VS-NativePort/issues/501) adoption work.
+- **Sequence import:** `VS.Extract audio-sequences Native\data` (also `extract`) publishes standalone cues.
+  Model, effect and room converters publish their embedded cues. The [sequence contract](AUDIO_SEQUENCE_CONTROL.md)
+  covers upgrades, the event schema, native playback and offline reconstruction
+  ([#501](https://github.com/JEschete/VS-NativePort/issues/501)).
 - **Bank import:** `VS.Extract banks Native\data` (also called by `extract`) converts every bank through the
   `wave-bank` converter; one-byte zero files are placeholders (unused bank slots) that it and the runtime skip.
   Each bank is a manifest output (`audio.bank.<wave file>`) listing its `bank.json`, `.wav` and `.sfz` files with

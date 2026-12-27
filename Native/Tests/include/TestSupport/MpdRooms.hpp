@@ -22,6 +22,8 @@
 #include "Content/CatalogTable.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EmbeddedAudio.hpp"
+#include "Content/MpdFields.hpp"
 #include "Content/MpdFile.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Content/RoomReferences.hpp"
@@ -43,6 +45,27 @@ template <class Optional>
 [[nodiscard]] inline std::vector<std::byte>& RoomSection(
     Content::MpdFile& file, Content::MpdRoomSection section) {
   return Engaged(file.room).at(static_cast<std::size_t>(section));
+}
+
+// Effect entries share the pair at 0x20. Its first voice ends immediately;
+// the second is absent. Padding also tests exact offline reconstruction.
+[[nodiscard]] inline std::vector<std::byte> RoomSoundBlob(
+    std::uint32_t bank, std::uint32_t entries = 1) {
+  std::vector<std::byte> bytes(0x20);
+  Content::mpd::PutU32(bytes, 0, 0x4F414B41);
+  Content::mpd::PutU32(bytes, 4, entries);
+  Content::mpd::PutU32(bytes, 8, bank);
+  Content::mpd::AppendU32(bytes, 0xFFFF0000);
+  Content::mpd::AppendU32(bytes, 0xA0);
+  return bytes;
+}
+
+[[nodiscard]] inline Content::RoomSoundEffect RoomSound(std::string_view id,
+                                                        std::uint32_t bank) {
+  const auto files = Required(Content::EncodeEmbeddedAudio(
+      RoomSoundBlob(bank), Content::SequenceSource::kEffect, id));
+  return Required(
+      Content::ReadEmbeddedAudio(Content::FileListReader(files), id));
 }
 
 // A collision section as the original loader held it: the stored pattern

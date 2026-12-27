@@ -9,10 +9,10 @@
 #include <utility>
 #include <vector>
 
+#include "Content/EmbeddedAudio.hpp"
 #include "Content/EventScript.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/RoomGameplay.hpp"
-#include "Content/RoomGameplayFormat.hpp"
 #include "Content/RoomGameplayJsonFormat.hpp"
 #include "Content/RoomReferences.hpp"
 
@@ -219,28 +219,32 @@ std::vector<RoomMinimapRoom> MinimapOf(JsonErrors& errors,
 
 JsonDocument SoundJson(std::span<const RoomSoundEffect> effects) {
   JsonDocument json = JsonDocument::array();
-  for (const RoomSoundEffect& effect : effects) {
-    json.push_back({{"sample_bank", effect.sample_bank},
-                    {"entries", effect.entries},
-                    {"programs", room_gameplay::HexOf(effect.programs)}});
-  }
+  for (const auto& effect : effects) json.push_back(effect.id);
   return json;
 }
 
 std::vector<RoomSoundEffect> SoundOf(JsonErrors& errors,
                                      const JsonDocument& json,
-                                     const std::string& where) {
+                                     const std::string& where,
+                                     const ImageFileReader& read) {
   std::vector<RoomSoundEffect> effects;
   const auto array = ArrayOf(errors, json, where);
   for (std::size_t index = 0; index < array.size() && !errors.Failed();
        ++index) {
-    JsonFields fields(errors, array[index], At(where, index),
-                      {"sample_bank", "entries", "programs"});
-    RoomSoundEffect effect;
-    effect.sample_bank = fields.Unsigned("sample_bank", kWordMax);
-    effect.entries = fields.Unsigned("entries", kWordMax);
-    effect.programs = fields.Hex("programs");
-    effects.push_back(std::move(effect));
+    if (!array[index].is_string()) {
+      errors.Fail(At(where, index) + ": expected a sound sequence id");
+      break;
+    }
+    if (!read) {
+      errors.Fail(At(where, index) + ": missing room sound reader");
+      break;
+    }
+    auto effect = ReadEmbeddedAudio(read, array[index].get<std::string>());
+    if (!effect) {
+      errors.Fail(At(where, index) + ": " + effect.error());
+      break;
+    }
+    effects.push_back(*std::move(effect));
   }
   return effects;
 }

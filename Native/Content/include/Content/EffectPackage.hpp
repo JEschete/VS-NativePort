@@ -13,21 +13,24 @@
 #include <vector>
 
 #include "Content/ConversionManifest.hpp"
+#include "Content/EmbeddedAudio.hpp"
+#include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
 
 // Effect packages (EFFECT\Ennn.P, ASSET_PIPELINE.md §6.4, #216): one effect's
 // sprites, sprite programs, timelines, curves, particle emitters, script,
 // parameters, transforms, vibration patterns and sounds as typed definitions.
-// The converter writes effects\<slug>.json; the original bytes rebuild from
-// the canonical encoding and effects\import\<slug>.json (offline only).
+// effects\<slug>.json names its sound sequences under audio\sfx. The original
+// bytes rebuild with the effect and sequence imports (offline only).
 namespace VS::Content {
 
 // Version 2: the original's dangling references are listed in the package.
 // Version 3: the package names its renderer behaviors.
 // Version 4: sprites hold their semi-transparency (#627).
+// Version 5: block 12 names editable sound sequences (#501).
 inline constexpr ConverterVersion kEffectPackageConverter{
     .name = "p-json",
-    .version = 4,
+    .version = 5,
 };
 inline constexpr std::string_view kEffectPackageSchemaPath{
     "effects/effect-package.schema.json",
@@ -662,9 +665,10 @@ struct EffectVibrationPattern {
 
 // --- The package
 
-// Block 12's AKAO sound effect programs by sound number; entry 0 and other
-// unset entries are nothing.
+// Block 12, indexed by sound number. Slot zero is always unset. The byte
+// programs exist only in the original package codec, never in authored JSON.
 using EffectSoundProgram = std::optional<std::vector<std::byte>>;
+using EffectSoundSequences = std::vector<std::optional<EmbeddedAudio>>;
 
 struct EffectPackage {
   EffectTextureBinding texture_binding;
@@ -680,7 +684,8 @@ struct EffectPackage {
   std::optional<EffectParameters> parameters;                       // 9
   std::optional<std::vector<EffectTransform>> transforms;           // 10
   std::optional<std::vector<EffectVibrationPattern>> vibrations;    // 11
-  std::optional<std::vector<EffectSoundProgram>> sound_programs;    // 12
+  std::optional<EffectSoundSequences> sound_sequences;              // 12
+  std::optional<std::vector<EffectSoundProgram>> sound_programs;    // offline
   // Block 13: the converted AKAO stream's id (audio/streams/akao/<id>).
   std::optional<std::string> audio_stream;
   // The JSON pointers (within the package) of the original's references past
@@ -746,11 +751,13 @@ using EffectStreamBytes =
 DecodeEffectPackage(std::span<const std::byte> bytes,
                     const EffectTextureBinding* binding,
                     std::string_view where);
-// The canonical encoding, or with `import` the original bytes.
+// The canonical encoding, or with `import` the original bytes. Named sounds
+// require `read` for their sequences and offline layout files.
 [[nodiscard]] std::expected<std::vector<std::byte>, std::string>
 EncodeEffectPackage(const EffectPackage& package,
                     const EffectPackageImport* import,
-                    const EffectStreamBytes& stream, std::string_view where);
+                    const EffectStreamBytes& stream, std::string_view where,
+                    const ImageFileReader& read = {});
 // The JSON pointers of the references in `package` that name an entry past
 // the end of their block (or an empty curve), in package order. A reference
 // into a block the package lacks names the previous package's block (the
@@ -773,9 +780,13 @@ struct EffectDocument {
   std::optional<JsonSource> origin;
   EffectPackage package;
 };
+// Returns no text for an offline package still holding raw sound programs.
 [[nodiscard]] std::string FormatEffectDocument(const EffectDocument& document);
+// With `read`, resolve each named sound to a typed owner. Without it, parse
+// just the authoring document and leave the sequence owners unset.
 [[nodiscard]] std::expected<EffectDocument, std::string> ParseEffectDocument(
-    std::span<const std::byte> text, std::string_view where);
+    std::span<const std::byte> text, std::string_view where,
+    const ImageFileReader& read = {});
 // The committed JSON Schema (Native\Content\schemas\effects\).
 [[nodiscard]] std::string FormatEffectPackageSchema();
 

@@ -16,6 +16,8 @@
 #include "Actors/TextureAnimation.hpp"
 #include "Content/ConvertedModels.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EmbeddedAudio.hpp"
+#include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/ShpFile.hpp"
 #include "Content/ShpModelFiles.hpp"
@@ -73,6 +75,7 @@ ModelPtr LenderOf(const content::DataStore& store,
 // still encodes to an SHP file that decodes to it, the same file exactly when
 // `same_file`.
 void CheckEncodes(const content::DataStore& store,
+                  const content::ImageFileReader& read,
                   const content::ShpModelDocument& original,
                   const content::ShpModelDocument& edited,
                   std::span<const std::uint8_t> events, bool same_file) {
@@ -81,9 +84,10 @@ void CheckEncodes(const content::DataStore& store,
   const auto disc = Required(store.ReadAll(*source));
   const auto disc_bytes = std::as_bytes(std::span(disc));
   CHECK(std::ranges::equal(
-      Required(content::EncodeShpModelDocument(original, events)), disc_bytes));
+      Required(content::EncodeShpModelDocument(original, events, read)),
+      disc_bytes));
   const auto encoded =
-      Required(content::EncodeShpModelDocument(edited, events));
+      Required(content::EncodeShpModelDocument(edited, events, read));
   CHECK(std::ranges::equal(encoded, disc_bytes) == same_file);
   std::optional<bool> lender_colored;
   if (const ModelPtr lender = LenderOf(store, edited)) {
@@ -91,6 +95,14 @@ void CheckEncodes(const content::DataStore& store,
   }
   auto decoded = Required(content::DecodeShp(encoded, lender_colored));
   decoded.sequence.clear();
+  if (edited.sound_sequence) {
+    CHECK(decoded.sound == Required(content::RebuildEmbeddedAudio(
+                               content::DirectoryFileReader(store.Root()),
+                               *edited.sound_sequence)));
+  } else {
+    CHECK(decoded.sound.empty());
+  }
+  decoded.sound.clear();
   CHECK(decoded == edited.shp);
 }
 
@@ -365,7 +377,7 @@ void CheckColdReadEdit(const content::DataStore& store,
   const ModelPtr edited = DecodedModel(files, edited_json);
   CHECK(*edited != *original);
   CHECK(ColdReadEdited(edited_json, record, true) == files.gltf);
-  CheckEncodes(store, *original, *edited, events, kind == "slot");
+  CheckEncodes(store, files.read, *original, *edited, events, kind == "slot");
 
   if (kind == "slot") {
     CheckSlotRecord(*original, *edited);

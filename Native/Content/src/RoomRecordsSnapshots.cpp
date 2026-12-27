@@ -51,6 +51,12 @@ std::expected<Files, std::string> RoomFilesOf(const DataStore& store) {
                        .bytes = {},
                        .digest = {}});
     }
+    const auto sounds = *directory + "/audio/sfx/";
+    for (const auto& path : output.files) {
+      if (path.starts_with(sounds) && path.ends_with(".seq.json")) {
+        files.push_back({.path = path, .bytes = {}, .digest = {}});
+      }
+    }
   }
   std::ranges::sort(files, {}, &CapturedFile::path);
   return files;

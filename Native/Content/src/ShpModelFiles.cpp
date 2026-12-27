@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "Content/ActorAnimation.hpp"
+#include "Content/AudioSequence.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/GameplayDomains.hpp"
 #include "Content/SeqFile.hpp"
@@ -191,23 +192,6 @@ Check CheckExactMembers(const Json& object, std::span<const Item> items,
     }
   }
   return {};
-}
-
-Json IndexJson(std::optional<std::size_t> index) {
-  return index ? Json(*index) : Json(nullptr);
-}
-
-Result<std::optional<std::size_t>> OptionalIndex(const JsonMembers& members,
-                                                 std::string_view key) {
-  auto value = members.Get(key);
-  if (!value) return std::unexpected(value.error());
-  if ((*value)->is_null()) return std::optional<std::size_t>{};
-  auto index = members.Unsigned(key, kU32Max);
-  if (!index) {
-    return std::unexpected(std::format(
-        "{} must be a buffer view number or null", members.Where(key)));
-  }
-  return std::optional<std::size_t>(*index);
 }
 
 // --- The layout block.
@@ -994,12 +978,11 @@ Json TexturePayload(const ShpModelDocument& document) {
 }
 
 // What the payload holds beyond the document: the parts' sizes, the texture's
-// colours per palette row and the buffer view of the sound.
+// colours per palette row.
 struct Payload {
   ShpModelDocument document;
   ShpPolygonCounts counts{};
   std::uint8_t palette_words = 0;
-  std::optional<std::size_t> sound_view;
 };
 
 Check ReadIdentity(const JsonMembers& members, ShpModelDocument& document) {
@@ -1031,9 +1014,6 @@ Check ReadGeometryHeader(const JsonMembers& members, Payload& payload) {
   auto colored = members.Boolean("colored");
   if (!colored) return std::unexpected(colored.error());
   shp.colored = *colored;
-  auto sound = OptionalIndex(members, "sound");
-  if (!sound) return std::unexpected(sound.error());
-  payload.sound_view = *sound;
   auto counts = ReadShpModelHeader(members, shp);
   if (!counts) return std::unexpected(counts.error());
   payload.counts = *counts;
@@ -1325,7 +1305,43 @@ Result<GltfFile> ReadGltf(std::string_view stem, const ImageFileReader& read) {
   return file;
 }
 
-Result<Payload> ReadPayload(const GltfFile& file) {
+constexpr std::string_view kScoreSuffix = ".seq.json";
+constexpr std::string_view kImportSuffix = ".import.json";
+
+ImageFileReader SoundFiles(const ImageFileReader& read, std::string_view id) {
+  return [&read, id](const std::string& path) -> ImageFileBytes {
+    if (path == EmbeddedAudioPath(id)) return read(NameOf(id, kScoreSuffix));
+    if (path == EmbeddedAudioImportPath(id)) {
+      return read(NameOf(id, kImportSuffix));
+    }
+    return std::nullopt;
+  };
+}
+
+Check ReadSound(const JsonMembers& members, const ImageFileReader& read,
+                ShpModelDocument& document) {
+  auto value = members.Get("sound");
+  if (!value) return std::unexpected(value.error());
+  if ((*value)->is_null()) return {};
+  const std::string id = ShpSoundId(document.id);
+  if (**value != id || !IsContentId(id)) {
+    return std::unexpected(
+        std::format("{} must be '{}' or null", members.Where("sound"), id));
+  }
+  auto sound = ReadEmbeddedAudio(SoundFiles(read, id), id);
+  if (!sound) {
+    return std::unexpected(
+        std::format("{}: {}", members.Where("sound"), sound.error()));
+  }
+  if (!sound->sequence || sound->sequence->program.music) {
+    return std::unexpected(members.Where("sound") + ": expected a sound bank");
+  }
+  document.sound_sequence = std::move(*sound);
+  return {};
+}
+
+Result<Payload> ReadPayload(const GltfFile& file,
+                            const ImageFileReader& files) {
   auto payload_members = ModelGltfPayload(file);
   if (!payload_members) return std::unexpected(payload_members.error());
   const JsonMembers& members = *payload_members;
@@ -1354,6 +1370,7 @@ Result<Payload> ReadPayload(const GltfFile& file) {
           ReadSequence(members, payload.document),
           ReadSequences(members, payload.document),
           CheckSlotBanks(members, payload.document),
+          ReadSound(members, files, payload.document),
       });
       !read) {
     return std::unexpected(read.error());
@@ -2472,19 +2489,6 @@ Check AssembleParts(MeshState& mesh, const ShpPolygonCounts& counts,
   return {};
 }
 
-Result<Bytes> ViewBytes(const GltfFile& file, std::optional<std::size_t> view,
-                        std::string_view what) {
-  if (!view) return Bytes{};
-  if (*view >= file.views.size() || file.views[*view].stride != 0) {
-    return std::unexpected(std::format(
-        "{}: asset.extras.vs.{} must name a buffer view without a byteStride",
-        file.name, what));
-  }
-  const BufferView& bytes = file.views[*view];
-  const auto data = std::span(file.buffer).subspan(bytes.offset, bytes.length);
-  return Bytes(data.begin(), data.end());
-}
-
 Check ReadOwnTexture(std::string_view stem, const ImageFileReader& read,
                      Payload& payload) {
   ShpModelDocument& document = payload.document;
@@ -2516,9 +2520,6 @@ Result<ShpModelDocument> AssembleModel(const GltfFile& file, Payload& payload) {
   if (auto mesh = ReadModelMesh(file, spec, shp); !mesh) {
     return std::unexpected(mesh.error());
   }
-  auto sound = ViewBytes(file, payload.sound_view, "sound");
-  if (!sound) return std::unexpected(sound.error());
-  shp.sound = std::move(*sound);
   if (auto valid = ValidateShp(shp); !valid) {
     return std::unexpected(std::format("{}: invalid character model: {}",
                                        file.name, valid.error()));
@@ -2824,8 +2825,23 @@ std::expected<std::optional<SeqBank>, std::string> DecodeShpSequence(
   return std::move(*bank);
 }
 
-JsonDocument ShpModelPayload(const ShpModelDocument& document,
-                             std::optional<std::size_t> sound_view) {
+std::string ShpSoundId(std::string_view model_id) {
+  return std::format("sequence.sfx.{}", model_id);
+}
+
+std::string ShpModelFilePath(std::string_view directory,
+                             std::string_view name) {
+  if (name.ends_with(kScoreSuffix)) {
+    return EmbeddedAudioPath(name.substr(0, name.size() - kScoreSuffix.size()));
+  }
+  if (name.ends_with(kImportSuffix)) {
+    return EmbeddedAudioImportPath(
+        name.substr(0, name.size() - kImportSuffix.size()));
+  }
+  return std::format("{}/{}", directory, name);
+}
+
+JsonDocument ShpModelPayload(const ShpModelDocument& document) {
   const ShpFile& shp = document.shp;
   Json payload = Json::object();
   payload["schema"] = std::string(kShpModelSchema);
@@ -2838,7 +2854,8 @@ JsonDocument ShpModelPayload(const ShpModelDocument& document,
   payload["body_part_polygons"] = ShpBodyPartPolygonsJson(shp.limb_ranges);
   payload["layout"] = LayoutPayloadJson(shp.layout);
   payload["bones"] = ShpBonesJson(shp);
-  payload["sound"] = IndexJson(sound_view);
+  payload["sound"] = document.sound_sequence ? Json(document.sound_sequence->id)
+                                             : Json(nullptr);
   payload["sequence"] = document.embedded_sequence
                             ? SeqBankJson(*document.embedded_sequence)
                             : Json(nullptr);
@@ -3101,7 +3118,7 @@ std::expected<ShpModelDocument, std::string> DecodeShpModelFiles(
     std::string_view stem, const ImageFileReader& read) {
   auto file = ReadModelGltf(stem, read);
   if (!file) return std::unexpected(file.error());
-  auto payload = ReadPayload(*file);
+  auto payload = ReadPayload(*file, read);
   if (!payload) return std::unexpected(payload.error());
   if (auto texture = ReadOwnTexture(stem, read, *payload); !texture) {
     return std::unexpected(texture.error());
@@ -3116,12 +3133,25 @@ std::expected<ShpModelDocument, std::string> LoadShpModelFiles(
 
 std::expected<std::vector<std::byte>, std::string> EncodeShpModelDocument(
     const ShpModelDocument& document,
-    std::span<const std::uint8_t> event_lengths) {
+    std::span<const std::uint8_t> event_lengths, const ImageFileReader& read) {
   if (!document.shp.sequence.empty()) {
     return std::unexpected(
         "model document must store its embedded bank as typed data");
   }
   ShpFile shp = document.shp;
+  if (!shp.sound.empty()) {
+    return std::unexpected("model document must store its sound as a score");
+  }
+  if (document.sound_sequence) {
+    const auto& sound = *document.sound_sequence;
+    if (!read || !sound.sequence || !IsContentId(sound.id) ||
+        sound.id != ShpSoundId(document.id)) {
+      return std::unexpected("missing or mismatched model sound reference");
+    }
+    auto bytes = RebuildEmbeddedAudio(SoundFiles(read, sound.id), sound);
+    if (!bytes) return std::unexpected(bytes.error());
+    shp.sound = std::move(*bytes);
+  }
   if (document.embedded_sequence) {
     auto bytes = EncodeSeqBank(*document.embedded_sequence, shp.bones.size(),
                                event_lengths);

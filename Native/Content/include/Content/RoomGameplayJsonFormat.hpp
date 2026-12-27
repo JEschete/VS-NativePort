@@ -53,7 +53,6 @@ class JsonFields {
   // Index of the member's name in `names`.
   [[nodiscard]] std::size_t Name(std::string_view key,
                                  std::span<const std::string_view> names);
-  [[nodiscard]] std::vector<std::byte> Hex(std::string_view key);
   [[nodiscard]] bool IsNull(std::string_view key);
   JsonErrors& Errors() { return errors_; }
 
@@ -168,7 +167,8 @@ template <std::size_t kCount>
 [[nodiscard]] JsonDocument SoundJson(std::span<const RoomSoundEffect> effects);
 [[nodiscard]] std::vector<RoomSoundEffect> SoundOf(JsonErrors& errors,
                                                    const JsonDocument& json,
-                                                   const std::string& where);
+                                                   const std::string& where,
+                                                   const ImageFileReader& read);
 [[nodiscard]] JsonDocument TriggersJson(std::span<const RoomTrigger> triggers);
 [[nodiscard]] std::vector<RoomTrigger> TriggersOf(JsonErrors& errors,
                                                   const JsonDocument& json,

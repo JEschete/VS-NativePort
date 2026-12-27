@@ -83,12 +83,14 @@ EncodeModelGltf(const Content::ShpModel& model, const ModelGltfSpec& spec);
 
 struct ConvertedModel {
   Content::ConversionOutput output;
-  std::vector<Content::ImageFile> files;  // under the converter's directory
+  // Local model names in the same order as output.files' data-root paths.
+  std::vector<Content::ImageFile> files;
   // Outputs of the companion converter that list some of `files`.
   std::vector<Content::ConversionOutput> companions;
 };
 
-// `output` with `files`, listing each as <directory>/<name>.
+// `output` with `files`, listing each as <directory>/<name> except the
+// model score and import layout under audio/.
 [[nodiscard]] ConvertedModel ConvertedModelOf(
     Content::ConversionOutput output, std::vector<Content::ImageFile> files,
     std::string_view directory);
@@ -181,16 +183,26 @@ WeaponCategorySpecialSequenceRead(const SourceFile& battle,
                                   std::uint8_t slot);
 
 // The files `document` writes as `stem`: <stem>.gltf and <stem>.bin, then its
-// own texture's image files. The materials show the texture `image_uri`
+// own texture's image files and its sound files, if any. Import consumes
+// shp.sound and replaces it with the typed score on `document`.
+// The materials show the texture `image_uri`
 // names: <stem>.png, or the lender's PNG for a borrowed texture. The banks
 // are written with `event_lengths`, the game's event stride table. The model
 // starts `source_offset` bytes into its source file (a ZUD's body follows the
 // ZUD header), which the texture's provenance records.
 [[nodiscard]] std::expected<std::vector<Content::ImageFile>, std::string>
-EncodeShpModelFiles(const Content::ShpModelDocument& document,
-                    std::string_view stem, std::string_view image_uri,
+EncodeShpModelFiles(Content::ShpModelDocument& document, std::string_view stem,
+                    std::string_view image_uri,
                     std::span<const std::uint8_t> event_lengths,
                     std::size_t source_offset = 0);
+
+// The naming stages stop at the versions whose models still stored a sound
+// buffer view. Upgrade those bodies only after all IDs have been resolved.
+inline constexpr std::uint32_t kSoundViewShpVersion = 8;
+inline constexpr std::uint32_t kSoundViewZudVersion = 9;
+[[nodiscard]] std::expected<std::size_t, std::string> UpgradeModelSounds(
+    const std::filesystem::path& root,
+    const Content::ConversionManifest& manifest);
 
 // The game's event stride table, read from the file `source`; no lengths when
 // files.tsv lists no BATTLE.PRG, so only banks without events convert.

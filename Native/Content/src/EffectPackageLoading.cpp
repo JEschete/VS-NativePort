@@ -46,7 +46,7 @@ std::expected<EffectDocument, std::string> ReadEffect(
     return std::unexpected(
         std::format("cannot read {}{}", path, kRerunEffects));
   }
-  auto effect = ParseEffectDocument(*bytes, path);
+  auto effect = ParseEffectDocument(*bytes, path, read);
   if (!effect) return std::unexpected(effect.error());
   if (effect->id != id) {
     return std::unexpected(

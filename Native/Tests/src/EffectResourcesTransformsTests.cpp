@@ -2608,8 +2608,11 @@ std::vector<std::byte> LegacyBytes(const VS::Content::EffectDocument& effect) {
       -> std::expected<std::vector<std::byte>, std::string> {
     return std::vector<std::byte>{};
   };
-  auto encoded = VS::Content::EncodeEffectPackage(effect.package, nullptr,
-                                                  no_stream, effect.id);
+  const auto* store = VS::Content::DataStore::Get();
+  if (!store) FAIL("missing effect data");
+  auto encoded = VS::Content::EncodeEffectPackage(
+      effect.package, nullptr, no_stream, effect.id,
+      VS::Content::DirectoryFileReader(store->Root()));
   INFO((encoded ? std::string{} : encoded.error()));
   return std::move(Required(encoded));
 }

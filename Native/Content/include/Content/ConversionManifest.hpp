@@ -37,6 +37,10 @@ struct ConverterVersion {
   std::uint32_t version = 0;
 };
 
+inline constexpr ConverterVersion kAudioSequenceConverter{
+    .name = "audio-sequence-json",
+    .version = 1,
+};
 inline constexpr ConverterVersion kGimCompositionConverter{
     .name = "gim-composition",
     .version = 3,
@@ -121,17 +125,17 @@ inline constexpr std::array kRequiredConverters{
     ConverterVersion{.name = "ending-art-png", .version = 1},
     ConverterVersion{.name = "ending-illust-png", .version = 1},
     ConverterVersion{.name = "syd-recipe-csv", .version = 1},
-    ConverterVersion{.name = "shp-gltf", .version = 3},
+    ConverterVersion{.name = "shp-gltf", .version = 9},
     ConverterVersion{.name = "seq-gltf", .version = 2},
     ConverterVersion{.name = "wep-gltf", .version = 1},
     ConverterVersion{.name = "esq-json", .version = 2},
     ConverterVersion{.name = "etm-png", .version = 1},
-    ConverterVersion{.name = "zud-json", .version = 2},
+    ConverterVersion{.name = "zud-json", .version = 10},
     ConverterVersion{.name = "znd-tables", .version = 17},
-    ConverterVersion{.name = "mpd-room", .version = 10},
+    ConverterVersion{.name = "mpd-room", .version = 16},
     ConverterVersion{.name = "evt-json", .version = 1},
     ConverterVersion{.name = "area-map-json", .version = 1},
-    ConverterVersion{.name = "p-json", .version = 4},
+    ConverterVersion{.name = "p-json", .version = 5},
     ConverterVersion{.name = "wave-bank", .version = 1},
     ConverterVersion{.name = "xa-flac", .version = 1},
     ConverterVersion{.name = "str-mkv", .version = 1},

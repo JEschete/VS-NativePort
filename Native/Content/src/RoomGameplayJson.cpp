@@ -306,7 +306,8 @@ std::optional<RoomTiledBackground> BackgroundOf(
 }
 
 void ReadMembers(JsonErrors& errors, JsonFields& fields,
-                 const RoomReferences& references, RoomGameplay& records) {
+                 const RoomReferences& references, const ImageFileReader& read,
+                 RoomGameplay& records) {
   records.doors = DoorsOf(errors, fields.Member("doors"), references,
                           fields.Where("doors"));
   records.environment = EnvironmentOf(errors, fields.Member("environment"),
@@ -319,7 +320,7 @@ void ReadMembers(JsonErrors& errors, JsonFields& fields,
   records.containers = ContainersOf(errors, fields.Member("containers"),
                                     references, fields.Where("containers"));
   records.sound_effects = SoundOf(errors, fields.Member("sound_effects"),
-                                  fields.Where("sound_effects"));
+                                  fields.Where("sound_effects"), read);
   records.triggers =
       TriggersOf(errors, fields.Member("triggers"), fields.Where("triggers"));
   records.entry_script = ScriptOf(errors, fields.Member("entry_script"),
@@ -481,13 +482,13 @@ JsonDocument GameplayJson(const RoomGameplay& records,
 
 RoomGameplay GameplayOf(JsonErrors& errors, const JsonDocument& json,
                         const RoomReferences& references,
-                        std::string_view where) {
+                        std::string_view where, const ImageFileReader& read) {
   JsonFields fields(errors, json, std::string(where),
                     {"doors", "environment", "minimap", "tiled_background",
                      "containers", "sound_effects", "triggers", "entry_script",
                      "door_scripts", "placements", "loot"});
   RoomGameplay records;
-  ReadMembers(errors, fields, references, records);
+  ReadMembers(errors, fields, references, read, records);
   return records;
 }
 
@@ -528,10 +529,10 @@ std::expected<JsonDocument, std::string> RoomGameplayJson(
 
 std::expected<RoomGameplay, std::string> RoomGameplayOf(
     const JsonDocument& json, const RoomReferences& references,
-    std::string_view where) {
+    std::string_view where, const ImageFileReader& read) {
   room_gameplay_json::JsonErrors errors;
   RoomGameplay records =
-      room_gameplay_json::GameplayOf(errors, json, references, where);
+      room_gameplay_json::GameplayOf(errors, json, references, where, read);
   if (errors.Failed()) return std::unexpected(errors.Error());
   if (auto valid = ValidateRoomGameplay(records); !valid) {
     return std::unexpected(std::format("{}: {}", where, valid.error()));

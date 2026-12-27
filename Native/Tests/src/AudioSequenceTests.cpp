@@ -16,6 +16,7 @@
 #include "Content/AudioSequenceImport.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EffectPackage.hpp"
+#include "Content/EmbeddedAudio.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/ShpFile.hpp"
 #include "Content/ZudFile.hpp"
@@ -123,6 +124,33 @@ TEST_CASE(
     REQUIRE_FALSE(result);
     CHECK(result.error().contains(kCue));
   }
+}
+
+TEST_CASE(
+    "Tempo and reverb slides retain the full target and zero tick spelling",
+    "[audio-sequence]") {
+  const auto source =
+      SourceMusic({0xFE, 1, 0, 0, 0xE0, 0xFE, 3, 4, 0, 0xA0, 0x8F, 0xA0});
+  const auto decoded =
+      Required(content::ImportAudioSequence(source, Kind::kMusic, kCue));
+  const auto& events = decoded.sequence.program.events;
+  REQUIRE(events.size() == 4);
+  CHECK(events[0] == VS::Core::SequenceEvent{Op::kSlideTempo, 0xE000, 256});
+  CHECK(events[1] == VS::Core::SequenceEvent{Op::kSlideReverb, -0x6000, 4});
+  CheckRoundTrip(source, Kind::kMusic, kCue);
+}
+
+TEST_CASE("Ignored operand bits and unreachable instructions survive import",
+          "[audio-sequence]") {
+  const auto source = SourceMusic({0xAC, 0xC5, 0xFF, 0xE9, 0xFE, 0xFF});
+  const auto decoded =
+      Required(content::ImportAudioSequence(source, Kind::kMusic, kCue));
+  const auto& events = decoded.sequence.program.events;
+  REQUIRE(events.size() == 2);
+  CHECK(events.front().op == Op::kOffsetNoiseClock);
+  CHECK(events.front().value == 5);
+  CHECK(events.back().op == Op::kFinish);
+  CheckRoundTrip(source, Kind::kMusic, kCue);
 }
 
 TEST_CASE(
@@ -304,6 +332,7 @@ TEST_CASE("Model and archetype sequences rebuild every source sound section",
 
 TEST_CASE("Effect package sound programs survive native track conversion",
           "[audio-sequence-embedded][extract]") {
+  const auto read = content::DirectoryFileReader(DataRoot());
   std::size_t programs = 0;
   for (const auto& file :
        std::filesystem::directory_iterator(DataRoot() / "effects")) {
@@ -313,11 +342,16 @@ TEST_CASE("Effect package sound programs survive native track conversion",
     }
     CAPTURE(file.path());
     auto effect = Required(content::ParseEffectDocument(
-        Bytes(ReadTestFile(file.path())), "package"));
-    if (!effect.package.sound_programs) continue;
-    for (const auto& sound : *effect.package.sound_programs) {
+        Bytes(ReadTestFile(file.path())), "package", read));
+    if (!effect.package.sound_sequences) continue;
+    CHECK_FALSE(effect.package.sound_programs);
+    for (const auto& sound : *effect.package.sound_sequences) {
       if (!sound) continue;
-      CheckRoundTrip(*sound, Kind::kEffect, effect.id);
+      REQUIRE(sound->sequence);
+      const auto bytes = Required(content::RebuildEmbeddedAudio(read, *sound));
+      const auto decoded = Required(
+          content::ImportAudioSequence(bytes, Kind::kEffect, sound->id));
+      CHECK(decoded.sequence == *sound->sequence);
       ++programs;
     }
   }

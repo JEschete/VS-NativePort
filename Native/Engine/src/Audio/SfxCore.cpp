@@ -82,6 +82,11 @@ EffectSelector BuiltInSelector(std::int32_t effect_id) {
 // read without the original's count check, within the bank's memory.
 std::optional<DataRef> BankProgram(SfxHost& host, DataRef bank,
                                    const SfxRequest& request) {
+  if (auto program = host.ProgramInBank(
+          bank, static_cast<std::size_t>(request.effect_id))) {
+    if (*program == DataRef::kNone) return std::nullopt;
+    return program;
+  }
   const std::optional<std::uint32_t> offset = BankWord(
       host.BankBytes(bank), static_cast<std::size_t>(request.effect_id) + 1);
   if (!offset) {
@@ -171,6 +176,12 @@ std::optional<DataRef> ResolveBanked(const SfxState& state, SfxHost& host,
   }
   const DataRef bank = state.banks[state.selected_bank - 1];
   if (bank == DataRef::kNone || request.effect_id < 0) {
+    host.Refuse(SfxRefusal::kProgramUnavailable, request);
+    return std::nullopt;
+  }
+  if (auto program = host.ProgramInBank(
+          bank, static_cast<std::size_t>(request.effect_id))) {
+    if (*program != DataRef::kNone) return program;
     host.Refuse(SfxRefusal::kProgramUnavailable, request);
     return std::nullopt;
   }
@@ -429,6 +440,12 @@ void StopAllSfxPlayback(SfxHost& host) { host.StopSceneSoundEffects(); }
 void PlayBankSfx(SfxState& state, SfxHost& host, std::int32_t group,
                  const BankSfx& effect, const SfxMix& mix) {
   const SfxRequest request{.group = group, .effect_id = effect.index};
+  if (auto selected = host.ProgramInBank(
+          effect.bank, static_cast<std::size_t>(effect.index))) {
+    if (*selected != DataRef::kNone)
+      PlaySfxProgramChannel(host, *selected, BankTag(state, host, group), mix);
+    return;
+  }
   const std::span<const std::byte> bytes = host.BankBytes(effect.bank);
   const std::optional<std::uint32_t> count = BankWord(bytes, 0);
   if (!count) {

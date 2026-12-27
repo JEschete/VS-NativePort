@@ -118,13 +118,7 @@
       }
     }
   ],
-  "sound_effects": [
-    {
-      "sample_bank": 200,
-      "entries": 1,
-      "programs": "04000000a0"
-    }
-  ],
+  "sound_effects": ["sequence.sfx.room.unnamed.sound-1"],
   "triggers": [
     {
       "on": ["player-tile"],

@@ -15,6 +15,7 @@
 #include "Audio/SoundEffectBank.hpp"
 #include "Content/ConvertedRooms.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EmbeddedAudio.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Content/RoomGeometry.hpp"
@@ -38,19 +39,12 @@ std::unique_ptr<const Audio::SoundEffectBank> RoomSoundBank(
   const std::vector<Content::RoomSoundEffect>& effects =
       room.gameplay.sound_effects;
   if (effects.empty()) return nullptr;
-  std::vector<Audio::SoundBankEffect> bank;
-  bank.reserve(effects.size());
-  for (const Content::RoomSoundEffect& effect : effects) {
-    bank.push_back({.sample_bank = effect.sample_bank,
-                    .entries = effect.entries,
-                    .programs = effect.programs});
-  }
-  std::unique_ptr<const Audio::SoundEffectBank> built =
-      Audio::SoundEffectBank::Build(bank);
-  if (built == nullptr) {
-    VS::Core::LogError("field", "room sound effects overflow a sound bank");
-  }
-  return built;
+  std::vector<std::optional<Content::EmbeddedAudio>> bank;
+  bank.reserve(effects.size() + 1);
+  bank.emplace_back(std::nullopt);
+  for (const auto& effect : effects) bank.emplace_back(effect);
+  return std::make_unique<const Audio::SoundEffectBank>(
+      std::span<const std::optional<Content::EmbeddedAudio>>(bank));
 }
 
 // The chests the room's containers place, closed, the first holding the room's

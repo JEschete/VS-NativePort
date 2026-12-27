@@ -86,18 +86,24 @@ std::int32_t LoadSfxBankSlot(SoundBankHost& host, std::int32_t id,
   if (!index) return 0;
   SfxBankSlot bank = host.SfxBank(*index);
   if (bank.data != BankBuffer::kNone) return 0;
-  const std::optional<Content::DiscFileExtent> file = host.SfxBankFile(id);
-  if (!file) {
-    host.Refuse(SoundBankRefusal::kSfxBankFileOutOfRange);
-    return 0;
-  }
+  if (!host.LoadPrograms(*index, id, bank)) return 0;
   bank.id = static_cast<std::int8_t>(id);
-  StartLoad(host, *file,
+  host.StoreSfxBank(*index, bank);
+  return static_cast<std::int32_t>(slot);
+}
+
+bool QueuedSoundBankHost::LoadPrograms(std::size_t /*index*/, std::int32_t id,
+                                       SfxBankSlot& bank) {
+  const std::optional<Content::DiscFileExtent> file = SfxBankFile(id);
+  if (!file) {
+    Refuse(SoundBankRefusal::kSfxBankFileOutOfRange);
+    return false;
+  }
+  StartLoad(*this, *file,
             {.request = kSfxRequestHeldDiagnostic,
              .buffer = kSfxBufferHeldDiagnostic},
             bank);
-  host.StoreSfxBank(*index, bank);
-  return static_cast<std::int32_t>(slot);
+  return true;
 }
 
 // decomp: SLUS_010.40 loadSfx (src/SLUS_010.40/main.c:3122; was _loadSfx)
@@ -114,6 +120,7 @@ std::int32_t LoadSfxBankIntoFreeSlot(SoundBankHost& host, std::int32_t id) {
 std::int32_t PollSfxBankSlotLoad(SoundBankHost& host, std::uint32_t slot) {
   const std::optional<std::size_t> index = SfxSlotIndex(slot);
   if (!index) return kLoadIdle;
+  if (host.ProgramsPending(*index)) return kLoadInFlight;
   SfxBankSlot bank = host.SfxBank(*index);
   if (bank.request.mark != RequestMark::kActive) return kLoadIdle;
   switch (host.RequestState(bank.request.request)) {
@@ -285,13 +292,19 @@ void InitializeMenuSoundBanks(SoundBankHost& host) {
     host.LoadSoundEffectBank(*effect_bank, kMenuSfxBankUploadSlot, true);
     host.FreeBuffer(*effect_bank);
   }
-  if (const std::optional<Content::DiscFileExtent> programs =
-          MenuFile(host, MenuSoundFile::kEffect00)) {
-    const BankBuffer effects = host.MenuSoundEffects();
-    host.ReadFileBlocking(*programs, effects);
-    host.BindSoundEffectPrograms(effects);
-  }
+  host.LoadSharedPrograms();
   host.StoreEffectTagCursors(EffectTagCursors{});
+}
+
+void QueuedSoundBankHost::LoadSharedPrograms() {
+  const auto programs = MenuFile(MenuSoundFile::kEffect00);
+  if (!programs) {
+    Refuse(SoundBankRefusal::kMenuFileUnavailable);
+    return;
+  }
+  const auto effects = MenuSoundEffects();
+  ReadFileBlocking(*programs, effects);
+  BindSoundEffectPrograms(effects);
 }
 
 // decomp: SLUS_010.40 vs_main_resetSound (src/SLUS_010.40/main.c:3582)

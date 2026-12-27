@@ -59,7 +59,8 @@ std::expected<void, std::string> Bind(RoomReferences& references,
 }  // namespace
 
 std::expected<RoomDecoded, std::string> DecodeRoom(
-    const MpdFile& file, std::span<const RoomBackgroundId> backgrounds) {
+    const MpdFile& file, std::span<const RoomBackgroundId> backgrounds,
+    std::string_view room_id) {
   if (auto sections = CheckRoomSections(file); !sections) {
     return std::unexpected(sections.error());
   }
@@ -69,7 +70,7 @@ std::expected<RoomDecoded, std::string> DecodeRoom(
   if (!navigation) return std::unexpected(navigation.error());
   auto effects = DecodeRoomEffects(file);
   if (!effects) return std::unexpected(effects.error());
-  auto gameplay = DecodeRoomGameplay(file, backgrounds);
+  auto gameplay = DecodeRoomGameplay(file, backgrounds, room_id);
   if (!gameplay) return std::unexpected(gameplay.error());
   RoomDecoded decoded{
       .room = {.geometry = std::move(geometry->records),
@@ -80,6 +81,7 @@ std::expected<RoomDecoded, std::string> DecodeRoom(
                  .navigation = std::move(navigation->import),
                  .effects = std::move(effects->import),
                  .gameplay = std::move(gameplay->import)},
+      .sound_files = std::move(gameplay->sound_files),
   };
   if (auto valid = ValidateRoom(decoded.room); !valid) {
     return std::unexpected(valid.error());
@@ -105,7 +107,8 @@ std::expected<void, std::string> ValidateRoom(const RoomDefinition& room) {
 
 std::expected<MpdFile, std::string> EncodeRoom(
     const RoomDefinition& room, const RoomImport* import,
-    std::span<const RoomBackgroundId> backgrounds) {
+    std::span<const RoomBackgroundId> backgrounds,
+    const ImageFileReader& read) {
   if (auto valid = ValidateRoom(room); !valid) {
     return std::unexpected(valid.error());
   }
@@ -129,7 +132,7 @@ std::expected<MpdFile, std::string> EncodeRoom(
   }
   if (auto put = EncodeRoomGameplay(
           room.gameplay, import != nullptr ? &import->gameplay : nullptr, file,
-          backgrounds);
+          backgrounds, read);
       !put) {
     return std::unexpected(put.error());
   }

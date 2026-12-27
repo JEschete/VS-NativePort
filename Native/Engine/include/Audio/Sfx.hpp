@@ -149,6 +149,10 @@ class SfxHost {
   virtual void FadeSoundEffect(SfxFade fade, Playback::EffectSelector selector,
                                std::int32_t effect_tag_mask,
                                const SfxFadeSpec& spec) = 0;
+  virtual std::optional<Playback::DataRef> ProgramInBank(Playback::DataRef,
+                                                         std::size_t) {
+    return std::nullopt;
+  }
   // The bytes from `bank`'s start to the end of the memory it lies in; empty
   // when it lies outside readable memory.
   virtual std::span<const std::byte> BankBytes(Playback::DataRef bank) = 0;

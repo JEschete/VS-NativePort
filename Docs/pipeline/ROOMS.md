@@ -11,7 +11,7 @@ All 512 `MAP\MAP*.MPD` files share one format (`Content/MpdFile.hpp`). A file st
 `Content/RoomDefinition.hpp` composes them.
 
 `VS.Extract rooms <datadir> [--force]` (and `extract`, after `tables` and `enemies`) converts every room with
-converter `mpd-room` version 15 (`Extract/RoomConversion.hpp`) into `rooms\<slug>\`:
+converter `mpd-room` version 16 (`Extract/RoomConversion.hpp`) into `rooms\<slug>\`:
 - `room.json` (`vs.room`, [schema](../../Native/Content/schemas/rooms/room.schema.json)): `geometry` names the model;
   `navigation` holds collision, tiles, camera bounds, AI, floor and lock triggers, view occlusion and platforms;
   `effects` holds lighting, texture effects and effect scripts; `gameplay` holds doors, environment, minimap, tiled
@@ -84,7 +84,10 @@ the next run converts the rooms again (or refuses, without the row). `enemies.cs
 the enemy an import row names, so after renaming an enemy by hand, point its import row at the new id or edit the
 rooms that place it.
 
-The game requires `mpd-room` version 10 and loads each room it reads from `room.json` (`Content/ConvertedRooms.hpp`),
+The `vs.room` 11 `gameplay.sound_effects` array names [sound sequences](AUDIO_SEQUENCE_CONTROL.md)
+in one-based sound order. An unforced `rooms` run upgrades named version 15 outputs in place.
+
+The game requires `mpd-room` version 16 and loads each room it reads from `room.json` (`Content/ConvertedRooms.hpp`),
 never the disc file or `import\room.json`, refusing a room that places an enemy the enemy catalog does not define, or
 any enemy when the data has no enemy catalog;
 the section loader installs the loaded definition as the current room's

@@ -3,56 +3,43 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
-#include "Audio/SeqRecordsLive.hpp"
 #include "Audio/Sfx.hpp"
+#include "Content/EmbeddedAudio.hpp"
 
-// A sound-effect bank the game builds from typed effect records and owns
-// (#198), in place of a bank the game read into its heap. Its sounds play
-// through the bank sound functions (LivePlayBankSfx and the rest), which run
-// each effect's programs from the bank's memory: the programs stay AKAO bytes
-// until the sequence formats are typed (#501) and playback owns its sessions
-// (#253).
+// Registered banks expose typed sounds to the command dispatcher. A voice
+// retains its selected program even if its parent bank goes away.
 namespace VS::Audio {
 
-// One effect of a bank: its AKAO header's fields and its programs.
-struct SoundBankEffect {
-  std::uint32_t sample_bank = 0;
-  std::uint32_t entries = 0;
-  std::span<const std::byte> programs;
+struct SequenceSoundBinding {
+  Content::AudioSequenceOwner owner;
+  const Core::SequenceSound* sound = nullptr;
 };
 
-// Effects are numbered from 1, as the bank functions number them. Index 0
-// names the bank's start for a play, which plays nothing, and the group's
-// every sound for a stop or a fade.
+// No value: not a registered bank. kNone: an empty or absent sound slot.
+[[nodiscard]] std::optional<Playback::DataRef> SoundInBank(
+    Playback::DataRef bank, std::size_t index);
+[[nodiscard]] SequenceSoundBinding BoundSound(Playback::DataRef sound);
+[[nodiscard]] SequenceSoundBinding SharedSound(std::size_t index);
+
+// Index zero selects the whole group for a stop or fade.
 class SoundEffectBank {
- private:
-  // Build's laid-out bank, so only Build constructs one.
-  struct Layout {
-    std::vector<std::byte> bytes;
-  };
-
  public:
-  // The bank holding `effects`; null when they do not fit the bank's 32-bit
-  // offsets.
-  [[nodiscard]] static std::unique_ptr<const SoundEffectBank> Build(
-      std::span<const SoundBankEffect> effects);
+  explicit SoundEffectBank(Content::AudioSequenceOwner sequence);
+  explicit SoundEffectBank(
+      std::span<const std::optional<Content::EmbeddedAudio>> sounds);
+  [[nodiscard]] const void* Handle() const noexcept;
+  [[nodiscard]] SequenceSoundBinding Sound(std::size_t index) const;
+  [[nodiscard]] std::size_t SoundCount() const noexcept;
 
-  explicit SoundEffectBank(Layout layout);
-  ~SoundEffectBank() = default;
+  ~SoundEffectBank();
   SoundEffectBank(const SoundEffectBank&) = delete;
   SoundEffectBank& operator=(const SoundEffectBank&) = delete;
   SoundEffectBank(SoundEffectBank&&) = delete;
   SoundEffectBank& operator=(SoundEffectBank&&) = delete;
-
-  // The bank as the sequencer reads it: the count word (the effects and index
-  // 0), an offset word per index, then each effect's AKAO header and
-  // programs.
-  [[nodiscard]] std::span<const std::byte> Bytes() const noexcept {
-    return bytes_;
-  }
 
   void PlayCentered(int group, unsigned index) const;
   void Play(int group, unsigned index, const SfxMix& mix) const;
@@ -60,8 +47,7 @@ class SoundEffectBank {
   void FadeVolume(int group, int index, const SfxFadeSpec& fade) const;
 
  private:
-  std::vector<std::byte> bytes_;
-  // Declared after the bytes, so the sequencer stops recognising them first.
-  Seq::ProgramMemoryRegistration registration_;
+  Content::AudioSequenceOwner sequence_;
+  std::vector<Content::AudioSequenceOwner> sounds_;
 };
 }  // namespace VS::Audio

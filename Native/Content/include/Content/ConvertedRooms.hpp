@@ -55,8 +55,8 @@ using SharedRoom = std::shared_ptr<const ConvertedRoom>;
 LoadZoneRoomTextures(const DataStore& store, const ZoneRecord& zone);
 
 // A converted room as its author edits it: room.json, the reader of the files
-// beside it (geometry.gltf and .bin, the collision images), and the
-// references, zone texture pages and enemy catalog they read against. An
+// beside it (geometry.gltf and .bin, collision images and sound sequences), and
+// the references, zone texture pages and enemy catalog they read against. An
 // authoring tool reads the source, changes the JSON or serves changed files,
 // and reads the result with ConvertedRoomOf, as the game loads it.
 struct ConvertedRoomSource {
@@ -112,9 +112,10 @@ class RoomRecordsReader {
   [[nodiscard]] std::expected<ConvertedRoomRecords, std::string> Load(
       std::string_view room_id);
 
-  // Capture room JSON/collision bytes. Subsequent loads use that snapshot;
-  // the digest also covers this reader's effective reference domains and
-  // source-registration metadata. Does not validate room contents.
+  // Capture room JSON, collision images and sound definitions, not imports.
+  // Subsequent loads use that snapshot. Its digest also covers this reader's
+  // effective reference domains and source-registration metadata. Does not
+  // validate room contents.
   [[nodiscard]] std::expected<Core::Sha256Digest, std::string> Capture();
 
   // After Capture, the two parts a room's loaded records depend on: the

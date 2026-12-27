@@ -12,10 +12,7 @@
 
 namespace VS::Content {
 class DataStore;
-inline constexpr ConverterVersion kAudioSequenceConverter{
-    .name = "audio-sequence-json",
-    .version = 1,
-};
+inline constexpr std::string_view kAudioSequenceIndexId = "sequence.catalog";
 inline constexpr auto kAudioSequenceSchemaPath = "audio/sequence.schema.json";
 
 struct AudioSequence {

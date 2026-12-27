@@ -37,6 +37,8 @@
 #include "Actors/Textures.hpp"
 #include "Actors/WeaponModel.hpp"
 #include "Audio/SeqRecordsLive.hpp"
+#include "Audio/SoundEffectBank.hpp"
+#include "Audio/SoundSlotsLive.hpp"
 #include "Content/ActorArchetype.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/AnimationSet.hpp"
@@ -1659,7 +1661,6 @@ TEST_CASE("Native body queue reports unsupported source components",
           "[native-body-queue]") {
   LiveBodyQueueWorld world;
   auto definition = LiveBodyQueueWorld::Model();
-  bool sound_program = false;
   SECTION("borrowed source texture") {
     definition->shp.texture.reset();
     definition->shp.lender = 9;
@@ -1667,20 +1668,15 @@ TEST_CASE("Native body queue reports unsupported source components",
 
   SECTION("model sound program bytes") {
     definition->shp.sound = {std::byte{1}};
-    sound_program = true;
+  }
+  SECTION("unresolved sound bank") {
+    definition->sound_sequence = VS::Content::EmbeddedAudio{
+        .id = "sequence.sfx.unknown", .sequence = {}};
   }
   SECTION("raw embedded sequence") {
     definition->shp.sequence = {std::byte{1}};
   }
   const auto ticket = world.Submit(definition);
-  if (sound_program) {
-    world.Complete(ticket);
-    const auto loaded =
-        VS::Content::LiveNativeActorModelDefinition(world.kFirstSlot);
-    REQUIRE(loaded != nullptr);
-    CHECK(loaded->shp.sound == std::vector{std::byte{1}});
-    return;
-  }
   VS::Content::UpdateLiveActorAssetQueue();
   CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
         VS::Content::ActorAssetOutcome::kFailed);
@@ -1730,37 +1726,71 @@ TEST_CASE("Later native actors must match the published shared hierarchy",
   }
 }
 
+namespace {
+VS::Audio::Playback::DataRef AttachSound(
+    VS::Content::ShpModelDocument& definition, std::uint16_t ticks = 512) {
+  auto bank = std::make_shared<VS::Content::AudioSequence>();
+  bank->id = "sequence.sfx.model.character.test";
+  bank->program.sounds.emplace_back(
+      VS::Core::SequenceSound{.sample_bank = 200, .pairs = {{.first = 0}}});
+  bank->program.events = {{.op = VS::Core::SequenceOp::kRest, .ticks = ticks},
+                          {}};
+  definition.sound_sequence = VS::Content::EmbeddedAudio{bank->id, bank};
+  return static_cast<VS::Audio::Playback::DataRef>(
+      VS::Audio::LiveBankBuffer(bank.get()));
+}
+}  // namespace
+
 TEST_CASE("Native actor sounds remain readable while another actor shares them",
           "[native-body-queue][audio][asset-ownership]") {
   LiveBodyQueueWorld world;
   auto definition = LiveBodyQueueWorld::Model();
-  definition->shp.sound.resize(16);
-  auto* start = reinterpret_cast<std::uint8_t*>(definition->shp.sound.data());
-  CHECK_FALSE(VS::Audio::Seq::LiveProgramRegion(start).has_value());
+  const auto bank = AttachSound(*definition);
+  CHECK_FALSE(VS::Audio::SoundInBank(bank, 0));
   world.Complete(world.Submit(definition));
   world.Complete(world.Submit(definition, world.kFirstSlot + 1));
-  const auto region = VS::Audio::Seq::LiveProgramRegion(start);
-  REQUIRE((region && region->size == definition->shp.sound.size()));
+  const auto sound = VS::Audio::SoundInBank(bank, 0);
+  if (!sound) FAIL("missing registered sound");
+  const auto program = VS::Audio::BoundSound(*sound);
+  REQUIRE(program.owner);
+  CHECK(program.owner->program.events.front().ticks == 512);
   REQUIRE(VS::Content::ReleaseLiveActorModel(world.kFirstSlot, false) == 0);
-  CHECK(VS::Audio::Seq::LiveProgramRegion(start).has_value());
+  CHECK(VS::Audio::SoundInBank(bank, 0) == sound);
   REQUIRE(VS::Content::ReleaseLiveActorModel(world.kFirstSlot + 1, false) == 0);
-  CHECK_FALSE(VS::Audio::Seq::LiveProgramRegion(start).has_value());
+  CHECK_FALSE(VS::Audio::SoundInBank(bank, 0));
 }
 
 TEST_CASE("Retained actor sound resources stay readable across reset",
           "[native-body-queue][audio][asset-ownership]") {
   LiveBodyQueueWorld world;
   auto definition = LiveBodyQueueWorld::Model();
-  definition->shp.sound.resize(16);
-  auto* start = reinterpret_cast<std::uint8_t*>(definition->shp.sound.data());
+  const auto bank = AttachSound(*definition);
   world.Complete(world.Submit(definition));
   auto retained = VS::Content::LiveActorModelResource(world.kFirstSlot);
   REQUIRE(retained != nullptr);
   REQUIRE(VS::Content::ReleaseLiveActorModel(world.kFirstSlot, false) == 0);
   VS::Content::ResetLiveActorAssetResources();
-  CHECK(VS::Audio::Seq::LiveProgramRegion(start).has_value());
+  CHECK(VS::Audio::SoundInBank(bank, 0).has_value());
   retained.reset();
-  CHECK_FALSE(VS::Audio::Seq::LiveProgramRegion(start).has_value());
+  CHECK_FALSE(VS::Audio::SoundInBank(bank, 0));
+}
+
+TEST_CASE("An edited cue with the same actor and sound IDs gets a fresh bank",
+          "[native-body-queue][audio][asset-ownership]") {
+  LiveBodyQueueWorld world;
+  auto original = LiveBodyQueueWorld::Model();
+  const auto first = AttachSound(*original);
+  world.Complete(world.Submit(original));
+  auto edited = LiveBodyQueueWorld::Model();
+  const auto second = AttachSound(*edited, 960);
+  world.Complete(world.Submit(edited, world.kFirstSlot + 1));
+  CHECK(world.State().resource != world.State(1).resource);
+  CHECK(VS::Audio::SoundInBank(first, 0).has_value());
+  const auto sound = VS::Audio::SoundInBank(second, 0);
+  if (!sound) FAIL("missing edited model sound");
+  const auto program = VS::Audio::BoundSound(*sound);
+  REQUIRE(program.owner);
+  CHECK(program.owner->program.events.front().ticks == 960);
 }
 
 TEST_CASE("Native body reuse retains template identity and observes edits",

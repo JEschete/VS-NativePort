@@ -57,6 +57,26 @@ padding, ignored bits and original region placements remain in
 `audio\import\<id>.json`. Offline reconstruction checks the published form
 against the original; authoring and native execution do not invoke the encoder.
 
+## Upgrading embedded banks
+
+On an existing extraction, run these commands without `--force` after
+`audio-sequences`. Keep backups of edits; a conflict is not permission to
+overwrite other versions of a model, room or effect.
+
+```
+VS.Extract model-sounds Native\data
+VS.Extract effects Native\data
+VS.Extract rooms Native\data
+```
+
+`model-sounds` moves named SHP and ZUD models from an exclusive trailing
+sound buffer view to a `sound` ID. The model owns its bank. An effect
+package's `sound_programs` references one score per assigned sound, preserving
+the unset slot at zero. Model and effect references resolve under `audio\sfx`.
+A room's `gameplay.sound_effects` lists one score per one-based sound slot
+in the room's own file set. The source's entry offsets, ignored bits and
+padding are offline data; they are not track arguments.
+
 ## Resolved control flow
 
 The shared sequencer operations accept native-sized instruction positions for
@@ -127,11 +147,10 @@ Native fallback durations are 1-32767 ticks; invalid durations or note kinds
 refuse before state mutation. Track end is a lookahead kind, not a note event:
 the program owner must perform its own stop/release operation.
 
-Resource refusals retain the existing note core's partial-state behavior, not
-a new rollback guarantee. The host still exposes existing scalar lookup tables
-and source-shaped music keymaps/instrument slots. Owned native sample binding,
-semantic keymap adoption and native program lookahead are separate remaining
-work; a source-free note operation does not establish those contracts.
+Resource refusals retain the existing note core's partial-state behavior.
+The program supplies typed pitch ranges and drums. The host supplies scalar
+lookup tables and instrument records. Pitch and envelope arithmetic still
+uses the sequencer's existing units.
 
 ## Resolved modulation
 
@@ -193,7 +212,7 @@ its different policy and does not clear those flags.
 The caller owns resource resolution and keeps the record available for later
 note pitch lookup. This does not bind SFZ paths or expand the live global sample
 table. Sample-start and silent-sample representation still belong to the current
-output adapter; native sample ownership and keymap definitions remain open.
+output adapter, independently of the program's keymap definitions.
 
 ## Adoption boundary
 
@@ -209,9 +228,11 @@ resolve sample resources or create a native playback bank.
 [#501](https://github.com/JEschete/VS-NativePort/issues/501) publishes music
 and sound-bank documents. Music slots resolve the current catalog binding
 before replacing a cue and retain immutable programs independently of the
-game heap. The two loading updates advance with the game clock, not by
-polling. Pending, playing and saved layers keep their own references;
+game heap. Music and selected effects take two game-clock updates, not
+polls. The shared menu bank publishes on the next loading update after
+the samples and before BATTLE starts. Pending, playing and saved layers keep their own references;
 copies and swaps carry the event position, loop stack and selected patch.
 `ExecuteSequenceStep` consumes the typed events and keymaps. The source
-adapter is the control-tick comparison oracle. Sound-effect and embedded
-producer adoption are separate from live music playback.
+adapter is the control-tick comparison oracle. Menu, selected and embedded
+sound banks retain their program identities across voice allocation.
+Started voices retain their own leases until stopped, replaced or reset.

@@ -29,6 +29,7 @@
 #include "Field/RoomState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/DisplayControl.hpp"
+#include "TestSupport/MpdRooms.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
 namespace VS::Field {
@@ -1196,8 +1197,8 @@ TEST_CASE("Only the owning room releases the room sections",
 TEST_CASE("A room's audio sequence is its sound effects",
           "[field][field-room-loading]") {
   CHECK(IsRoomAudioSequenceAbsent({}));
-  const std::array effects{Content::RoomSoundEffect{
-      .sample_bank = 200, .entries = 1, .programs = {}}};
+  const std::array effects{
+      test_support::RoomSound("sequence.sfx.room.test.sound-1", 200)};
   CHECK_FALSE(IsRoomAudioSequenceAbsent(effects));
 }
 
@@ -1274,7 +1275,7 @@ TEST_CASE("The live environment reads the room instance's records",
 
   CHECK(LiveIsRoomAudioSequenceAbsent() == 1);
   room.Room().gameplay.sound_effects.push_back(
-      {.sample_bank = 200, .entries = 1, .programs = {}});
+      test_support::RoomSound("sequence.sfx.room.test.sound-1", 200));
   CHECK(LiveIsRoomAudioSequenceAbsent() == 0);
 }
 

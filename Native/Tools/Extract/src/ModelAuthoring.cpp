@@ -9,6 +9,7 @@
 #include <format>
 #include <functional>
 #include <initializer_list>
+#include <iterator>
 #include <limits>
 #include <optional>
 #include <set>
@@ -21,7 +22,9 @@
 
 #include "Content/ActorArchetype.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EmbeddedAudio.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/SequenceDirectory.hpp"
 #include "Content/ShpFile.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Content/WepFile.hpp"
@@ -40,6 +43,7 @@ using Result = std::expected<T, std::string>;
 
 using VersionStep = AuthoringVersionStep;
 constexpr std::uint32_t kBankReferenceVersion = 5;
+constexpr std::uint32_t kSoundViewSchema = 7;
 
 // The converters whose outputs hold numbered polygon entries. A ZUD's own
 // body is a character model; the archetype moves on from the version that
@@ -752,7 +756,10 @@ Result<Json> ReadableShpPayload(const Json& payload, const std::string& where) {
   for (auto member = payload.begin(); member != payload.end(); ++member) {
     const std::string& key = member.key();
     if (key == "schema_version") {
-      readable[key] = Content::kShpModelSchemaVersion;
+      const auto sound = payload.find("sound");
+      readable[key] = sound != payload.end() && sound->is_string()
+                          ? Content::kShpModelSchemaVersion
+                          : kSoundViewSchema;
     } else if (key == "layout") {
       readable[key] = Content::ShpLayoutPayloadJson(*layout);
     } else if (key == "bones") {
@@ -879,7 +886,7 @@ Result<bool> UpgradeReadable(Json& gltf, const std::string& file,
   const std::optional<std::int64_t> number =
       version == payload->end() ? std::nullopt
                                 : Content::JsonWholeNumber(*version);
-  if (number == current) return false;
+  if (number == current || (shp && number == kSoundViewSchema)) return false;
   if (wep && number == kStoredPadWepSchemaVersion) {
     ++report.readable;
     return UpgradeStoredPad(*payload, where);
@@ -903,7 +910,242 @@ Result<bool> UpgradeReadable(Json& gltf, const std::string& file,
   return true;
 }
 
+bool UsesView(const Json& value, std::size_t index) {
+  if (!value.is_structured()) return false;
+  if (value.is_object()) {
+    const auto view = value.find("bufferView");
+    if (view != value.end() && *view == index) return true;
+  }
+  for (const Json& child : value) {
+    if (UsesView(child, index)) return true;
+  }
+  return false;
+}
+
+// The old writer appended a dedicated, aligned view after all geometry.
+// Refuse non-exclusive or rearranged views instead of dropping authored data.
+Result<std::vector<Content::ImageFile>> DetachSound(
+    Content::ModelGltfFile& gltf, Json& sound, std::string_view model_id) {
+  const auto index = Content::JsonWholeNumber(sound);
+  if (!index || *index < 0 || gltf.views.empty() ||
+      !std::cmp_equal(*index, gltf.views.size() - 1) ||
+      UsesView(gltf.json, gltf.views.size() - 1)) {
+    return std::unexpected(gltf.name + ": sound must own the last buffer view");
+  }
+  const auto view = gltf.views.back();
+  auto& views = gltf.json.at("bufferViews");
+  if (view.stride != 0 || view.length == 0 ||
+      view.offset + view.length != gltf.buffer.size() ||
+      views.back().contains("target")) {
+    return std::unexpected(gltf.name + ": invalid trailing sound view");
+  }
+  std::size_t end = 0;
+  for (const auto& other : std::span(gltf.views).first(gltf.views.size() - 1)) {
+    end = std::max(end, other.offset + other.length);
+  }
+  if (end > view.offset) {
+    return std::unexpected(gltf.name + ": sound overlaps another buffer view");
+  }
+  const auto bytes = std::span(gltf.buffer).subspan(view.offset);
+  const auto id = Content::ShpSoundId(model_id);
+  auto files =
+      Content::EncodeEmbeddedAudio(bytes, Content::SequenceSource::kBank, id);
+  if (!files) return std::unexpected(gltf.name + ": " + files.error());
+  const auto read = Content::FileListReader(*files);
+  auto audio = Content::ReadEmbeddedAudio(read, id);
+  if (!audio) return std::unexpected(audio.error());
+  auto rebuilt = Content::RebuildEmbeddedAudio(read, *audio);
+  if (!rebuilt || !std::ranges::equal(*rebuilt, bytes)) {
+    return std::unexpected(gltf.name + ": sound does not rebuild exactly");
+  }
+  // Remove only the alignment padding the previous writer inserted.
+  const auto gap = std::span(gltf.buffer).subspan(end, view.offset - end);
+  const bool padding =
+      gap.size() < 4 && view.offset % 4 == 0 &&
+      std::ranges::all_of(
+          gap, [](std::byte byte) { return byte == std::byte{}; });
+  gltf.buffer.resize(padding ? end : view.offset);
+  views.erase(views.end() - 1);
+  gltf.json.at("buffers").front().at("byteLength") = gltf.buffer.size();
+  sound = id;
+  return files;
+}
+
+bool ListsFile(const Content::ConversionOutput& output,
+               const std::string& file) {
+  return std::ranges::find(output.files, file) != output.files.end();
+}
+
+Result<void> CheckModelOwners(const Content::ConversionManifest& manifest,
+                              const Content::ConversionOutput& output,
+                              const std::string& file) {
+  if (!ListsFile(output, file)) {
+    return std::unexpected(output.id + ": missing model registration " + file);
+  }
+  for (const auto& owner : manifest.outputs) {
+    if (owner.id == output.id || !ListsFile(owner, file)) continue;
+    if (owner.converter != Content::kSeqAnimationConverterName ||
+        output.converter != Content::kShpModelConverterName ||
+        std::ranges::none_of(owner.dependencies, [&](const auto& dependency) {
+          return dependency.source == output.source &&
+                 dependency.source_sha256 == output.source_sha256;
+        })) {
+      return std::unexpected(file + ": also owned by " + owner.id);
+    }
+  }
+  return {};
+}
+
+Result<void> CheckModelInputs(const Content::ConversionOutput& output,
+                              SourceHashes& hashes) {
+  const auto check = [&](const std::string& path,
+                         const std::string& expected) -> Result<void> {
+    auto actual = hashes.Of(path);
+    if (!actual) return std::unexpected(actual.error());
+    if (*actual != expected) {
+      return std::unexpected(path + ": model input changed before upgrade");
+    }
+    return {};
+  };
+  auto source = check(output.source, output.source_sha256);
+  if (!source) return source;
+  for (const auto& dependency : output.dependencies) {
+    auto valid = check(dependency.source, dependency.source_sha256);
+    if (!valid) return valid;
+  }
+  return {};
+}
+
+Result<void> UpgradeBodySound(const fs::path& root, SourceHashes& hashes,
+                              const Content::ConversionManifest& manifest,
+                              Content::ConversionOutput& output,
+                              std::vector<Content::ImageFile>& pending) {
+  const bool own = output.converter == Content::kZudArchetypeConverterName;
+  const auto count = std::ranges::count_if(output.files, IsGltfFile);
+  if (own && count == 0) return {};
+  if (count != 1) return std::unexpected(output.id + ": expected one model");
+  if (auto valid = CheckModelInputs(output, hashes); !valid) {
+    return valid;
+  }
+  const std::string_view directory =
+      own ? Content::kArchetypeDirectory : Content::kShpModelDirectory;
+  const auto stem = ModelFileStem(output.id);
+  const auto file = std::format("{}/{}.gltf", directory, stem);
+  const auto bin = std::format("{}/{}.bin", directory, stem);
+  for (const auto& path : {file, bin}) {
+    auto valid = CheckModelOwners(manifest, output, path);
+    if (!valid) return valid;
+  }
+  const auto read = Content::DirectoryFileReader(root);
+  std::vector<Content::ImageFile> changed;
+  std::size_t buffer_bytes = 0;
+  const auto local = [&](const std::string& name) -> Content::ImageFileBytes {
+    const auto path = Content::ShpModelFilePath(directory, name);
+    if (!ListsFile(output, path)) return std::nullopt;
+    if (auto replacement = Content::FileListReader(changed)(path)) {
+      return replacement;
+    }
+    auto bytes = read(path);
+    if (bytes && path == bin) buffer_bytes = bytes->size();
+    return bytes;
+  };
+  auto gltf = Content::ReadModelGltf(stem, local);
+  if (!gltf) return std::unexpected(gltf.error());
+  auto members = Content::ModelGltfPayload(*gltf);
+  if (!members) return std::unexpected(members.error());
+  Json* payload = PayloadOf(gltf->json);
+  if (!payload || !payload->is_object() || !payload->contains("sound")) {
+    return std::unexpected(file + ": missing model sound");
+  }
+  const auto id = own ? "model." + output.id : output.id;
+  const bool current =
+      payload->contains("schema_version") &&
+      payload->at("schema_version") == Content::kShpModelSchemaVersion;
+  auto identity = Content::ReadModelIdentity(
+      *members, Content::kShpModelSchema,
+      current ? Content::kShpModelSchemaVersion : kSoundViewSchema,
+      "a character model");
+  if (!identity) return std::unexpected(identity.error());
+  if (identity->id != id || identity->source != output.source ||
+      identity->source_sha256 != output.source_sha256) {
+    return std::unexpected(file + ": mismatched model identity or provenance");
+  }
+  if (!current) {
+    auto& sound = payload->at("sound");
+    if (!sound.is_null()) {
+      if (buffer_bytes != gltf->buffer.size()) {
+        return std::unexpected(bin + ": unclaimed bytes after the sound view");
+      }
+      auto audio = DetachSound(*gltf, sound, id);
+      if (!audio) return std::unexpected(audio.error());
+      auto owner = output;
+      owner.files.clear();
+      for (const auto& score : *audio) owner.files.push_back(score.name);
+      auto owned = CheckAuthoringOwnership(manifest, root, owner, false);
+      if (!owned) return owned;
+      for (auto& score : *audio) {
+        if (ListsFile(output, score.name)) {
+          return std::unexpected(file + ": sound file already registered");
+        }
+        output.files.push_back(score.name);
+        changed.push_back(std::move(score));
+      }
+      changed.push_back({.name = bin, .bytes = std::move(gltf->buffer)});
+    }
+    payload->at("schema_version") = Content::kShpModelSchemaVersion;
+    const auto text = Content::FormatJsonText(gltf->json) + "\n";
+    const auto bytes = std::as_bytes(std::span(text));
+    changed.push_back({.name = file, .bytes = {bytes.begin(), bytes.end()}});
+  }
+  auto model = Content::DecodeShpModelFiles(stem, local);
+  if (!model) return std::unexpected(file + ": " + model.error());
+  if (model->sound_sequence &&
+      !ListsFile(output,
+                 Content::EmbeddedAudioImportPath(model->sound_sequence->id))) {
+    return std::unexpected(file + ": missing sound import registration");
+  }
+  std::ranges::move(changed, std::back_inserter(pending));
+  return {};
+}
+
 }  // namespace
+
+Result<std::size_t> UpgradeModelSounds(
+    const fs::path& root, const Content::ConversionManifest& manifest) {
+  std::vector<ConverterBatch> batches;
+  std::vector<Content::ImageFile> pending;
+  SourceHashes hashes(root);
+  constexpr std::array versions{
+      VersionStep{.name = Content::kShpModelConverterName,
+                  .from = kSoundViewShpVersion,
+                  .to = Content::kShpModelConverterVersion},
+      VersionStep{.name = Content::kZudArchetypeConverterName,
+                  .from = kSoundViewZudVersion,
+                  .to = Content::kZudArchetypeConverterVersion}};
+  for (const auto& step : versions) {
+    auto found = manifest.converters.find(step.name);
+    if (found == manifest.converters.end() || found->second != step.from) {
+      continue;
+    }
+    auto batch = StartBatch(manifest, step.name, step.to, false);
+    for (const auto& output : manifest.outputs) {
+      if (output.converter != step.name) continue;
+      auto& upgraded = batch.outputs.emplace_back(output);
+      if (!output.alias_of.empty()) continue;
+      auto valid = UpgradeBodySound(root, hashes, manifest, upgraded, pending);
+      if (!valid) return std::unexpected(valid.error());
+    }
+    batches.push_back(std::move(batch));
+  }
+  if (batches.empty()) return 0;
+  std::vector<OutputBytes> files;
+  for (const auto& file : pending) {
+    files.push_back({.name = file.name, .bytes = file.bytes});
+  }
+  auto published = PublishPreparedBatches(root, manifest, batches, files);
+  if (!published) return std::unexpected(published.error());
+  return pending.size();
+}
 
 std::expected<Content::ShpPolygonCounts, std::string> ReadUpgradingModelHeader(
     const Json& payload, const std::string& where, Content::ShpModel& model) {

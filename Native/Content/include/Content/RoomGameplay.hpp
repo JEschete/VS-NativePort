@@ -11,6 +11,7 @@
 #include <variant>
 #include <vector>
 
+#include "Content/EmbeddedAudio.hpp"
 #include "Content/EventScript.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/MpdFile.hpp"
@@ -245,21 +246,9 @@ struct RoomContainer {
   friend bool operator==(const RoomContainer&, const RoomContainer&) = default;
 };
 
-// --- Sound effects (Engine/Audio/SoundEffectPrograms.hpp, SfxCore.cpp)
-
-// One room sound effect, played as group kRoomSoundGroup by index (1-based;
-// RoomEffectsLive.cpp): an AKAO program blob.
-struct RoomSoundEffect {
-  // The sample bank (selector & 0x7FFF; SampleBanks.hpp), e.g. 200 for
-  // audio.bank.wave0200; no bank id catalog exists yet.
-  std::uint32_t sample_bank = 0;
-  // The program entry count (word 1).
-  std::uint32_t entries = 0;
-  // The entry offsets and programs from blob offset 0x10.
-  std::vector<std::byte> programs;
-  friend bool operator==(const RoomSoundEffect&,
-                         const RoomSoundEffect&) = default;
-};
+// Each room-local sequence owns one sound at slot zero. Room effects
+// address this list starting at one (Field/RoomEffectsLive.cpp).
+using RoomSoundEffect = EmbeddedAudio;
 
 // --- Event triggers, entry and door scripts (Event/RoomTriggers.cpp,
 // Event/ScriptControl.cpp). The bytecode stays bytes until #202.
@@ -717,15 +706,18 @@ struct RoomGameplayImport {
 struct RoomGameplayDecoded {
   RoomGameplay records;
   RoomGameplayImport import;
+  std::vector<ImageFile> sound_files;  // room-relative definitions and imports
 };
 
 // Decodes this family's sections of `file`; errors name the section and the
 // record ("doors record 3: ..."). A placeholder room has no room sections.
 // `backgrounds` names the tiled background's FAR file by its layout id; a
-// background the table does not hold is refused.
+// background the table does not hold is refused. The converter supplies the
+// semantic room id; anonymous decodes use a local placeholder for sound ids.
 [[nodiscard]] std::expected<RoomGameplayDecoded, std::string>
 DecodeRoomGameplay(const MpdFile& file,
-                   std::span<const RoomBackgroundId> backgrounds = {});
+                   std::span<const RoomBackgroundId> backgrounds = {},
+                   std::string_view room_id = "room.unnamed");
 
 // The semantic rules the decoder and the JSON reader share: known enums and
 // flags, references inside the room, lock items and container kinds.
@@ -735,10 +727,12 @@ DecodeRoomGameplay(const MpdFile& file,
 // Writes this family's sections of `file`. With the import DecodeRoomGameplay
 // returned it rebuilds them byte for byte; with nullptr it writes the
 // canonical encoding. `backgrounds` gives the tiled background's FAR file.
+// Both forms require `read` to serve the sound imports for any effects.
 // Refuses what the MPD fields cannot hold.
 [[nodiscard]] std::expected<void, std::string> EncodeRoomGameplay(
     const RoomGameplay& records, const RoomGameplayImport* import,
-    MpdFile& file, std::span<const RoomBackgroundId> backgrounds = {});
+    MpdFile& file, std::span<const RoomBackgroundId> backgrounds = {},
+    const ImageFileReader& read = {});
 
 // The authored "gameplay" member of the room document. Refuses a templated
 // enemy with no enemy definition bound (BindRoomEnemies).
@@ -746,7 +740,7 @@ DecodeRoomGameplay(const MpdFile& file,
     const RoomGameplay& records, const RoomReferences& references);
 [[nodiscard]] std::expected<RoomGameplay, std::string> RoomGameplayOf(
     const JsonDocument& json, const RoomReferences& references,
-    std::string_view where);
+    std::string_view where, const ImageFileReader& read = {});
 
 // The "gameplay" member of the room's import document.
 [[nodiscard]] JsonDocument RoomGameplayImportJson(

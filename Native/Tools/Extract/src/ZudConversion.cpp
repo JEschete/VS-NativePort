@@ -487,7 +487,8 @@ Result<OwnBody> OwnBodyOf(const ZudConversion& conversion, const ZudFile& zud) {
                            .shp = std::move(*shp),
                            .embedded_sequence = std::move(*embedded),
                            .sequences = {},
-                           .sequence_bank_ids = {}},
+                           .sequence_bank_ids = {},
+                           .sound_sequence = std::nullopt},
               .image_uri = std::move(image_uri)};
   if (own.document.shp.texture) {
     own.document.image_id = ModelImageId(own.document.id);
@@ -512,8 +513,8 @@ Result<std::vector<std::byte>> VerifyOwnBody(
     return std::unexpected(std::format(
         "{}: the converted body reads back to a different model", path));
   }
-  auto encoded =
-      Content::EncodeShpModelDocument(*decoded, conversion.events.lengths);
+  auto encoded = Content::EncodeShpModelDocument(
+      *decoded, conversion.events.lengths, Content::FileListReader(files));
   if (!encoded || *encoded != zud.Section(ZudSection::kBody)) {
     return std::unexpected(std::format(
         "{}: the converted body does not rebuild the source bytes", path));

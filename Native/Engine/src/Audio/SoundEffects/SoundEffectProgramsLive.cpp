@@ -6,6 +6,7 @@
 // sequence memory.
 #include "Audio/SoundEffectProgramsLive.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -24,6 +25,8 @@
 #include "Audio/Seq/Channel.hpp"
 #include "Audio/SeqMusicSequenceLive.hpp"
 #include "Audio/SeqRecordsLive.hpp"
+#include "Audio/SequenceSlots.hpp"
+#include "Audio/SoundEffectBank.hpp"
 #include "Audio/SoundEffectPrograms.hpp"
 #include "Audio/SoundEffects/SoundEffects.hpp"
 #include "Audio/SoundPlaybackLive.hpp"
@@ -207,9 +210,14 @@ EffectState LoadState() {
 }
 
 void StoreState(const EffectState& state) {
+  const auto voices =
+      state.scheduler.active_voices | state.scheduler.paused_effect_voices;
   for (std::size_t i = 0; i < state.channels.size(); ++i) {
     StoreChannel(VS::Audio::SoundEffects::channels[i], state.channels[i]);
     RecordKind(i, state.channels[i]);
+    if (!(voices & (1U << (Seq::kFirstEffectVoice + i)))) {
+      LiveSequences().effects.at(i) = {};
+    }
   }
   Seq::StoreVoiceScheduler(VS::Audio::Mixer::voiceScheduler, state.scheduler);
   VS::Audio::Cutscene::streamState.voice_mask =
@@ -249,14 +257,54 @@ class LiveEffectHost final : public EffectHost {
  public:
   explicit LiveEffectHost(const char* operation) : operation_(operation) {}
 
+  void PlaySequence(EffectState& state, EffectCommand& command,
+                    const SequenceSoundBinding& cue) {
+    if (!cue.owner || !cue.sound) {
+      Refuse(EffectRefusal::kEffectOutOfRange);
+      return;
+    }
+    owner_ = cue.owner;
+    command.bank_slot = BankSlot(cue.sound->sample_bank);
+    const auto track = [](std::size_t event) -> std::optional<ProgramStart> {
+      if (event == Core::kNoSequenceTarget) return std::nullopt;
+      return ProgramStart{.offset = event};
+    };
+    bool skip_release = false;
+    for (const auto& pair : cue.sound->pairs) {
+      PlayProgramPair(state, *this, command,
+                      {track(pair.first), track(pair.second)}, skip_release);
+      skip_release = true;
+    }
+    owner_.reset();
+  }
+
   void ResetChannel(std::size_t index, EffectChannel& channel,
                     ProgramStart program) override {
     VS::Audio::SeqChannel& legacy = VS::Audio::SoundEffects::channels[index];
     StoreChannel(legacy, channel);
-    std::uint8_t* start = program.data == DataRef::kNone
-                              ? nullptr
-                              : Pointer(program.data) + program.offset;
-    Seq::LiveResetSoundEffectChannel(&legacy, start);
+    auto& cursor = LiveSequences().effects.at(index);
+    cursor = {};
+    if (owner_) {
+      const auto instrument = Seq::LiveInstrument(0);
+      if (!instrument || program.offset >= owner_->program.events.size()) {
+        Refuse(EffectRefusal::kProgramOutOfRange);
+        return;
+      }
+      auto record = Seq::LoadSequenceChannel(legacy, {});
+      Seq::ResetSoundEffectChannel(
+          record, static_cast<std::uint32_t>(program.offset), *instrument);
+      cursor = {owner_, record.program, std::nullopt};
+      legacy.program_counter = nullptr;
+      legacy.return_address = nullptr;
+      legacy.keymap = nullptr;
+      std::ranges::fill(legacy.loop_starts, nullptr);
+      Seq::StoreSequenceChannel(legacy, record, {});
+    } else {
+      std::uint8_t* start = program.data == DataRef::kNone
+                                ? nullptr
+                                : Pointer(program.data) + program.offset;
+      Seq::LiveResetSoundEffectChannel(&legacy, start);
+    }
     const EffectKind kind = channel.kind;
     channel = LoadChannel(legacy);
     channel.kind = kind;
@@ -301,6 +349,7 @@ class LiveEffectHost final : public EffectHost {
   }
 
  private:
+  Content::AudioSequenceOwner owner_;
   const char* operation_;
 };
 
@@ -398,18 +447,55 @@ void LivePlayInterfaceProgramPair(VS::Audio::CommandParams* params) {
 // decomp: SLUS_010.40 Sound_Cmd_30_PlaySfxProtected
 // (src/SLUS_010.40/25AC.c:3243; was Sound_Cmd_30_unk)
 void LivePlayInterfaceProgram(VS::Audio::CommandParams* params) {
+  if (LiveSequences().shared) {
+    RunCommand(
+        "30 PlayInterfaceProgram", params,
+        [](EffectState& state, LiveEffectHost& host, EffectCommand& command) {
+          command.second = kInterfaceEffectTag;
+          command.third = kCenterPan;
+          command.fourth = kFullVolume;
+          host.PlaySequence(
+              state, command,
+              SharedSound(static_cast<std::size_t>(command.first) &
+                          Playback::kEffectIdMask));
+        });
+    return;
+  }
   RunCommand("30 PlayInterfaceProgram", params, PlayInterfaceProgram);
 }
 
 // decomp: SLUS_010.40 Sound_Cmd_20_PlaySfx (src/SLUS_010.40/25AC.c:3256; was
 // Sound_Cmd_20_unk)
 void LivePlaySharedProgram(VS::Audio::CommandParams* params) {
+  if (LiveSequences().shared) {
+    RunCommand(
+        "20 PlaySharedProgram", params,
+        [](EffectState& state, LiveEffectHost& host, EffectCommand& command) {
+          host.PlaySequence(
+              state, command,
+              SharedSound(static_cast<std::size_t>(command.first) &
+                          Playback::kEffectIdMask));
+        });
+    return;
+  }
   RunCommand("20 PlaySharedProgram", params, PlaySharedProgram);
 }
 
 // decomp: SLUS_010.40 Sound_Cmd_24_PlaySfxFromPointer
 // (src/SLUS_010.40/25AC.c:3266; was func_8001733C)
 void LivePlayBlobPrograms(VS::Audio::CommandParams* params) {
+  if (params) {
+    const auto cue = BoundSound(static_cast<DataRef>(params->param1));
+    if (cue.sound) {
+      RunCommand("24 PlayBlobPrograms", params,
+                 [&](EffectState& state, LiveEffectHost& host,
+                     EffectCommand& command) {
+                   command.first_kind = EffectKind::kProgram;
+                   host.PlaySequence(state, command, cue);
+                 });
+      return;
+    }
+  }
   RunCommand("24 PlayBlobPrograms", params, PlayBlobPrograms);
 }
 

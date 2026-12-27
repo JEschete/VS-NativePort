@@ -1,11 +1,6 @@
 // Hand-maintained (tools/port/owned.csv).
 // Live binding for SoundBanks.hpp: the slot record (vs_main_soundData), the
-// asset catalog's sound-effect and wave bank file tables and menu sound files
-// (the original's _seLBAs, _soundLBAs and the files _loadMenuSound names,
-// #47), _soundFileMap, the menu sound
-// effects (_sfxData), the channel groups' next tags (D_8005FE70-D_8005FE84),
-// the disc request queue, the high end of the game heap and the playback and
-// sample bank bindings.
+// native menu and slot programs, channel tags and queued sample banks.
 #include "Audio/SoundBanksLive.hpp"
 
 #include <bit>
@@ -13,6 +8,7 @@
 #include <cstdint>
 #include <iterator>
 #include <optional>
+#include <utility>
 
 #include "Audio/SampleBanksLive.hpp"
 #include "Audio/SeqRecordsLive.hpp"
@@ -25,8 +21,11 @@
 #include "Audio/SoundState.hpp"
 #include "Audio/StreamPlayback.hpp"
 #include "Audio/XaMixLive.hpp"
+#include "Content/AssetCatalog.hpp"
 #include "Content/CdDriveLive.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/DiscQueue.hpp"
+#include "Core/Log.hpp"
 #include "Core/Runtime.hpp"
 #include "Input/Settings.hpp"
 #include "Legacy/Psx.hpp"
@@ -141,8 +140,42 @@ class LiveSoundBanks final : public SoundBankHost {
     VS::Audio::nextSfxChannelGroupF00000 = cursors.group_f00000;
   }
 
-  std::optional<Content::DiscFileExtent> SfxBankFile(std::int32_t id) override {
-    return LiveAudioFile(AudioFileTable::kSfxBanks, id);
+  bool LoadPrograms(std::size_t index, std::int32_t id,
+                    SfxBankSlot& slot) override {
+    const auto* store = Content::DataStore::Get();
+    const auto* catalog = store ? store->Catalog() : nullptr;
+    if (!catalog || id < 0 ||
+        static_cast<std::size_t>(id) >= catalog->Audio().sfx_banks.size()) {
+      Refuse(SoundBankRefusal::kSfxBankFileOutOfRange);
+      return false;
+    }
+    auto bank = ReadPrograms(
+        *store, catalog->Audio().sfx_banks.at(static_cast<std::size_t>(id)));
+    if (!bank) return false;
+    LiveSequences().banks.at(index) = {bank, kSequenceLoadUpdates};
+    slot.data = LiveBankBuffer(bank.get());
+    slot.request = {};
+    return true;
+  }
+
+  bool ProgramsPending(std::size_t index) const override {
+    return LiveSequences().banks.at(index).loading_updates != 0;
+  }
+
+  void LoadSharedPrograms() override {
+    const auto* store = Content::DataStore::Get();
+    auto& binding = LiveSequences().shared;
+    binding.reset();
+    if (!store || !store->Catalog()) {
+      Refuse(SoundBankRefusal::kMenuFileUnavailable);
+      return;
+    }
+    auto programs =
+        ReadPrograms(*store, store->Catalog()->Audio().menu.effect_programs);
+    if (!programs) return;
+    // Publish on the next loading update, before the session starts BATTLE.
+    WaitFrame();
+    binding = std::move(programs);
   }
 
   std::optional<Content::DiscFileExtent> WaveBankFile(
@@ -156,10 +189,6 @@ class LiveSoundBanks final : public SoundBankHost {
 
   std::optional<Content::DiscFileExtent> MenuFile(MenuSoundFile file) override {
     return LiveMenuSoundFile(file);
-  }
-
-  BankBuffer MenuSoundEffects() override {
-    return LiveBankBuffer(VS::Audio::menuSoundEffects);
   }
 
   std::optional<DiscRequestRef> AllocateRequest(
@@ -202,16 +231,20 @@ class LiveSoundBanks final : public SoundBankHost {
     return AllocateLiveSlotBuffer(bytes);
   }
 
-  void FreeBuffer(BankBuffer buffer) override { FreeLiveSlotBuffer(buffer); }
+  void FreeBuffer(BankBuffer buffer) override {
+    for (auto& slot : LiveSequences().banks) {
+      if (slot.owner && LiveBankBuffer(slot.owner.get()) == buffer) {
+        slot = {};
+        return;
+      }
+    }
+    FreeLiveSlotBuffer(buffer);
+  }
 
   void InitializePlayback() override { Playback::LiveInitialize(); }
 
   void SetDiscMixVolume(std::uint32_t volume) override {
     Control::SetLiveDiscMixVolume(volume);
-  }
-
-  void BindSoundEffectPrograms(BankBuffer blob) override {
-    Playback::LiveBindSoundEffectPrograms(LiveBufferPointer(blob));
   }
 
   void StopSoundEffects(Playback::EffectSelector selector,
@@ -261,6 +294,22 @@ class LiveSoundBanks final : public SoundBankHost {
   }
 
  private:
+  Content::AudioSequenceOwner ReadPrograms(const Content::DataStore& store,
+                                           Content::AssetHandle handle) {
+    const auto* record = store.Catalog()->Record(handle);
+    if (!record) {
+      Refuse(SoundBankRefusal::kSfxBankFileOutOfRange);
+      return {};
+    }
+    auto bank = Content::LoadAudioSequenceForSource(
+        store, record->provenance.disc_path);
+    if (!bank || (*bank)->program.music) {
+      Core::LogError("audio", "{}: {}", record->id,
+                     bank ? "expected sound programs" : bank.error());
+      return {};
+    }
+    return *bank;
+  }
   const char* operation_;
 };
 }  // namespace

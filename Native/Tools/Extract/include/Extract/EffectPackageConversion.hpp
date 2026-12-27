@@ -11,24 +11,25 @@
 
 #include "Content/EffectPackage.hpp"
 #include "Content/EffectPackages.hpp"
+#include "Content/ImageFiles.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/EffectTextureConversion.hpp"
 #include "Extract/WorkshopRecipeConversion.hpp"
 
 // Imports the effect packages (#216): every EFFECT/ENNN.P into
 // effects/<slug>.json with the JSON Schema, its sprites bound to the FBT pages
-// and FBC palette EFFPURGE.BIN loads with it. What the canonical encoding does
-// not reproduce (reserved bits, gaps, padding) stays offline in
-// effects/import/<slug>.json; every output rebuilds its original byte for byte
-// before it is published.
+// and FBC palette EFFPURGE.BIN loads with it. Each assigned sound slot names
+// its own editable sequence under audio/sfx. Layouts, reserved bits, gaps and
+// padding stay offline under effects/import and audio/import; every output
+// rebuilds its original byte for byte before publication.
 namespace VS::Extract {
 
-// One converted package: its document, offline import and what the import
-// patches in each block.
+// One converted package and the named sequences and offline layouts it owns.
 struct ConvertedEffect {
   Content::EffectDocument document;
   Content::EffectPackageImport import;
   std::vector<Content::EffectBlockStats> blocks;
+  std::vector<Content::ImageFile> audio_files;
 };
 
 // Refuses a package that does not decode, validate, reload or rebuild

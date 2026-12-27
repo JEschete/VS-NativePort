@@ -42,10 +42,6 @@ constexpr std::size_t At(RoomGameplaySection section) {
 // The file sections follow the room sections.
 static_assert(At(RoomGameplaySection::kTriggers) == kRoomSections.size());
 
-constexpr std::size_t kHexDigitBits = 4;
-constexpr std::uint8_t kHexDigitMask = 0xF;
-constexpr std::string_view kHexDigits = "0123456789abcdef";
-
 std::array<ByteSpan, kRoomGameplaySections> SectionsOf(const MpdFile& file) {
   std::array<ByteSpan, kRoomGameplaySections> sections{};
   for (std::size_t index = 0; index < kRoomSections.size(); ++index) {
@@ -62,8 +58,10 @@ std::array<ByteSpan, kRoomGameplaySections> SectionsOf(const MpdFile& file) {
 
 std::expected<void, std::string> DecodeRoomSections(
     const std::array<ByteSpan, kRoomGameplaySections>& sections,
-    std::span<const RoomBackgroundId> backgrounds, RoomGameplay& records) {
+    std::span<const RoomBackgroundId> backgrounds, std::string_view room_id,
+    RoomGameplayDecoded& decoded) {
   using enum RoomGameplaySection;
+  RoomGameplay& records = decoded.records;
   auto doors = room_gameplay::DecodeDoors(sections[At(kDoors)]);
   if (!doors) return std::unexpected(doors.error());
   records.doors = std::move(*doors);
@@ -81,7 +79,8 @@ std::expected<void, std::string> DecodeRoomSections(
   auto containers = room_gameplay::DecodeContainers(sections[At(kContainers)]);
   if (!containers) return std::unexpected(containers.error());
   records.containers = std::move(*containers);
-  auto sound = room_gameplay::DecodeSoundEffects(sections[At(kSoundData)]);
+  auto sound = room_gameplay::DecodeSoundEffects(sections[At(kSoundData)],
+                                                 room_id, decoded.sound_files);
   if (!sound) return std::unexpected(sound.error());
   records.sound_effects = std::move(*sound);
   return {};
@@ -132,8 +131,8 @@ class SectionWriter {
 };
 
 std::expected<Sections, std::string> CanonicalSections(
-    const RoomGameplay& records,
-    std::span<const RoomBackgroundId> backgrounds) {
+    const RoomGameplay& records, std::span<const RoomBackgroundId> backgrounds,
+    const ImageFileReader& read) {
   using enum RoomGameplaySection;
   SectionWriter writer;
   writer.Put(kDoors, room_gameplay::EncodeDoors(records.doors));
@@ -144,7 +143,7 @@ std::expected<Sections, std::string> CanonicalSections(
                                    records.tiled_background, backgrounds));
   writer.Put(kContainers, room_gameplay::EncodeContainers(records.containers));
   writer.Put(kSoundData,
-             room_gameplay::EncodeSoundEffects(records.sound_effects));
+             room_gameplay::EncodeSoundEffects(records.sound_effects, read));
   writer.Put(kTriggers, room_gameplay::EncodeTriggers(records.triggers));
   writer.Put(kEntryScript,
              room_gameplay::EncodeEntryScript(records.entry_script));
@@ -257,32 +256,6 @@ std::expected<void, std::string> CheckFits(std::string_view where,
   return {};
 }
 
-std::string HexOf(std::span<const std::byte> bytes) {
-  std::string text;
-  text.reserve(bytes.size() * 2);
-  for (const std::byte byte : bytes) {
-    const auto value = std::to_integer<std::uint8_t>(byte);
-    text.push_back(kHexDigits[value >> kHexDigitBits]);
-    text.push_back(kHexDigits[value & kHexDigitMask]);
-  }
-  return text;
-}
-
-std::optional<std::vector<std::byte>> BytesOfHex(std::string_view text) {
-  if (text.size() % 2 != 0) return std::nullopt;
-  std::vector<std::byte> bytes;
-  bytes.reserve(text.size() / 2);
-  for (std::size_t at = 0; at < text.size(); at += 2) {
-    const std::size_t high = kHexDigits.find(text[at]);
-    const std::size_t low = kHexDigits.find(text[at + 1]);
-    if (high == std::string_view::npos || low == std::string_view::npos) {
-      return std::nullopt;
-    }
-    bytes.push_back(static_cast<std::byte>((high << kHexDigitBits) | low));
-  }
-  return bytes;
-}
-
 }  // namespace room_gameplay
 
 std::string_view RoomGameplaySectionName(RoomGameplaySection section) {
@@ -291,10 +264,11 @@ std::string_view RoomGameplaySectionName(RoomGameplaySection section) {
 }
 
 std::expected<RoomGameplayDecoded, std::string> DecodeRoomGameplay(
-    const MpdFile& file, std::span<const RoomBackgroundId> backgrounds) {
+    const MpdFile& file, std::span<const RoomBackgroundId> backgrounds,
+    std::string_view room_id) {
   const auto sections = SectionsOf(file);
   RoomGameplayDecoded decoded;
-  if (auto room = DecodeRoomSections(sections, backgrounds, decoded.records);
+  if (auto room = DecodeRoomSections(sections, backgrounds, room_id, decoded);
       !room) {
     return std::unexpected(room.error());
   }
@@ -304,7 +278,8 @@ std::expected<RoomGameplayDecoded, std::string> DecodeRoomGameplay(
   if (auto valid = ValidateRoomGameplay(decoded.records); !valid) {
     return std::unexpected(valid.error());
   }
-  auto canonical = CanonicalSections(decoded.records, backgrounds);
+  auto canonical = CanonicalSections(decoded.records, backgrounds,
+                                     FileListReader(decoded.sound_files));
   if (!canonical) return std::unexpected(canonical.error());
   for (std::size_t index = 0; index < kRoomGameplaySections; ++index) {
     auto import = SectionImportOf(static_cast<RoomGameplaySection>(index),
@@ -317,11 +292,12 @@ std::expected<RoomGameplayDecoded, std::string> DecodeRoomGameplay(
 
 std::expected<void, std::string> EncodeRoomGameplay(
     const RoomGameplay& records, const RoomGameplayImport* import,
-    MpdFile& file, std::span<const RoomBackgroundId> backgrounds) {
+    MpdFile& file, std::span<const RoomBackgroundId> backgrounds,
+    const ImageFileReader& read) {
   if (auto valid = ValidateRoomGameplay(records); !valid) {
     return valid;
   }
-  auto sections = CanonicalSections(records, backgrounds);
+  auto sections = CanonicalSections(records, backgrounds, read);
   if (!sections) return std::unexpected(sections.error());
   if (import != nullptr) {
     if (auto applied = ApplyImports(*import, *sections); !applied) {

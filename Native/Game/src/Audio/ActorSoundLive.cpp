@@ -9,7 +9,6 @@
 
 #include "Actors/ActorRecord.hpp"
 #include "Actors/ModelInstance.hpp"
-#include "Actors/ShpModel.hpp"
 #include "Actors/SkeletonLive.hpp"
 #include "Audio/ActorSound.hpp"
 #include "Audio/SeqRecordsLive.hpp"
@@ -46,11 +45,9 @@ constexpr int kSoundPositionTag = 0xFF;
 constexpr int kRequireIdleGimmick = 1;
 // The original's gimmick position (D_800F45E0_t +0x1C).
 constexpr std::size_t kGimmickPositionOffset = 0x1C;
-// The legacy layouts the original reads: a model effect slot's bytes, a
-// position vector's and the SHP model's sound section word.
+// The legacy layouts the original reads: a model effect slot and position.
 constexpr std::size_t kModelEffectSlotBytes = 4;
 constexpr std::size_t kPositionVectorBytes = 8;
-constexpr std::size_t kSoundSectionBytes = 4;
 
 // The record tables and the fields the original reads (lbu, lh) as typed.
 static_assert(std::size(VS::Actors::actorRecords) == kActorRecordCount);
@@ -72,10 +69,6 @@ static_assert(offsetof(VS::Actors::ModelInstance, current_tile_layer) ==
 static_assert(offsetof(VS::Actors::ModelInstance, current_tile_z) ==
               offsetof(VS::Actors::ModelInstance, current_tile_x) + 2);
 static_assert(sizeof(SVECTOR) == kPositionVectorBytes);
-static_assert(offsetof(VS::Actors::ShpModel, sound_section) ==
-              sizeof(VS::Actors::ShpModel::header));
-static_assert(sizeof(VS::Actors::ShpModel::sound_section) ==
-              kSoundSectionBytes);
 static_assert(offsetof(VS::Field::GimmickInstance, position_x) ==
               kGimmickPositionOffset);
 static_assert(offsetof(VS::Field::GimmickInstance, position_y) ==
@@ -107,21 +100,12 @@ void Report(const char* operation, ActorSoundStatus status) {
   }
 }
 
-// The SHP's sound section: sound_section is a byte offset from the model.
-BankBuffer SoundBank(const VS::Actors::ShpModel* shp) {
-  if (shp == nullptr) return BankBuffer::kNone;
-  return LiveBankBuffer(reinterpret_cast<const std::byte*>(shp) +
-                        shp->sound_section);
-}
-
 ActorModelSound ModelSound(const VS::Actors::ModelInstance& instance) {
-  BankBuffer bank = SoundBank(instance.model);
-  if (bank == BankBuffer::kNone) {
-    const auto definition =
-        Content::LiveNativeActorModelDefinition(instance.slot);
-    if (definition && !definition->shp.sound.empty()) {
-      bank = LiveBankBuffer(definition->shp.sound.data());
-    }
+  BankBuffer bank = BankBuffer::kNone;
+  const auto definition =
+      Content::LiveNativeActorModelDefinition(instance.slot);
+  if (definition && definition->sound_sequence) {
+    bank = LiveBankBuffer(definition->sound_sequence->sequence.get());
   }
   return {.height = instance.position.vy, .actor = instance.slot, .bank = bank};
 }

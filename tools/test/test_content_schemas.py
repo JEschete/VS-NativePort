@@ -952,8 +952,8 @@ class RoomGameplaySchemaTests(SchemaChecks, unittest.TestCase):
             "a loot chest on a storage flag": lambda d: container(d)[
                 "contents"
             ].update(flag=64),
-            "odd hex programs": lambda d: d["sound_effects"][0].update(
-                programs="040"
+            "raw room sound programs": lambda d: d["sound_effects"].__setitem__(
+                0, {"sample_bank": 200, "entries": 1, "programs": "04"}
             ),
             "a trigger on nothing": lambda d: d["triggers"][0].update(on=[]),
             "an unknown request": lambda d: d["triggers"][0].update(
@@ -1180,7 +1180,8 @@ class RoomSchemaTests(SchemaChecks, unittest.TestCase):
     def edits(self) -> dict:
         return {
             "another schema": lambda d: d.update(schema="vs.room-x"),
-            "a newer version": lambda d: d.update(schema_version=11),
+            "a newer version": lambda d: d.update(schema_version=12),
+            "the version with inline sound programs": lambda d: d.update(schema_version=10),
             "the version with byte scripts": lambda d: d.update(
                 schema_version=9
             ),
@@ -1859,6 +1860,7 @@ class ShpModelSchemaTests(SchemaChecks, unittest.TestCase):
             "an older version": lambda d: d.update(schema_version=6),
             "an unknown member": lambda d: d.update(extra=1),
             "an uppercase id": lambda d: d.update(id="Model.OBJ.4F"),
+            "an old sound buffer view": lambda d: d.update(sound=7),
             "a row's reserved3 outside unread": lambda d: d["layout"][
                 "texture_cell_origins"
             ][0].update(reserved3=1),
@@ -2182,9 +2184,9 @@ class EffectPackageSchemaTests(SchemaChecks, unittest.TestCase):
             "a transform count past 255": lambda d: package(d)["parameters"].update(
                 transform_count=256
             ),
-            "a sound program that is not hex": lambda d: package(d)[
+            "a sound program given as hex instead of a sequence id": lambda d: package(d)[
                 "sound_programs"
-            ].__setitem__(1, "zz"),
+            ].__setitem__(1, "414b414f"),
             "a missing block member": lambda d: package(d).pop("particles"),
         }
 

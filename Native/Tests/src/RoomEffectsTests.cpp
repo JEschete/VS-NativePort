@@ -30,6 +30,7 @@
 #include "Legacy/Psx.hpp"
 #include "Render/RoomDraw.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
+#include "TestSupport/MpdRooms.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
 namespace {
@@ -1522,26 +1523,29 @@ TEST_CASE("Live room effects play the room instance's sound bank",
           "[field][field-room-effects][sound-effect-bank]") {
   const CapturedRoomSounds sounds;
   {
-    LiveRoom live{{{.sample_bank = 200,
-                    .entries = 1,
-                    .programs = {std::byte{1}, std::byte{2}}},
-                   {.sample_bank = 201,
-                    .entries = 1,
-                    .programs = {std::byte{3}, std::byte{4}}}}};
+    using VS::test_support::RoomSound;
+    LiveRoom live{{RoomSound("sequence.sfx.room.test.sound-1", 200),
+                   RoomSound("sequence.sfx.room.test.sound-2", 201)}};
     const VS::Audio::SoundEffectBank* const bank =
         live.instance.Instance().sound_bank.get();
     REQUIRE(bank != nullptr);
-    fx::LiveRoomEffectState().sound_id = 2;
-    fx::LiveRestartRoomEffectSound();
-    // The count and three offset words, the first effect's 16-byte AKAO
-    // header and two program bytes, then the second effect.
-    constexpr std::size_t kSecond = 16 + 16 + 2;
-    REQUIRE(CapturedRoomSounds::Programs().size() == 1);
     if (bank != nullptr) {
-      CHECK(CapturedRoomSounds::Programs().front() ==
-            reinterpret_cast<std::uintptr_t>(bank->Bytes().data() + kSecond));
+      const auto binding = bank->Sound(2);
+      REQUIRE(binding.sound != nullptr);
+      CHECK(binding.sound->sample_bank == 201);
+      fx::LiveRoomEffectState().sound_id = 2;
+      fx::LiveRestartRoomEffectSound();
+      REQUIRE(CapturedRoomSounds::Programs().size() == 1);
+      const auto token = static_cast<VS::Audio::Playback::DataRef>(
+          CapturedRoomSounds::Programs().front());
+      const auto played = VS::Audio::BoundSound(token);
+      CHECK(played.owner == binding.owner);
+      CHECK(played.sound == binding.sound);
     }
   }
+  const auto released = static_cast<VS::Audio::Playback::DataRef>(
+      CapturedRoomSounds::Programs().front());
+  CHECK(VS::Audio::BoundSound(released).sound == nullptr);
   // A room without sound effects has no bank and plays nothing.
   LiveRoom silent;
   CHECK(silent.instance.Instance().sound_bank == nullptr);

@@ -549,7 +549,7 @@
         }
       }
     ],
-    "sound_programs": [null, "00112233aabbccdd"],
+    "sound_programs": [null, "sequence.sfx.effect.sample-spark.sound-1"],
     "audio_stream": null,
     "dangling_references": []
   }

@@ -12,7 +12,7 @@
 #include "Legacy/Psx.hpp"
 
 // decomp: _sfxData (_sfxData@SLUS_010.40)
-std::uint16_t VS::Audio::menuSoundEffects[VS::Audio::kMenuSoundEffectWords];
+// The static EFFECT00 buffer was retired with the program loader.
 
 // decomp: vs_main_soundData (vs_main_soundData@SLUS_010.40)
 VS::Audio::SoundState VS::Audio::soundState;

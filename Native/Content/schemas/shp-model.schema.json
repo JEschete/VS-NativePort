@@ -12,7 +12,7 @@
       "description": "Optional informational name, not an identity or gameplay field."
     },
     "schema": { "const": "vs.shp-model" },
-    "schema_version": { "const": 7 },
+    "schema_version": { "const": 8 },
     "id": { "$ref": "#/$defs/id", "description": "The model's stable ID, e.g. model.character.ashley-riot." },
     "source": {
       "type": "string",
@@ -57,8 +57,8 @@
       "items": { "$ref": "#/$defs/bone" }
     },
     "sound": {
-      "oneOf": [{ "type": "null" }, { "type": "integer", "minimum": 0 }],
-      "description": "The buffer view holding the model's embedded sound bytes, or null for none. Their meaning and editing are #501."
+      "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/id", "pattern": "^sequence\\.sfx\\.model\\." }],
+      "description": "The model's score ID (sequence.sfx.<model id>) in audio/sfx, or null for none."
     },
     "sequence": {
       "description": "The model's embedded animation bank in the vs.actor-animation bank form, or null for none.",

@@ -12,9 +12,6 @@
 #include <variant>
 #include <vector>
 
-#include "Audio/SoundEffectBank.hpp"
-#include "Audio/SoundEffectPrograms.hpp"
-#include "Audio/SoundPlayback.hpp"
 #include "Content/EffectPackage.hpp"
 #include "Effects/EffectResources.hpp"
 #include "Effects/Package.hpp"
@@ -52,9 +49,6 @@ constexpr std::uint32_t kCullBelow = 1U << 19;
 constexpr std::uint32_t kParticleFlagMask = (1U << 26) - 1;
 constexpr std::uint32_t kParticleModeMask = (1U << 6) - 1;
 
-constexpr std::size_t kWordBytes = sizeof(std::uint32_t);
-constexpr unsigned kByteBits = 8;
-
 [[nodiscard]] std::uint8_t Stored(Content::EffectCurveRef ref) noexcept {
   return ref ? static_cast<std::uint8_t>(*ref + 1) : std::uint8_t{0};
 }
@@ -88,14 +82,6 @@ template <typename Enum>
   return flags & kParticleFlagMask;
 }
 
-[[nodiscard]] std::uint32_t WordAt(std::span<const std::byte> bytes,
-                                   std::size_t at) noexcept {
-  std::uint32_t word = 0;
-  for (std::size_t i = 0; i < kWordBytes; ++i) {
-    word |= std::to_integer<std::uint32_t>(bytes[at + i]) << (i * kByteBits);
-  }
-  return word;
-}
 }  // namespace
 
 LiveParticleDefinition ParticleDefinitionOf(
@@ -280,37 +266,4 @@ std::string_view DescribePaletteFault(PaletteFault fault) noexcept {
   return "samples a loaded effect palette";
 }
 
-std::expected<std::vector<Audio::SoundBankEffect>, std::string>
-SoundBankEffectsOf(std::span<const Content::EffectSoundProgram> programs) {
-  if (programs.empty() || programs.front()) {
-    return std::unexpected(
-        std::string("sound program 0 must be the bank's unset start"));
-  }
-  constexpr std::size_t kHeaderBytes = Audio::SoundEffects::kBlobOffsetsStart;
-  constexpr std::size_t kMagicWord = 0;
-  constexpr std::size_t kReservedWord = 3;
-  std::vector<Audio::SoundBankEffect> effects;
-  effects.reserve(programs.size() - 1);
-  for (std::size_t index = 1; index < programs.size(); ++index) {
-    const auto& program = programs[index];
-    if (!program || program->size() < kHeaderBytes) {
-      return std::unexpected(std::format(
-          "sound program {} has no AKAO header; the bank numbers every entry",
-          index));
-    }
-    const std::span<const std::byte> blob = *program;
-    if (WordAt(blob, kMagicWord * kWordBytes) != Audio::Playback::kAkaoMagic ||
-        WordAt(blob, kReservedWord * kWordBytes) != 0) {
-      return std::unexpected(std::format(
-          "sound program {} does not begin with an AKAO header", index));
-    }
-    effects.push_back(
-        {.sample_bank =
-             WordAt(blob, Audio::SoundEffects::kBlobSelectorWord * kWordBytes),
-         .entries =
-             WordAt(blob, Audio::SoundEffects::kBlobCountWord * kWordBytes),
-         .programs = blob.subspan(kHeaderBytes)});
-  }
-  return effects;
-}
 }  // namespace VS::Effects

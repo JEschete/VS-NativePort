@@ -55,11 +55,6 @@ using ByteSpan = std::span<const std::byte>;
   return (word >> shift) & ((1u << width) - 1u);
 }
 
-// The lowercase hex text of `bytes`, and back.
-[[nodiscard]] std::string HexOf(std::span<const std::byte> bytes);
-[[nodiscard]] std::optional<std::vector<std::byte>> BytesOfHex(
-    std::string_view text);
-
 // Room sections.
 [[nodiscard]] std::expected<std::vector<RoomDoor>, std::string> DecodeDoors(
     ByteSpan section);
@@ -85,10 +80,17 @@ DecodeTiledBackground(ByteSpan section,
 DecodeContainers(ByteSpan section);
 [[nodiscard]] std::expected<Bytes, std::string> EncodeContainers(
     std::span<const RoomContainer> containers);
+// MPD and schema-10 upgrades share the same canonical effect header; the
+// existing room import retains the unused bits of the source header.
+[[nodiscard]] std::expected<RoomSoundEffect, std::string> ImportSoundEffect(
+    std::string_view room_id, std::size_t slot, std::uint32_t entries,
+    std::uint32_t sample_bank, ByteSpan programs,
+    std::vector<ImageFile>& files);
 [[nodiscard]] std::expected<std::vector<RoomSoundEffect>, std::string>
-DecodeSoundEffects(ByteSpan section);
+DecodeSoundEffects(ByteSpan section, std::string_view room_id,
+                   std::vector<ImageFile>& files);
 [[nodiscard]] std::expected<Bytes, std::string> EncodeSoundEffects(
-    std::span<const RoomSoundEffect> effects);
+    std::span<const RoomSoundEffect> effects, const ImageFileReader& read);
 
 // File-level sections.
 [[nodiscard]] std::expected<std::vector<RoomTrigger>, std::string>

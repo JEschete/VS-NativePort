@@ -308,15 +308,17 @@ void CheckLootItems(const content::RoomLoot& loot,
 }
 
 void CheckCanonicalChestLoot(
-    const content::RoomGameplay& records,
+    const content::RoomGameplayDecoded& source,
     const VS::Items::InventoryModel::Catalog& catalog) {
+  const auto& records = source.records;
   if (!records.loot) {
     FAIL("original loot missing");
   }
   content::MpdFile canonical;
   REQUIRE(
       content::EncodeRoomGameplay(records, nullptr, canonical,
-                                  VS::test_support::ExtractedBackgroundIds())
+                                  VS::test_support::ExtractedBackgroundIds(),
+                                  content::FileListReader(source.sound_files))
           .has_value());
   REQUIRE(canonical.loot.size() == VS::Items::layout::kBattleLootBytes);
   const auto decoded = Required(content::DecodeRoomGameplay(
@@ -362,10 +364,11 @@ TEST_CASE("Gameplay loot converts to the chest loot its canonical bytes hold",
   std::size_t loot_rooms = 0;
   for (const ExtractedRoom& room : ExtractedRooms()) {
     CAPTURE(room.name);
-    const content::RoomGameplay records = Records(room);
-    if (!records.loot) continue;
+    const auto decoded = Required(content::DecodeRoomGameplay(
+        room.file, VS::test_support::ExtractedBackgroundIds()));
+    if (!decoded.records.loot) continue;
     ++loot_rooms;
-    CheckCanonicalChestLoot(records, catalog);
+    CheckCanonicalChestLoot(decoded, catalog);
   }
   CHECK(loot_rooms == kLootRooms);
 }

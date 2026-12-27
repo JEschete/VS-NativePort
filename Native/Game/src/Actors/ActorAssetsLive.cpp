@@ -48,6 +48,7 @@
 #include "Actors/WeaponModel.hpp"
 #include "Audio/SeqRecordsLive.hpp"
 #include "Audio/SfxLive.hpp"
+#include "Audio/SoundEffectBank.hpp"
 #include "Content/ActorAssets.hpp"
 #include "Content/AnimationSet.hpp"
 #include "Content/AnimationSetRequests.hpp"
@@ -860,16 +861,16 @@ void ReleaseActorResourceTextures(const ActorModelResource& resource) {
 ActorModelResourceRef RetainActorResourceSnapshot(
     std::unique_ptr<ActorModelResource> snapshot) {
   const auto& definition = snapshot->Definition();
+  const auto& native = snapshot->NativeDefinition();
   if (!AdjustResourceTextures(AssetTextureTable::kActor,
                               definition.texture_slot,
                               definition.texture_slot_count_minus_one + 1, 1)) {
     return {};
   }
-  std::unique_ptr<Audio::Seq::ProgramMemoryRegistration> sound;
-  if (const auto& native = snapshot->NativeDefinition();
-      native && !native->shp.sound.empty()) {
-    sound = std::make_unique<Audio::Seq::ProgramMemoryRegistration>(
-        native->shp.sound);
+  std::unique_ptr<Audio::SoundEffectBank> sound;
+  if (native && native->sound_sequence) {
+    sound = std::make_unique<Audio::SoundEffectBank>(
+        native->sound_sequence->sequence);
   }
   auto resource = ActorModelResourceRef(
       snapshot.release(),
@@ -1603,6 +1604,13 @@ class LiveActorAssetHost final : public ActorAssetHost {
           resource && resource->NativeDefinition() &&
           resource->NativeTextureDefinition() &&
           *resource->NativeDefinition() == *definition &&
+          (!definition->sound_sequence ||
+           resource->NativeDefinition()->sound_sequence->sequence ==
+               definition->sound_sequence->sequence ||
+           (definition->sound_sequence->sequence &&
+            resource->NativeDefinition()->sound_sequence->sequence &&
+            *resource->NativeDefinition()->sound_sequence->sequence ==
+                *definition->sound_sequence->sequence)) &&
           *resource->NativeTextureDefinition() == *texture) {
         return resource;
       }
@@ -1806,7 +1814,7 @@ class LiveActorAssetHost final : public ActorAssetHost {
   }
   void StopNativeModelSounds(int slot) override {
     const auto definition = LiveNativeActorModelDefinition(slot);
-    if (!definition || definition->shp.sound.empty()) return;
+    if (!definition || !definition->sound_sequence) return;
     const auto* current = ActorAt(actor_release_slot_);
     if (actor_release_record_ != nullptr && current != nullptr &&
         current != actor_release_record_ &&
@@ -1814,7 +1822,7 @@ class LiveActorAssetHost final : public ActorAssetHost {
       return;
     }
     VS::Audio::LiveStopBankSfx(kModelSoundChannels,
-                               definition->shp.sound.data(), 0);
+                               definition->sound_sequence->sequence.get(), 0);
   }
 
   // Shared sequence banks.

@@ -31,7 +31,7 @@ Ids:
 and event and room scripts (`play_actor_effect`'s `effect`, §6.10) name effects by these ids. The runtime still keys
 an effect by its package number (`Content::EffectIds`), which every published effect has.
 
-`VS.Extract effects <datadir> [--force]` converts the packages (`p-json` 4, `Extract/EffectPackageConversion.hpp`),
+`VS.Extract effects <datadir> [--force]` converts the packages (`p-json` 5, `Extract/EffectPackageConversion.hpp`),
 and `VS.Extract authoring` runs it too. An output is published only after its JSON and import rebuild the original
 byte for byte and the JSON reloads to the same definition. Each output records `EFFECT\EFFPURGE.BIN` (the texture
 binding and behaviors) and `SLUS_010.40` (the names) as dependencies. A rerun reuses unchanged outputs, and the data
@@ -60,7 +60,7 @@ files records the converter with no outputs.
 | `parameters` | 9 | `gravity`, `drag`, `track_count`, `timeline_map` (2 or 4 entries) and `transform_count` when block 10 is absent |
 | `transforms` | 10 | attachment, target and motion rules: sources by role (`emitter`, `receiver`), bones, facing, flags |
 | `vibrations` | 11 | per motor (`small_motor`, `large_motor`) the `steps` (`frames`, `level`) and `end_level` |
-| `sound_programs` | 12 | AKAO sound programs by sound number, kept as bytes (`null` for unset entries) |
+| `sound_programs` | 12 | [Sequence IDs](AUDIO_SEQUENCE_CONTROL.md) by sound number (`null` for unset entries) |
 | `audio_stream` | 13 | the converted AKAO stream's id (`audio\streams\akao\<id>`) |
 | `dangling_references` | - | JSON pointers to the original's references to entries it lacks; the converter lists them |
 
@@ -126,7 +126,5 @@ stream) before it binds any of them. A refused package (a missing or stale docum
 palette, an unbuildable sound bank) is logged and binds nothing. A package replaces only the blocks it holds. The
 game reads no `.P` bytes and needs no repacking, so an edited document plays as written.
 
-#### Limits
-
-- Block 12's sound programs stay opaque bytes until AKAO sound programs are typed
-  ([#501](https://github.com/JEschete/VS-NativePort/issues/501)).
+Unforced conversion migrates the previous block 12 programs to separately
+editable `.seq.json` tracks. The original `.P` layout is reconstruction-only.

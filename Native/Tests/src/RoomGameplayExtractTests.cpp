@@ -157,6 +157,7 @@ void Count(const content::RoomGameplayDecoded& decoded, Counts& counts) {
   counts.backgrounds += records.tiled_background ? 1 : 0;
   counts.containers += records.containers.size();
   counts.sound_sections += records.sound_effects.empty() ? 0 : 1;
+  CHECK(decoded.sound_files.size() == 2 * records.sound_effects.size());
   counts.trigger_records += records.triggers.size();
   counts.entry_scripts += records.entry_script ? 1 : 0;
   counts.door_script_sections += records.door_scripts.empty() ? 0 : 1;
@@ -179,13 +180,16 @@ void Count(const content::RoomGameplayDecoded& decoded, Counts& counts) {
 void CheckRebuilds(const ExtractedRoom& room,
                    const content::RoomGameplayDecoded& decoded) {
   content::MpdFile exact = room.file;
-  INFO(ErrorOf(content::EncodeRoomGameplay(decoded.records, &decoded.import,
-                                           exact, ExtractedBackgroundIds())));
+  const auto read = content::FileListReader(decoded.sound_files);
+  const auto rebuilt = content::EncodeRoomGameplay(
+      decoded.records, &decoded.import, exact, ExtractedBackgroundIds(), read);
+  INFO(ErrorOf(rebuilt));
+  REQUIRE(rebuilt.has_value());
   CHECK(content::EncodeMpdFile(exact) == room.bytes);
 
   content::MpdFile canonical = room.file;
   REQUIRE(content::EncodeRoomGameplay(decoded.records, nullptr, canonical,
-                                      ExtractedBackgroundIds())
+                                      ExtractedBackgroundIds(), read)
               .has_value());
   const auto again =
       content::DecodeRoomGameplay(canonical, ExtractedBackgroundIds());
@@ -194,6 +198,7 @@ void CheckRebuilds(const ExtractedRoom& room,
     return;
   }
   CHECK(again->records == decoded.records);
+  CHECK(again->sound_files == decoded.sound_files);
   CHECK(again->import.sections.empty());
 }
 
@@ -217,12 +222,17 @@ void CheckJson(const ExtractedRoom& room,
     return;
   }
   const auto read =
-      content::RoomGameplayOf(Reparsed(*json), references, "gameplay");
+      content::RoomGameplayOf(Reparsed(*json), references, "gameplay",
+                              content::FileListReader(decoded.sound_files));
   if (!read) {
     FAIL_CHECK("read: " << read.error());
     return;
   }
   CHECK(*read == bound.gameplay);
+  for (std::size_t i = 0; i < bound.gameplay.sound_effects.size(); ++i) {
+    CHECK(*read->sound_effects.at(i).sequence ==
+          *bound.gameplay.sound_effects.at(i).sequence);
+  }
   const auto import = content::RoomGameplayImportOf(
       Reparsed(content::RoomGameplayImportJson(decoded.import)), "gameplay");
   INFO(ErrorOf(import));

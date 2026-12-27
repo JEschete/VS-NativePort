@@ -29,7 +29,9 @@
 #include "Content/JsonText.hpp"
 #include "Content/MpdFile.hpp"
 #include "Content/RoomDefinition.hpp"
+#include "Content/RoomGameplayFormat.hpp"
 #include "Content/RoomGeometry.hpp"
+#include "Content/SourceBytes.hpp"
 #include "Content/ZndFile.hpp"
 #include "Content/ZoneTables.hpp"
 #include "Extract/ConverterBatch.hpp"
@@ -231,7 +233,8 @@ std::string UpToRoot(std::string_view directory) {
 Result<void> CheckRebuild(
     const SourceFile& source, const Content::RoomDecoded& decoded,
     std::span<const Content::RoomBackgroundId> backgrounds) {
-  auto file = Content::EncodeRoom(decoded.room, &decoded.import, backgrounds);
+  auto file = Content::EncodeRoom(decoded.room, &decoded.import, backgrounds,
+                                  Content::FileListReader(decoded.sound_files));
   if (!file) return std::unexpected(file.error());
   auto bytes = Content::EncodeMpdFile(*file);
   if (!bytes) return std::unexpected(bytes.error());
@@ -259,6 +262,13 @@ Result<void> CheckReadBack(const ConvertedRoom& room,
   if (read->id != room.output.id || read->room != decoded.room) {
     return std::unexpected(where + " does not read back to the room");
   }
+  const auto& sounds = read->room.gameplay.sound_effects;
+  for (std::size_t i = 0; i < sounds.size(); ++i) {
+    if (*sounds[i].sequence !=
+        *decoded.room.gameplay.sound_effects[i].sequence) {
+      return std::unexpected(where + ": changed sound program " + sounds[i].id);
+    }
+  }
   const std::string import_where =
       std::format("{}/{}", room.directory, Content::kRoomImportFile);
   auto import_json = Content::ParseJsonText(
@@ -284,7 +294,7 @@ Result<ConvertedRoom> ConvertRoom(const SourceFile& source,
   auto file = Content::DecodeMpdFile(source.bytes);
   if (!file) return std::unexpected(file.error());
   const Catalogs& catalogs = context.catalogs;
-  auto decoded = Content::DecodeRoom(*file, catalogs.backgrounds);
+  auto decoded = Content::DecodeRoom(*file, catalogs.backgrounds, id);
   if (!decoded) return std::unexpected(decoded.error());
   if (auto rebuilt = CheckRebuild(source, *decoded, catalogs.backgrounds);
       !rebuilt) {
@@ -342,6 +352,9 @@ Result<ConvertedRoom> ConvertRoom(const SourceFile& source,
                  .note = {},
                  .alias_of = {}};
   room.files = *std::move(files);
+  for (auto& sound : decoded->sound_files) {
+    room.files.push_back(std::move(sound));
+  }
   room.files.push_back(
       {.name = std::string(Content::kRoomFile),
        .bytes = BytesOf(Content::FormatJsonText(*json) + "\n")});
@@ -535,6 +548,105 @@ bool AllUnchanged(const ConversionManifest& previous, const fs::path& root,
   return true;
 }
 
+// Upgrade the authored v15 fields, including changes to the old programs.
+// The MPD import already records any differences from this canonical header.
+Result<std::string> UpgradeSound(const Content::JsonDocument& record,
+                                 std::string_view room_id, std::size_t slot,
+                                 std::vector<ImageFile>& files) {
+  const auto where =
+      std::format("{}.gameplay.sound_effects[{}]", room_id, slot - 1);
+  const Content::JsonMembers members(record, where);
+  if (!record.is_object() || record.size() != 3) {
+    return std::unexpected(where + ": expected a v15 sound record");
+  }
+  auto bank = members.Unsigned("sample_bank", 0x7FFF);
+  if (!bank) return std::unexpected(bank.error());
+  auto entries = members.Unsigned("entries", 4);
+  if (!entries) return std::unexpected(entries.error());
+  auto text = members.String("programs");
+  if (!text) return std::unexpected(text.error());
+  auto programs = Content::source_bytes::Unhex(*text);
+  if (!programs) return std::unexpected(where + ": invalid program hex");
+  auto sound = Content::room_gameplay::ImportSoundEffect(
+      room_id, slot, static_cast<std::uint32_t>(*entries),
+      static_cast<std::uint32_t>(*bank), *programs, files);
+  if (!sound) return std::unexpected(sound.error());
+  return std::move(sound->id);
+}
+
+Result<void> PrepareUpgrade(const fs::path& root,
+                            const ConversionManifest& previous,
+                            ConversionOutput& output,
+                            std::vector<ImageFile>& pending) {
+  auto directory = Content::RoomDirectoryOf(output.id);
+  if (!directory) return std::unexpected(directory.error());
+  const auto path = std::format("{}/{}", *directory, Content::kRoomFile);
+  if (std::ranges::find(output.files, path) == output.files.end()) {
+    return std::unexpected(path + ": missing from the previous output");
+  }
+  auto bytes = ReadFileBytes(root / Platform::Utf8Path(path));
+  if (!bytes) return std::unexpected(bytes.error());
+  auto json = Content::ParseJsonText(*bytes, path);
+  if (!json) return std::unexpected(json.error());
+  constexpr std::uint32_t kPreviousSchema = 10;
+  if (auto schema =
+          Content::CheckJsonSchema(Content::JsonMembers(*json, path), path,
+                                   Content::kRoomSchema, kPreviousSchema);
+      !schema) {
+    return std::unexpected(schema.error());
+  }
+  if (!json->contains("id") || json->at("id") != output.id ||
+      !json->contains("gameplay") ||
+      !json->at("gameplay").contains("sound_effects") ||
+      !json->at("gameplay").at("sound_effects").is_array()) {
+    return std::unexpected(path + ": expected the named room and sound array");
+  }
+  auto& sounds = json->at("gameplay").at("sound_effects");
+  std::vector<ImageFile> files;
+  for (std::size_t i = 0; i < sounds.size(); ++i) {
+    auto id = UpgradeSound(sounds.at(i), output.id, i + 1, files);
+    if (!id) return std::unexpected(id.error());
+    sounds.at(i) = *std::move(id);
+  }
+  json->at("schema_version") = Content::kRoomSchemaVersion;
+  // Bound previews are shared; check ownership only for the files we write.
+  auto written = output;
+  written.files = {path};
+  for (auto& file : files) {
+    file.name = *directory + "/" + file.name;
+    written.files.push_back(file.name);
+    output.files.push_back(file.name);
+    pending.push_back(std::move(file));
+  }
+  if (auto owned = CheckAuthoringOwnership(previous, root, written, false);
+      !owned) {
+    return owned;
+  }
+  std::ranges::sort(output.files);
+  pending.push_back({path, BytesOf(Content::FormatJsonText(*json) + "\n")});
+  return {};
+}
+
+Result<RoomConversionReport> UpgradeRoomSounds(
+    const fs::path& root, const ConversionManifest& previous,
+    ConverterBatch& batch) {
+  std::vector<ImageFile> pending;
+  RoomConversionReport report;
+  for (auto& output : batch.outputs) {
+    if (!output.alias_of.empty()) continue;
+    auto prepared = PrepareUpgrade(root, previous, output, pending);
+    if (!prepared) return std::unexpected(prepared.error());
+    ++report.converted;
+  }
+  std::vector<OutputBytes> writes;
+  for (const auto& file : pending) writes.push_back({file.name, file.bytes});
+  auto removed =
+      PublishPreparedBatches(root, previous, std::span(&batch, 1), writes);
+  if (!removed) return std::unexpected(removed.error());
+  report.removed = *removed;
+  return report;
+}
+
 }  // namespace
 
 std::expected<RoomConversionReport, std::string> ConvertDiscRooms(
@@ -568,6 +680,23 @@ std::expected<RoomConversionReport, std::string> ConvertDiscRooms(
   SourceHashes hashes(root);
   RoomConversionReport report;
   std::vector<ConversionOutput> kept;
+  constexpr std::uint32_t kInlineRoomSounds = 15;
+  const auto version = previous.converters.find(Content::kRoomConverterName);
+  if (!force && version != previous.converters.end() &&
+      version->second == kInlineRoomSounds) {
+    const auto recorded =
+        std::ranges::count(previous.outputs, Content::kRoomConverterName,
+                           &ConversionOutput::converter);
+    if (!AllUnchanged(previous, root, sources, *identities, *catalogs, hashes,
+                      kept) ||
+        !std::cmp_equal(kept.size(), recorded)) {
+      return std::unexpected(
+          "mpd-room v15 inputs or outputs changed; preserve authored edits "
+          "before reconverting with --force");
+    }
+    batch.outputs = std::move(kept);
+    return UpgradeRoomSounds(root, previous, batch);
+  }
   if (batch.reuse && AllUnchanged(previous, root, sources, *identities,
                                   *catalogs, hashes, kept)) {
     report.unchanged = sources.size();

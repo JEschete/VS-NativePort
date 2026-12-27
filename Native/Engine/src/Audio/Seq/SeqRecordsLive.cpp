@@ -26,7 +26,6 @@
 #include "Audio/SeqControlCommands.hpp"
 #include "Audio/SeqMusicSequence.hpp"
 #include "Audio/SeqVoiceCommands.hpp"
-#include "Audio/SoundState.hpp"
 #include "Audio/VoiceOutput.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Memory/HeapLive.hpp"
@@ -656,12 +655,6 @@ std::optional<LiveProgramMemory> LiveProgramRegion(std::uint8_t* address) {
     if (auto registered = Containing(address, block.base, block.size)) {
       return registered;
     }
-  }
-  if (auto menu = Containing(address,
-                             reinterpret_cast<std::uint8_t*>(
-                                 std::data(VS::Audio::menuSoundEffects)),
-                             sizeof(VS::Audio::menuSoundEffects))) {
-    return menu;
   }
   if (auto idle = Containing(address, LiveIdleProgram(),
                              sizeof(VS::Audio::Seq::kIdleProgram))) {

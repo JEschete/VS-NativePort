@@ -22,6 +22,7 @@
 #include "Content/DataStore.hpp"
 #include "Content/EffectPackage.hpp"
 #include "Content/EffectPackageLoading.hpp"
+#include "Content/ImageFiles.hpp"
 #include "Content/ModuleData.hpp"
 #include "Effects/ActionRequest.hpp"
 #include "Effects/Behaviors.hpp"
@@ -500,7 +501,12 @@ TEST_CASE("A refused package binds nothing",
   past_sprites.particles = std::vector<content::EffectParticle>(2);
   CheckRefused(std::move(past_sprites), before);
 
-  // Sound programs whose first entry is set, or without an AKAO header.
+  // Neither an unresolved authoring reference nor an offline byte program
+  // can stand in for a loaded sound.
+  content::EffectPackage unresolved;
+  unresolved.sound_sequences = content::EffectSoundSequences{
+      std::nullopt, content::EmbeddedAudio{"sequence.sfx.sample", {}}};
+  CheckRefused(std::move(unresolved), before);
   content::EffectPackage set_start;
   set_start.sound_programs =
       std::vector<content::EffectSoundProgram>{std::vector<std::byte>(16)};
@@ -626,10 +632,17 @@ std::span<const std::byte> BlockPayload(std::span<const std::byte> package,
   return {};
 }
 
+content::ImageFileReader EffectFiles() {
+  const auto* store = content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  if (!store) return {};
+  return content::DirectoryFileReader(store->Root());
+}
+
 // The byte form of `effect` the retired parser read, its stream empty.
 std::vector<std::byte> LegacyBytes(const content::EffectDocument& effect) {
   auto encoded = content::EncodeEffectPackage(effect.package, nullptr, NoStream,
-                                              effect.id);
+                                              effect.id, EffectFiles());
   INFO((encoded ? std::string{} : encoded.error()));
   REQUIRE(encoded.has_value());
   if (!encoded) return {};
@@ -727,7 +740,8 @@ void CheckBoundRecords(const content::EffectPackage& source,
   if (source.vibrations) {
     CHECK(package.vibrations.data() == source.vibrations->data());
   }
-  if (source.sound_programs) CHECK(package.sound_bank != nullptr);
+  CHECK_FALSE(source.sound_programs);
+  if (source.sound_sequences) CHECK(package.sound_bank != nullptr);
   if (source.audio_stream) {
     CHECK(package.auxiliary_sound != nullptr);
     CHECK(package.auxiliary_sound_handle != 0);
@@ -844,8 +858,8 @@ content::EffectDocument EditFirstRecords(
 // `effect` parsed back from its text form.
 Document ThroughText(const content::EffectDocument& effect) {
   const std::string text = content::FormatEffectDocument(effect);
-  auto parsed =
-      content::ParseEffectDocument(std::as_bytes(std::span(text)), "edited");
+  auto parsed = content::ParseEffectDocument(std::as_bytes(std::span(text)),
+                                             "edited", EffectFiles());
   INFO((parsed ? std::string{} : parsed.error()));
   REQUIRE(parsed.has_value());
   if (!parsed) return nullptr;

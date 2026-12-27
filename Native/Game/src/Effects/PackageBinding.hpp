@@ -2,8 +2,8 @@
 // The runtime records a converted effect package is bound as (#216), built
 // from its typed definitions (Content/EffectPackage.hpp) without the
 // original's bytes: the particle definitions the emitters read, the sprite
-// draw records, the palette check those records must pass and the sound bank
-// effects. EffectResourcesLive.cpp binds them into the battle's packages.
+// draw records and the palette check those records must pass.
+// EffectResourcesLive.cpp binds them into the battle's packages.
 
 #include <cstddef>
 #include <cstdint>
@@ -13,7 +13,6 @@
 #include <string_view>
 #include <vector>
 
-#include "Audio/SoundEffectBank.hpp"
 #include "Content/EffectPackage.hpp"
 #include "Effects/EffectResources.hpp"
 #include "Effects/Package.hpp"
@@ -73,9 +72,4 @@ struct PaletteCheck {
 [[nodiscard]] std::string_view DescribePaletteFault(
     PaletteFault fault) noexcept;
 
-// The sound bank effects of block 12's programs, numbered from 1: entry 0
-// must be unset and every later entry an AKAO program (its 16-byte header,
-// then the programs). The effects view `programs`, which must outlive them.
-[[nodiscard]] std::expected<std::vector<Audio::SoundBankEffect>, std::string>
-SoundBankEffectsOf(std::span<const Content::EffectSoundProgram> programs);
 }  // namespace VS::Effects

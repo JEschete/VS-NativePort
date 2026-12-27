@@ -1,9 +1,9 @@
 #include "Extract/EffectPackageConversion.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <format>
 #include <iterator>
@@ -16,7 +16,10 @@
 #include <vector>
 
 #include "Content/DataStore.hpp"
+#include "Content/EmbeddedAudio.hpp"
+#include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/SequenceDirectory.hpp"
 #include "Core/Log.hpp"
 #include "Extract/ActionConversion.hpp"
 #include "Extract/EffectTextureConversion.hpp"
@@ -34,10 +37,18 @@ constexpr unsigned kBlockTypeShift = 16;
 constexpr std::uint32_t kStreamBlock = 13;
 constexpr unsigned kByteBits = 8;
 
-using Texts = std::vector<std::pair<std::string, std::string>>;
+using Files = std::vector<Content::ImageFile>;
+using Json = Content::JsonDocument;
+template <class T>
+using Result = std::expected<T, std::string>;
 
 std::span<const std::byte> TextBytes(const std::string& text) {
   return std::as_bytes(std::span(text));
+}
+
+Content::ImageFile TextFile(std::string path, const std::string& text) {
+  const auto bytes = TextBytes(text);
+  return {.name = std::move(path), .bytes = {bytes.begin(), bytes.end()}};
 }
 
 // Block 13's payload as the original holds it; empty when there is none.
@@ -64,15 +75,41 @@ std::vector<std::byte> StreamPayload(std::span<const std::byte> bytes) {
   return {};
 }
 
-// The document and import must reload as they were written, and the package
-// must be one the runtime can play.
-std::expected<void, std::string> CheckReload(const ConvertedEffect& effect,
-                                             std::string_view where) {
+Result<void> ConvertSounds(ConvertedEffect& effect) {
+  auto& package = effect.document.package;
+  if (!package.sound_programs) return {};
+  const auto& programs = *package.sound_programs;
+  Content::EffectSoundSequences sounds(programs.size());
+  for (std::size_t index = 0; index < programs.size(); ++index) {
+    if (!programs[index]) continue;
+    const auto id =
+        std::format("sequence.sfx.{}.sound-{}", effect.document.id, index);
+    auto files = Content::EncodeEmbeddedAudio(
+        *programs[index], Content::SequenceSource::kEffect, id);
+    if (!files) {
+      return std::unexpected(std::format("{}: /sound_programs/{}: {}",
+                                         effect.document.id, index,
+                                         files.error()));
+    }
+    std::ranges::move(*files, std::back_inserter(effect.audio_files));
+    sounds[index] = Content::EmbeddedAudio{.id = id, .sequence = {}};
+  }
+  package.sound_programs.reset();
+  package.sound_sequences = std::move(sounds);
+  return {};
+}
+
+// Rebuild only from the reloaded documents, including the effect's own
+// sequence files. The separately converted block 13 stream is unchanged.
+Result<void> CheckReload(ConvertedEffect& effect, const SourceFile& file) {
+  const auto& where = file.path;
   const auto& document = effect.document;
+  const auto read = Content::FileListReader(effect.audio_files);
   const std::string text = Content::FormatEffectDocument(document);
-  auto reloaded = Content::ParseEffectDocument(TextBytes(text), where);
+  auto reloaded = Content::ParseEffectDocument(TextBytes(text), where, read);
   if (!reloaded) return std::unexpected(reloaded.error());
-  if (reloaded->id != document.id || reloaded->package != document.package) {
+  if (reloaded->id != document.id || reloaded->origin != document.origin ||
+      reloaded->package != document.package) {
     return std::unexpected(
         std::format("{}: the document does not reload as written", where));
   }
@@ -85,15 +122,27 @@ std::expected<void, std::string> CheckReload(const ConvertedEffect& effect,
     return std::unexpected(
         std::format("{}: the import does not reload as written", where));
   }
-  return Content::ValidateEffectPackage(reloaded->package, where);
+  const auto stream_bytes = StreamPayload(file.bytes);
+  const Content::EffectStreamBytes stream =
+      [&stream_bytes](std::string_view) -> Result<std::vector<std::byte>> {
+    return stream_bytes;
+  };
+  auto rebuilt = Content::EncodeEffectPackage(reloaded->package, &*import,
+                                              stream, where, read);
+  if (!rebuilt) return std::unexpected(rebuilt.error());
+  if (*rebuilt != file.bytes) {
+    return std::unexpected(
+        std::format("{}: the package and import do not rebuild it", where));
+  }
+  effect.document = std::move(*reloaded);
+  return {};
 }
 
-// Whether every file of `texts` under `root` already holds its text, so
-// writing them loses no authored edit.
-bool AlreadyWritten(const std::filesystem::path& root, const Texts& texts) {
-  return std::ranges::all_of(texts, [&root](const auto& file) {
-    const auto bytes = ReadFileBytes(root / Platform::Utf8Path(file.first));
-    return bytes && std::ranges::equal(*bytes, TextBytes(file.second));
+// Whether writing every file loses no authored edit.
+bool AlreadyWritten(const Content::ImageFileReader& read, const Files& files) {
+  return std::ranges::all_of(files, [&read](const auto& file) {
+    const auto bytes = read(file.name);
+    return bytes && *bytes == file.bytes;
   });
 }
 
@@ -127,9 +176,9 @@ Content::ConversionOutput OutputOf(
           .note =
               "Effect package: sprites bound to the converted effect "
               "textures, sprite programs, timelines, curves, particles, "
-              "the effect script, parameters, transforms, vibrations and "
-              "sound programs, and the audio stream by id. Reserved bits, "
-              "gaps and padding are kept offline in the import.",
+              "the effect script, parameters, transforms, vibrations, "
+              "named sound sequences, and the audio stream by id. Reserved "
+              "bits, layouts, gaps and padding are kept offline.",
           .alias_of = {}};
 }
 
@@ -161,26 +210,18 @@ std::expected<ConvertedEffect, std::string> ConvertEffectPackage(
   auto decoded = Content::DecodeEffectPackage(file.bytes, textures, file.path);
   if (!decoded) return std::unexpected(decoded.error());
   if (binding != nullptr) decoded->package.behaviors = binding->behaviors;
-  const std::vector<std::byte> stream_bytes = StreamPayload(file.bytes);
-  const Content::EffectStreamBytes stream = [&stream_bytes](std::string_view)
-      -> std::expected<std::vector<std::byte>, std::string> {
-    return stream_bytes;
-  };
-  auto rebuilt = Content::EncodeEffectPackage(
-      decoded->package, &decoded->import, stream, file.path);
-  if (!rebuilt) return std::unexpected(rebuilt.error());
-  if (*rebuilt != file.bytes) {
-    return std::unexpected(
-        std::format("{}: the package and import do not rebuild it", file.path));
-  }
   ConvertedEffect effect{
       .document = {.id = std::string(id),
                    .origin = Content::JsonSource{.source = file.path,
                                                  .source_sha256 = HashOf(file)},
                    .package = std::move(decoded->package)},
       .import = std::move(decoded->import),
-      .blocks = std::move(decoded->blocks)};
-  if (auto reloaded = CheckReload(effect, file.path); !reloaded) {
+      .blocks = std::move(decoded->blocks),
+      .audio_files = {}};
+  if (auto sounds = ConvertSounds(effect); !sounds) {
+    return std::unexpected(sounds.error());
+  }
+  if (auto reloaded = CheckReload(effect, file); !reloaded) {
     return std::unexpected(reloaded.error());
   }
   return effect;
@@ -250,39 +291,194 @@ std::expected<EffectInputs, std::string> ReadEffectInputs(
                       .dependencies = std::move(dependencies)};
 }
 
-// A root without packages records the converter with no outputs, so the
-// store finds it current.
-std::expected<TableConversionReport, std::string> PublishNoEffects(
-    const std::filesystem::path& root, const RunStart& start, bool force) {
-  const std::array batches{
-      StartBatch(start.previous, Content::kEffectPackageConverter.name,
-                 Content::kEffectPackageConverter.version, force)};
-  auto published = PublishBatches(root, start.previous, batches);
-  if (!published) return std::unexpected(published.error());
-  return TableConversionReport{
-      .converted = 0, .unchanged = 0, .removed = *published};
+// A single manifest owner for the document, import, resident schema and all
+// its sound files. The effect identity table still sees one id per package.
+Files FilesOf(std::uint32_t number, ConvertedEffect& effect) {
+  const std::string& id = effect.document.id;
+  Files out;
+  out.push_back(TextFile(Content::EffectPath(id),
+                         Content::FormatEffectDocument(effect.document)));
+  out.push_back(TextFile(Content::EffectImportPath(id),
+                         Content::FormatEffectImport(id, effect.import)));
+  if (number == kResidentPackage) {
+    out.push_back(TextFile(std::string(Content::kEffectPackageSchemaPath),
+                           Content::FormatEffectPackageSchema()));
+  }
+  std::ranges::move(effect.audio_files, std::back_inserter(out));
+  return out;
 }
 
-// One package's document and import, and the schema beside the resident's.
-struct EffectTexts {
-  Texts texts;
-  std::vector<std::string> files;
-};
-
-EffectTexts TextsOf(std::uint32_t number, const ConvertedEffect& effect) {
-  const std::string& id = effect.document.id;
-  EffectTexts out{
-      .texts = {{Content::EffectPath(id),
-                 Content::FormatEffectDocument(effect.document)},
-                {Content::EffectImportPath(id),
-                 Content::FormatEffectImport(id, effect.import)}},
-      .files = {Content::EffectPath(id), Content::EffectImportPath(id)}};
-  if (number == kResidentPackage) {
-    out.texts.emplace_back(std::string(Content::kEffectPackageSchemaPath),
-                           Content::FormatEffectPackageSchema());
-    out.files.emplace_back(Content::kEffectPackageSchemaPath);
+Result<void> CheckDocument(const Content::ImageFileReader& read,
+                           const std::string& id) {
+  const auto path = Content::EffectPath(id);
+  auto bytes = read(path);
+  if (!bytes) return std::unexpected(path + ": missing effect document");
+  auto parsed = Content::ParseEffectDocument(*bytes, path, read);
+  if (!parsed) return std::unexpected(parsed.error());
+  if (parsed->id != id) {
+    return std::unexpected(path + ": expected effect id " + id);
   }
-  return out;
+  return {};
+}
+
+// Replace only the v4 converter's untouched hex slots. Reconstruct each
+// original slot from the new files, not from the author's old document.
+Result<void> MigrateSounds(Json& slots, const Content::EffectPackage& package,
+                           const Content::ImageFileReader& read,
+                           const std::string& path) {
+  const auto& sounds = package.sound_sequences;
+  if (!sounds && slots.is_null()) return {};
+  const auto edited = [&] {
+    return std::unexpected(path +
+                           ": edited legacy sound_programs; preserve "
+                           "edits before using --force");
+  };
+  if (!sounds || !slots.is_array() || slots.size() != sounds->size()) {
+    return edited();
+  }
+  for (std::size_t index = 0; index < sounds->size(); ++index) {
+    const auto& sound = (*sounds)[index];
+    if (!sound) {
+      if (!slots[index].is_null()) return edited();
+      continue;
+    }
+    auto bytes = Content::RebuildEmbeddedAudio(read, *sound);
+    if (!bytes) return std::unexpected(bytes.error());
+    if (slots[index] != source_bytes::Hex(*bytes)) return edited();
+    slots[index] = sound->id;
+  }
+  return {};
+}
+
+// The resident owns the generated schema. Do not silently overwrite a
+// locally modified copy when replacing the legacy hex field.
+Result<void> CheckLegacySchema(const Content::ImageFileReader& previous,
+                               const Files& files) {
+  const auto schema = std::ranges::find(
+      files, Content::kEffectPackageSchemaPath, &Content::ImageFile::name);
+  if (schema == files.end()) return {};
+  const auto old = previous(schema->name);
+  if (old == schema->bytes) return {};
+  auto legacy = Content::ParseJsonText(schema->bytes, schema->name);
+  if (!legacy) return std::unexpected(legacy.error());
+  const Json::json_pointer bank(
+      "/$defs/effect_package/properties/sound_programs/anyOf/1");
+  const Json hex{{"type", "string"}, {"pattern", "^([0-9a-f]{2})*$"}};
+  const Json item{{"anyOf", Json::array({Json{{"type", "null"}}, hex})}};
+  legacy->at(bank) = {{"type", "array"}, {"items", item}};
+  if (!old || !std::ranges::equal(
+                  *old, TextBytes(Content::FormatJsonText(*legacy) + "\n"))) {
+    return std::unexpected(schema->name +
+                           ": changed schema; preserve edits before --force");
+  }
+  return {};
+}
+
+Result<void> MigrateDocument(const Content::ImageFileReader& previous,
+                             const ConvertedEffect& effect, Files& files) {
+  if (auto schema = CheckLegacySchema(previous, files); !schema) {
+    return schema;
+  }
+  auto& document = files.front();
+  const auto& path = document.name;
+  auto bytes = previous(path);
+  if (!bytes) return std::unexpected(path + ": missing legacy document");
+  auto json = Content::ParseJsonText(*bytes, path);
+  if (!json) return std::unexpected(json.error());
+  const Json::json_pointer slots("/package/sound_programs");
+  if (!json->contains(slots)) {
+    return std::unexpected(path + ": expected a legacy effect document");
+  }
+  const auto read = Content::FileListReader(files);
+  if (auto migrated =
+          MigrateSounds(json->at(slots), effect.document.package, read, path);
+      !migrated) {
+    return migrated;
+  }
+  if (effect.document.package.sound_sequences) {
+    document = TextFile(path, Content::FormatJsonText(*json) + "\n");
+  } else {
+    document.bytes = std::move(*bytes);
+  }
+  const auto& import = files.at(1);
+  if (previous(import.name) != import.bytes) {
+    return std::unexpected(import.name +
+                           ": missing or changed effect import; preserve "
+                           "edits before using --force");
+  }
+  return CheckDocument(read, effect.document.id);
+}
+
+Result<bool> PrepareEffect(const std::filesystem::path& root,
+                           const Content::ConversionManifest& previous,
+                           ConverterBatch& batch,
+                           Content::ConversionOutput output,
+                           const ConvertedEffect& effect, Files& files,
+                           bool force) {
+  const auto read = Content::DirectoryFileReader(root);
+  const auto& id = effect.document.id;
+  const auto* prior = previous.Find(id);
+  const bool identical = prior && !force && AlreadyWritten(read, files);
+  auto write = RecordAuthoringOutput(previous, root, batch, std::move(output),
+                                     force || identical);
+  if (!write) return std::unexpected(write.error());
+  if (force || !prior || identical) return write;
+  if (!*write) {
+    if (auto valid = CheckDocument(read, id); !valid) {
+      return std::unexpected(valid.error());
+    }
+    for (const auto& file : files) {
+      if (file.name.contains("/import/") && read(file.name) != file.bytes) {
+        return std::unexpected(file.name +
+                               ": changed offline import; "
+                               "preserve edits before --force");
+      }
+    }
+    return false;
+  }
+  constexpr std::uint32_t kLegacyVersion = 4;
+  const auto version = previous.converters.find(batch.name);
+  if (version == previous.converters.end() ||
+      version->second != kLegacyVersion ||
+      std::ranges::any_of(
+          prior->files,
+          [](const auto& path) { return path.starts_with("audio/"); }) ||
+      !PresentOutput(root, prior)) {
+    return std::unexpected(id +
+                           ": incomplete or changed effect output; "
+                           "preserve edits before using --force");
+  }
+  if (auto migrated = MigrateDocument(read, effect, files); !migrated) {
+    return std::unexpected(migrated.error());
+  }
+  return true;
+}
+
+Result<std::size_t> PublishEffects(const std::filesystem::path& root,
+                                   const Content::ConversionManifest& previous,
+                                   const ConverterBatch& batch,
+                                   const Files& pending, bool force) {
+  // A removed or renamed package could otherwise delete edited sounds.
+  if (!force) {
+    std::set<std::string_view> retained;
+    for (const auto& output : batch.outputs) {
+      retained.insert(output.files.begin(), output.files.end());
+    }
+    for (const auto& old : previous.outputs) {
+      if (old.converter != batch.name) continue;
+      for (const auto& path : old.files) {
+        if (!retained.contains(path) &&
+            std::filesystem::exists(root / Platform::Utf8Path(path))) {
+          return std::unexpected(path +
+                                 ": refusing to remove effect files; "
+                                 "preserve edits before using --force");
+        }
+      }
+    }
+  }
+  std::vector<OutputBytes> files;
+  for (const auto& file : pending) files.push_back({file.name, file.bytes});
+  return PublishPreparedBatches(root, previous, std::span(&batch, 1), files);
 }
 
 void AddTotals(std::span<const Content::EffectBlockStats> blocks,
@@ -302,14 +498,19 @@ std::expected<TableConversionReport, std::string> ConvertDiscEffects(
   if (!start) return std::unexpected(start.error());
   auto packages = ListPackages(start->entries);
   if (!packages) return std::unexpected(packages.error());
-  if (packages->empty()) return PublishNoEffects(root, *start, force);
-  auto inputs = ReadEffectInputs(root, *start, *packages);
-  if (!inputs) return std::unexpected(inputs.error());
   auto batch =
       StartBatch(start->previous, Content::kEffectPackageConverter.name,
                  Content::kEffectPackageConverter.version, force);
+  if (packages->empty()) {
+    auto published = PublishEffects(root, start->previous, batch, {}, force);
+    if (!published) return std::unexpected(published.error());
+    return TableConversionReport{
+        .converted = 0, .unchanged = 0, .removed = *published};
+  }
+  auto inputs = ReadEffectInputs(root, *start, *packages);
+  if (!inputs) return std::unexpected(inputs.error());
   TableConversionReport report;
-  Texts texts;
+  Files pending;
   std::map<std::uint8_t, BlockTotals> totals;
   for (const auto& [number, path] : *packages) {
     auto file = ReadSource(root, path);
@@ -320,25 +521,22 @@ std::expected<TableConversionReport, std::string> ConvertDiscEffects(
         bound == inputs->bindings.packages.end() ? nullptr : &bound->second);
     if (!effect) return std::unexpected(effect.error());
     AddTotals(effect->blocks, totals);
-    EffectTexts written = TextsOf(number, *effect);
-    auto write = RecordAuthoringOutput(
-        start->previous, root, batch,
-        OutputOf(effect->document.id, *file, std::move(written.files),
-                 inputs->dependencies),
-        force || AlreadyWritten(root, written.texts));
+    Files files = FilesOf(number, *effect);
+    std::vector<std::string> names;
+    for (const auto& item : files) names.push_back(item.name);
+    auto output = OutputOf(effect->document.id, *file, std::move(names),
+                           inputs->dependencies);
+    auto write = PrepareEffect(root, start->previous, batch, std::move(output),
+                               *effect, files, force);
     if (!write) return std::unexpected(write.error());
     if (!*write) {
       ++report.unchanged;
       continue;
     }
     ++report.converted;
-    std::ranges::move(written.texts, std::back_inserter(texts));
+    std::ranges::move(files, std::back_inserter(pending));
   }
-  if (auto wrote = WriteTextFiles(root, texts); !wrote) {
-    return std::unexpected(wrote.error());
-  }
-  const std::array batches{batch};
-  auto published = PublishBatches(root, start->previous, batches);
+  auto published = PublishEffects(root, start->previous, batch, pending, force);
   if (!published) return std::unexpected(published.error());
   report.removed = *published;
   LogPatches(totals);

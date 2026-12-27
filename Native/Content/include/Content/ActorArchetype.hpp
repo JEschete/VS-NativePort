@@ -46,7 +46,7 @@ inline constexpr std::uint32_t kActorArchetypeSchemaVersion = 6;
 // <directory>/<slug>.json, and a body no converted model matches as
 // <directory>/<slug>.gltf, model model.archetype.<slug>.
 inline constexpr std::string_view kZudArchetypeConverterName = "zud-json";
-inline constexpr std::uint32_t kZudArchetypeConverterVersion = 9;
+inline constexpr std::uint32_t kZudArchetypeConverterVersion = 10;
 inline constexpr auto kArchetypeDirectory = "models/archetypes";
 
 // The equipped weapon category of an archetype without a blade

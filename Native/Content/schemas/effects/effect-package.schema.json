@@ -2536,16 +2536,15 @@
             },
             {
               "type": "array",
+              "minItems": 1,
+              "prefixItems": [
+                {
+                  "type": "null"
+                }
+              ],
               "items": {
-                "anyOf": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "type": "string",
-                    "pattern": "^([0-9a-f]{2})*$"
-                  }
-                ]
+                "type": "string",
+                "pattern": "^sequence\\.sfx\\.[a-z0-9._-]*[a-z0-9_-]$"
               }
             }
           ]

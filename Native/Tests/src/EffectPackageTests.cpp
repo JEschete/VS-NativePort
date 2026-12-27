@@ -21,7 +21,12 @@
 #include "Content/DataStore.hpp"
 #include "Content/EffectPackage.hpp"
 #include "Content/EffectPackageLoading.hpp"
+#include "Content/EmbeddedAudio.hpp"
 #include "Content/ImageFiles.hpp"
+#include "Content/JsonText.hpp"
+#include "Extract/ConversionManifestWriter.hpp"
+#include "Extract/ConverterBatch.hpp"
+#include "Extract/EffectBehaviorNaming.hpp"
 #include "Extract/EffectPackageConversion.hpp"
 #include "Extract/EffectTextureConversion.hpp"
 #include "TestSupport/ModelFixtures.hpp"
@@ -29,8 +34,11 @@
 
 namespace {
 namespace content = VS::Content;
+namespace extract = VS::Extract;
 using VS::test_support::ReadTestFile;
 using VS::test_support::ReplacedOnce;
+using VS::test_support::Required;
+using VS::test_support::ScratchDataRoot;
 
 constexpr std::size_t kPackageCount = 290;
 constexpr std::size_t kWordBytes = 4;
@@ -98,6 +106,27 @@ void Write(std::vector<std::byte>& bytes, std::size_t at, std::size_t width,
   for (std::size_t index = 0; index < width; ++index) {
     bytes[at + index] = static_cast<std::byte>(value >> (kByteBits * index));
   }
+}
+
+// One pair at 0x20: a 48-tick note and finish, no second voice. The last
+// byte is unused and must survive exclusively in the offline layout.
+std::vector<std::byte> Sound() {
+  std::vector<std::byte> bytes(40);
+  Write(bytes, 0, kWordBytes, 0x4F414B41);
+  Write(bytes, 4, kWordBytes, 1);
+  Write(bytes, 0x20, kWordBytes, 0xFFFF0000);
+  bytes[36] = std::byte{2};
+  bytes[37] = std::byte{0xA0};
+  bytes[39] = std::byte{0x5A};
+  return bytes;
+}
+
+content::EffectDocument OriginalSample() {
+  auto sample = Sample();
+  sample.package.sound_sequences.reset();
+  sample.package.sound_programs =
+      std::vector<content::EffectSoundProgram>{std::nullopt, Sound()};
+  return sample;
 }
 
 // Block `type`'s payload: its offset and size.
@@ -207,11 +236,28 @@ std::optional<std::vector<std::byte>> OriginalOf(
 // The original decodes to the document and its import.
 void CheckDecodes(std::span<const std::byte> bytes,
                   const content::EffectDocument& effect,
-                  const content::EffectPackageImport& import) {
+                  const content::EffectPackageImport& import,
+                  const content::ImageFileReader& files) {
   const auto decoded = DecodeLike(bytes, effect.package, effect.id);
   REQUIRE(decoded);
   if (!decoded) return;
-  CHECK(decoded->package == effect.package);
+  REQUIRE_FALSE(effect.package.sound_programs);
+  auto expected = effect.package;
+  if (expected.sound_sequences) {
+    auto& raw = expected.sound_programs.emplace();
+    for (const auto& slot : *expected.sound_sequences) {
+      if (!slot) {
+        raw.emplace_back();
+        continue;
+      }
+      REQUIRE(slot->sequence);
+      CHECK(slot->id ==
+            std::format("sequence.sfx.{}.sound-{}", effect.id, raw.size()));
+      raw.emplace_back(Required(content::RebuildEmbeddedAudio(files, *slot)));
+    }
+    expected.sound_sequences.reset();
+  }
+  CHECK(decoded->package == expected);
   CHECK(decoded->import == import);
 }
 
@@ -229,7 +275,7 @@ void CheckRebuildsDisc(const content::DataStore& store,
       content::ParseEffectImport(*import_text, effect.id, effect.id);
   REQUIRE(import);
   if (!import) return;
-  CheckDecodes(bytes, effect, *import);
+  CheckDecodes(bytes, effect, *import, files);
   const auto stream_block = FindBlock(bytes, kStreamBlock);
   const content::EffectStreamBytes stream = [&](std::string_view id)
       -> std::expected<std::vector<std::byte>, std::string> {
@@ -240,8 +286,8 @@ void CheckRebuildsDisc(const content::DataStore& store,
         bytes.subspan(stream_block->payload, stream_block->bytes);
     return std::vector<std::byte>(payload.begin(), payload.end());
   };
-  const auto rebuilt =
-      content::EncodeEffectPackage(effect.package, &*import, stream, effect.id);
+  const auto rebuilt = content::EncodeEffectPackage(effect.package, &*import,
+                                                    stream, effect.id, files);
   INFO((rebuilt ? std::string() : rebuilt.error()));
   REQUIRE(rebuilt);
   if (rebuilt) CHECK(std::ranges::equal(*rebuilt, bytes));
@@ -356,9 +402,9 @@ void CheckMissingInputs(const EffectRoot& root, const std::string& path) {
 
 TEST_CASE("Effect packages round trip through JSON and the original encoding",
           "[effect-package]") {
-  const std::string text = Document();
-  const content::EffectDocument sample = Sample();
-  CHECK(content::FormatEffectDocument(sample) == text);
+  const auto document = Sample();
+  CHECK(content::FormatEffectDocument(document) == Document());
+  const auto sample = OriginalSample();
   const std::vector<std::byte> bytes = Canonical(sample.package);
   const auto decoded = DecodeLike(bytes, sample.package, "sample");
   INFO((decoded ? std::string() : decoded.error()));
@@ -368,11 +414,24 @@ TEST_CASE("Effect packages round trip through JSON and the original encoding",
   CHECK(decoded->import.bytes == bytes.size());
   CHECK(decoded->import.block_sizes.empty());
   CHECK(decoded->import.patches.empty());
+  const extract::EffectPackageBinding binding{
+      .textures = sample.package.texture_binding,
+      .behaviors = sample.package.behaviors};
+  const auto converted = Required(extract::ConvertEffectPackage(
+      {.path = "EFFECT/E900.P", .bytes = bytes}, sample.id, &binding));
+  CHECK(converted.document.package == document.package);
+  const auto read = content::FileListReader(converted.audio_files);
+  CheckDecodes(bytes, converted.document, converted.import, read);
+  CHECK_FALSE(content::EncodeEffectPackage(document.package, &converted.import,
+                                           NoStream, sample.id));
+  CHECK(Required(content::EncodeEffectPackage(
+            document.package, &converted.import, NoStream, sample.id, read)) ==
+        bytes);
 }
 
 TEST_CASE("Effect package imports round trip through their JSON",
           "[effect-package]") {
-  const content::EffectDocument sample = Sample();
+  const auto sample = OriginalSample();
   const std::vector<std::byte> bytes = Canonical(sample.package);
   const auto decoded = DecodeLike(bytes, sample.package, "sample");
   REQUIRE(decoded);
@@ -394,7 +453,7 @@ TEST_CASE("Effect package imports round trip through their JSON",
 // typed form in the import; the script stops after its last end.
 TEST_CASE("Effect package imports keep what the typed form does not hold",
           "[effect-package]") {
-  const content::EffectDocument sample = Sample();
+  const auto sample = OriginalSample();
   std::vector<std::byte> bytes = Canonical(sample.package);
   const auto script = FindBlock(bytes, kScriptBlock);
   REQUIRE(script);
@@ -429,7 +488,7 @@ TEST_CASE("Effect package imports keep what the typed form does not hold",
 
 TEST_CASE("Effect package decoding refuses malformed containers",
           "[effect-package]") {
-  const content::EffectDocument sample = Sample();
+  const auto sample = OriginalSample();
   const std::vector<std::byte> bytes = Canonical(sample.package);
   const auto refusal = [&sample](const std::vector<std::byte>& changed) {
     return DecodeRefusal(changed, sample.package);
@@ -455,7 +514,7 @@ TEST_CASE("Effect package decoding refuses malformed containers",
 
 TEST_CASE("Effect package decoding refuses layouts the typed form cannot hold",
           "[effect-package]") {
-  const content::EffectDocument sample = Sample();
+  const auto sample = OriginalSample();
   const std::vector<std::byte> bytes = Canonical(sample.package);
   const auto refusal = [&sample](const std::vector<std::byte>& changed) {
     return DecodeRefusal(changed, sample.package);
@@ -688,13 +747,17 @@ TEST_CASE("Effect sprites and sounds refuse what their package lacks",
   CHECK(ValidationRefusal(frames).contains("draws sprites 1 to 4 of 3"));
 
   auto first = sample;
-  if (first.sound_programs) {
-    first.sound_programs->front() = first.sound_programs->back();
+  if (first.sound_sequences) {
+    first.sound_sequences->front() = first.sound_sequences->back();
   }
   CHECK(ValidationRefusal(first).contains("/sound_programs/0 must be null"));
   auto gap = sample;
-  if (gap.sound_programs) gap.sound_programs->back().reset();
+  if (gap.sound_sequences) gap.sound_sequences->back().reset();
   CHECK(ValidationRefusal(gap).contains("/sound_programs/1 is null"));
+  auto conflict = Sample();
+  conflict.package.sound_programs = OriginalSample().package.sound_programs;
+  CHECK(ValidationRefusal(conflict.package).contains("both raw and named"));
+  CHECK(content::FormatEffectDocument(conflict).empty());
 }
 
 TEST_CASE("Effect documents refuse names and fields the format lacks",
@@ -704,6 +767,12 @@ TEST_CASE("Effect documents refuse names and fields the format lacks",
     const auto parsed = content::ParseEffectDocument(Bytes(changed), "sample");
     return parsed ? std::string() : parsed.error();
   };
+  for (const auto* invalid : {"00112233aabbccdd", "sequence.music.theme",
+                              "sequence.sfx../bad", "sequence.sfx."}) {
+    CHECK(parse(ReplacedOnce(text, "sequence.sfx.effect.sample-spark.sound-1",
+                             invalid))
+              .contains("/sound_programs/1"));
+  }
   CHECK_FALSE(parse(ReplacedOnce(text, R"("target": "label-9")",
                                  R"("target": "label-99")"))
                   .empty());
@@ -761,6 +830,197 @@ TEST_CASE("Effect conversion records a root without packages",
   CHECK(
       (*manifest)->converters.contains(content::kEffectPackageConverter.name));
   CHECK((*manifest)->outputs.empty());
+}
+
+namespace {
+constexpr std::string_view kResident = "effect.resident";
+constexpr std::string_view kFirst = "sequence.sfx.effect.resident.sound-1";
+constexpr std::string_view kSecond = "sequence.sfx.effect.resident.sound-2";
+
+// The resident alone, with two identical but independently editable slots
+// and an EFFPURGE table listing neither textures nor renderer entry points.
+void WriteSoundSources(const ScratchDataRoot& root) {
+  content::EffectPackage package;
+  package.sound_programs =
+      std::vector<content::EffectSoundProgram>{std::nullopt, Sound(), Sound()};
+  const auto bytes = Canonical(package);
+  std::vector<std::byte> purge(17264);
+  for (std::size_t i = 0; i < 400; ++i) {
+    Write(purge, 0x363C + i * kHalfBytes, kHalfBytes,
+          extract::kEffectEntryPointCount);
+  }
+  root.Write("disc/EFFECT/E000.P",
+             {reinterpret_cast<const char*>(bytes.data()), bytes.size()});
+  root.Write("disc/EFFECT/EFFPURGE.BIN",
+             {reinterpret_cast<const char*>(purge.data()), purge.size()});
+  root.Write(content::DataStore::ManifestName,
+             std::format("lba\tsize\tform\tpath\n1\t{}\traw\tEFFECT/E000.P\n"
+                         "2\t{}\traw\tEFFECT/EFFPURGE.BIN\n",
+                         bytes.size(), purge.size()));
+}
+
+content::ConversionManifest SoundManifest(const ScratchDataRoot& root) {
+  auto manifest = Required(content::LoadConversionManifest(root.Root()));
+  REQUIRE(manifest.has_value());
+  REQUIRE(manifest->outputs.size() == 1);
+  return std::move(*manifest);
+}
+
+content::AudioSequenceOwner FirstSound(const content::EffectDocument& effect) {
+  REQUIRE_FALSE(effect.package.sound_programs);
+  const auto& sounds = effect.package.sound_sequences.value();
+  REQUIRE(sounds.size() == 3);
+  REQUIRE_FALSE(sounds.front());
+  const auto& slot = sounds.at(1).value();
+  REQUIRE(slot.sequence != nullptr);
+  return slot.sequence;
+}
+
+// Restore the previous converter's owned files and manifest, including an
+// authored renderer slot and label which do not come from the disc.
+void LegacySounds(const ScratchDataRoot& root) {
+  WriteSoundSources(root);
+  REQUIRE(Required(extract::ConvertDiscEffects(root.Root(), false)).converted ==
+          1);
+  auto manifest = SoundManifest(root);
+  auto& output = manifest.outputs.front();
+  manifest.converters.at(output.converter) = 4;
+  for (const auto& path : output.files) {
+    if (path.starts_with("audio/")) std::filesystem::remove(root.Root() / path);
+  }
+  std::erase_if(output.files, [](const std::string& path) {
+    return path.starts_with("audio/");
+  });
+  const auto schema_path = content::kEffectPackageSchemaPath;
+  auto schema = Required(content::ParseJsonText(
+      Bytes(ReadTestFile(root.Root() / schema_path)), schema_path));
+  auto& bank = schema.at("$defs")
+                   .at("effect_package")
+                   .at("properties")
+                   .at("sound_programs")
+                   .at("anyOf")
+                   .at(1);
+  bank.erase("prefixItems");
+  bank.erase("minItems");
+  auto alternatives = content::JsonDocument::array();
+  alternatives.push_back({{"type", "null"}});
+  alternatives.push_back({{"type", "string"}, {"pattern", "^([0-9a-f]{2})*$"}});
+  bank["items"] = {{"anyOf", std::move(alternatives)}};
+  root.Write(schema_path, content::FormatJsonText(schema) + "\n");
+  const auto path = content::EffectPath(kResident);
+  auto json = Required(
+      content::ParseJsonText(Bytes(ReadTestFile(root.Root() / path)), path));
+  json["display_name"] = "Edited resident";
+  json["package"]["behaviors"] = content::JsonDocument::array({nullptr});
+  const auto hex = extract::source_bytes::Hex(Sound());
+  json["package"]["sound_programs"] = {nullptr, hex, hex};
+  root.Write(path, content::FormatJsonText(json) + "\n");
+  REQUIRE(extract::WriteConversionManifest(root.Root(), manifest));
+}
+}  // namespace
+
+TEST_CASE("Effect sounds load edited tracks without reading offline layouts",
+          "[effect-package][effect-sounds]") {
+  const ScratchDataRoot root("effect-sounds");
+  WriteSoundSources(root);
+  const auto publish = [&] {
+    return extract::ConvertDiscEffects(root.Root(), false);
+  };
+  CHECK(Required(publish()).converted == 1);
+  const auto manifest = SoundManifest(root);
+  const auto& owner = manifest.outputs.front();
+  CHECK(owner.id == kResident);
+  for (const auto id : {kFirst, kSecond}) {
+    CHECK(std::ranges::contains(owner.files, content::EmbeddedAudioPath(id)));
+    CHECK(std::ranges::contains(owner.files,
+                                content::EmbeddedAudioImportPath(id)));
+  }
+  root.Open();
+  const auto* store = content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  const auto initial =
+      FirstSound(*Required(content::LoadEffectPackage(*store, 0)));
+  const auto path = content::EmbeddedAudioPath(kFirst);
+  const auto edit = ReplacedOnce(ReadTestFile(root.Root() / path),
+                                 R"("ticks": 48)", R"("ticks": 700)");
+  root.Write(path, edit);
+  const auto before = ReadTestFile(root.Root() / "manifest.json");
+  CHECK(Required(publish()).unchanged == 1);
+  CHECK(ReadTestFile(root.Root() / "manifest.json") == before);
+  CHECK(ReadTestFile(root.Root() / path) == edit);
+
+  const auto import_path = content::EmbeddedAudioImportPath(kFirst);
+  const auto layout = ReadTestFile(root.Root() / import_path);
+  root.Write(import_path, "offline only");
+  const auto edited = Required(content::LoadEffectPackage(*store, 0));
+  CHECK(FirstSound(*edited)->program.events.at(0).ticks == 700);
+  CHECK(initial->program.events.at(0).ticks == 48);
+  CHECK_FALSE(content::EncodeEffectPackage(
+      edited->package, nullptr, NoStream, edited->id,
+      content::DirectoryFileReader(root.Root())));
+  root.Write(import_path, layout);
+
+  const auto document = content::EffectPath(kResident);
+  const auto original = ReadTestFile(root.Root() / document);
+  root.Write(document, ReplacedOnce(original, kFirst, kSecond));
+  const auto catalog = Required(content::LoadEffectPackages(*store));
+  CHECK(FirstSound(catalog->Effects().front())->id == kSecond);
+  root.Write(document, original);
+  auto bank = Required(content::ParseJsonText(Bytes(edit), path));
+  bank.at("sounds").push_back(nullptr);
+  root.Write(path, content::FormatJsonText(bank));
+  CHECK_FALSE(content::LoadEffectPackage(*store, 0));
+  root.Write(path, ReplacedOnce(edit, kFirst, kSecond));
+  CHECK_FALSE(content::LoadEffectPackage(*store, 0));
+  CHECK_FALSE(publish());
+  root.Write(path, edit);
+  std::filesystem::remove(root.Root() / import_path);
+  CHECK_FALSE(publish());
+  CHECK(ReadTestFile(root.Root() / path) == edit);
+  CHECK(ReadTestFile(root.Root() / "manifest.json") == before);
+}
+
+TEST_CASE("Effect upgrades preserve authored fields or refuse before writing",
+          "[effect-package][effect-sounds]") {
+  const ScratchDataRoot root("effect-sound-upgrade");
+  LegacySounds(root);
+  const auto path = content::EffectPath(kResident);
+  const auto first = content::EmbeddedAudioPath(kFirst);
+  const auto before = ReadTestFile(root.Root() / "manifest.json");
+  const auto publish = [&](bool force) {
+    return extract::ConvertDiscEffects(root.Root(), force);
+  };
+  SECTION("unchanged sounds, edited document") {
+    CHECK(Required(publish(false)).converted == 1);
+    const auto text = ReadTestFile(root.Root() / path);
+    CHECK(text.contains("Edited resident"));
+    CHECK(text.contains(kFirst));
+    CHECK_FALSE(text.contains(extract::source_bytes::Hex(Sound())));
+    root.Open();
+    const auto* store = content::DataStore::Get();
+    REQUIRE(store != nullptr);
+    const auto effect = Required(content::LoadEffectPackage(*store, 0));
+    CHECK(effect->package.behaviors.size() == 1);
+    CHECK(FirstSound(*effect)->id == kFirst);
+    CHECK(Required(publish(false)).unchanged == 1);
+    CHECK(ReadTestFile(root.Root() / path) == text);
+    return;
+  }
+  SECTION("an edited legacy slot") {
+    const auto edited = ReplacedOnce(ReadTestFile(root.Root() / path),
+                                     extract::source_bytes::Hex(Sound()), "aa");
+    root.Write(path, edited);
+    CHECK_FALSE(publish(false));
+    CHECK(ReadTestFile(root.Root() / path) == edited);
+    CHECK_FALSE(std::filesystem::exists(root.Root() / first));
+  }
+  SECTION("an existing unowned sequence") {
+    root.Write(first, "other author");
+    CHECK_FALSE(publish(false));
+    CHECK_FALSE(publish(true));
+    CHECK(ReadTestFile(root.Root() / first) == "other author");
+  }
+  CHECK(ReadTestFile(root.Root() / "manifest.json") == before);
 }
 
 TEST_CASE("Converted effect packages load and rebuild their disc files",

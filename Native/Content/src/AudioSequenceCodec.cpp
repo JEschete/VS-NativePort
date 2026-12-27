@@ -48,6 +48,8 @@ enum class Form {
   kPair,
   kWord,
   kSignedWord,
+  kWordSlide,
+  kSignedWordSlide,
   kSlide,
   kSignedSlide,
   kClock,
@@ -123,7 +125,9 @@ constexpr auto kCommands = std::to_array<Command>({
     {0xE1, Op::kRandomPitch, Form::kValue},
     {0xE2, Op::kResetRandomPitch},
     {0xFE00, Op::kTempo, Form::kWord},
+    {0xFE01, Op::kSlideTempo, Form::kWordSlide},
     {0xFE02, Op::kReverbDepth, Form::kSignedWord},
+    {0xFE03, Op::kSlideReverb, Form::kSignedWordSlide},
     {0xFE04, Op::kDrums},
     {0xFE06, Op::kJump, Form::kJump},
     {0xFE07, Op::kJumpAtThreshold, Form::kBranch},
@@ -162,6 +166,8 @@ std::size_t OperandCount(Form form) {
     case Form::kNote:
       return 0;
     case Form::kOscillator:
+    case Form::kWordSlide:
+    case Form::kSignedWordSlide:
     case Form::kBranch:
     case Form::kPassBranch:
       return kLongOperands;
@@ -273,11 +279,18 @@ Result<Event> Decode(Command cmd, Bytes args, std::size_t after, bool music) {
       event.target = static_cast<std::size_t>(position);
       break;
     }
+    case Form::kWordSlide:
+    case Form::kSignedWordSlide:
+      event.ticks = Count(first);
+      args = args.subspan(1);
+      [[fallthrough]];
     case Form::kWord:
     case Form::kSignedWord: {
       const int word = static_cast<int>(source_bytes::Read(args, 0, 2));
       event.value =
-          cmd.form == Form::kWord ? word : static_cast<std::int16_t>(word);
+          cmd.form == Form::kSignedWord || cmd.form == Form::kSignedWordSlide
+              ? static_cast<std::int16_t>(word)
+              : word;
       break;
     }
     case Form::kClock:
@@ -355,10 +368,14 @@ Result<void> WriteEvent(const Event& event, Command cmd,
       out[0] = value;
       out[1] = static_cast<std::byte>(event.secondary);
       break;
+    case Form::kWordSlide:
+    case Form::kSignedWordSlide:
+      out.front() = static_cast<std::byte>(event.ticks);
+      [[fallthrough]];
     case Form::kWord:
     case Form::kSignedWord:
-      out[0] = value;
-      out[1] = static_cast<std::byte>(event.value >> kShift);
+      out[out.size() - 2] = value;
+      out.back() = static_cast<std::byte>(event.value >> kShift);
       break;
     case Form::kJump:
     case Form::kBranch:

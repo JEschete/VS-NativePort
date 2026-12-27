@@ -728,7 +728,7 @@ std::string Text(DiscRequestRef request) {
   return std::to_string(std::to_underlying(request));
 }
 
-class FakeSoundBanks final : public Audio::SoundBankHost {
+class FakeSoundBanks final : public Audio::QueuedSoundBankHost {
  public:
   std::array<Audio::SfxBankSlot, Audio::kSfxBankSlotCount> sfx{};
   std::uint32_t current = 0;

@@ -333,8 +333,9 @@ content::JsonDocument SampleJson() {
 
 content::MpdFile Encoded(
     const content::RoomDefinition& room, const content::RoomImport* import,
-    std::span<const content::RoomBackgroundId> backgrounds = SampleTable()) {
-  const auto file = content::EncodeRoom(room, import, backgrounds);
+    std::span<const content::RoomBackgroundId> backgrounds = SampleTable(),
+    const content::ImageFileReader& read = {}) {
+  const auto file = content::EncodeRoom(room, import, backgrounds, read);
   INFO(ErrorOf(file));
   REQUIRE(file.has_value());
   return *file;
@@ -479,10 +480,12 @@ TEST_CASE("The room form refuses malformed documents",
   };
   const std::vector<Edit> edits{
       {"schema", [](auto& json) { json["schema"] = "vs.room-x"; },
-       "room.json is vs.room-x version 10; this build reads vs.room version "
-       "10"},
-      {"version", [](auto& json) { json["schema_version"] = 11; },
-       "room.json is vs.room version 11"},
+       "room.json is vs.room-x version 11; this build reads vs.room version "
+       "11"},
+      {"version", [](auto& json) { json["schema_version"] = 12; },
+       "room.json is vs.room version 12"},
+      {"inline sound programs", [](auto& json) { json["schema_version"] = 10; },
+       "room.json is vs.room version 10"},
       // Schema 9 held the entry and door scripts as MPD bytecode.
       {"bytecode scripts", [](auto& json) { json["schema_version"] = 9; },
        "room.json is vs.room version 9"},
@@ -854,25 +857,26 @@ void CheckRoom(const ExtractedRoom& extracted, CorpusCounts& counts,
                std::map<std::string, std::vector<content::RoomZoneTexture>>&
                    zone_textures) {
   const ExtractedCatalogs& catalogs = Catalogs();
+  const std::string id = VS::test_support::ExtractedRoomId(extracted.name);
   const auto decoded =
-      Required(content::DecodeRoom(extracted.file, catalogs.backgrounds));
+      Required(content::DecodeRoom(extracted.file, catalogs.backgrounds, id));
   ++counts.rooms;
   if (!extracted.file.room) ++counts.placeholders;
   if (decoded.room.gameplay.tiled_background) ++counts.backgrounds;
   CountEffects(decoded.room, counts);
 
-  // The records and import rebuild the file; the records alone re-decode.
+  // Both encodings use the individual sound imports for program placement.
+  const auto sounds = content::FileListReader(decoded.sound_files);
   const content::MpdFile rebuilt =
-      Encoded(decoded.room, &decoded.import, catalogs.backgrounds);
+      Encoded(decoded.room, &decoded.import, catalogs.backgrounds, sounds);
   CHECK(rebuilt == extracted.file);
   CHECK(Required(content::EncodeMpdFile(rebuilt)) == extracted.bytes);
-  CHECK(Required(content::DecodeRoom(
-                     Encoded(decoded.room, nullptr, catalogs.backgrounds),
-                     catalogs.backgrounds))
+  CHECK(Required(content::DecodeRoom(Encoded(decoded.room, nullptr,
+                                             catalogs.backgrounds, sounds),
+                                     catalogs.backgrounds, id))
             .room == decoded.room);
 
   // room.json and its files, then import/room.json.
-  const std::string id = VS::test_support::ExtractedRoomId(extracted.name);
   const auto references = Required(content::RoomReferencesOf(
       {.zones = catalogs.zones,
        .items = catalogs.items,
@@ -887,8 +891,10 @@ void CheckRoom(const ExtractedRoom& extracted, CorpusCounts& counts,
   const auto textures = TexturesOf(catalogs, id, zone_textures);
   const auto json =
       Reparsed(Required(content::RoomJson(id, bound, references)));
-  const auto files = Required(content::RoomFiles(
+  auto files = Required(content::RoomFiles(
       bound, references, {.textures = textures, .image_uri = {}}));
+  files.insert(files.end(), decoded.sound_files.begin(),
+               decoded.sound_files.end());
   const auto gltf = std::ranges::find(files, content::kRoomGeometryGltf,
                                       &content::ImageFile::name);
   if (gltf != files.end()) {
@@ -905,6 +911,8 @@ void CheckRoom(const ExtractedRoom& extracted, CorpusCounts& counts,
                                 decoded.import)),
                             id));
   CHECK(import.import == decoded.import);
+  CHECK(Encoded(read.room, &import.import, catalogs.backgrounds,
+                content::FileListReader(files)) == extracted.file);
 }
 
 }  // namespace

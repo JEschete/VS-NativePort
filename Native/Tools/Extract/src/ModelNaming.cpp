@@ -265,7 +265,7 @@ struct IdUpgrade {
 constexpr std::array kIdUpgrades{
     IdUpgrade{.converter = Content::kShpModelConverterName,
               .from = kLegacyShpModelVersion,
-              .to = Content::kShpModelConverterVersion},
+              .to = kSoundViewShpVersion},
     IdUpgrade{.converter = Content::kSeqAnimationConverterName,
               .from = kLegacySeqAnimationVersion,
               .to = kSemanticSeqAnimationVersion},
@@ -274,7 +274,7 @@ constexpr std::array kIdUpgrades{
               .to = kNamedWepModelVersion},
     IdUpgrade{.converter = Content::kZudArchetypeConverterName,
               .from = kItemNumberArchetypeVersion,
-              .to = Content::kZudArchetypeConverterVersion},
+              .to = kSoundViewZudVersion},
 };
 
 bool AtVersion(const ConversionManifest& manifest, std::string_view converter,
@@ -874,6 +874,9 @@ Result<ModelIdUpgradeReport> UpgradeModelIds(const fs::path& root) {
   if (std::ranges::none_of(kIdUpgrades, [&manifest](const IdUpgrade& upgrade) {
         return AtVersion(manifest, upgrade.converter, upgrade.from);
       })) {
+    auto sounds = UpgradeModelSounds(root, manifest);
+    if (!sounds) return std::unexpected(sounds.error());
+    report.written += *sounds;
     return report;
   }
   auto renames = PlanRenames(root, manifest);
@@ -912,6 +915,9 @@ Result<ModelIdUpgradeReport> UpgradeModelIds(const fs::path& root) {
   if (auto wrote = WriteConversionManifest(root, upgraded); !wrote) {
     return std::unexpected(wrote.error());
   }
+  auto sounds = UpgradeModelSounds(root, upgraded);
+  if (!sounds) return std::unexpected(sounds.error());
+  report.written += *sounds;
   return report;
 }
 

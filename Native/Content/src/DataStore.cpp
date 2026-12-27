@@ -27,6 +27,7 @@
 #include "Content/AreaMap.hpp"
 #include "Content/AssetCatalog.hpp"
 #include "Content/AudioBank.hpp"
+#include "Content/AudioSequence.hpp"
 #include "Content/AudioStream.hpp"
 #include "Content/BattleNotices.hpp"
 #include "Content/BestiaryCatalog.hpp"
@@ -1410,6 +1411,16 @@ std::expected<void, std::string> DataStore::RequireConversions(
             RequireConvertedType(*this, *m_conversion_manifest_, hashes, type);
         !required) {
       return required;
+    }
+  }
+  if (Find("SE/EFFECT00.DAT") ||
+      m_conversion_manifest_->Find(kAudioSequenceIndexId)) {
+    if (auto valid = RequireConversionOutput(
+            *this, *m_conversion_manifest_, hashes,
+            {kAudioSequenceIndexId, kAudioSequenceConverter});
+        !valid) {
+      return std::unexpected(valid.error() +
+                             "; run VS.Extract audio-sequences <dir>");
     }
   }
   if (m_conversion_manifest_->Find(kNoticeImportId)) {

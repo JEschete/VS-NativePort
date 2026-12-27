@@ -127,6 +127,7 @@ int Usage() {
       "  VS.Extract credits-timeline <datadir> [--force]\n"
       "  VS.Extract events   <datadir> [--force]\n"
       "  VS.Extract audio-sequences <datadir> [--force]\n"
+      "  VS.Extract model-sounds <datadir>\n"
       "  VS.Extract areas    <datadir> [--force]\n"
       "  VS.Extract effects  <datadir> [--force]\n"
       "  VS.Extract field-locations <datadir> [--force]\n"
@@ -1267,6 +1268,22 @@ int Run(int argc, char** argv) {
     return Usage();
   }
   const std::string cmd = argv[1];
+  if (cmd == "model-sounds") {
+    if (argc != kCatalogArguments) return Usage();
+    const auto root = Platform::Utf8Path(argv[2]);
+    auto run = Extract::StartRun(root);
+    if (!run) {
+      VS::Core::LogError("extract", "model sounds: {}", run.error());
+      return 1;
+    }
+    const auto upgraded = Extract::UpgradeModelSounds(root, run->previous);
+    if (!upgraded) {
+      VS::Core::LogError("extract", "model sounds: {}", upgraded.error());
+      return 1;
+    }
+    VS::Core::LogInfo("extract", "model sounds: {} updated files", *upgraded);
+    return 0;
+  }
   if (const auto table = RunTableCommand(cmd, argc, argv)) {
     return *table;
   }

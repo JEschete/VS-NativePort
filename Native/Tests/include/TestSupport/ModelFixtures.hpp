@@ -21,6 +21,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/AudioSequenceImport.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/ConvertedModels.hpp"
 #include "Content/DataStore.hpp"
@@ -96,6 +97,16 @@ inline void CheckTypedShpDocument(const Content::ShpModelDocument& document,
         original.sequence, original.bones.size(), event_lengths));
   }
   original.sequence.clear();
+  REQUIRE(document.sound_sequence.has_value() == !original.sound.empty());
+  if (document.sound_sequence) {
+    const auto id = Content::ShpSoundId(document.id);
+    const auto expected = Required(Content::ImportAudioSequence(
+        original.sound, Content::SequenceSource::kBank, id));
+    CHECK(document.sound_sequence->id == id);
+    REQUIRE(document.sound_sequence->sequence);
+    CHECK(*document.sound_sequence->sequence == expected.sequence);
+  }
+  original.sound.clear();
   CHECK(document.shp == original);
   CHECK(document.embedded_sequence == bank);
 }

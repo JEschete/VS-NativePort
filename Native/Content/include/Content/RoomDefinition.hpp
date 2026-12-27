@@ -23,11 +23,10 @@
 
 // A whole room (ASSET_PIPELINE.md §6.3, #198): the four record families an
 // MPD file converts to, read and written together. room.json holds the
-// records, naming other assets by id, with geometry.gltf/.bin and the
-// collision images beside it; import/room.json holds the source's identity
-// and the bytes the game never reads, only for an exact rebuild of the
-// original. A placeholder MPD (no room data) is a room whose families are
-// all empty.
+// records, naming other assets by id, with geometry.gltf/.bin, collision
+// images and sound sequences beside it. Only an exact offline rebuild needs
+// import/room.json and the per-sequence imports. A placeholder MPD (no room
+// data) is a room whose families are all empty.
 namespace VS::Content {
 
 class AssetCatalog;
@@ -36,8 +35,8 @@ class EnemyCatalog;
 struct AnimationSetRequests;
 
 inline constexpr std::string_view kRoomSchema = "vs.room";
-// Version 10 holds the entry and door scripts as typed event programs.
-inline constexpr std::uint32_t kRoomSchemaVersion = 10;
+// Version 11 names the room's sound sequences by id.
+inline constexpr std::uint32_t kRoomSchemaVersion = 11;
 inline constexpr std::string_view kRoomImportSchema = "vs.room-import";
 // Version 3 records the enemy-imports rows the room bound (enemy_imports).
 inline constexpr std::uint32_t kRoomImportSchemaVersion = 3;
@@ -63,6 +62,7 @@ struct RoomImport {
 struct RoomDecoded {
   RoomDefinition room;
   RoomImport import;
+  std::vector<ImageFile> sound_files;
   bool operator==(const RoomDecoded&) const = default;
 };
 
@@ -71,7 +71,8 @@ struct RoomDecoded {
 // `backgrounds` names the tiled background by its layout id
 // (DecodeRoomGameplay).
 [[nodiscard]] std::expected<RoomDecoded, std::string> DecodeRoom(
-    const MpdFile& file, std::span<const RoomBackgroundId> backgrounds = {});
+    const MpdFile& file, std::span<const RoomBackgroundId> backgrounds = {},
+    std::string_view room_id = "room.unnamed");
 
 // Each family's checks, the navigation's and the effects' against the
 // geometry's groups and polygons.
@@ -81,11 +82,12 @@ struct RoomDecoded {
 // The MPD file `room` encodes to: with the decoded import its original bytes,
 // without one the canonical encoding. Refuses what the MPD sections cannot
 // hold, past the runtime's domains ValidateRoom checks. `backgrounds` gives
-// the tiled background's FAR file. The game never encodes a room: it loads
-// the records (ConvertedRooms.hpp).
+// the tiled background's FAR file; `read` serves the room's sound imports.
+// The game never encodes a room: it loads the records (ConvertedRooms.hpp).
 [[nodiscard]] std::expected<MpdFile, std::string> EncodeRoom(
     const RoomDefinition& room, const RoomImport* import,
-    std::span<const RoomBackgroundId> backgrounds = {});
+    std::span<const RoomBackgroundId> backgrounds = {},
+    const ImageFileReader& read = {});
 
 // --- Room effect numbers
 
@@ -208,8 +210,8 @@ struct RoomRecordsDocument {
     const JsonDocument& json, const RoomReferences& references,
     const ImageFileReader& read, std::string_view where);
 
-// The files beside room.json: geometry.gltf and .bin (none without groups)
-// and the collision images (none without a collision map).
+// geometry.gltf and .bin (none without groups) and the collision images (none
+// without a collision map). DecodeRoom supplies the audio files separately.
 [[nodiscard]] std::expected<std::vector<ImageFile>, std::string> RoomFiles(
     const RoomDefinition& room, const RoomReferences& references,
     const RoomGeometryGltfSpec& spec);
@@ -233,8 +235,9 @@ struct RoomImportDocument {
 inline constexpr std::string_view kRoomConverterName = "mpd-room";
 // Version 12 writes the room scripts as typed event programs, 13 names
 // their catalog arguments by id (#202), 14 their effects (#216) and 15
-// their splash images by semantic id (#209).
-inline constexpr std::uint32_t kRoomConverterVersion = 15;
+// their splash images by semantic id (#209). Version 16 publishes the
+// room-local sound programs and their individual imports (#501).
+inline constexpr std::uint32_t kRoomConverterVersion = 16;
 inline constexpr std::string_view kRoomDirectory = "rooms";
 inline constexpr std::string_view kRoomBoundDirectory = "bound";
 inline constexpr std::string_view kRoomIdPrefix = "room.";

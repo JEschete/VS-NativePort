@@ -26,6 +26,7 @@
 #include "Content/ConversionManifest.hpp"
 #include "Content/ConvertedImages.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EmbeddedAudio.hpp"
 #include "Content/EsqFile.hpp"
 #include "Content/EtmFile.hpp"
 #include "Content/ImageFiles.hpp"
@@ -174,23 +175,51 @@ std::expected<std::vector<std::byte>, std::string> RebuiltBytes(
   return bytes;
 }
 
+std::string ModelScore(const ConversionOutput& output) {
+  return ShpSoundId(output.converter == kZudArchetypeConverterName
+                        ? "model." + output.id
+                        : output.id);
+}
+
 std::expected<std::vector<ImageFile>, std::string> CaptureModelFiles(
     const DataStore& store, const ConversionOutput& output,
     const ModelFileLocation& location) {
   std::vector<ImageFile> inputs;
   const auto read = DirectoryFileReader(store.Root());
+  const auto id = ModelScore(output);
+  const auto score = EmbeddedAudioPath(id);
+  const auto layout = EmbeddedAudioImportPath(id);
   for (const std::string& file : output.files) {
+    if (file == layout) continue;
+    const fs::path path = store.Root() / Platform::Utf8Path(file);
+    if (file != score &&
+        (path.parent_path() != location.directory ||
+         file.ends_with(".seq.json") || file.ends_with(".import.json"))) {
+      return std::unexpected(output.id + ": foreign model file " + file);
+    }
     auto bytes = read(file);
     if (!bytes) {
       return std::unexpected(std::format("cannot read model input {}", file));
     }
-    const fs::path path = store.Root() / Platform::Utf8Path(file);
-    const auto name =
-        path.lexically_relative(location.directory).generic_u8string();
+    const auto name = path.filename().generic_u8string();
     inputs.push_back(
         {.name = {name.begin(), name.end()}, .bytes = std::move(*bytes)});
   }
   return inputs;
+}
+
+// An offline export may resolve only the owning output's import layout.
+ImageFileReader ModelImport(const DataStore& store,
+                            const ConversionOutput& output) {
+  return [&store, &output](const std::string& name) -> ImageFileBytes {
+    const auto id = ModelScore(output);
+    const auto path = EmbeddedAudioImportPath(id);
+    if (name != id + ".import.json" ||
+        std::ranges::find(output.files, path) == output.files.end()) {
+      return std::nullopt;
+    }
+    return DirectoryFileReader(store.Root())(path);
+  };
 }
 
 // Retain the last few documents, and reuse snapshots still owned by callers.
@@ -436,14 +465,15 @@ std::expected<ActorTextureRegionDefinition, std::string> LoadTextureRegion(
       .image = std::make_shared<const ImageDocument>(*std::move(image))};
 }
 
-// The one JSON file `source` lists besides image sidecars, which holds its
+// The one JSON file `source` lists besides model sidecars, which holds its
 // `what`.
 std::expected<std::string_view, std::string> JsonFileOf(
     const ConvertedSource& source, std::string_view what) {
   const std::string& path = source.entry->path;
   std::optional<std::string_view> json;
   for (const std::string& file : source.files->files) {
-    if (!file.ends_with(kJsonSuffix) || file.ends_with(kImageSidecarSuffix)) {
+    if (!file.ends_with(kJsonSuffix) || file.ends_with(kImageSidecarSuffix) ||
+        file.starts_with("audio/")) {
       continue;
     }
     if (json) {
@@ -513,7 +543,8 @@ LoadArchetypeBody(const DataStore& store, const ConvertedSource& source,
   }
   auto body = LoadShpModel(store, source, *location);
   if (!body) return std::unexpected(body.error());
-  if ((*body)->source != archetype.source ||
+  if ((*body)->id != "model." + source.files->id ||
+      (*body)->source != archetype.source ||
       (*body)->source_sha256 != archetype.source_sha256) {
     return std::unexpected(
         std::format("{}: body {} has mismatched provenance", json, own->file));
@@ -612,41 +643,35 @@ std::expected<std::vector<std::byte>, std::string> LoadNamedPart(
                       .event_lengths = read.event_lengths});
 }
 
-// The SHP bytes of an archetype's own body, from the glTF beside its JSON
-// file `json`.
-std::expected<std::vector<std::byte>, std::string> OwnBodyBytes(
-    const DataStore& store, const ConvertedModelRead& read,
-    const ActorArchetypeDocument& document, const ArchetypeOwnModel& own,
-    std::string_view json) {
-  const std::optional<std::string_view> stem = ArchetypeModelStem(own.file);
-  if (!stem) {
-    return std::unexpected(std::format(
-        "{}: the body file {} is not a .gltf file name", json, own.file));
-  }
-  const fs::path directory =
-      (store.Root() / Platform::Utf8Path(json)).parent_path();
-  auto model = LoadShpModelFiles(directory, *stem);
-  if (!model) {
-    return std::unexpected(std::format("{}: {}", json, model.error()));
-  }
-  if (model->source != document.source ||
-      model->source_sha256 != document.source_sha256) {
-    return std::unexpected(std::format("{}: its body {} is from {}, not {}",
-                                       json, own.file, model->source,
-                                       document.source));
-  }
-  auto bytes = EncodeShpModelDocument(*model, read.event_lengths);
-  if (!bytes) {
-    return std::unexpected(std::format("{}: {}", own.file, bytes.error()));
-  }
-  return bytes;
-}
-
 std::expected<std::vector<std::byte>, std::string> BodyBytes(
     const DataStore& store, const ConvertedModelRead& read,
-    const ActorArchetypeDocument& document, std::string_view json) {
+    const ConvertedSource& source, const ActorArchetypeDocument& document,
+    std::string_view json) {
   if (const auto* own = std::get_if<ArchetypeOwnModel>(&document.body)) {
-    return OwnBodyBytes(store, read, document, *own, json);
+    // Diagnose a reference to a sibling from its manifest, without opening
+    // that sibling's model or sound files.
+    const auto file = std::format("{}/{}", kArchetypeDirectory, own->file);
+    const auto* manifest = store.Conversions();
+    if (manifest && std::ranges::find(source.files->files, file) ==
+                        source.files->files.end()) {
+      for (const auto& other : manifest->outputs) {
+        if (other.converter == kZudArchetypeConverterName &&
+            std::ranges::find(other.files, file) != other.files.end()) {
+          return std::unexpected(
+              std::format("{}: its body {} is from {}, not {}", json, own->file,
+                          other.source, document.source));
+        }
+      }
+    }
+    ActorModelResourceScope resources(store);
+    auto model = LoadArchetypeBody(store, source, resources, document, json);
+    if (!model) return std::unexpected(model.error());
+    auto bytes = EncodeShpModelDocument(**model, read.event_lengths,
+                                        ModelImport(store, *source.files));
+    if (!bytes) {
+      return std::unexpected(std::format("{}: {}", own->file, bytes.error()));
+    }
+    return bytes;
   }
   const auto* reference = std::get_if<ArchetypeReference>(&document.body);
   if (reference == nullptr) {
@@ -959,8 +984,9 @@ std::expected<std::vector<std::byte>, std::string> LoadConvertedModel(
   auto document = LoadShpModel(store, found->source, found->location);
   if (!document) return std::unexpected(document.error());
   return RebuiltBytes(
-      found->source, **document, [&read](const ShpModelDocument& model) {
-        return EncodeShpModelDocument(model, read.event_lengths);
+      found->source, **document, [&](const ShpModelDocument& model) {
+        return EncodeShpModelDocument(model, read.event_lengths,
+                                      ModelImport(store, *found->source.files));
       });
 }
 
@@ -1072,7 +1098,7 @@ std::expected<std::vector<std::byte>, std::string> LoadConvertedArchetype(
   ZudFile zud{.identity = ZudIdentityOf(*header), .sections = {}};
   auto& sections = zud.sections;
   using enum ZudSection;
-  auto body = BodyBytes(store, read, authored, *json);
+  auto body = BodyBytes(store, read, *archetype, authored, *json);
   if (!body) return std::unexpected(body.error());
   sections.at(static_cast<std::size_t>(kBody)) = std::move(*body);
   for (const auto& [section, part] : {std::pair{kWeapon, &authored.weapon},

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <expected>
 #include <format>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -11,12 +12,13 @@
 #include <utility>
 #include <vector>
 
+#include "Content/ConversionManifest.hpp"
+#include "Content/EmbeddedAudio.hpp"
 #include "Content/MpdFields.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Content/RoomGameplayFormat.hpp"
 
-// The minimap scene (Field/MinimapScene.hpp) and the room sound-effect bank
-// (Engine/Audio/SfxCore.cpp, SoundEffectPrograms.hpp).
+// The minimap scene (Field/MinimapScene.hpp) and room-local sound sequences.
 namespace VS::Content::room_gameplay {
 namespace {
 
@@ -55,7 +57,7 @@ constexpr std::array<std::byte, 4> kAkaoMagic{
 constexpr std::size_t kEntriesAt = 4;
 constexpr std::size_t kSelectorAt = 8;
 constexpr std::uint32_t kBankMask = 0x7FFF;
-constexpr std::uint32_t kMaxSoundEntries = 4;
+constexpr std::uint32_t kMaxSourceSoundEntries = 4;
 
 // Reads a payload front to back, failing once on the first overrun.
 class PayloadReader {
@@ -276,36 +278,29 @@ std::vector<std::byte> ScenePayload(const RoomMinimapRoom& room) {
   return bytes;
 }
 
-std::expected<RoomSoundEffect, std::string> SoundEffectAt(ByteSpan blob,
-                                                          std::size_t index) {
-  const std::string where = std::format("sound_data effect {}", index);
-  if (blob.size() < kAkaoHeaderBytes ||
-      !std::ranges::equal(blob.first(kAkaoMagic.size()), kAkaoMagic)) {
-    return std::unexpected(
-        std::format("{}: the program blob has no AKAO header", where));
-  }
-  const std::uint32_t entries = U32(blob, kEntriesAt);
-  if (entries > kMaxSoundEntries) {
-    return std::unexpected(
-        std::format("{}: more entries than offset words", where));
-  }
-  const ByteSpan programs = blob.subspan(kAkaoHeaderBytes);
-  return RoomSoundEffect{.sample_bank = U32(blob, kSelectorAt) & kBankMask,
-                         .entries = entries,
-                         .programs = {programs.begin(), programs.end()}};
+bool HasEffectHeader(ByteSpan blob) {
+  return blob.size() >= kAkaoHeaderBytes &&
+         std::ranges::equal(blob.first(kAkaoMagic.size()), kAkaoMagic);
 }
 
-// The sound engine reads the bank's 15 selector bits and up to four offset
-// words (Audio::SoundEffectBank).
 std::expected<void, std::string> CheckSoundEffect(const RoomSoundEffect& effect,
                                                   std::size_t index) {
   const std::string where = std::format("sound_data effect {}", index + 1);
-  if (auto fits =
-          CheckFits(where, "sample bank", effect.sample_bank, 0, kBankMask);
-      !fits) {
-    return fits;
+  if (!effect.id.starts_with("sequence.sfx.room.") ||
+      effect.id.ends_with('.') || !IsContentId(effect.id) || !effect.sequence ||
+      effect.sequence->id != effect.id) {
+    return std::unexpected(where + ": unresolved room sound " + effect.id);
   }
-  return CheckFits(where, "entry count", effect.entries, 0, kMaxSoundEntries);
+  const auto& program = effect.sequence->program;
+  if (program.music || program.sounds.size() != 1 || !program.sounds.front()) {
+    return std::unexpected(where + ": expected one sound in " + effect.id);
+  }
+  const auto& sound = *program.sounds.front();
+  if (sound.sample_bank > kBankMask || sound.pairs.empty()) {
+    return std::unexpected(where + ": invalid bank or pair count in " +
+                           effect.id);
+  }
+  return {};
 }
 
 }  // namespace
@@ -386,8 +381,30 @@ std::expected<Bytes, std::string> EncodeMinimap(
   return section;
 }
 
+std::expected<RoomSoundEffect, std::string> ImportSoundEffect(
+    std::string_view room_id, std::size_t slot, std::uint32_t entries,
+    std::uint32_t sample_bank, ByteSpan programs,
+    std::vector<ImageFile>& files) {
+  const auto id = std::format("sequence.sfx.{}.sound-{}", room_id, slot);
+  if (entries == 0 || entries > kMaxSourceSoundEntries ||
+      sample_bank > kBankMask) {
+    return std::unexpected(id + ": invalid bank or pair count");
+  }
+  Bytes blob(kAkaoMagic.begin(), kAkaoMagic.end());
+  AppendU32(blob, entries);
+  AppendU32(blob, sample_bank);
+  AppendU32(blob, 0);
+  blob.insert(blob.end(), programs.begin(), programs.end());
+  auto encoded = EncodeEmbeddedAudio(blob, SequenceSource::kEffect, id);
+  if (!encoded) return std::unexpected(encoded.error());
+  auto effect = ReadEmbeddedAudio(FileListReader(*encoded), id);
+  if (!effect) return std::unexpected(effect.error());
+  for (auto& file : *encoded) files.push_back(std::move(file));
+  return effect;
+}
+
 std::expected<std::vector<RoomSoundEffect>, std::string> DecodeSoundEffects(
-    ByteSpan section) {
+    ByteSpan section, std::string_view room_id, std::vector<ImageFile>& files) {
   if (section.empty()) return std::vector<RoomSoundEffect>{};
   if (section.size() < kWordBytes) {
     return std::unexpected("sound_data: the section has no effect count");
@@ -410,7 +427,14 @@ std::expected<std::vector<RoomSoundEffect>, std::string> DecodeSoundEffects(
           "inside the section",
           index, at));
     }
-    auto effect = SoundEffectAt(section.subspan(at, end - at), index);
+    const auto blob = section.subspan(at, end - at);
+    if (!HasEffectHeader(blob)) {
+      return std::unexpected(std::format(
+          "sound_data effect {}: the program blob has no AKAO header", index));
+    }
+    auto effect = ImportSoundEffect(room_id, index, U32(blob, kEntriesAt),
+                                    U32(blob, kSelectorAt) & kBankMask,
+                                    blob.subspan(kAkaoHeaderBytes), files);
     if (!effect) return std::unexpected(effect.error());
     effects.push_back(std::move(*effect));
   }
@@ -418,29 +442,37 @@ std::expected<std::vector<RoomSoundEffect>, std::string> DecodeSoundEffects(
 }
 
 std::expected<Bytes, std::string> EncodeSoundEffects(
-    std::span<const RoomSoundEffect> effects) {
+    std::span<const RoomSoundEffect> effects, const ImageFileReader& read) {
   if (effects.empty()) return Bytes{};
+  if (!read) return std::unexpected("sound_data: missing sound import reader");
+  constexpr auto kLimit = std::numeric_limits<std::uint32_t>::max();
+  if (effects.size() > kLimit / kWordBytes - 2) {
+    return std::unexpected("sound_data: too many effects");
+  }
   const std::size_t count = effects.size() + 1;
   Bytes section;
   AppendU32(section, static_cast<std::uint32_t>(count));
   AppendU32(section, 0);
-  std::size_t at = (count + 1) * kWordBytes;
-  for (const RoomSoundEffect& effect : effects) {
-    AppendU32(section, static_cast<std::uint32_t>(at));
-    at += kAkaoHeaderBytes + effect.programs.size();
-  }
+  const std::size_t table_end = (count + 1) * kWordBytes;
+  Bytes payload;
   for (std::size_t index = 0; index < effects.size(); ++index) {
     const RoomSoundEffect& effect = effects[index];
     if (auto fits = CheckSoundEffect(effect, index); !fits) {
       return std::unexpected(fits.error());
     }
-    section.insert(section.end(), kAkaoMagic.begin(), kAkaoMagic.end());
-    AppendU32(section, effect.entries);
-    AppendU32(section, effect.sample_bank);
-    AppendU32(section, 0);
-    section.insert(section.end(), effect.programs.begin(),
-                   effect.programs.end());
+    auto blob = RebuildEmbeddedAudio(read, effect);
+    if (!blob) return std::unexpected(blob.error());
+    if (!HasEffectHeader(*blob)) {
+      return std::unexpected(effect.id + ": expected an effect import");
+    }
+    const auto at = table_end + payload.size();
+    if (blob->size() > kLimit - at) {
+      return std::unexpected("sound_data: effects exceed the section size");
+    }
+    AppendU32(section, static_cast<std::uint32_t>(at));
+    payload.insert(payload.end(), blob->begin(), blob->end());
   }
+  section.insert(section.end(), payload.begin(), payload.end());
   return section;
 }
 
