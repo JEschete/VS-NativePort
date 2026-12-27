@@ -5,6 +5,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -1852,10 +1853,10 @@ TEST_CASE("Combat presentation refuses rebound AI and model views",
 
 TEST_CASE("Camera and effect requests ignore rewritten combat projections",
           "[combat-live][camera-selection][action-presentation][issue-56]") {
-  NativeCombatPresentationFixture f;
+  auto fixture = std::make_unique<NativeCombatPresentationFixture>();
   ActionRequestRecord request{};
   request.focus_position = {10, 20, 30, 0};
-  auto& projection = f.base.legacy.state.queue.front();
+  auto& projection = fixture->base.legacy.state.queue.front();
   const auto resolved =
       b::TryResolveLiveCombatRequest(1, projection, request, true);
   if (!resolved) FAIL(resolved.error());
