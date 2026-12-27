@@ -883,6 +883,7 @@ void BindNamedParts(FakeRows& fake) {
           {.id = "blade.item-5",
            .kind = ItemKind::kBlade,
            .name = "text.blade",
+           .help = "text.blade.help",
            .model = "model.weapon.battle-axe"},
           {.id = "grip.item-100", .kind = ItemKind::kGrip, .name = "text.grip"},
           {.id = "shield.item-127",
@@ -894,6 +895,24 @@ void BindNamedParts(FakeRows& fake) {
   fake.inventory =
       Required(items::InventoryModel::Create(catalog, items::kCarriedPolicy));
   fake.loaded = false;
+}
+
+TEST_CASE("Named picker help keeps its shared equipment line separate",
+          "[menu][menu-rows-details][named-picker]") {
+  FakeRows fake;
+  BindNamedParts(fake);
+  fake.loaded = true;
+  SetWeaponTemplates(fake);
+  const auto blade = fw::FormatPartRow(fake, Blade(), fake.buffer);
+  CHECK(blade.name_id == "text.blade");
+  CHECK(blade.help_id == "text.blade.help");
+  CHECK(blade.row_type == 0x04030000);
+  CHECK(fake.buffer[0] == 0x10);
+  CHECK(fake.buffer[1] == kTerminator);
+  const auto gem = fw::FormatPartRow(fake, Gem(), fake.buffer);
+  CHECK(gem.help_id == "");
+  CHECK_FALSE(gem.description);
+  CHECK(fake.refusals.empty());
 }
 
 TEST_CASE("Named weapon components need neither original item table",

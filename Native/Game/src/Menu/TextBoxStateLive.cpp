@@ -162,10 +162,11 @@ int SetLiveTextBoxText(int box_id, char* text) {
   return result;
 }
 
-std::expected<void, std::string> ShowLiveInformationHelp(std::string_view id) {
-  auto bound = BindLiveInformationHelp(id);
+std::expected<void, std::string> ShowLiveInformationHelp(
+    std::string_view id, std::span<const std::uint8_t> detail) {
+  auto bound = BindLiveInformationHelp(id, detail);
   auto box = ReadLiveTextBox(kInformationTextBox);
-  if (bound && !id.empty()) {
+  if (bound && (!id.empty() || !detail.empty())) {
     LiveTextBoxHost host;
     box.flags.speaker_texture = kNoTextBoxSpeaker;
     StartTextBoxText(box, host, nullptr);

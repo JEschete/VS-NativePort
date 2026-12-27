@@ -1,5 +1,6 @@
 #include "Menu/TextBoxTextLive.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <cinttypes>
 #include <cstddef>
@@ -17,6 +18,7 @@
 #include "Battle/StringContextLive.hpp"
 #include "Battle/TargetingState.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/GameTextCodec.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Content/NativeText.hpp"
 #include "Content/VariableFont.hpp"
@@ -45,9 +47,11 @@ std::uint64_t textBoxProblems = 0;
 struct InformationItem {
   static constexpr Framework::ProgramSet kPrograms{
       Framework::MenuProgram::kMainMenu, Framework::MenuProgram::kMenu3,
-      Framework::MenuProgram::kMenuB, Framework::MenuProgram::kMenuD};
+      Framework::MenuProgram::kMenuB, Framework::MenuProgram::kMenuC,
+      Framework::MenuProgram::kMenuD};
   std::vector<Render::InlineTextGlyph> glyphs;
   std::string help_id;
+  std::vector<std::uint8_t> detail;
   std::optional<Render::TextLayout> help;
 };
 
@@ -128,26 +132,44 @@ void ClearLiveInformationItem() {
   Framework::ProgramState<InformationItem>() = {};
 }
 
-std::expected<void, std::string> BindLiveInformationHelp(std::string_view id) {
+std::expected<void, std::string> BindLiveInformationHelp(
+    std::string_view id, std::span<const std::uint8_t> detail) {
   auto& current = Framework::ProgramState<InformationItem>();
-  if (current.help && current.help_id == id) return {};
+  if (current.help && current.help_id == id &&
+      std::ranges::equal(current.detail, detail)) {
+    return {};
+  }
   ClearLiveInformationItem();
-  if (id.empty()) return {};
+  if (id.empty() && detail.empty()) return {};
   const auto* store = Content::DataStore::Get();
   if (!store || !store->SaveText()) {
     return std::unexpected("item help needs a native text catalog");
   }
-  const auto tokens = store->SaveText()->catalog.Find(id);
-  if (!tokens) return std::unexpected(tokens.error());
-  const auto font = VariableTextFont(
-      id, *tokens, Render::LiveVariableFontGlyphWidths(), true);
+  Content::NativeText tokens;
+  if (!id.empty()) {
+    const auto help = store->SaveText()->catalog.Find(id);
+    if (!help) return std::unexpected(help.error());
+    tokens.assign(help->begin(), help->end());
+  }
+  // Only the shared stat line still comes from ITEMHELP. The authored
+  // description never passes through the fixed-size equipment buffer.
+  if (!detail.empty()) {
+    const auto line = Content::DecodeGameText(std::as_bytes(detail), id);
+    if (!line) return std::unexpected(line.error());
+    const auto suffix = Content::ParseNativeText(line->markup, id);
+    if (!suffix) return std::unexpected(suffix.error());
+    tokens.insert(tokens.end(), suffix->begin(), suffix->end());
+  }
+  const auto font =
+      VariableTextFont(id, tokens, Render::LiveVariableFontGlyphWidths(), true);
   if (!font) return std::unexpected(font.error());
   constexpr Render::TextBox kHelpBox{304, 26, 1};
-  auto layout = Render::LayoutNativeText(*tokens, *font, kHelpBox);
+  auto layout = Render::LayoutNativeText(tokens, *font, kHelpBox);
   if (!layout) {
     return std::unexpected(std::format("{}: {}", id, layout.error()));
   }
   current.help_id = id;
+  current.detail.assign(detail.begin(), detail.end());
   current.help = std::move(*layout);
   return {};
 }

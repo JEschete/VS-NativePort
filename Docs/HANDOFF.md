@@ -2,7 +2,7 @@
 
 ## Current work
 
-`main` from `c47f5c74a`: [#648](https://github.com/JEschete/VS-NativePort/issues/648) is in progress.
+`main` from `7c9a0f5b8`: [#648](https://github.com/JEschete/VS-NativePort/issues/648) is in progress.
 [Native equipment, consumables and combat](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8100506729)
 and [post-combat save, reload and original card refusal](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8100661342)
 are verified. [Archetype equipment and previews](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8102812305)
@@ -27,13 +27,14 @@ scroll in place. [Inventory and shortcuts](https://github.com/JEschete/VS-Native
 and [active and staged container lists](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8106894728)
 retain standalone name and help bindings across row copies. [Blank weapon names](https://github.com/JEschete/VS-NativePort/issues/663#issuecomment-8107096522)
 resolve the blade label. The editor returns to [Setup](https://github.com/JEschete/VS-NativePort/issues/664)
-without closing the parent menu. Attached parts in equipment details and Status,
-assembly slots, combination ingredients and result headers use item definition labels.
+without closing the parent menu. [Attached parts and workshop results](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8108289335)
+use item definition labels. The workshop picker retains blade, grip and gem names
+and help; shared equipment lines still use the original templates.
 
 ## Next step
 
-Carry native text through the workshop part picker and composed equipment descriptions,
-including details and Status. Preserve player-assigned names.
+Carry the same part labels and composed help through inventory, storage, equipment
+selection, details and Status. Preserve player-assigned names.
 Keep the [authored chest route](https://github.com/JEschete/VS-NativePort/issues/648#issuecomment-8100506729)
 and the post-combat save independent of stock controls. Use focused checks, not a full Debug suite.
 

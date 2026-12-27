@@ -422,7 +422,7 @@ struct BladeKind {
   }
   static Framework::ItemRowText Format(Context& context, const Record& record,
                                        std::span<std::uint8_t> buffer) {
-    return Framework::FormatBladeRow(context.host.ItemRows(), record, buffer);
+    return Framework::FormatPartRow(context.host.ItemRows(), record, buffer);
   }
   static void SetRow(Context& context, MenuRow& row, const Record& record,
                      ItemSelection item = std::nullopt) {
@@ -877,7 +877,7 @@ int ReturnIngredient(Context& context) {
 // The information box's text for row `row`: the record's description, the
 // "press OK" text or the screen's prompt.
 template <typename Kind>
-std::span<const std::uint8_t> CombinationMessage(Context& context, int row) {
+void ShowCombinationMessage(Context& context, int row) {
   CombinationState& combination = context.state.combination;
   std::span<const std::uint8_t> message =
       Menu12Text(context, Kind::kSelectText);
@@ -887,18 +887,17 @@ std::span<const std::uint8_t> CombinationMessage(Context& context, int row) {
       record = &Kind::Buffer(combination);
     }
   } else if (row == kOkRow) {
-    return Menu12Text(context, menu12::kPressOk);
+    message = Menu12Text(context, menu12::kPressOk);
   } else if (row <= kIngredientCount) {
     record = Ingredient<Kind>(context, row);
   }
   if (record != nullptr) {
     const std::span<std::uint8_t> buffer = context.host.StringBuffer();
     const Framework::ItemRowText text = Kind::Format(context, *record, buffer);
-    if (text.description) {
-      message = RowTextBytes(context, text.description, buffer);
-    }
+    ShowPartInformation(context, text, buffer, message);
+    return;
   }
-  return message;
+  context.host.SetInformationMessage(message);
 }
 
 // The screen's rows' marks, the information box and the cursor.
@@ -923,7 +922,7 @@ void ShowCombinationChoice(Context& context, int row) {
     }
   }
   context.host.UpdateInformationVisibility(row, kInformationRowState);
-  context.host.SetInformationMessage(CombinationMessage<Kind>(context, row));
+  ShowCombinationMessage<Kind>(context, row);
   const int x = kCursorX - (row == 0 ? kResultCursorNudge : 0);
   const int y =
       (row * kRowPitch) + kCursorTopY - (row == kOkRow ? kOkCursorRaise : 0);

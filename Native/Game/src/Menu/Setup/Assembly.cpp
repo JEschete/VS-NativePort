@@ -287,7 +287,7 @@ struct BladePart {
   }
   static Framework::ItemRowText Format(Context& context, const Record& part,
                                        std::span<std::uint8_t> buffer) {
-    return Framework::FormatBladeRow(context.host.ItemRows(), part, buffer);
+    return Framework::FormatPartRow(context.host.ItemRows(), part, buffer);
   }
   static void Open(Context& context, PartSelectionState& selection,
                    const PartSelectionRequest& request) {
@@ -337,7 +337,7 @@ struct GripPart {
   }
   static Framework::ItemRowText Format(Context& context, const Record& part,
                                        std::span<std::uint8_t> buffer) {
-    return Framework::FormatGripRow(context.host.ItemRows(), part, buffer);
+    return Framework::FormatPartRow(context.host.ItemRows(), part, buffer);
   }
   static void Open(Context& context, PartSelectionState& selection,
                    const PartSelectionRequest& request) {
@@ -387,7 +387,7 @@ struct GemPart {
   }
   static Framework::ItemRowText Format(Context& context, const Record& part,
                                        std::span<std::uint8_t> buffer) {
-    return Framework::FormatGemRow(context.host.ItemRows(), part, buffer);
+    return Framework::FormatPartRow(context.host.ItemRows(), part, buffer);
   }
   static void Open(Context& context, PartSelectionState& selection,
                    const PartSelectionRequest& request) {
@@ -672,11 +672,11 @@ std::optional<Framework::ItemRowText> SelectedPartRow(
   const int option = assembly.selected_option;
   if (option == kBladeOption && assembly.blade) {
     if (const auto* blade = inventory.Blade(*assembly.blade)) {
-      return Framework::FormatBladeRow(context.host.ItemRows(), *blade, buffer);
+      return Framework::FormatPartRow(context.host.ItemRows(), *blade, buffer);
     }
   } else if (option == kGripOption && assembly.grip) {
     if (const auto* grip = inventory.Grip(*assembly.grip)) {
-      return Framework::FormatGripRow(context.host.ItemRows(), *grip, buffer);
+      return Framework::FormatPartRow(context.host.ItemRows(), *grip, buffer);
     }
   } else if (option >= kFirstGemOption &&
              option < kFirstGemOption + kGemOptionCount) {
@@ -684,7 +684,7 @@ std::optional<Framework::ItemRowText> SelectedPartRow(
         assembly.gems[static_cast<std::size_t>(option - kFirstGemOption)];
     const auto* gem = gem_id ? inventory.Gem(*gem_id) : nullptr;
     if (gem != nullptr) {
-      return Framework::FormatGemRow(context.host.ItemRows(), *gem, buffer);
+      return Framework::FormatPartRow(context.host.ItemRows(), *gem, buffer);
     }
   }
   return std::nullopt;
@@ -701,8 +701,9 @@ void ShowAssemblyMessage(Context& context, int gem_slots) {
   const std::span<std::uint8_t> buffer = context.host.StringBuffer();
   const std::optional<Framework::ItemRowText> row =
       SelectedPartRow(context, buffer);
-  if (row && row->description) {
-    message = RowTextBytes(context, row->description, buffer);
+  if (row) {
+    ShowPartInformation(context, *row, buffer, message);
+    return;
   }
   context.host.SetInformationMessage(message);
 }
@@ -1031,10 +1032,9 @@ void ShowGemMessage(Context& context) {
     const auto* gem = context.host.Inventory().Gem(*attachment.staged[slot]);
     if (gem != nullptr) {
       const Framework::ItemRowText row =
-          Framework::FormatGemRow(context.host.ItemRows(), *gem, buffer);
-      if (row.description) {
-        message = RowTextBytes(context, row.description, buffer);
-      }
+          Framework::FormatPartRow(context.host.ItemRows(), *gem, buffer);
+      ShowPartInformation(context, row, buffer, message);
+      return;
     }
   }
   context.host.SetInformationMessage(message);

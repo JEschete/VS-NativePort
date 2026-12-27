@@ -124,6 +124,12 @@ name. Assembly slots and combination ingredients and results also use the shared
 item label. Only an absent part or result shows the workshop placeholder; a
 missing definition or unresolved named label is an error.
 
+The workshop blade, grip and gem pickers retain their label and help IDs
+across scrolling. For blades and grips, the authored `help` supplies the
+first line; leave room for the shared equipment line below it. That line
+still uses the existing category and material templates. A compatibility
+warning replaces the help while a part is disabled.
+
 The player model, preview and native save validator resolve the item model and the
 instance material's `appearance` together. Model numbers retained on imported
 instances are not hand selectors for a named model. A blade's combat category

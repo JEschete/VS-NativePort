@@ -157,6 +157,13 @@ class RowFormatter {
     }
   }
 
+  void FormatDetail(std::size_t offset) {
+    const auto text = HelpAt(offset);
+    if (ok_ && !Render::FormatEncodedText(buffer_, View(text), arguments_)) {
+      Fail("item text: equipment detail does not fit the buffer");
+    }
+  }
+
   // Copies the 96-byte ITEMHELP description `text` into the buffer.
   void Copy(TextRef text) {
     if (!ok_) {
@@ -188,6 +195,8 @@ class RowFormatter {
     if (row.description) {
       row.description = empty;
     }
+    row.name_id = {};
+    row.help_id.reset();
     return row;
   }
 
@@ -342,7 +351,7 @@ ItemRowText RefusedRow(ItemTextHost& host, std::span<std::uint8_t> buffer,
 }
 
 template <typename Item>
-std::expected<Items::EquipmentPart, std::string> ReadRowPart(
+std::expected<Items::EquipmentPart, std::string> ReadPart(
     ItemTextHost& host, const Item& item,
     std::expected<void, std::string> (*read)(Items::EquipmentPart&, const Item&,
                                              const Content::ItemCatalog&)) {
@@ -355,11 +364,43 @@ std::expected<Items::EquipmentPart, std::string> ReadRowPart(
   if (!result) {
     return std::unexpected(result.error());
   }
-  if (part.id == 0) {
+  return part;
+}
+
+template <typename Item, typename Read>
+std::expected<Items::EquipmentPart, std::string> ReadRowPart(ItemTextHost& host,
+                                                             const Item& item,
+                                                             Read read) {
+  auto part = ReadPart(host, item, read);
+  if (part && part->id == 0) {
     return std::unexpected(
         "item text: equipment definition has no legacy text mapping");
   }
   return part;
+}
+
+const Content::ItemDefinition* NamedDefinition(ItemTextHost& host,
+                                               std::string_view id) {
+  const auto* inventory = host.Inventory();
+  if (!inventory) return nullptr;
+  const auto& catalog = inventory->Items();
+  const auto ref = catalog.Find(id);
+  const auto* item = ref ? catalog.Get(*ref) : nullptr;
+  return item && !item->name.empty() ? item : nullptr;
+}
+
+void SetBladeStrings(RowFormatter& text, const Items::EquipmentPart& blade) {
+  text.SetMaterial(kMaterialString, blade);
+  text.SetString(kCategoryString,
+                 text.HelpEntry(blade.category - 1 + item_text::kDagger));
+  text.SetString(kDamageTypeString,
+                 text.HelpEntry(blade.damage_type - 1 + item_text::kBlunt));
+  text.SetString(kHandString, text.HandText(blade.category));
+}
+
+void SetGripStrings(RowFormatter& text, const Items::EquipmentPart& grip) {
+  text.SetString(kGripCategoryString,
+                 text.HelpEntry(grip.category - 1 + item_text::kShortGrip));
 }
 
 MenuRow* PlaceComponentRow(ItemRowsHost& host, ComponentSlot slot, int width,
@@ -444,22 +485,16 @@ MenuRow* ItemRowsHost::SetDefinitionRow(const RowPlacement& placement,
 
 MenuRow* PlaceBladeComponent(ItemRowsHost& host, ComponentSlot slot,
                              const Items::BladeItem& blade) {
-  const auto* inventory = host.Inventory();
-  if (!inventory) {
-    host.Refuse("item text: no inventory model is bound");
-    return nullptr;
-  }
-  Items::EquipmentPart part;
-  if (auto read =
-          Items::ReadInventoryBladeStats(part, blade, inventory->Items());
-      !read) {
-    host.Refuse(read.error());
+  const auto part = ReadPart(host, blade, Items::ReadInventoryBladeStats);
+  if (!part) {
+    host.Refuse(part.error());
     return nullptr;
   }
   auto* row = PlaceComponentRow(host, slot, kPartRowWidth, blade.definition);
   if (row) {
-    row->row_icon = part.category;
-    row->material = static_cast<std::uint8_t>(part.material & kRowMaterialMask);
+    row->row_icon = part->category;
+    row->material =
+        static_cast<std::uint8_t>(part->material & kRowMaterialMask);
   }
   return row;
 }
@@ -571,12 +606,7 @@ ItemRowText FormatWeaponRow(ItemTextHost& host,
                     return text.HelpEntry(blade.category - 1 +
                                           item_text::kWeaponBasePrestige);
                   });
-  text.SetMaterial(kMaterialString, blade);
-  text.SetString(kCategoryString,
-                 text.HelpEntry(blade.category - 1 + item_text::kDagger));
-  text.SetString(kDamageTypeString,
-                 text.HelpEntry(blade.damage_type - 1 + item_text::kBlunt));
-  text.SetString(kHandString, text.HandText(blade.category));
+  SetBladeStrings(text, blade);
   text.Format(text.HelpAt(item_text::kClassTemplateOffset),
               text.HelpAt(item_text::kWeaponDescTemplateOffset));
   return text.Finish({.name = std::nullopt,
@@ -614,12 +644,7 @@ ItemRowText FormatBladeRow(ItemTextHost& host, const Items::BladeItem& blade,
     return RefusedRow(host, buffer, part.error(), kEmptyText);
   }
   RowFormatter text(host, buffer);
-  text.SetMaterial(kMaterialString, *part);
-  text.SetString(kCategoryString,
-                 text.HelpEntry(part->category - 1 + item_text::kDagger));
-  text.SetString(kDamageTypeString,
-                 text.HelpEntry(part->damage_type - 1 + item_text::kBlunt));
-  text.SetString(kHandString, text.HandText(part->category));
+  SetBladeStrings(text, *part);
   text.Format(text.HelpEntry(part->id - 1 + item_text::kBattleKnifeDesc),
               text.HelpAt(item_text::kWeaponDescTemplateOffset));
   return text.Finish({.name = text.Name(part->id + item_text::kItem0Name),
@@ -636,14 +661,60 @@ ItemRowText FormatGripRow(ItemTextHost& host, const Items::GripItem& grip,
     return RefusedRow(host, buffer, part.error(), kEmptyText);
   }
   RowFormatter text(host, buffer);
-  text.SetString(kGripCategoryString,
-                 text.HelpEntry(part->category - 1 + item_text::kShortGrip));
+  SetGripStrings(text, *part);
   text.Format(text.HelpEntry(part->id - kGripDescriptionBias),
               text.HelpAt(item_text::kGripTemplateOffset));
   return text.Finish(
       {.name = text.Name(part->id + item_text::kItem0Name),
        .description = kBufferText,
        .row_type = (part->category + kGripIconBase) << kRowIconShift});
+}
+
+ItemRowText FormatPartRow(ItemTextHost& host, const Items::BladeItem& blade,
+                          std::span<std::uint8_t> buffer) {
+  const auto* item = NamedDefinition(host, blade.definition);
+  if (!item) return FormatBladeRow(host, blade, buffer);
+  const auto part = ReadPart(host, blade, Items::ReadInventoryBladeStats);
+  if (!part) return RefusedRow(host, buffer, part.error(), kEmptyText);
+  RowFormatter text(host, buffer);
+  SetBladeStrings(text, *part);
+  text.FormatDetail(item_text::kWeaponDescTemplateOffset);
+  return text.Finish({.name = std::nullopt,
+                      .description = kBufferText,
+                      .row_type = PartRowType(part->category, part->material),
+                      .name_id = item->name,
+                      .help_id = item->help});
+}
+
+ItemRowText FormatPartRow(ItemTextHost& host, const Items::GripItem& grip,
+                          std::span<std::uint8_t> buffer) {
+  const auto* item = NamedDefinition(host, grip.definition);
+  if (!item) return FormatGripRow(host, grip, buffer);
+  const auto part = ReadPart(host, grip, Items::ReadInventoryGripStats);
+  if (!part) return RefusedRow(host, buffer, part.error(), kEmptyText);
+  RowFormatter text(host, buffer);
+  SetGripStrings(text, *part);
+  text.FormatDetail(item_text::kGripTemplateOffset);
+  return text.Finish(
+      {.name = std::nullopt,
+       .description = kBufferText,
+       .row_type = (part->category + kGripIconBase) << kRowIconShift,
+       .name_id = item->name,
+       .help_id = item->help});
+}
+
+ItemRowText FormatPartRow(ItemTextHost& host, const Items::GemItem& gem,
+                          std::span<std::uint8_t> buffer) {
+  const auto* item = NamedDefinition(host, gem.definition);
+  if (!item) return FormatGemRow(host, gem, buffer);
+  if (item->kind != Content::ItemKind::kGem) {
+    return RefusedRow(host, buffer, "item text: expected a gem", kEmptyText);
+  }
+  return {.name = std::nullopt,
+          .description = std::nullopt,
+          .row_type = kGemRowType,
+          .name_id = item->name,
+          .help_id = item->help};
 }
 
 // decomp: MAINMENU.PRG vs_mainMenu_setShieldRow

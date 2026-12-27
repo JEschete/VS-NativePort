@@ -75,11 +75,16 @@ class StubItemRows final : public fw::ItemRowsHost {
   }
   fw::MenuRow* SetMenuItemLabel(const fw::RowPlacement& placement,
                                 std::string_view name_id) override {
+    if (refuse_label) {
+      Refuse("unavailable item label");
+      return nullptr;
+    }
     labels.emplace_back(placement.row, name_id);
     return &menu_rows[static_cast<std::size_t>(placement.row)];
   }
 
   std::span<fw::MenuRow> menu_rows;
+  bool refuse_label = false;
   std::vector<std::pair<int, std::string>> labels;
   Strings refusals;
   const items::InventoryModel* inventory = nullptr;
@@ -137,6 +142,11 @@ class FakeHost final : public setup::Host {
   void DismissInformationBox() override {}
   void CloseInformationTextBox() override {}
   void SetInformationMessage(std::span<const std::uint8_t> /*text*/) override {}
+  void ShowItemHelp(std::string_view id,
+                    std::span<const std::uint8_t> detail) override {
+    shown_help = id;
+    shown_detail.assign(detail.begin(), detail.end());
+  }
   void UpdateInformationVisibility(int row, int /*state*/) override {
     information_rows.push_back(row);
   }
@@ -225,6 +235,8 @@ class FakeHost final : public setup::Host {
   int selected_menu_row = setup::kDetailRow;
   int highlighted_row = 0;
   std::vector<int> information_rows;
+  std::optional<std::string> shown_help;
+  std::vector<std::uint8_t> shown_detail;
   items::InventoryModel inventory;
   setup::MaterialBonuses bonuses = TestBonuses();
   setup::ItemSelection shown;
@@ -1238,6 +1250,64 @@ void CheckInvalidItemLists(Workshop& shop, std::span<const fw::RowText> texts,
   setup::BuildItemList(shop.context, too_many, {});
   CHECK_FALSE(shop.state.item_list.open);
   CHECK(shop.state.item_list.items.empty());
+}
+
+void OpenNamedList(Workshop& shop) {
+  const std::string name = "text.blade.axe";
+  const std::string help = "text.help.axe";
+  const std::array<std::uint8_t, 3> detail{0xE8, 0x0A, kTerminator};
+  std::array<fw::RowText, 8> rows{};
+  for (auto& row : rows) {
+    row = {.name = {}, .description = detail, .name_id = name, .help_id = help};
+  }
+  rows.back().name_id = "text.blade.last";
+  rows.back().help_id = "";
+  rows.back().description = {};
+  const std::array<std::int32_t, 8> flags{};
+  setup::BuildItemList(shop.context, rows, flags);
+}
+
+void CheckPickerHelp(const FakeHost& host) {
+  CHECK(host.shown_help == "text.help.axe");
+  REQUIRE(host.shown_detail.size() >= 3);
+  CHECK(host.shown_detail.at(1) == 0x0A);
+}
+
+TEST_CASE("Workshop picker owns part labels and detail text through scrolling",
+          "[menu-setup][named-picker]") {
+  Workshop shop;
+  OpenNamedList(shop);
+  auto& list = shop.state.item_list;
+  for (int i = 0; i < setup::kItemListVisibleRows; ++i) {
+    setup::UpdateItemList(shop.context, 0);
+  }
+  CheckPickerHelp(shop.host);
+  shop.host.buttons.repeat = setup::pad::kDown;
+  for (int i = 0; i < 7; ++i) setup::UpdateItemList(shop.context, 0);
+  CHECK(list.window + list.selection == 7);
+  const auto& labels = shop.host.ItemRows().labels;
+  CHECK((!labels.empty() && labels.back().second == "text.blade.last"));
+  shop.host.buttons = {.pressed = setup::pad::kCross};
+  setup::UpdateItemList(shop.context, 0);
+  CHECK(shop.host.shown_help == "");
+  CHECK(shop.host.shown_detail.empty());
+  CHECK_FALSE(list.open);
+  CHECK(list.labels.empty());
+}
+
+TEST_CASE("A refused workshop label cancels without selecting a stale part",
+          "[menu-setup][named-picker]") {
+  Workshop shop;
+  OpenNamedList(shop);
+  shop.host.ItemRows().refuse_label = true;
+  setup::UpdateItemList(shop.context, 0);
+  CHECK(setup::GetSelectedItemRow(shop.state) == -2);
+  CHECK(shop.state.item_list.labels.empty());
+  CHECK_FALSE(shop.host.ItemRows().refusals.empty());
+  shop.host.ItemRows().refuse_label = false;
+  OpenNamedList(shop);
+  CHECK(shop.state.item_list.open);
+  CHECK(shop.state.item_list.selection == 0);
 }
 
 TEST_CASE("Workshop item lists use native policy capacity and wide windows",

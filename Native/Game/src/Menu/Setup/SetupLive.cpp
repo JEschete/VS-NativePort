@@ -16,7 +16,6 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 #include "Actors/ActorRecord.hpp"
 #include "Audio/SfxLive.hpp"
@@ -52,6 +51,7 @@
 #include "Menu/Sounds.hpp"
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/EncodedTextLive.hpp"
 #include "Render/GameFontLive.hpp"
@@ -176,32 +176,12 @@ void FreeRecipeBlock(RecipeStore& recipes) {
   recipes.book.reset();
 }
 
-// A row text the framework copies while it builds the rows: the row
-// builders trust kTrustedEncodedTextBytes from each pointer, so each text is
-// a terminator-padded copy that long.
+// The registered information-box call expects a terminator-padded message.
 using TrustedText = std::array<char, Render::kTrustedEncodedTextBytes>;
 void CopyTrusted(TrustedText& copy, std::span<const std::uint8_t> text) {
   copy.fill(static_cast<char>(Render::kTextTerminator));
   const std::size_t bytes = std::min(text.size(), copy.size() - 1);
   std::memcpy(copy.data(), text.data(), bytes);
-}
-
-// The framework's copies of a row builder's texts: kTrustedEncodedTextBytes
-// from each copy, or no text.
-std::vector<Framework::RowText> RowTexts(const std::vector<char*>& pointers) {
-  const auto text = [](const char* pointer) -> std::span<const std::uint8_t> {
-    if (pointer == nullptr) {
-      return {};
-    }
-    return {reinterpret_cast<const std::uint8_t*>(pointer),
-            Render::kTrustedEncodedTextBytes};
-  };
-  std::vector<Framework::RowText> texts(pointers.size() / 2);
-  for (std::size_t row = 0; row < texts.size(); ++row) {
-    texts[row] = {.name = text(pointers[row * 2]),
-                  .description = text(pointers[(row * 2) + 1])};
-  }
-  return texts;
 }
 
 // Without a framework context each framework call is a Live entry. On the
@@ -283,31 +263,11 @@ class LiveHost final : public Host {
       Refuse("workshop rows without one type a row");
       return;
     }
-    std::vector<TrustedText> copies(texts.size() * 2);
-    std::vector<char*> pointers(copies.size(), nullptr);
-    for (std::size_t row = 0; row < texts.size(); ++row) {
-      const std::array<std::span<const std::uint8_t>, 2> parts{
-          texts[row].name, texts[row].description};
-      for (std::size_t part = 0; part < parts.size(); ++part) {
-        const std::size_t index = (row * 2) + part;
-        if (parts[part].empty()) {
-          continue;
-        }
-        CopyTrusted(copies[index], parts[part]);
-        pointers[index] = copies[index].data();
-      }
-    }
-    std::vector<int> types(row_types.begin(), row_types.end());
-    Route(
-        [&](Framework::Context& ctx) {
-          Framework::CreateMenuRows(ctx, static_cast<int>(texts.size()),
-                                    row_info, RowTexts(pointers), row_types);
-        },
-        [&] {
-          Framework::CreateLiveMenuRows(static_cast<int>(texts.size()),
-                                        row_info, pointers.data(),
-                                        types.data());
-        });
+    const auto create = [&](Framework::Context& ctx) {
+      Framework::CreateMenuRows(ctx, static_cast<int>(texts.size()), row_info,
+                                texts, row_types);
+    };
+    Route(create, [&] { Framework::WithLiveContext(create); });
   }
   int SelectedRow() override {
     return Route(
@@ -414,7 +374,14 @@ class LiveHost final : public Host {
           Framework::DismissLiveInformationBox);
   }
   void CloseInformationTextBox() override {
+    ClearLiveInformationItem();
     textBoxes[kInformationTextBox].state = 0;
+  }
+  void ShowItemHelp(std::string_view id,
+                    std::span<const std::uint8_t> detail) override {
+    if (auto shown = ShowLiveInformationHelp(id, detail); !shown) {
+      Refuse(shown.error());
+    }
   }
   void SetInformationMessage(std::span<const std::uint8_t> text) override {
     TrustedText copy{};

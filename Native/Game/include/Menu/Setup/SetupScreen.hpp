@@ -168,6 +168,7 @@ using GemSelection = std::array<ItemSelection, Items::kWeaponGemCount>;
 struct ItemListState {
   // _itemsList: the entries, open while the list runs.
   std::vector<Framework::ItemText> items;
+  std::vector<Framework::ListTextIds> labels;
   bool open = false;
   // _itemCount, _itemsListWindow, _itemsListSelection, _itemsListState,
   // _rowInfoUnused and the cursor animation.
@@ -368,6 +369,8 @@ class Host {
   // textBoxes[7].state = 0.
   virtual void CloseInformationTextBox() = 0;
   virtual void SetInformationMessage(std::span<const std::uint8_t> text) = 0;
+  virtual void ShowItemHelp(std::string_view id,
+                            std::span<const std::uint8_t> detail) = 0;
   virtual void UpdateInformationVisibility(int row, int state) = 0;
 
   // Leaves for the menu framework: currentMenu takes returnState, which
@@ -483,6 +486,9 @@ struct Context {
 void ApplyRowText(Context& context, Framework::RowText& row,
                   const Framework::ItemRowText& text,
                   std::span<const std::uint8_t> buffer);
+void ShowPartInformation(Context& context, const Framework::ItemRowText& text,
+                         std::span<const std::uint8_t> buffer,
+                         std::span<const std::uint8_t> prompt);
 
 // The selection screens' shared steps: the title, the list, picking a row,
 // settling it into the header and the parts appearing.

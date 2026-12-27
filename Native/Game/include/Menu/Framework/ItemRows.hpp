@@ -108,6 +108,10 @@ struct ItemRowText {
   std::optional<TextRef> name;
   std::optional<TextRef> description;
   std::uint32_t row_type = 0;
+  // Catalog views for typed lists. A description alongside help is the
+  // shared equipment line, not a copy of the item-specific text.
+  std::string_view name_id{};
+  std::optional<std::string_view> help_id{};
 };
 
 struct StandaloneItemRow {
@@ -221,6 +225,13 @@ ItemRowText FormatGemRow(ItemTextHost& host, const Items::GemItem& gem,
                          std::span<std::uint8_t> buffer);
 ItemRowText FormatMiscItemRow(ItemTextHost& host, const Items::MiscItem& misc,
                               std::span<std::uint8_t> buffer);
+
+ItemRowText FormatPartRow(ItemTextHost& host, const Items::BladeItem& blade,
+                          std::span<std::uint8_t> buffer);
+ItemRowText FormatPartRow(ItemTextHost& host, const Items::GripItem& grip,
+                          std::span<std::uint8_t> buffer);
+ItemRowText FormatPartRow(ItemTextHost& host, const Items::GemItem& gem,
+                          std::span<std::uint8_t> buffer);
 
 // Inventory and Status share component layout but use different menu slots.
 struct ComponentSlot {

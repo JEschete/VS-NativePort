@@ -8,6 +8,7 @@
 #include <format>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -258,6 +259,25 @@ int PromptAnswer(const Framework::Buttons& buttons, int selected) {
 
 ItemListState& List(Context& context) { return context.state.item_list; }
 
+void RefuseList(Context& context) {
+  auto& list = List(context);
+  list = {};
+  list.selection = -2;
+  context.state.available_items.clear();
+}
+
+MenuRow* PlacePartEntry(Context& context, const RowPlacement& placement,
+                        std::size_t index) {
+  const auto& list = List(context);
+  const auto& name = list.labels[index].name;
+  if (name.empty()) {
+    return &context.host.SetMenuItem(placement, list.items[index].name);
+  }
+  auto* row = context.host.ItemRows().SetMenuItemLabel(placement, name);
+  if (!row) RefuseList(context);
+  return row;
+}
+
 // The six visible rows after the window moved, with each entry's gradient.
 void RedrawListWindow(Context& context, int previous_window) {
   ItemListState& list = List(context);
@@ -278,21 +298,23 @@ void RedrawListWindow(Context& context, int previous_window) {
           std::format("item list entry {} outside the list", entry));
       break;
     }
-    MenuRow& row = context.host.SetMenuItem({.row = i + kItemListRow,
-                                             .x = kListRowX,
-                                             .y = i * kRowPitch + kListTopY,
-                                             .w = kListRowWidth,
-                                             .background_width = 0},
-                                            list.items[entry].name);
-    row.gradient_state = saved[entry];
-    ApplyListFlags(row, list.items[entry].flags);
+    auto* row = PlacePartEntry(context,
+                               {.row = i + kItemListRow,
+                                .x = kListRowX,
+                                .y = i * kRowPitch + kListTopY,
+                                .w = kListRowWidth,
+                                .background_width = 0},
+                               entry);
+    if (!row) return;
+    row->gradient_state = saved[entry];
+    ApplyListFlags(*row, list.items[entry].flags);
     ++i;
     if (i == list.count) {
       break;
     }
     if (i == kItemListVisibleRows) {
       if (list.window + kItemListVisibleRows < list.count) {
-        row.is_scrollable = kScrollMore;
+        row->is_scrollable = kScrollMore;
       }
       break;
     }
@@ -374,6 +396,7 @@ void ChooseListEntry(Context& context, int flags, int previous_selection) {
     context.host.PlaySound(MenuSound::kChange);
     if (list.window != previous_window) {
       RedrawListWindow(context, previous_window);
+      if (!list.open) return;
     }
     list.row_info_unused =
         RowInfo(list.items[static_cast<std::size_t>(entry)].flags);
@@ -392,20 +415,21 @@ void ChooseListEntry(Context& context, int flags, int previous_selection) {
 void ShowListRow(Context& context) {
   ItemListState& list = List(context);
   const auto& entry = list.items[list.step];
-  MenuRow& row =
-      context.host.SetMenuItem({.row = list.step + kItemListRow,
-                                .x = kOffscreenX,
-                                .y = (list.step * kRowPitch) + kListTopY,
-                                .w = kListRowWidth,
-                                .background_width = 0},
-                               entry.name);
-  row.state = RowState::kSlideX;
-  row.target0 = kListRowX;
-  ApplyListFlags(row, entry.flags);
+  auto* row = PlacePartEntry(context,
+                             {.row = list.step + kItemListRow,
+                              .x = kOffscreenX,
+                              .y = (list.step * kRowPitch) + kListTopY,
+                              .w = kListRowWidth,
+                              .background_width = 0},
+                             list.step);
+  if (!row) return;
+  row->state = RowState::kSlideX;
+  row->target0 = kListRowX;
+  ApplyListFlags(*row, entry.flags);
   ++list.step;
   if (list.step == kItemListVisibleRows) {
     if (list.count >= kItemListVisibleRows + 1) {
-      row.is_scrollable = kScrollMore;
+      row->is_scrollable = kScrollMore;
     }
     list.step = kListShown;
   }
@@ -847,12 +871,27 @@ std::span<const std::uint8_t> RowTextBytes(
 void ApplyRowText(Context& context, Framework::RowText& row,
                   const Framework::ItemRowText& text,
                   std::span<const std::uint8_t> buffer) {
+  row.name_id = text.name_id;
+  row.help_id = text.help_id;
   if (text.name) {
     row.name = RowTextBytes(context, text.name, buffer);
   }
   if (text.description) {
     row.description = RowTextBytes(context, text.description, buffer);
   }
+}
+
+void ShowPartInformation(Context& context, const Framework::ItemRowText& text,
+                         std::span<const std::uint8_t> buffer,
+                         std::span<const std::uint8_t> prompt) {
+  if (text.help_id) {
+    context.host.ShowItemHelp(*text.help_id,
+                              RowTextBytes(context, text.description, buffer));
+    return;
+  }
+  context.host.SetInformationMessage(
+      text.description ? RowTextBytes(context, text.description, buffer)
+                       : prompt);
 }
 
 void FormatEquipmentRow(Context& context, EquipmentRows& rows, bool is_shield,
@@ -981,6 +1020,7 @@ void MarkLastPartInvalid(Context& context, PartListRows& rows,
   }
   rows.texts[rows.count - 1].description =
       Menu12Text(context, description_offset);
+  rows.texts[rows.count - 1].help_id.reset();
   rows.types[rows.count - 1] |= 1;
 }
 
@@ -1293,9 +1333,7 @@ void BuildItemList(Context& context, std::span<const RowText> texts,
   if (count == 0 || count > capacity) {
     context.host.Refuse(std::format(
         "item list of {} entries outside policy capacity {}", count, capacity));
-    list = {};
-    list.selection = -2;
-    context.state.available_items.clear();
+    RefuseList(context);
     return;
   }
   if (row_types.size() < count) {
@@ -1307,7 +1345,11 @@ void BuildItemList(Context& context, std::span<const RowText> texts,
   list.step = 1;
   list.open = true;
   list.items.assign(count, {});
+  list.labels.clear();
+  list.labels.reserve(count);
   for (std::size_t i = 0; i < count; ++i) {
+    list.labels.push_back({std::string(texts[i].name_id),
+                           std::optional<std::string>(texts[i].help_id)});
     Framework::ItemText& entry = list.items[i];
     entry.flags = i < row_types.size() ? row_types[i] : 0;
     if (texts[i].name.empty()) {
@@ -1341,12 +1383,13 @@ void BuildItemList(Context& context, std::span<const RowText> texts,
     }
   }
   const std::int32_t flags = list.items[0].flags;
-  MenuRow& row = context.host.SetMenuItem(kListHeader, list.items[0].name);
-  row.unselectable = static_cast<std::uint8_t>(flags & 1);
-  row.row_icon = static_cast<std::uint8_t>(flags >> kIconShift);
-  row.material =
+  auto* row = PlacePartEntry(context, kListHeader, 0);
+  if (!row) return;
+  row->unselectable = static_cast<std::uint8_t>(flags & 1);
+  row->row_icon = static_cast<std::uint8_t>(flags >> kIconShift);
+  row->material =
       static_cast<std::uint8_t>((flags >> kMaterialShift) & kMaterialMask);
-  row.selected = 1;
+  row->selected = 1;
   list.row_info_unused = RowInfo(flags);
 }
 
@@ -1376,14 +1419,25 @@ void UpdateItemList(Context& context, int flags) {
                                     previous_selection));
     return;
   }
-  context.host.SetInformationMessage(
-      list.items[static_cast<std::size_t>(previous_selection)].description);
+  const auto index = static_cast<std::size_t>(previous_selection);
+  const auto& description = list.items[index].description;
+  if (const auto& help = list.labels[index].help) {
+    constexpr std::size_t kChunkHeader = 2;
+    const auto detail = std::span(description).subspan(kChunkHeader);
+    context.host.ShowItemHelp(*help, description.front() == kChunkCode &&
+                                             detail.front() != kTerminator
+                                         ? detail
+                                         : std::span<const std::uint8_t>{});
+  } else {
+    context.host.SetInformationMessage(description);
+  }
   if (list.step == kListShown) {
     if (context.host.RowsIdle()) {
       list.step = kListChoosing;
     }
   } else if (list.step == kListChoosing) {
     ChooseListEntry(context, flags, previous_selection);
+    if (!list.open) list.labels.clear();
   }
 }
 
