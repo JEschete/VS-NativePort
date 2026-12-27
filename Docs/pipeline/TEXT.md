@@ -160,10 +160,10 @@ uses `text.menu.status.*` for stat, defense, equipment and effect text. Its limb
 template takes `limb` and `condition`, selected by `LiveLimbCondition`. Both views
 own layouts, not pointers into the original programs.
 
-`menu-text` imports [Score choices](../../Native/Content/include/Content/MenuText.hpp)
-under `text.menu.score.choice.*`. `UpdateTopMenu` offers titles, statistics, record
-time and encyclopedia. Keep `reserved` blank: there is no fifth page. Its source
-bytes are reconstructed offline, not displayed ([#500](https://github.com/JEschete/VS-NativePort/issues/500)).
+`menu-text` imports `text.menu.score.choice.*` for the four `UpdateTopMenu` pages.
+Keep `reserved` blank: there is no fifth page. [Score records](../../Native/Content/include/Content/ScoreText.hpp)
+pair `text.score.{title,stat,trial}.*` names with `.help`. Preserve leading spaces
+when editing. `locked` IDs are separate from unlocked records and from bestiary text.
 
 #### Shared publication
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <expected>
 #include <filesystem>
@@ -10,6 +11,7 @@
 
 #include "Content/JsonText.hpp"
 #include "Content/MenuText.hpp"
+#include "Content/ScoreText.hpp"
 
 namespace VS::Extract {
 struct IndexedText {
@@ -31,6 +33,32 @@ inline constexpr IndexedText kScoreChoiceTable{
     66,
     Content::kScoreChoices,
 };
+
+template <std::size_t Size>
+struct ScoreColumns {
+  std::array<std::string_view, Size> names{};
+  std::array<std::string_view, Size> help{};
+
+  explicit consteval ScoreColumns(
+      const std::array<Content::ScoreLabel, Size>& rows) {
+    for (std::size_t i = 0; i < Size; ++i) {
+      names.at(i) = rows.at(i).name;
+      help.at(i) = rows.at(i).help;
+    }
+  }
+};
+inline constexpr ScoreColumns kTitleFields{Content::kScoreTitles};
+inline constexpr ScoreColumns kStatisticFields{Content::kScoreStatistics};
+inline constexpr ScoreColumns kTrialFields{Content::kScoreTrials};
+inline constexpr auto kScoreRecordTables = std::to_array<IndexedText>({
+    {0x5EE4, 728, kTitleFields.names},
+    {0x61BC, 1566, kTitleFields.help},
+    {0x67DC, 548, kStatisticFields.names},
+    {0x6A00, 920, kStatisticFields.help},
+    {0x6D98, 116, kTrialFields.names},
+    {0x6E0C, 464, kTrialFields.help},
+    {0x6FDC, 146, Content::kScoreMissing},
+});
 
 [[nodiscard]] std::expected<void, std::string> ConvertMenuText(
     const std::filesystem::path& root, bool force);

@@ -565,9 +565,8 @@ TEST_CASE("Target descriptions bind edited status policy and numeric roles",
   CHECK(Required(text::BindTargetSummary(live, args)) == mp);
 }
 
-TEST_CASE("Score choices retain the unselectable fifth original field offline",
-          "[score-text][extract]") {
-  ImportedTextFixture fixture;
+namespace {
+std::string OriginalScore(const ImportedTextFixture& fixture) {
   const auto path = std::filesystem::path("Native") / "data" / "disc" /
                     text::kScoreTextSource;
   if (!std::filesystem::exists(path)) SKIP("No extracted Score program");
@@ -576,9 +575,71 @@ TEST_CASE("Score choices retain the unselectable fifth original field offline",
   fixture.Write("files.tsv", Bytes(fixture.Read("files.tsv") +
                                    std::format("500\t{}\traw\tMENU/MENU9.PRG\n",
                                                file.size())));
+  REQUIRE(notices::ConvertMenuText(fixture.root, false));
+  return file;
+}
+}  // namespace
+
+TEST_CASE("Original Score record fields reconstruct independent sections",
+          "[score-text][extract]") {
+  ImportedTextFixture fixture;
+  const auto file = OriginalScore(fixture);
+  const auto base =
+      text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  const auto& strings = base.at("strings");
+  for (const auto& table : notices::kScoreRecordTables) {
+    INFO(table.ids.front());
+    const auto source = Bytes(file).subspan(table.offset, table.bytes);
+    CHECK(std::ranges::equal(
+        Required(notices::EncodeIndexedText(table, strings)), source));
+    CHECK_FALSE(
+        notices::DecodeIndexedText(table, source.first(source.size() - 1)));
+  }
+}
+
+TEST_CASE("Score record edits retain independent names help and locked fields",
+          "[score-text][extract]") {
+  ImportedTextFixture fixture;
+  OriginalScore(fixture);
+  auto base = text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  auto& strings = base.at("strings");
+  const std::array keys{"title.staff",          "title.death-and-ogre-zombie",
+                        "title.no-break-arts",  "title.dagger",
+                        "title.axe-mace",       "stat.heavy-mace",
+                        "stat.longest-chain",   "stat.phantom-kills",
+                        "stat.dagger",          "stat.staff",
+                        "trial.snow-dragon",    "trial.dragon",
+                        "trial.minotaur",       "trial.death-and-ogre-zombie",
+                        "trial.damascus-golem", "locked.title",
+                        "locked.trial",         "locked.enemy"};
+  for (const auto key : keys) {
+    const auto id = std::string("text.score.") + key;
+    strings[id] = std::string("Name ") + key;
+    strings[id + ".help"] = std::string("Details ") + key;
+  }
+  fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(base)));
+  REQUIRE(notices::ConvertMenuText(fixture.root, false));
+  const auto& live = OpenNotices(fixture);
+  for (const auto key : keys) {
+    const auto id = std::string("text.score.") + key;
+    CHECK(Required(text::FormatNativeText(Required(live.Find(id)), id)) ==
+          std::string("Name ") + key);
+    CHECK(Required(
+              text::FormatNativeText(Required(live.Find(id + ".help")), id)) ==
+          std::string("Details ") + key);
+  }
+  strings["text.score.title.staff"] = "Invalid\nrow";
+  fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(base)));
+  CHECK_FALSE(text::DataStore::Open(fixture.root));
+  CHECK_FALSE(notices::ConvertMenuText(fixture.root, false));
+}
+
+TEST_CASE("Score choices retain the unselectable fifth original field offline",
+          "[score-text][extract]") {
+  ImportedTextFixture fixture;
+  const auto file = OriginalScore(fixture);
   const auto& table = notices::kScoreChoiceTable;
   const auto source = Bytes(file).subspan(table.offset, table.bytes);
-  REQUIRE(notices::ConvertMenuText(fixture.root, false));
   auto base = text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
   auto& strings = base.at("strings");
   CHECK(std::ranges::equal(Required(notices::EncodeIndexedText(table, strings)),

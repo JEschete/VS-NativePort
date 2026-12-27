@@ -188,13 +188,15 @@ struct MenuSection {
   std::string_view source;
   std::string_view owner;
   std::string_view prefix;
-  IndexedText table;
+  std::span<const IndexedText> tables;
 };
 constexpr auto kMenuSections = std::to_array<MenuSection>({
     {Content::kStatusTextSource, "menu-status", "text.menu.status.",
-     kStatusTable},
+     std::span(&kStatusTable, 1)},
     {Content::kScoreTextSource, "score-choices", "text.menu.score.choice.",
-     kScoreChoiceTable},
+     std::span(&kScoreChoiceTable, 1)},
+    {Content::kScoreTextSource, "score-records", "text.score.",
+     kScoreRecordTables},
 });
 
 std::expected<void, std::string> ImportMenu(
@@ -208,18 +210,27 @@ std::expected<void, std::string> ImportMenu(
   const auto hash = HashOf(*source);
   for (const auto& section : kMenuSections) {
     if (entry.path != section.source) continue;
-    const auto& table = section.table;
-    if (source->bytes.size() != entry.size ||
-        source->bytes.size() < table.offset + table.bytes) {
-      return std::unexpected(entry.path + ": truncated or mismatched program");
+    auto strings = Content::JsonDocument::object();
+    for (const auto& table : section.tables) {
+      if (source->bytes.size() != entry.size ||
+          source->bytes.size() < table.offset + table.bytes) {
+        return std::unexpected(entry.path +
+                               ": truncated or mismatched program");
+      }
+      auto fields = DecodeIndexedText(
+          table, std::span(source->bytes).subspan(table.offset, table.bytes));
+      if (!fields) return std::unexpected(fields.error());
+      for (auto& item : fields->items()) {
+        if (strings.contains(item.key())) {
+          return std::unexpected(item.key() + ": duplicate menu role");
+        }
+        strings[item.key()] = std::move(item.value());
+      }
     }
-    auto strings = DecodeIndexedText(
-        table, std::span(source->bytes).subspan(table.offset, table.bytes));
-    if (!strings) return std::unexpected(strings.error());
     owners.push_back({std::string(section.owner),
                       std::string(section.prefix),
                       {source->path, hash},
-                      std::move(*strings)});
+                      std::move(strings)});
   }
   return {};
 }

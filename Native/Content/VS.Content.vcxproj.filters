@@ -756,6 +756,9 @@
     <ClInclude Include="include\Content\SaveScreenAssets.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
+    <ClInclude Include="include\Content\ScoreText.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
     <ClInclude Include="include\Content\SeqEventForms.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>

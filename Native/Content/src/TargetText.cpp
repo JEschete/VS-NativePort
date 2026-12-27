@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "Content/MenuText.hpp"
+#include "Content/ScoreText.hpp"
 
 namespace VS::Content {
 namespace {
@@ -50,6 +51,7 @@ std::expected<void, std::string> ValidateText(
     for (const auto& token : *text) {
       if (token.kind == TextTokenKind::kNewline && id != kTargetSummary &&
           (id.starts_with("text.target.") ||
+           (id.starts_with("text.score.") && !id.ends_with(".help")) ||
            id.starts_with("text.menu.status.equipment."))) {
         return std::unexpected(std::string(id) + ": expected a single line");
       }
@@ -82,7 +84,7 @@ std::expected<void, std::string> ValidateStatusText(
   return ValidateText(catalog, kStatusTextIds);
 }
 
-std::expected<void, std::string> ValidateScoreChoices(
+std::expected<void, std::string> ValidateScoreText(
     const NativeTextCatalog& catalog) {
   for (const auto id : kScoreChoices) {
     auto choice = catalog.Find(id);
@@ -95,7 +97,17 @@ std::expected<void, std::string> ValidateScoreChoices(
       return std::unexpected(std::string(id) + ": invalid Score choice");
     }
   }
-  return {};
+  for (const auto rows : {std::span<const ScoreLabel>(kScoreTitles),
+                          std::span<const ScoreLabel>(kScoreStatistics),
+                          std::span<const ScoreLabel>(kScoreTrials)}) {
+    for (const auto& row : rows) {
+      const std::array ids{row.name, row.help};
+      if (auto valid = ValidateText(catalog, ids); !valid) {
+        return valid;
+      }
+    }
+  }
+  return ValidateText(catalog, kScoreMissing);
 }
 
 std::expected<NativeText, std::string> BindTargetSummary(

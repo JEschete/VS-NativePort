@@ -19,7 +19,7 @@ inline constexpr auto kScoreChoices = std::to_array<std::string_view>({
     "text.menu.score.choice.reserved",
 });
 
-[[nodiscard]] std::expected<void, std::string> ValidateScoreChoices(
+[[nodiscard]] std::expected<void, std::string> ValidateScoreText(
     const NativeTextCatalog& catalog);
 
 struct MenuTextSource {
@@ -28,6 +28,6 @@ struct MenuTextSource {
 };
 inline constexpr auto kMenuTextSources = std::to_array<MenuTextSource>({
     {kStatusTextSource, ValidateStatusText},
-    {kScoreTextSource, ValidateScoreChoices},
+    {kScoreTextSource, ValidateScoreText},
 });
 }  // namespace VS::Content

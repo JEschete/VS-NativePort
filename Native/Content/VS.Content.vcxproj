@@ -298,6 +298,7 @@
     <ClInclude Include="include\Content\RoomNavigationCodec.hpp" />
     <ClInclude Include="include\Content\RoomReferences.hpp" />
     <ClInclude Include="include\Content\SaveScreenAssets.hpp" />
+    <ClInclude Include="include\Content\ScoreText.hpp" />
     <ClInclude Include="include\Content\SeqEventForms.hpp" />
     <ClInclude Include="include\Content\SeqFile.hpp" />
     <ClInclude Include="include\Content\ShpFile.hpp" />
