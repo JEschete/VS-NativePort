@@ -5215,12 +5215,19 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
         self.assertIn("std::uint16_t blade_material = 0;", equipment)
         self.assertIn("std::uint16_t shield_material = 0;", equipment)
 
-    def test_misc_shortcut_label_is_owned_encoded_text(self):
+    def test_misc_shortcut_uses_the_inventory_category_label(self):
         root = Path(__file__).resolve().parents[2]
-        source = (root / "Native/Game/src/Menu/Inventory/InventoryTerminalLive.cpp").read_text()
+        menu = root / "Native/Game/src/Menu/Inventory"
+        source = (menu / "InventoryTerminalLive.cpp").read_text(encoding="utf-8")
+        controller = (menu / "InventoryTerminal.cpp").read_text(encoding="utf-8")
+        shortcut = flat(controller.split("case kShortcutWaitTitle:", 1)[1].split("row.state =", 1)[0])
+        category = flat(source.split("SetCategoryTitle(", 1)[1].split("return *title;", 1)[0])
         self.assertNotIn("F02553", copy_fixups.FIXES)
-        self.assertIn(r'constexpr char kMiscTitle[] = "\x16\x12\x1C\x0C\xE7\0\0\xF8";', source)
-        self.assertIn("return ByteView(kMiscTitle);", source)
+        self.assertNotIn("kMiscTitle", source)
+        self.assertNotIn(r"\x16\x12\x1C\x0C\xE7", source)
+        self.assertRegex(shortcut, r"host\.SetCategoryTitle\(\{\.row = kShortcutMiscRow, .*?\}, Category::kMisc\)")
+        self.assertIn("Content::kInventoryTextIds.at(", category)
+        self.assertIn("host.SetMenuItemLabel(placement, id)", category)
 
     def test_misc_shortcut_reload_no_longer_restores_an_unencoded_label(self):
         root = Path(__file__).resolve().parents[2]
