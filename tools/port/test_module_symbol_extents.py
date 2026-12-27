@@ -165,6 +165,10 @@ class GeneratedSymbolTableTests(unittest.TestCase):
             ("SLUS_010.40", 0x800377F0, 4, "VS::Audio::exampleVolatileFlag", True),
         ])
 
+    def test_disabled_command_no_longer_borrows_the_battle_menu_blob(self):
+        self.assertNotIn("battleMainMenuHelpText", MODULE_DATA.read_text(encoding="utf-8"))
+        self.assertNotIn(0x800EBA78, [address for address, *_ in self.entries()["BATTLE/BATTLE.PRG"]])
+
     def test_interior_extents_end_before_the_next_entry(self):
         # The reviewed blobs keep the retired copier's Content_ names; their native storage is VS::Content (#483).
         blobs = {"VS::Content::" + blob[4].removeprefix("Content_") for blob in copy_fixups.MODULE_DATA_BLOBS}

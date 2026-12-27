@@ -3826,8 +3826,6 @@ MODULE_DATA_BLOBS = (
      "4B16C.s:1208 twenty-four triangles with byte offsets into projected shadow vertices"),
     ("BATTLE/BATTLE.PRG", 0x88F58, 0x800F1758, 4, "Content_battleAiHesitationLengths",
      "7B5DC.s:func_800E4180 indexed hesitation lengths; native module-owned data"),
-    ("BATTLE/BATTLE.PRG", 0x83278, 0x800EBA78, 320, "Content_battleMainMenuHelpText",
-     "5BF94.c:2934 D_800EBA78 main menu help text; bytes 316..319 open the gradient window"),
     ("BATTLE/BATTLE.PRG", 0x1060, 0x80069860, 0x98, "Content_battleLimbNameBytes",
      "58578.c INCLUDE_RODATA D_80069860; strings end at jtbl_800698F8"),
     ("BATTLE/BATTLE.PRG", 0x80B0C, 0x800E930C, 0x71C, "Content_battleGimmickTemplateBytes",
