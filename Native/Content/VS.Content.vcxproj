@@ -220,6 +220,7 @@
     <ClInclude Include="include\Content\BestiaryCatalog.hpp" />
     <ClInclude Include="include\Content\BodyPlanCatalog.hpp" />
     <ClInclude Include="include\Content\BreakArtText.hpp" />
+    <ClInclude Include="include\Content\CardText.hpp" />
     <ClInclude Include="include\Content\CatalogDatabase.hpp" />
     <ClInclude Include="include\Content\CatalogIndex.hpp" />
     <ClInclude Include="include\Content\CatalogTable.hpp" />
@@ -329,6 +330,7 @@
     <ClInclude Include="include\Content\TimFile.hpp" />
     <ClInclude Include="include\Content\TitleImages.hpp" />
     <ClInclude Include="include\Content\VariableFont.hpp" />
+    <ClInclude Include="include\Content\VariableLabel.hpp" />
     <ClInclude Include="include\Content\WeaponComponentCatalog.hpp" />
     <ClInclude Include="include\Content\WepFile.hpp" />
     <ClInclude Include="include\Content\WepModelFiles.hpp" />

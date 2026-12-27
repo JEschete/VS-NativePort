@@ -354,13 +354,12 @@ class LiveHost final : public Host {
     return Menu::UpdateLiveSaveMenu(init, FileMenuResources());
   }
   void ShowSavePrompt() override {
-    if (VS::Title::saveMenuText == nullptr) {
+    if (!VS::Title::fileMessages) {
+      VS::Title::memoryCardMessage.reset();
       Warn("title save prompt refused: save-screen text is not loaded");
       return;
     }
-    VS::Title::memoryCardMessage = reinterpret_cast<char*>(
-        VS::Title::saveMenuText +
-        VS::Title::saveMenuText[mcman_text::index::kSavePrompt]);
+    VS::Title::memoryCardMessage = mcman_text::index::kSavePrompt;
   }
   int UpdateClearSaveReminder(int init) override {
     return Menu::Files::UpdateLiveClearSaveReminder(init, title_file_state_,

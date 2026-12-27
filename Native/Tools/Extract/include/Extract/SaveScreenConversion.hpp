@@ -22,7 +22,7 @@ struct SaveScreenImport {
   Content::ImageDocument image;      // image.ui.save-screen
   Content::ImageDocument palettes;   // image.ui.save-location-palettes
   Content::ImageDocument icons;      // image.ui.save-file-icons
-  Content::JsonDocument strings;     // text/save-screen.en.json
+  Content::JsonDocument strings;     // Shared text.save.screen.* contribution
   Content::JsonDocument provenance;  // text/save-screen.import.json
 };
 
@@ -32,7 +32,7 @@ struct SaveScreenImport {
     const SourceFile& image, const SourceFile& data, const SourceFile& text);
 
 // MCDATA.BIN's bytes from the palette and icon images and the provenance's
-// reserved bytes; MCMAN.BIN's bytes from the provenance's entries.
+// reserved bytes; MCMAN.BIN from the messages checked against provenance.
 [[nodiscard]] std::expected<std::vector<std::byte>, std::string>
 RebuildSaveScreenData(const SaveScreenImport& import);
 [[nodiscard]] std::expected<std::vector<std::byte>, std::string>

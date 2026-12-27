@@ -18,7 +18,9 @@
 #include "Content/ActionCatalog.hpp"
 #include "Content/AreaMap.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/GameTextCodec.hpp"
 #include "Content/MpdFile.hpp"
+#include "Content/NativeText.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Content/RoomNavigation.hpp"
 #include "Content/ZndFile.hpp"
@@ -85,8 +87,7 @@ struct ContentFixture {
   std::optional<ModelRoot> root;
   content::DataStore::ScopedOverride restore;
   Save::Document document;
-  // The room name's game text through its terminator.
-  std::vector<char> name;
+  content::NativeText name;
   // The ARM room's name slot; none leaves the ARM without a name table.
   std::optional<std::vector<std::byte>> arm_name;
   // A name authored in the converted area map in place of the ARM's.
@@ -102,13 +103,18 @@ struct ContentFixture {
     // Real ARM text framing, embedded zero digit, spacing and high-bit glyph.
     constexpr std::array<unsigned char, 14> kEncoded{
         0xF8, 0, 0xFB, 4, 0xFB, 6, 0x20, 0xFA, 3, 0, 0x8F, 0x53, 0x28, 0xE7};
-    std::ranges::transform(
-        kEncoded, std::back_inserter(name),
-        [](unsigned char value) { return static_cast<char>(value); });
     arm_name.emplace(kArmNameBytes);
-    std::ranges::transform(name, arm_name->begin(), [](char value) {
-      return static_cast<std::byte>(value);
-    });
+    std::ranges::transform(
+        kEncoded, arm_name->begin(),
+        [](unsigned char value) { return static_cast<std::byte>(value); });
+    const auto accent = content::GameGlyphIdentity(0x53);
+    if (!accent) FAIL("missing test glyph");
+    name = {{content::TextTokenKind::kGlyph, "W"},
+            {content::TextTokenKind::kSpacing, {}, 3},
+            {content::TextTokenKind::kGlyph, "0"},
+            {content::TextTokenKind::kGlyph, " "},
+            {content::TextTokenKind::kGlyph, *accent},
+            {content::TextTokenKind::kGlyph, "e"}};
   }
 
   std::vector<std::byte>& ArmName() {
@@ -172,7 +178,7 @@ struct ContentFixture {
   }
 
   // Renames the converted area map's room, as a modder edits its JSON, and
-  // takes the name's game text as the expected summary name.
+  // takes the native label as the expected summary name.
   void Author(const fs::path& data_root, const std::string& markup) {
     const std::string path = content::AreaMapPath("area.unused-001");
     auto area =
@@ -180,12 +186,7 @@ struct ContentFixture {
     REQUIRE(area.at("rooms").size() == 1);
     area.at("rooms").at(0).at("name") = markup;
     VS::test_support::WriteTestFile(data_root, path, area.dump(1));
-    const auto encoded =
-        Required(content::EncodeAreaRoomName(markup, "authored name"));
-    name.clear();
-    std::ranges::transform(
-        encoded, std::back_inserter(name),
-        [](std::byte value) { return static_cast<char>(value); });
+    name = Required(content::ParseNativeText(markup, "authored name"));
   }
 };
 }  // namespace
@@ -213,7 +214,8 @@ TEST_CASE("Native file summary keeps the area map's glyph bytes and artwork",
 TEST_CASE("Native file summary names a room past the disc's 32 name bytes",
           "[save-presentation]") {
   ContentFixture fixture;
-  fixture.authored_name = "Worker's Breakroom by the Wine Guild Hall";
+  fixture.authored_name =
+      "Worker's Breakroom{spacing:256}by the Wine Guild Hall";
   fixture.Open();
   REQUIRE(fixture.name.size() > ContentFixture::kArmNameBytes);
   const auto described = Save::DescribeNativeFile(fixture.document);
@@ -325,8 +327,7 @@ TEST_CASE("Native file drawing is inert outside the original asset lifetime",
   title.confirmation = true;
   Save::DrawNativeFileScreen(title);
   CHECK(VS::Menu::Files::LiveFilesState().elements[0] == before_menu);
-  CHECK(std::memcmp(&before_title, &VS::Title::fileMenuElements[0],
-                    sizeof(before_title)) == 0);
+  CHECK(VS::Title::fileMenuElements[0] == before_title);
   CHECK(VS::Menu::Files::selectCursorXy == menu_cursor);
   CHECK(VS::Title::selectionCursorPosition == title_cursor);
 }

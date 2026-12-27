@@ -8,7 +8,7 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <vector>
+#include <utility>
 
 #include "Battle/Feedback.hpp"
 #include "Content/AreaMap.hpp"
@@ -18,6 +18,7 @@
 #include "Content/DataStore.hpp"
 #include "Content/RoomNavigation.hpp"
 #include "Content/StringTables.hpp"
+#include "Content/VariableLabel.hpp"
 #include "Core/Text/TextCode.hpp"
 #include "Field/LocationCatalogLive.hpp"
 #include "Menu/FilesLive.hpp"
@@ -45,15 +46,12 @@ constexpr int kCardTop = 72;
 constexpr int kCardStride = 40;
 constexpr int kCardWidth = 256;
 constexpr int kCardHeight = 32;
-constexpr int kGlyphExtent = 12;
 constexpr int kNameRight = 170;
 constexpr int kControlsTop = 2;
 constexpr int kScreenWidth = 320;
 constexpr int kGenericElementId = 255;
 constexpr int kSelectedBlend = 8;
 constexpr int kDimTextClut = 3;
-constexpr unsigned kNegativeSpacingFloor = 0xF0;
-constexpr int kByteValues = 256;
 constexpr unsigned kDecimalRadix = 10;
 constexpr unsigned kPercentScale = 100;
 constexpr unsigned kFourDigitDivisor = 1000;
@@ -99,25 +97,7 @@ constexpr int kArtworkSize = VS::Render::PackScreenWord(64, 32);
 
 Point AtRow(Point position, int top) { return {position.x, position.y + top}; }
 
-bool IsRoomName(std::span<const char> name) {
-  bool visible = false;
-  for (std::size_t index = 0; index < name.size(); ++index) {
-    const auto glyph = static_cast<unsigned char>(name[index]);
-    if (glyph == VS::Core::TextCode::kTerminator) return visible;
-    if (glyph == VS::Core::TextCode::kSpacing ||
-        glyph == VS::Core::TextCode::kChunkSize ||
-        glyph == VS::Core::TextCode::kFontTable) {
-      if (++index == name.size()) return false;
-    } else if (glyph >= VS::Core::TextCode::kNonPrinting) {
-      return false;
-    } else if (glyph != VS::Core::TextCode::kSpace) {
-      visible = true;
-    }
-  }
-  return false;
-}
-
-std::expected<std::vector<char>, std::string> RoomName(
+std::expected<Content::NativeText, std::string> RoomName(
     const Content::DataStore& store, const Location& location) {
   if (location.scene > kLastScene) {
     return std::unexpected("save summary: unsupported map scene");
@@ -145,17 +125,11 @@ std::expected<std::vector<char>, std::string> RoomName(
   if (!match->name) {
     return std::unexpected("save summary: area map room has no name");
   }
-  const auto encoded = Content::EncodeAreaRoomName(
-      *match->name, std::format("{} room name", area->id));
-  if (!encoded) {
-    return std::unexpected(std::format("save summary: {}", encoded.error()));
-  }
-  std::vector<char> name(encoded->size());
-  std::ranges::transform(*encoded, name.begin(), [](std::byte value) {
-    return static_cast<char>(value);
-  });
-  if (!IsRoomName(name)) {
-    return std::unexpected("save summary: invalid encoded area map room name");
+  const auto id = std::format("save summary: {} room name", area->id);
+  auto name = Content::ParseNativeText(*match->name, id);
+  if (!name) return std::unexpected(name.error());
+  if (auto valid = Content::ValidateVariableLabel(*name, id); !valid) {
+    return std::unexpected(valid.error());
   }
   return name;
 }
@@ -228,7 +202,6 @@ class Frontend {
     // 255 takes the generic-background path, without manufacturing
     // VS::Save::CardFileInfoRecord data or file headers.
     element.slot_id = static_cast<std::uint8_t>(kGenericElementId);
-    element.text[0] = static_cast<std::uint8_t>(kGenericElementId);
     element.x = static_cast<std::int16_t>(position.x);
     element.y = static_cast<std::int16_t>(position.y);
     element.w = size.width;
@@ -245,30 +218,9 @@ class Frontend {
     }
   }
 
-  void Encoded(std::span<const char> text, Point position, int clut = 0,
-               int right = kScreenWidth) const {
-    for (std::size_t index = 0; index < text.size(); ++index) {
-      const auto glyph = static_cast<unsigned char>(text[index]);
-      if (glyph == VS::Core::TextCode::kTerminator ||
-          glyph == VS::Core::TextCode::kPrintString) {
-        return;
-      }
-      if (glyph == VS::Core::TextCode::kSpacing) {
-        if (++index == text.size()) return;
-        const auto spacing = static_cast<unsigned char>(text[index]);
-        position.x += spacing >= kNegativeSpacingFloor
-                          ? static_cast<int>(spacing) - kByteValues
-                          : spacing;
-      } else if (glyph == VS::Core::TextCode::kChunkSize ||
-                 glyph == VS::Core::TextCode::kFontTable) {
-        if (++index == text.size()) return;
-      } else if (glyph < VS::Core::TextCode::kNonPrinting) {
-        if (position.x + kGlyphExtent > right) return;
-        position.x = Glyph(glyph, position, clut);
-      } else {
-        return;
-      }
-    }
+  void Text(std::span<const Content::TextToken> text, Point position,
+            int clut = 0, int right = kScreenWidth) const {
+    VS::Menu::Files::DrawLiveLabel(text, position.x, position.y, clut, right);
   }
 
   void Ascii(std::string_view text, Point position, int clut = 0) const {
@@ -287,21 +239,6 @@ class Frontend {
   bool title_;
   FileState* state_;
 };
-
-// The save-screen text table's message of `entry` (#62: the loaded
-// save-screen assets, StringTables.hpp mcman_bin::index).
-std::span<const char> OriginalText(std::size_t entry) {
-  const VS::Content::SaveScreenAssets* const assets =
-      VS::Save::MemoryCard::LiveSaveScreenAssets();
-  if (assets == nullptr || entry >= VS::Content::kSaveScreenTableEntries) {
-    return {};
-  }
-  const auto& table = assets->text;
-  const std::size_t offset = table[entry];
-  if (offset >= std::size(table)) return {};
-  return {reinterpret_cast<const char*>(table.data() + offset),
-          (std::size(table) - offset) * sizeof(table[0])};
-}
 
 void Integer(Point position, unsigned value, unsigned divisor) {
   VS::Menu::Files::DrawLiveInteger(
@@ -427,14 +364,18 @@ void Card(const Frontend& frontend, const NativeFileScreen& screen,
   frontend.Panel({kCardLeft, y}, {kCardWidth, kCardHeight}, selected);
   if (file.status == FileStatus::kEmpty) {
     Artwork(frontend, screen.save ? kNewArtwork : kEmptyArtwork, y, selected);
-    frontend.Encoded(OriginalText(screen.save ? mcman_text::index::kNew
-                                              : mcman_text::index::kEmpty),
-                     AtRow(kEmptyText, y), screen.save ? 0 : kDimTextClut);
+    const auto& messages = screen.title ? *VS::Title::fileMessages
+                                        : *VS::Menu::Files::dataMessages;
+    frontend.Text(messages
+                      .at(screen.save ? mcman_text::index::kNew
+                                      : mcman_text::index::kEmpty)
+                      .text,
+                  AtRow(kEmptyText, y), screen.save ? 0 : kDimTextClut);
   } else if (file.status == FileStatus::kInvalid) {
     Artwork(frontend, kInvalidArtwork, y, selected);
     frontend.Ascii("Invalid save data", AtRow(kInvalidText, y));
   } else if (!file.document || row >= screen.summaries.size() ||
-             !IsRoomName(screen.summaries[row].room_name)) {
+             screen.summaries[row].room_name.empty()) {
     frontend.Ascii("Summary unavailable", AtRow(kUnavailableText, y));
   } else {
     const auto& summary = screen.summaries[row];
@@ -442,7 +383,7 @@ void Card(const Frontend& frontend, const NativeFileScreen& screen,
         summary.location_artwork < static_cast<int>(kArtworkCount)) {
       Artwork(frontend, summary.location_artwork, y, selected);
     }
-    frontend.Encoded(summary.room_name, AtRow(kRoomName, y), 0, kNameRight);
+    frontend.Text(summary.room_name, AtRow(kRoomName, y), 0, kNameRight);
     Stats(frontend, file.document->state, y);
     if (file.status == FileStatus::kRecovered) {
       frontend.Ascii("Recovered", AtRow(kRecovered, y));
@@ -512,13 +453,9 @@ std::expected<NativeFileSummary, std::string> DescribeNativeFile(
   if (document.new_game_entry) {
     NativeFileSummary summary;
     constexpr std::string_view kClearName = "CLEAR GAME";
-    summary.room_name.reserve(kClearName.size() + 1);
-    for (const char c : kClearName) {
-      summary.room_name.push_back(static_cast<char>(
-          c == ' ' ? VS::Core::TextCode::kSpace : c - 'A' + kGlyphUppercase));
-    }
-    summary.room_name.push_back(
-        static_cast<char>(VS::Core::TextCode::kTerminator));
+    auto name = Content::ParseNativeText(kClearName, "clear game");
+    if (!name) return std::unexpected(name.error());
+    summary.room_name = std::move(*name);
     // F03601 sets saveLocation=0x30, outside the ordinary save-point artwork.
     summary.location_artwork = -1;
     return summary;
@@ -541,18 +478,20 @@ void DrawNativeFileScreenImpl(const NativeFileScreen& screen,
   constexpr Point kOperationHeader{180, 34}, kLocalHeader{180, 50};
   constexpr Point kOperationText{186, 34}, kLocalText{186, 50};
   constexpr Extent kHeaderSize{140, 12};
-  if (VS::Save::MemoryCard::LiveSaveScreenAssets() == nullptr ||
-      (screen.title ? VS::Title::saveMenuText : VS::Menu::Files::textTable) ==
-          nullptr) {
+  const auto* messages =
+      screen.title ? VS::Title::fileMessages : VS::Menu::Files::dataMessages;
+  if (!messages || VS::Save::MemoryCard::LiveSaveScreenAssets() == nullptr) {
     return;
   }
   const Frontend frontend(screen.title, state);
   // F02756/F03623 _drawFileMenuElement: original gradient, 64x32 artwork,
   // NO.xx, label/digit sprites and HP/MP bars; no PS1 card-summary backend.
   frontend.Panel(kOperationHeader, kHeaderSize, false, true);
-  frontend.Encoded(OriginalText(screen.save ? mcman_text::index::kSave
-                                            : mcman_text::index::kLoad),
-                   kOperationText);
+  frontend.Text(messages
+                    ->at(screen.save ? mcman_text::index::kSave
+                                     : mcman_text::index::kLoad)
+                    .text,
+                kOperationText);
   frontend.Panel(kLocalHeader, kHeaderSize, false, true);
   frontend.Ascii("LOCAL SAVES", kLocalText);
   const auto count =

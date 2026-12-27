@@ -39,6 +39,7 @@
 #include "Menu/Sounds.hpp"
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "Render/Display.hpp"
 #include "Render/EncodedTextLive.hpp"
 #include "Render/GameFontLive.hpp"
@@ -74,31 +75,22 @@ char VS::Menu::Files::dataNotSaved;
 // decomp: _fileProgressCounter (_fileProgressCounter@src/MENU/MENU7.PRG/260.c)
 int VS::Menu::Files::fileProgressCounter;
 // decomp: _memoryCardMessage (_memoryCardMessage@src/MENU/MENU7.PRG/260.c)
-char* VS::Menu::Files::memoryCardMessage;
+std::optional<std::uint16_t> VS::Menu::Files::memoryCardMessage;
 // decomp: _selectCursorXy (_selectCursorXy@src/MENU/MENU7.PRG/260.c)
 int VS::Menu::Files::selectCursorXy;
 // decomp: _textTable (_textTable@src/MENU/MENU7.PRG/260.c)
-std::uint16_t* VS::Menu::Files::textTable;
+const VS::Content::CardMessages* VS::Menu::Files::dataMessages;
 // decomp: _frameBuf (_frameBuf@src/TITLE/TITLE.PRG/22C.c)
 char VS::Menu::Files::frameBuf;
 
 namespace VS::Menu::Files {
 namespace {
-// The save screens' encoded text table (Content/SaveScreenAssets.hpp) in
-// halfwords and bytes, and its message entries.
-constexpr std::size_t kTextTableHalfwords = Content::kSaveScreenTextHalfwords;
-constexpr std::size_t kTextTableBytes{
-    kTextTableHalfwords * sizeof(std::uint16_t),
-};
-constexpr std::size_t kTextTableEntries = Content::kSaveScreenTableEntries;
 // The packets the screens build fill the original's primBuf_t
 // (MENU7.PRG 260.c:150): a tag word and a 15-word packet union.
 constexpr std::size_t kImmediatePacketWords = 16;
 // The compact text links 0x14 bytes before the scene ordering table
 // (((u_char*)orderingTable) - 0x14).
 constexpr int kCompactTextSlot = -5;
-// vs_battle_menuState.currentMenu's row width for the data menu's strings.
-constexpr std::size_t kMaxRowStrings = 8;
 // The information text box (textBoxes[7]).
 constexpr std::size_t kInformationTextBox = 7;
 // The screen both buffers cover, and the title screen's 320x240 buffers
@@ -174,68 +166,21 @@ void ClearBothBuffers() {
   ClearImage(&rect, 0, 0, 0);
 }
 
-[[nodiscard]] std::span<const std::uint16_t> TableSpan(
-    const std::uint16_t* table) {
-  if (table == nullptr) {
-    return {};
-  }
-  return {table, kTextTableHalfwords};
+std::span<const Content::CardMessage> LoadedMessages(
+    const Content::CardMessages* messages) {
+  if (!messages) return {};
+  return *messages;
 }
 
-// The byte offset of `text` inside the `bytes` at `base`, or none.
-[[nodiscard]] std::optional<std::size_t> OffsetIn(const void* base,
-                                                  std::size_t bytes,
-                                                  const void* text) {
-  if (base == nullptr || text == nullptr) {
-    return std::nullopt;
-  }
-  const auto start = reinterpret_cast<std::uintptr_t>(base);
-  const auto address = reinterpret_cast<std::uintptr_t>(text);
-  if (address < start || address - start >= bytes) {
-    return std::nullopt;
-  }
-  return address - start;
-}
-
-// Only the still-unmigrated MCMAN table consumers use encoded text.
-[[nodiscard]] std::span<const std::uint8_t> TextTail(const char* text) {
-  const std::array<std::span<const std::uint8_t>, 2> regions{
-      std::span(reinterpret_cast<const std::uint8_t*>(textTable),
-                textTable != nullptr ? kTextTableBytes : 0),
-      std::span(reinterpret_cast<const std::uint8_t*>(VS::Title::saveMenuText),
-                VS::Title::saveMenuText != nullptr ? kTextTableBytes : 0)};
-  for (const std::span<const std::uint8_t> region : regions) {
-    const std::optional<std::size_t> offset =
-        OffsetIn(region.data(), region.size(), text);
-    if (offset) {
-      return region.subspan(*offset);
-    }
-  }
-  return {};
-}
-
-// The table's message of `entry` as the message pointer, or null for none or
-// an entry the table does not hold.
-char* TableMessage(std::uint16_t* table, std::optional<std::uint16_t> entry,
-                   CardHost& host) {
-  if (!entry) {
+const Content::CardMessage* CurrentMessage(CardHost& host,
+                                           std::optional<std::uint16_t> entry) {
+  if (!entry) return nullptr;
+  const auto messages = host.Messages();
+  if (*entry >= messages.size()) {
+    host.Refuse(std::format("memory-card message {} unavailable", *entry));
     return nullptr;
   }
-  if (table == nullptr || *entry >= kTextTableEntries ||
-      table[*entry] >= kTextTableHalfwords) {
-    host.Refuse(std::format(
-        "memory-card message entry {} without its loaded table", *entry));
-    return nullptr;
-  }
-  return reinterpret_cast<char*>(table + table[*entry]);
-}
-
-// Whether `message` is the table's message of `entry`.
-bool IsTableMessage(const std::uint16_t* table, const char* message,
-                    std::uint16_t entry) {
-  return table != nullptr && entry < kTextTableEntries &&
-         table[entry] < kTextTableHalfwords &&
-         message == reinterpret_cast<const char*>(table + table[entry]);
+  return &messages[*entry];
 }
 
 VS::Save::CardFileInfoRecord* SummaryRecord(int slot) {
@@ -348,17 +293,13 @@ class LiveCardHost : public LiveGpuHost {
                                 ? file_menu_resources->files_state
                                 : nullptr)) {}
 
-  std::span<const std::uint16_t> TextTable() override {
-    return TableSpan(textTable);
+  std::span<const Content::CardMessage> Messages() override {
+    return LoadedMessages(dataMessages);
   }
   void SetCardMessage(std::optional<std::uint16_t> entry) override {
-    char* const message = TableMessage(textTable, entry, *this);
-    if (owned_state_ != nullptr) {
-      owned_state_->memory_card_message_entry =
-          message != nullptr ? entry : std::nullopt;
-    } else {
-      memoryCardMessage = message;
-    }
+    auto& selected = owned_state_ ? owned_state_->memory_card_message_entry
+                                  : memoryCardMessage;
+    selected = CurrentMessage(*this, entry) ? entry : std::nullopt;
   }
   int AdvanceCardReadiness(int port) override {
     return VS::Save::MemoryCard::AdvanceLiveCardReadiness(port);
@@ -371,27 +312,14 @@ class LiveCardHost : public LiveGpuHost {
   }
   Framework::Buttons Input() override { return Framework::LiveButtons(); }
   bool CardMessageIs(std::uint16_t entry) override {
-    if (owned_state_ != nullptr) {
-      return textTable != nullptr && entry < kTextTableEntries &&
-             owned_state_->memory_card_message_entry == entry;
-    }
-    return IsTableMessage(textTable, memoryCardMessage, entry);
+    const auto selected = owned_state_ ? owned_state_->memory_card_message_entry
+                                       : memoryCardMessage;
+    return selected == entry && entry < Messages().size();
   }
-  std::span<const std::uint8_t> CardMessage() override {
-    char* message = memoryCardMessage;
-    if (owned_state_ != nullptr) {
-      if (!owned_state_->memory_card_message_entry) return {};
-      message = TableMessage(textTable, owned_state_->memory_card_message_entry,
-                             *this);
-    }
-    if (message == nullptr) {
-      return {};
-    }
-    const std::span<const std::uint8_t> text = TextTail(message);
-    if (text.empty()) {
-      Refuse("memory-card message outside the MCMAN.BIN table");
-    }
-    return text;
+  const Content::CardMessage* CardMessage() override {
+    return CurrentMessage(*this, owned_state_
+                                     ? owned_state_->memory_card_message_entry
+                                     : memoryCardMessage);
   }
   std::int32_t CursorPosition() override {
     return owned_state_ != nullptr ? owned_state_->cursor_position
@@ -574,37 +502,21 @@ class LiveHost : public LiveCardHost {
     }
     return Framework::DrawLiveMainMenuCursor(step, position);
   }
-  void CreateMenuRows(std::span<const std::span<const std::uint8_t>> strings,
+  void CreateMenuRows(std::span<const Framework::RowText> strings,
                       std::span<int> row_types, int row_info) override {
-    std::array<char*, kMaxRowStrings> pointers{};
-    if (strings.size() > pointers.size() ||
-        strings.size() != row_types.size() * 2) {
+    if (strings.size() != row_types.size()) {
       Refuse("data menu rows do not pair a name and a description each");
       return;
     }
-    for (std::size_t i = 0; i < strings.size(); ++i) {
-      const std::optional<std::size_t> offset =
-          OffsetIn(textTable, textTable != nullptr ? kTextTableBytes : 0,
-                   strings[i].data());
-      if (!offset) {
-        Refuse("data menu row text outside the MCMAN.BIN table");
-        return;
-      }
-      pointers[i] = reinterpret_cast<char*>(textTable) + *offset;
-    }
+    const auto publish = [&](Framework::Context& ctx) {
+      Framework::CreateMenuRows(ctx, static_cast<int>(row_types.size()),
+                                row_info, strings, row_types);
+    };
     if (framework_ != nullptr) {
-      std::array<Framework::RowText, kMaxRowStrings / 2> texts{};
-      for (std::size_t row = 0; row < row_types.size(); ++row) {
-        texts[row] = {.name = strings[row * 2],
-                      .description = strings[(row * 2) + 1]};
-      }
-      Framework::CreateMenuRows(
-          *framework_, static_cast<int>(row_types.size()), row_info,
-          std::span(texts).first(row_types.size()), row_types);
+      publish(*framework_);
       return;
     }
-    Framework::CreateLiveMenuRows(static_cast<int>(row_types.size()), row_info,
-                                  pointers.data(), row_types.data());
+    Framework::WithLiveContext(publish);
   }
   int SelectedRow() override {
     if (framework_ != nullptr) {
@@ -651,16 +563,14 @@ class LiveHost : public LiveCardHost {
   void SetInformationBoxState(int state) override {
     textBoxes[kInformationTextBox].state = static_cast<std::int16_t>(state);
   }
-  void SetInformationMessage(std::uint16_t offset) override {
-    char* const message = TableMessage(textTable, offset, *this);
-    if (message == nullptr) {
-      return;
+  void SetInformationMessage(std::uint16_t entry) override {
+    const auto* message = CurrentMessage(*this, entry);
+    if (!message) return;
+    if (auto shown = ShowLiveInformationText(Content::kCardTextIds.at(entry),
+                                             message->text);
+        !shown) {
+      Refuse(shown.error());
     }
-    if (framework_ != nullptr) {
-      Framework::SetInformationMessage(*framework_, TextTail(message));
-      return;
-    }
-    Framework::SetLiveInformationMessage(message);
   }
   int CurrentSavePointId() override {
     return VS::Field::LiveCurrentSavePointId();
@@ -754,17 +664,16 @@ class LiveHost : public LiveCardHost {
   Framework::Context* framework_ = nullptr;
 };
 
-// TITLE.PRG's MCMAN.BIN message table, message pointer and card check (22C.c)
-// for either title host.
+// TITLE.PRG's message selection and card check for either title host.
 template <typename Base>
 class TitleCardMessages : public Base {
  public:
-  std::span<const std::uint16_t> TextTable() override {
-    return TableSpan(VS::Title::saveMenuText);
+  std::span<const Content::CardMessage> Messages() override {
+    return LoadedMessages(VS::Title::fileMessages);
   }
   void SetCardMessage(std::optional<std::uint16_t> entry) override {
     VS::Title::memoryCardMessage =
-        TableMessage(VS::Title::saveMenuText, entry, *this);
+        CurrentMessage(*this, entry) ? entry : std::nullopt;
   }
   int AdvanceCardReadiness(int port) override {
     return VS::Save::MemoryCard::AdvanceLiveTitleCardReadiness(port);
@@ -781,19 +690,10 @@ class TitleFilesLiveHost final : public TitleCardMessages<LiveHost> {
       : file_menu_resources_(file_menu_resources) {}
 
   bool CardMessageIs(std::uint16_t entry) override {
-    return IsTableMessage(VS::Title::saveMenuText, VS::Title::memoryCardMessage,
-                          entry);
+    return VS::Title::memoryCardMessage == entry && entry < Messages().size();
   }
-  std::span<const std::uint8_t> CardMessage() override {
-    if (VS::Title::memoryCardMessage == nullptr) {
-      return {};
-    }
-    const std::span<const std::uint8_t> text =
-        TextTail(VS::Title::memoryCardMessage);
-    if (text.empty()) {
-      Refuse("title memory-card message outside the MCMAN.BIN table");
-    }
-    return text;
+  const Content::CardMessage* CardMessage() override {
+    return CurrentMessage(*this, VS::Title::memoryCardMessage);
   }
   std::int32_t CursorPosition() override {
     return VS::Title::selectionCursorPosition;
@@ -884,19 +784,6 @@ auto WithLiveTitleContext(
   return WithLiveTitleContext(titleState, file_menu_resources, true, function);
 }
 
-// The MCMAN.BIN text `text_offset` halfwords into the title's table; empty
-// when the table is missing or the offset lies past it.
-std::span<const std::uint8_t> TitleTableText(std::uint16_t text_offset) {
-  if (VS::Title::saveMenuText == nullptr ||
-      text_offset >= kTextTableHalfwords) {
-    return {};
-  }
-  return std::span(
-             reinterpret_cast<const std::uint8_t*>(VS::Title::saveMenuText),
-             kTextTableBytes)
-      .subspan(static_cast<std::size_t>(text_offset) * sizeof(std::uint16_t));
-}
-
 // TITLE.PRG's save search, display and clear-save reminder. The reminder's
 // options are elements of the title file screen's owned State (#555).
 class TitleLiveHost final : public TitleCardMessages<TitleHost> {
@@ -937,14 +824,14 @@ class TitleLiveHost final : public TitleCardMessages<TitleHost> {
   void ClearScreen() override { ClearBothBuffers(); }
   void SetDisplayMask(bool shown) override { SetDispMask(shown ? 1 : 0); }
   void InitializeElement(int id, std::uint32_t position, std::uint32_t size,
-                         std::uint16_t text_offset) override {
-    const std::span<const std::uint8_t> text = TitleTableText(text_offset);
+                         std::uint16_t entry) override {
+    const auto* message = CurrentMessage(*this, entry);
     const bool initialized =
-        screen_ != nullptr && !text.empty() &&
+        screen_ != nullptr && message &&
         WithLiveTitleContext(
             *screen_, file_menu_resources_, false, [&](Context& context) {
               return Files::InitializeElement(context, id, position, size,
-                                              text) != nullptr;
+                                              message->text) != nullptr;
             });
     if (!initialized) {
       Refuse("title reminder element without its text or slot");
@@ -1082,13 +969,11 @@ void DrawLiveTitleElement(Element& element) {
 }
 
 bool InitializeLiveTitleElement(int id, std::uint32_t position,
-                                std::uint32_t size, std::uint16_t text_offset) {
-  const std::span<const std::uint8_t> text = TitleTableText(text_offset);
-  if (text.empty()) {
-    return false;
-  }
+                                std::uint32_t size, std::uint16_t entry) {
   return WithLiveTitleContext([&](Context& context) {
-    return InitializeElement(context, id, position, size, text) != nullptr;
+    const auto* message = CurrentMessage(context.host, entry);
+    return message && InitializeElement(context, id, position, size,
+                                        message->text) != nullptr;
   });
 }
 
@@ -1145,14 +1030,15 @@ void DrawLiveInteger(std::int32_t position, std::uint32_t value,
   DrawInteger(target, position, value, divisor);
 }
 
-void DrawLiveText(const char* text, int x, int y, int clut) {
-  const std::span<const std::uint8_t> tail = TextTail(text);
-  if (tail.empty()) {
-    Warn("file menu text outside the MCMAN.BIN table");
-    return;
-  }
+void DrawLiveText(const Content::CardMessage& message, int x, int y, int clut) {
   LiveImmediateTarget target;
-  DrawText(target, filesState.text_arrow, tail, x, y, clut);
+  DrawText(target, filesState.text_arrow, message, x, y, clut);
+}
+
+void DrawLiveLabel(std::span<const Content::TextToken> text, int x, int y,
+                   int clut, int right) {
+  LiveImmediateTarget target;
+  DrawLabel(target, text, x, y, clut, right);
 }
 
 std::uint32_t LiveElementBackgroundColor(std::uint32_t outer,

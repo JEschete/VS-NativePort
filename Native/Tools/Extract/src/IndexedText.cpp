@@ -5,10 +5,12 @@
 #include <cstdint>
 #include <format>
 #include <limits>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "Content/CardText.hpp"
 #include "Content/GameTextCodec.hpp"
 #include "Content/TargetText.hpp"
 #include "Core/String/GameText.hpp"
@@ -27,15 +29,26 @@ constexpr std::string_view kPalingStart{
     "{font:base}{justify:toggle}{glyph-cost:0}",
 };
 constexpr std::array kIgnoredPair{std::byte{0xF6}, std::byte{0xEF}};
-constexpr std::string_view kTeleportPlaceholder = "text.teleport.placeholder.";
+// Row copying, progressive help and Files::DrawText ignore F6 EF. Record
+// the pair counts before each visible glyph and the terminator for export.
+using PairCounts = std::array<int, 4>;
+std::optional<PairCounts> PlaceholderPairs(std::string_view id) {
+  if (id.starts_with("text.teleport.placeholder.")) {
+    return id.ends_with(".help") ? PairCounts{1, 1, 4, 4}
+                                 : PairCounts{1, 1, 0, 0};
+  }
+  if (id.starts_with("text.save.screen.placeholder.location-")) {
+    return PairCounts{1, 1, 0, 2};
+  }
+  if (id.starts_with("text.save.screen.placeholder.container-")) {
+    return PairCounts{4, 0, 0, 1};
+  }
+  return std::nullopt;
+}
 
-// Both row copying and progressive help ignore F6 EF. The numbered
-// placeholders still display three glyphs each. Preserve the pair counts
-// before each of those glyphs and the terminator only for offline export.
-std::expected<Bytes, std::string> TeleportPlaceholder(
-    std::string_view id, std::span<const std::byte> text) {
-  const auto counts =
-      id.ends_with(".help") ? std::array{1, 1, 4, 4} : std::array{1, 1, 0, 0};
+std::expected<Bytes, std::string> EncodePlaceholder(
+    std::string_view id, std::span<const std::byte> text,
+    const PairCounts& counts) {
   if (text.size() != counts.size()) {
     return std::unexpected(std::string(id) + ": not an original placeholder");
   }
@@ -104,7 +117,8 @@ std::string Arguments(const IndexedText& table, std::string_view markup,
 }
 
 bool Confirmation(std::string_view id) {
-  return id == Content::kRepairComplete || id == "text.loot.chest.empty" ||
+  return Content::CardWaitsForConfirmation(id) ||
+         id == Content::kRepairComplete || id == "text.loot.chest.empty" ||
          id == "text.loot.leave.protected";
 }
 
@@ -119,7 +133,7 @@ std::expected<std::string, std::string> DecodeEntry(
     return std::string{};
   }
   Bytes visible;
-  if (id.starts_with(kTeleportPlaceholder)) {
+  if (PlaceholderPairs(id)) {
     while (!entry.empty()) {
       if (std::ranges::starts_with(entry, kIgnoredPair)) {
         entry = entry.subspan(kIgnoredPair.size());
@@ -195,8 +209,8 @@ std::expected<Bytes, std::string> EncodeEntry(const IndexedText& table,
     markup.insert(0, kStart);
   }
   auto encoded = Content::EncodeGameText(markup, id);
-  if (encoded && id.starts_with(kTeleportPlaceholder)) {
-    return TeleportPlaceholder(id, *encoded);
+  if (const auto pairs = PlaceholderPairs(id); encoded && pairs) {
+    return EncodePlaceholder(id, *encoded, *pairs);
   }
   return encoded;
 }

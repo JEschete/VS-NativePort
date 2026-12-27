@@ -4,9 +4,9 @@
 #include <optional>
 #include <span>
 #include <string>
-#include <vector>
 
 #include "Content/FieldLocationCatalog.hpp"
+#include "Content/NativeText.hpp"
 #include "Save/NativeFiles.hpp"
 #include "Save/NativeSnapshot.hpp"
 
@@ -20,13 +20,12 @@ class NativeFileTextResources;
 struct FileMenuLiveResources;
 
 struct NativeFileSummary {
-  // The room's name as game text through its terminator, at any length; the
-  // file panel clips what does not fit.
-  std::vector<char> room_name;
+  // The panel clips the owned name at the artwork boundary.
+  Content::NativeText room_name;
   int location_artwork = -1;
 };
 
-// Resolves owned summary bytes from extracted content, never live room globals.
+// Resolves an owned summary from extracted content, never live room globals.
 std::expected<NativeFileSummary, std::string> DescribeNativeFile(
     const Document& document);
 

@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Content/CardText.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/ImageFiles.hpp"
 
@@ -23,14 +24,7 @@
 //                                    the location artwork, one row each
 //   image.ui.save-file-icons         MCDATA.BIN's seven 16x16 4-bit card file
 //                                    icons, stacked, icon i with palette i
-//   text/save-screen.en.json         MCMAN.BIN's 41 screen messages as game
-//                                    text markup (GameTextCodec)
-// The runtime encodes the messages into an indexed table: entry i's halfword
-// offset at halfword i, then the strings, so code addresses a message by its
-// entry (StringTables.hpp mcman_bin::index) and an authored message of any
-// length needs no code change. The save and container location names
-// (entries 41-136) are card-summary data the native screens do not show;
-// their bytes stay in the import provenance and their entries read empty.
+//   text/strings.en.json             MCMAN messages and location labels.
 namespace VS::Content {
 
 inline constexpr ConverterVersion kSaveScreenConverter =
@@ -47,7 +41,7 @@ inline constexpr std::string_view kSaveLocationPalettesId{
 inline constexpr std::string_view kSaveFileIconsId = "image.ui.save-file-icons";
 inline constexpr std::string_view kSaveScreenTextId = "text.ui.save-screen";
 inline constexpr std::string_view kSaveScreenImageDirectory = "textures/ui";
-inline constexpr std::string_view kSaveScreenTextPath{
+inline constexpr std::string_view kLegacySaveScreenTextPath{
     "text/save-screen.en.json",
 };
 inline constexpr std::string_view kSaveScreenImportPath{
@@ -69,12 +63,9 @@ inline constexpr std::size_t kSaveFileIconBitmapBytes{
 // MCMAN.BIN's index: 137 entries, of which the first 41 are messages.
 inline constexpr std::size_t kSaveScreenTableEntries = 137;
 inline constexpr std::size_t kSaveScreenMessageCount = 41;
-// The encoded table's capacity in halfwords; a longer authored text is
-// refused with its size.
-inline constexpr std::size_t kSaveScreenTextHalfwords = 0x800;
+static_assert(kSaveScreenTableEntries == kCardTextIds.size());
 
-// The message of MCMAN.BIN entry i is
-// text.save.screen.<kSaveScreenMessages[i]>.
+// Previous standalone document, read only when migrating existing edits.
 inline constexpr auto kSaveScreenMessages = std::to_array<std::string_view>({
     "save",
     "save-description",
@@ -125,8 +116,6 @@ inline constexpr std::string_view kSaveScreenMessagePrefix{
 
 [[nodiscard]] std::string SaveScreenMessageId(std::size_t entry);
 
-using SaveScreenTextTable = std::array<std::uint16_t, kSaveScreenTextHalfwords>;
-
 struct SaveScreenAssets {
   NativeImage image;  // Eight-bit indices; location_palettes owns live colors.
   std::array<std::array<std::uint16_t, kSaveLocationPaletteColors>,
@@ -137,20 +126,13 @@ struct SaveScreenAssets {
   std::array<std::array<std::byte, kSaveFileIconBitmapBytes>,
              kSaveFileIconCount>
       icon_bitmaps{};
-  SaveScreenTextTable text{};
-  std::size_t text_halfwords = 0;  // the encoded table's used length
+  CardMessages messages;
 };
 
 // The 41 messages' markup, in entry order, from a strings document; refuses
 // another schema, a missing or unknown id and a non-string value.
 [[nodiscard]] std::expected<std::vector<std::string>, std::string>
 ParseSaveScreenStrings(std::span<const std::byte> json);
-// The encoded table of `messages` (entry order); entries past them read the
-// empty string. Refuses markup GameTextCodec cannot encode and a table past
-// kSaveScreenTextHalfwords.
-[[nodiscard]] std::expected<SaveScreenTextTable, std::string>
-BuildSaveScreenTextTable(std::span<const std::string> messages,
-                         std::size_t* used_halfwords = nullptr);
 
 // The location palettes and icons from their images; refuses other shapes.
 [[nodiscard]] std::expected<void, std::string> ReadSaveScreenPalettes(
@@ -158,14 +140,19 @@ BuildSaveScreenTextTable(std::span<const std::string> messages,
 [[nodiscard]] std::expected<void, std::string> ReadSaveScreenIcons(
     const NativeImage& icons, SaveScreenAssets& assets);
 
-// The palettes, icons and messages are shared by both atlas versions.
+// The palettes and icons are shared by both atlas versions.
 [[nodiscard]] std::expected<void, std::string> LoadSaveScreenCompanions(
     const std::filesystem::path& root, const ConversionManifest& manifest,
     SaveScreenAssets& assets);
 
-// Every save-screen asset the manifest registers under `root`, checked
-// against the save-screen converter's outputs.
-[[nodiscard]] std::expected<SaveScreenAssets, std::string> LoadSaveScreenAssets(
+// Check the retained artwork independently while migrating standalone text.
+[[nodiscard]] std::expected<SaveScreenAssets, std::string> LoadSaveScreenImages(
     const std::filesystem::path& root, const ConversionManifest& manifest);
+
+// The live owner supplies the layered catalog. Offline checks can open the
+// registered base catalog without a running session.
+[[nodiscard]] std::expected<SaveScreenAssets, std::string> LoadSaveScreenAssets(
+    const std::filesystem::path& root, const ConversionManifest& manifest,
+    const NativeTextCatalog* catalog = nullptr);
 
 }  // namespace VS::Content

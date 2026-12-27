@@ -1105,6 +1105,13 @@ std::expected<void, std::string> DataStore::Open(const fs::path& root) {
     auto text = LoadSaveTextAssets(*store);
     if (!text) return std::unexpected(text.error());
     store->m_save_text_ = std::move(*text);
+    if (store->m_conversion_manifest_->Find(kSaveScreenTextId)) {
+      if (auto cards = ResolveCardMessages(store->m_save_text_->catalog);
+          !cards) {
+        return std::unexpected(cards.error() +
+                               "; run VS.Extract save-screen <dir>");
+      }
+    }
     for (const auto& menu : kMenuTextSources) {
       if (!store->Find(menu.path)) continue;
       const auto* output =

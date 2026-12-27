@@ -272,6 +272,30 @@ class ContentLedgerTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "incomplete or stale MENU12"):
             content.sync(self.fixture.root)
 
+    def test_mcman_requires_the_complete_card_owner_and_matching_provenance(self) -> None:
+        source = {"source": "MENU/MCMAN.BIN", "source_sha256": "a" * 64}
+        shared = {**source, "id": "text.catalog.en", "converter": "text-catalog-json",
+                  "files": ["text/strings.en.json", "text/strings.import.json"]}
+        card = {**source, "id": "text.ui.save-screen", "converter": "save-screen",
+                "files": ["text/save-screen.import.json"]}
+        files = [*FILES, ("MENU/MCMAN.BIN", 3014, "raw")]
+        self.fixture.data(files, [OUTPUT, shared, card])
+        path = "Native/data/text/strings.import.json"
+        owner = {**source, "ids": [f"text.save.screen.example-{i}" for i in range(137)]}
+        self.fixture.write(path, json.dumps({"owners": {"save-screen": owner}}))
+        content.sync(self.fixture.root)
+        row = self.fixture.rows()["MENU/MCMAN.BIN"]
+        self.assertEqual(row["status"], "converted")
+        self.assertIn("text/strings.en.json", row["output"])
+        owner["ids"].pop()
+        self.fixture.write(path, json.dumps({"owners": {"save-screen": owner}}))
+        with self.assertRaisesRegex(SystemExit, "incomplete or stale MCMAN"):
+            content.sync(self.fixture.root)
+        card["source_sha256"] = "b" * 64
+        self.fixture.data(files, [OUTPUT, shared, card])
+        with self.assertRaisesRegex(SystemExit, "stale shared MCMAN"):
+            content.sync(self.fixture.root)
+
     def test_round_trip_passes_only_with_a_passing_record_for_an_existing_test(self) -> None:
         self.fixture.verify("partial")
         content.sync(self.fixture.root)

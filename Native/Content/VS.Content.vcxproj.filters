@@ -522,6 +522,9 @@
     <ClInclude Include="include\Content\BreakArtText.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
+    <ClInclude Include="include\Content\CardText.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
     <ClInclude Include="include\Content\CatalogDatabase.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
@@ -847,6 +850,9 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\VariableFont.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\VariableLabel.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\WeaponComponentCatalog.hpp">

@@ -314,8 +314,8 @@ class LiveAssetFixture {
   ~LiveAssetFixture() {
     VS::Render::LiveTexturePages() = saved_pages_;
     LoadImage(&image_, reinterpret_cast<std::uint32_t*>(saved_vram_.data()));
-    VS::Menu::Files::textTable = saved_menu_text_;
-    VS::Title::saveMenuText = saved_title_text_;
+    VS::Menu::Files::dataMessages = saved_menu_text_;
+    VS::Title::fileMessages = saved_title_text_;
     VS::Boot::LiveSessionState().soft_reset.enabled = saved_soft_reset_;
   }
   LiveAssetFixture(const LiveAssetFixture&) = delete;
@@ -334,8 +334,9 @@ class LiveAssetFixture {
  private:
   VS::Render::TexturePageTable saved_pages_ = VS::Render::LiveTexturePages();
   bool saved_soft_reset_ = VS::Boot::LiveSessionState().soft_reset.enabled;
-  std::uint16_t* saved_menu_text_ = VS::Menu::Files::textTable;
-  std::uint16_t* saved_title_text_ = VS::Title::saveMenuText;
+  const VS::Content::CardMessages* saved_menu_text_ =
+      VS::Menu::Files::dataMessages;
+  const VS::Content::CardMessages* saved_title_text_ = VS::Title::fileMessages;
   RECT image_{};
   std::vector<std::uint16_t> saved_vram_ =
       std::vector<std::uint16_t>(std::size_t{kImagePixels});
@@ -359,8 +360,8 @@ void LoadLive(int (*step)(int)) {
 
 // The asset views a refused load must leave unchanged (#301).
 struct AssetViews {
-  std::uint16_t* menu_text = VS::Menu::Files::textTable;
-  std::uint16_t* title_text = VS::Title::saveMenuText;
+  const VS::Content::CardMessages* menu_text = VS::Menu::Files::dataMessages;
+  const VS::Content::CardMessages* title_text = VS::Title::fileMessages;
   const VS::Content::SaveScreenAssets* assets = LiveSaveScreenAssets();
   VS::Save::CardFileInfoRecord* summary =
       VS::Save::MemoryCard::LiveCardSummary(0);
@@ -373,8 +374,10 @@ void CheckViewsCleared() {
   CHECK(LiveMenuAssetPhase() == MenuAssetPhase::kIdle);
   CHECK(LiveSaveScreenAssets() == nullptr);
   CHECK(VS::Save::MemoryCard::LiveFileGlyphAdvances().empty());
-  CHECK(VS::Menu::Files::textTable == nullptr);
-  CHECK(VS::Title::saveMenuText == nullptr);
+  CHECK(VS::Menu::Files::dataMessages == nullptr);
+  CHECK(VS::Title::fileMessages == nullptr);
+  CHECK_FALSE(VS::Menu::Files::memoryCardMessage);
+  CHECK_FALSE(VS::Title::memoryCardMessage);
   CHECK(VS::Save::MemoryCard::LiveCardSummary(0) == nullptr);
   CHECK(VS::Save::MemoryCard::LiveCardWorkspaceImage(0) == nullptr);
 }
@@ -401,7 +404,8 @@ TEST_CASE("Live data-menu asset release clears every view into the assets",
   const LiveAssetFixture fixture;
   const auto refused_pages = VS::Render::RefusedLiveTexturePageRequestCount();
   LoadLive(&VS::Save::MemoryCard::StepLiveMenuResources);
-  CHECK(VS::Menu::Files::textTable == LiveSaveScreenAssets()->text.data());
+  CHECK(VS::Menu::Files::dataMessages == &LiveSaveScreenAssets()->messages);
+  VS::Menu::Files::memoryCardMessage = VS::Menu::Files::kTextLoading;
   VS::Save::MemoryCard::ReleaseLiveMenuResources();
   CheckViewsCleared();
   CHECK(VS::Render::RefusedLiveTexturePageRequestCount() == refused_pages);
@@ -411,7 +415,8 @@ TEST_CASE("Live title asset release clears every view into the assets",
           "[menu-assets][save-screen]") {
   const LiveAssetFixture fixture;
   LoadLive(&VS::Save::MemoryCard::StepLiveTitleResources);
-  CHECK(VS::Title::saveMenuText == LiveSaveScreenAssets()->text.data());
+  CHECK(VS::Title::fileMessages == &LiveSaveScreenAssets()->messages);
+  VS::Title::memoryCardMessage = VS::Menu::Files::kTextChecking;
   VS::Save::MemoryCard::ReleaseLiveTitleResources();
   CheckViewsCleared();
 }
@@ -444,9 +449,9 @@ TEST_CASE("Repeated live save-screen opens leave no stale state",
                             std::size_t{0x2000}}));
     std::memset(summary, 0x5A, sizeof *summary);
     std::memset(VS::Save::MemoryCard::LiveCardWorkspaceImage(0), 0x5A, 0x2000);
-    CHECK((title ? VS::Title::saveMenuText : VS::Menu::Files::textTable) ==
-          LiveSaveScreenAssets()->text.data());
-    CHECK((title ? VS::Menu::Files::textTable : VS::Title::saveMenuText) ==
+    CHECK((title ? VS::Title::fileMessages : VS::Menu::Files::dataMessages) ==
+          &LiveSaveScreenAssets()->messages);
+    CHECK((title ? VS::Menu::Files::dataMessages : VS::Title::fileMessages) ==
           nullptr);
     if (title) {
       VS::Save::MemoryCard::ReleaseLiveTitleResources();

@@ -16,6 +16,8 @@
 #include "Content/ContainerText.hpp"
 #include "Content/MenuImages.hpp"
 #include "Content/StringTables.hpp"
+#include "Content/VariableFont.hpp"
+#include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Render/Sprites.hpp"
 
@@ -40,23 +42,11 @@ constexpr std::uint32_t kPadDown = 0x4000;
 constexpr std::uint32_t kPadFirstByte = 0xFF;
 constexpr std::uint32_t kPadUpDown = kPadUp | kPadDown;
 
-// Core::TextCode: the codes from the first non-printing one, and the space
-// and arrow glyphs.
-constexpr std::uint8_t kCodeNonPrinting = 0xE5;
-constexpr std::uint8_t kCodeConfirm = 0xE6;
-constexpr std::uint8_t kCodeTerminator = 0xE7;
-constexpr std::uint8_t kCodeNewline = 0xE8;
-constexpr std::uint8_t kCodeControl = 0xEC;
-constexpr std::uint8_t kCodeSpacing = 0xFA;
 constexpr std::uint32_t kGlyphSpace = 0x8F;
 constexpr std::uint32_t kGlyphArrow = 0xBC;
-// A spacing operand from here moves left by 256 less it.
-constexpr std::uint32_t kNegativeSpacing = 0xF0;
-constexpr int kSpacingRange = 256;
 // The glyph page whose low byte is a spacing.
 constexpr std::uint32_t kSpacingGlyphPage = 14;
-// An element's text ends at this byte.
-constexpr std::uint8_t kElementTextEnd = 0xFF;
+constexpr std::uint8_t kNoFileSlot = 0xFF;
 
 // vs_getTpage draw-mode commands and the primitive codes in a colour word.
 constexpr std::uint32_t kDitheredAverage = 0xE1000200;
@@ -406,39 +396,20 @@ void DimmedSprite(SpriteHost& host, const SpriteWords& sprite) {
   }
 }
 
-// The text at halfword `offset` of the table, to its end (which reads as the
-// terminator); refused past the end.
-[[nodiscard]] std::span<const std::uint8_t> TableText(CardHost& host,
-                                                      std::size_t offset) {
-  const std::span<const std::uint16_t> table = host.TextTable();
-  if (offset >= table.size()) {
-    host.Refuse(std::format(
-        "file menu text offset {} lies outside the {}-halfword table", offset,
-        table.size()));
-    return {};
+[[nodiscard]] const Content::CardMessage* Message(CardHost& host,
+                                                  std::size_t entry) {
+  const auto messages = host.Messages();
+  if (entry >= messages.size()) {
+    host.Refuse(std::format("file menu message {} is unavailable", entry));
+    return nullptr;
   }
-  const std::span<const std::uint16_t> tail = table.subspan(offset);
-  return {reinterpret_cast<const std::uint8_t*>(tail.data()),
-          tail.size_bytes()};
+  return &messages[entry];
 }
 
-// The table's index entry `index`, or none past its end.
-[[nodiscard]] std::optional<std::uint16_t> IndexedOffset(CardHost& host,
-                                                         std::size_t index) {
-  const std::span<const std::uint16_t> table = host.TextTable();
-  if (index >= table.size()) {
-    host.Refuse(std::format(
-        "file menu text index {} lies outside the {}-halfword table", index,
-        table.size()));
-    return std::nullopt;
+void DrawMessage(Context& ctx, std::size_t entry, int x, int y, int clut) {
+  if (const auto* message = Message(ctx.host, entry)) {
+    DrawText(ctx.host, ctx.state.text_arrow, *message, x, y, clut);
   }
-  return table[index];
-}
-
-[[nodiscard]] std::span<const std::uint8_t> IndexedText(CardHost& host,
-                                                        std::size_t index) {
-  const std::optional<std::uint16_t> offset = IndexedOffset(host, index);
-  return offset ? TableText(host, *offset) : std::span<const std::uint8_t>{};
 }
 
 void Play(Host& host, MenuSound sound) { host.PlaySound(sound); }
@@ -449,35 +420,6 @@ void Play(Host& host, MenuSound sound) { host.PlaySound(sound); }
 
 [[nodiscard]] bool ValidElement(int id) {
   return id >= 0 && id < static_cast<int>(kElementCount);
-}
-
-// _initFileMenuElement's copy: spacing codes keep their operand, the other
-// codes from the first non-printing one are dropped and the terminator ends
-// the text. The span's end reads as the terminator; the original could store
-// a spacing operand at the 33rd byte, which is dropped.
-void CopyElementText(std::array<std::uint8_t, kElementTextBytes>& out,
-                     std::span<const std::uint8_t> text) {
-  std::size_t next = 0;
-  const auto read = [&text, &next] {
-    return next < text.size() ? text[next++] : kCodeTerminator;
-  };
-  std::size_t i = 0;
-  while (i < kElementTextBytes) {
-    std::uint8_t c = read();
-    if (c == kCodeSpacing) {
-      out[i++] = c;
-      c = read();
-      if (i == kElementTextBytes) {
-        return;
-      }
-    } else if (c == kCodeTerminator) {
-      out[i] = kElementTextEnd;
-      return;
-    } else if (c >= kCodeNonPrinting) {
-      continue;
-    }
-    out[i++] = c;
-  }
 }
 
 [[nodiscard]] std::uint32_t FillChannel(std::uint32_t fill, std::uint32_t full,
@@ -536,25 +478,45 @@ void DrawElementBox(ImmediatePacketTarget& target, const Element& element,
   Submit(target, packet);
 }
 
-// The box's text; the original read a 33rd byte for a spacing code in the
-// last one.
-void DrawElementText(TextTarget& target, const Element& element) {
-  int x = element.x + kTextIndent;
-  std::size_t i = 0;
-  while (i < kElementTextBytes) {
-    const std::uint8_t c = element.text[i];
-    if (c == kElementTextEnd) {
-      return;
-    }
-    if (c == kCodeSpacing) {
-      ++i;
-      if (i < kElementTextBytes) {
-        x += element.text[i];
+void DrawRun(TextTarget& target, std::span<const Content::TextToken> text,
+             int start, int y, int clut, std::uint8_t* arrow,
+             int right = kScreenWidth) {
+  int x = start;
+  int palette = clut;
+  for (const auto& token : text) {
+    switch (token.kind) {
+      case Content::TextTokenKind::kGlyph: {
+        if (x > right - kGlyphCell) return;
+        const auto glyph = Content::VariableFontCell(token.identity);
+        if (!glyph) {
+          Core::LogWarn("menu.files", "Unknown file glyph '{}'",
+                        token.identity);
+          return;
+        }
+        x = DrawGlyph(target, *glyph, x, y, palette);
+        break;
       }
-    } else {
-      x = DrawGlyph(target, c, x, element.y, 0);
+      case Content::TextTokenKind::kSpacing:
+        if (static_cast<std::int64_t>(x) + token.advance > right) return;
+        x += static_cast<int>(token.advance);
+        break;
+      case Content::TextTokenKind::kNewline:
+        y += kLineHeight;
+        x = start;
+        break;
+      case Content::TextTokenKind::kPalette:
+        palette = token.palette;
+        break;
+      case Content::TextTokenKind::kArgument:
+        Core::LogWarn("menu.files", "Unbound file argument '{}'",
+                      token.identity);
+        return;
     }
-    ++i;
+  }
+  if (arrow) {
+    *arrow = static_cast<std::uint8_t>((*arrow + 1) % kArrowTicks);
+    DrawGlyph(target, kGlyphArrow - (*arrow >> kArrowFrameShift), x, y,
+              palette);
   }
 }
 
@@ -614,10 +576,9 @@ void DrawSlotSummary(Context& ctx, const Element& element,
                      const SlotSummary& summary, std::uint32_t top) {
   Host& host = ctx.host;
   std::uint32_t y = top + (kSummaryNameDrop << kHalfwordShift);
-  DrawText(host, ctx.state.text_arrow,
-           IndexedText(host, element.save_location + kIndexSaveLocations),
-           element.x + kTextIndent,
-           element.y + static_cast<int>(kSummaryNameDrop), 0);
+  DrawMessage(ctx, element.save_location + kIndexSaveLocations,
+              element.x + kTextIndent,
+              element.y + static_cast<int>(kSummaryNameDrop), 0);
   DrawSummaryLabel(host, Packed(y | kColumns.map), Label::kMap);
   DrawSummaryLabel(host, Packed(y | kColumns.map_colon), Label::kColon);
   if (Word(summary.map_completion) == kHundred) {
@@ -719,15 +680,12 @@ void DrawSlot(Context& ctx, const Element& element) {
   const int text_x = element.x + kTextIndent;
   const int text_y = element.y + kSlotStatusTextDrop;
   if (summary.status == kSlotUnavailable) {
-    DrawText(host, ctx.state.text_arrow, IndexedText(host, kTextInUse), text_x,
-             text_y, kInUseClut);
+    DrawMessage(ctx, kTextInUse, text_x, text_y, kInUseClut);
   } else if (summary.status == kSlotAvailable) {
     if (ctx.state.is_saving) {
-      DrawText(host, ctx.state.text_arrow, IndexedText(host, kTextNew), text_x,
-               text_y, 0);
+      DrawMessage(ctx, kTextNew, text_x, text_y, 0);
     } else {
-      DrawText(host, ctx.state.text_arrow, IndexedText(host, kTextEmpty),
-               text_x, text_y, kInUseClut);
+      DrawMessage(ctx, kTextEmpty, text_x, text_y, kInUseClut);
     }
   } else {
     DrawSlotSummary(ctx, element, summary, top);
@@ -860,9 +818,8 @@ void DrawFrameFooter(Context& ctx) {
   } else {
     state.cursor_color = 0;
   }
-  const std::span<const std::uint8_t> message = host.CardMessage();
-  if (!message.empty()) {
-    DrawText(host, state.text_arrow, message, kMessageX, kMessageY, 0);
+  if (const auto* message = host.CardMessage()) {
+    DrawText(host, state.text_arrow, *message, kMessageX, kMessageY, 0);
   }
   host.DrawFileOverlay();
   if (state.screen_fade != 0) {
@@ -951,9 +908,8 @@ int StepSaveSearch(CardHost& host, SaveSearch& search, Host* menu) {
     const std::size_t index =
         kIndexAccessing0 + static_cast<std::size_t>(real_port);
     const std::optional<std::uint16_t> entry =
-        IndexedOffset(host, index)
-            ? std::optional(static_cast<std::uint16_t>(index))
-            : std::nullopt;
+        Message(host, index) ? std::optional(static_cast<std::uint16_t>(index))
+                             : std::nullopt;
     if (menu != nullptr && entry) {
       menu->SetInformationMessage(*entry);
     }
@@ -1821,11 +1777,12 @@ void ContainerInput(Context& ctx) {
 // save point or while saving is off.
 void CreateDataRows(Context& ctx, std::uint8_t& step) {
   Host& host = ctx.host;
-  std::array<std::span<const std::uint8_t>, kDataRowCount * 2> strings{};
+  std::array<Framework::RowText, kDataRowCount> strings{};
   std::array<int, kDataRowCount> row_types{};
   for (std::size_t row = 0; row < kDataRowCount; ++row) {
-    strings[row * 2] = IndexedText(host, row * 2);
-    strings[(row * 2) + 1] = IndexedText(host, kTextSaveDisabled);
+    if (!Message(host, row * 2) || !Message(host, kTextSaveDisabled)) return;
+    strings[row].name_id = Content::kCardTextIds.at(row * 2);
+    strings[row].help_id = Content::kCardTextIds.at(kTextSaveDisabled);
   }
   host.SetSaveLocationId(host.CurrentSavePointId());
   if (host.SaveLocationId() == 0 || host.Flags().save_disabled != 0) {
@@ -2098,7 +2055,7 @@ void ResetElements(Context& context) {
 // _initFileMenuElement)
 Element* InitializeElement(Context& context, int id, std::uint32_t position,
                            std::uint32_t size,
-                           std::span<const std::uint8_t> text) {
+                           std::span<const Content::TextToken> text) {
   if (!ValidElement(id)) {
     context.host.Refuse(
         std::format("file menu element {} lies outside the {} elements", id,
@@ -2108,16 +2065,12 @@ Element* InitializeElement(Context& context, int id, std::uint32_t position,
   Element& element = ElementAt(context.state, id);
   element = Element{};
   element.state = static_cast<std::uint8_t>(ElementState::kStatic);
-  element.slot_id = kElementTextEnd;
+  element.slot_id = kNoFileSlot;
   element.x = static_cast<std::int16_t>(position & kHalfwordMask);
   element.y = static_cast<std::int16_t>(position >> kHalfwordShift);
   element.w = static_cast<std::int16_t>(size & kHalfwordMask);
   element.h = static_cast<std::int16_t>(size >> kHalfwordShift);
-  if (text.empty()) {
-    element.text[0] = kElementTextEnd;
-  } else {
-    CopyElementText(element.text, text);
-  }
+  element.text.assign(text.begin(), text.end());
   return &element;
 }
 
@@ -2210,37 +2163,14 @@ int CheckCardStep(Context& context, int port_mask) {
 
 // decomp: MENU7.PRG printString (src/MENU/memcard.h:1577; was _printString)
 // decomp: TITLE.PRG printString (src/MENU/memcard.h:1577; was _printString)
-// The span's end ends the text.
 void DrawText(TextTarget& target, std::uint8_t& arrow,
-              std::span<const std::uint8_t> text, int x, int y, int clut) {
-  const int start_x = x;
-  int next_x = x;
-  std::size_t i = 0;
-  while (i < text.size()) {
-    const std::uint8_t c = text[i++];
-    if (c >= kCodeControl) {
-      if (i >= text.size()) {
-        return;
-      }
-      const std::uint32_t control = text[i++];
-      if (c == kCodeSpacing) {
-        next_x = control >= kNegativeSpacing
-                     ? next_x - (kSpacingRange - static_cast<int>(control))
-                     : next_x + static_cast<int>(control);
-      }
-    } else if (c < kCodeNonPrinting) {
-      next_x = DrawGlyph(target, c, next_x, y, clut);
-    } else if (c == kCodeConfirm) {
-      arrow = static_cast<std::uint8_t>((arrow + 1) % kArrowTicks);
-      next_x = DrawGlyph(target, kGlyphArrow - (arrow >> kArrowFrameShift),
-                         next_x, y, clut);
-    } else if (c == kCodeTerminator) {
-      return;
-    } else if (c == kCodeNewline) {
-      y += kLineHeight;
-      next_x = start_x;
-    }
-  }
+              const Content::CardMessage& message, int x, int y, int clut) {
+  DrawRun(target, message.text, x, y, clut, message.confirm ? &arrow : nullptr);
+}
+
+void DrawLabel(TextTarget& target, std::span<const Content::TextToken> text,
+               int x, int y, int clut, int right) {
+  DrawRun(target, text, x, y, clut, nullptr, right);
 }
 
 // decomp: MENU7.PRG intepolateMenuItemBgColour (src/MENU/memcard.h:1640; was
@@ -2293,7 +2223,8 @@ void DrawElement(Context& context, Element& element) {
     element.inner_blend = static_cast<std::uint8_t>(inner + 1);
   }
   DrawElementBox(context.host, element, *light, *dark);
-  DrawElementText(context.host, element);
+  DrawRun(context.host, element.text, element.x + kTextIndent, element.y, 0,
+          nullptr);
   if (element.slot_id < kSaveSlots) {
     DrawSlot(context, element);
   }
@@ -2349,12 +2280,13 @@ int UpdateConfirmation(Context& context, bool init) {
     case kConfirmationYes:
     case kConfirmationNo: {
       const int row = state.confirmation_step;
+      const auto* message = Message(
+          context.host, kIndexYesIndent + static_cast<std::size_t>(row));
+      if (!message) return -1;
       Element* element = InitializeElement(
           context, kFirstPromptElement + row,
           PackXy(-kPromptWidth, (row * kPromptPitch) + kPromptTop),
-          PackXy(kPromptWidth, kPromptHeight),
-          IndexedText(context.host,
-                      kIndexYesIndent + static_cast<std::size_t>(row)));
+          PackXy(kPromptWidth, kPromptHeight), message->text);
       if (element != nullptr) {
         element->state = static_cast<std::uint8_t>(ElementState::kAnimateNegX);
         element->target = 0;
@@ -3052,15 +2984,16 @@ int UpdateClearSaveReminder(TitleContext& context, bool init) {
     case kReminderYes:
     case kReminderNo: {
       const int option = state.reminder_step;
-      if (const std::optional<std::uint16_t> offset =
-              IndexedOffset(host, kIndexYesOption + state.reminder_step)) {
-        host.InitializeElement(
-            option + 1,
-            PackXy(kScreenWidth, (option * kPromptPitch) + kChoiceRowTop),
-            PackXy(kPromptWidth, kPromptHeight), *offset);
-        host.AnimateElement(option + 1, ElementState::kAnimateX,
-                            kChoiceRowTarget);
-      }
+      const auto entry =
+          static_cast<std::uint16_t>(kIndexYesOption + state.reminder_step);
+      constexpr int kDecline = 2;
+      if (!Message(host, entry)) return kDecline;
+      host.InitializeElement(
+          option + 1,
+          PackXy(kScreenWidth, (option * kPromptPitch) + kChoiceRowTop),
+          PackXy(kPromptWidth, kPromptHeight), entry);
+      host.AnimateElement(option + 1, ElementState::kAnimateX,
+                          kChoiceRowTarget);
       ++state.reminder_step;
       break;
     }

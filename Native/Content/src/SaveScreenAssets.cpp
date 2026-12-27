@@ -11,8 +11,9 @@
 #include <vector>
 
 #include "Content/ConvertedImages.hpp"
-#include "Content/GameTextCodec.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/TextCatalogRegistration.hpp"
+#include "Content/VariableLabel.hpp"
 
 namespace VS::Content {
 namespace {
@@ -85,18 +86,18 @@ std::string SaveScreenMessageId(std::size_t entry) {
 
 std::expected<std::vector<std::string>, std::string> ParseSaveScreenStrings(
     std::span<const std::byte> json) {
-  auto document = ParseJsonText(json, kSaveScreenTextPath);
+  auto document = ParseJsonText(json, kLegacySaveScreenTextPath);
   if (!document) return std::unexpected(document.error());
   if (!document->is_object()) {
-    return std::unexpected(std::string(kSaveScreenTextPath) +
+    return std::unexpected(std::string(kLegacySaveScreenTextPath) +
                            ": not a JSON object");
   }
-  const JsonMembers members(*document, std::string(kSaveScreenTextPath));
+  const JsonMembers members(*document, std::string(kLegacySaveScreenTextPath));
   if (auto only = members.Only({"schema", "schema_version", "strings"});
       !only) {
     return std::unexpected(only.error());
   }
-  if (auto schema = CheckJsonSchema(members, kSaveScreenTextPath,
+  if (auto schema = CheckJsonSchema(members, kLegacySaveScreenTextPath,
                                     kSaveScreenStringsSchema, 1);
       !schema) {
     return std::unexpected(schema.error());
@@ -131,53 +132,26 @@ std::expected<std::vector<std::string>, std::string> ParseSaveScreenStrings(
   return messages;
 }
 
-std::expected<SaveScreenTextTable, std::string> BuildSaveScreenTextTable(
-    std::span<const std::string> messages, std::size_t* used_halfwords) {
-  if (messages.size() > kSaveScreenTableEntries) {
-    return std::unexpected(
-        std::format("save-screen text: {} messages exceed the {}-entry index",
-                    messages.size(), kSaveScreenTableEntries));
-  }
-  std::vector<std::byte> bytes(kSaveScreenTableEntries * 2);
-  const auto put_offset = [&bytes](std::size_t entry) -> bool {
-    const std::size_t halfword = bytes.size() / 2;
-    if (halfword > UINT16_MAX) return false;
-    bytes[entry * 2] = static_cast<std::byte>(halfword & kLowByteMask);
-    bytes[(entry * 2) + 1] = static_cast<std::byte>(halfword >> kByteBits);
-    return true;
-  };
-  for (std::size_t entry = 0; entry < messages.size(); ++entry) {
-    const std::string id = SaveScreenMessageId(entry);
-    auto encoded = EncodeGameText(messages[entry], id);
-    if (!encoded) return std::unexpected(encoded.error());
-    if (!put_offset(entry)) break;
-    bytes.insert(bytes.end(), encoded->begin(), encoded->end());
-    if (bytes.size() % 2 != 0) bytes.push_back(std::byte{0});
-  }
-  // Every entry past the messages shares one empty string.
-  if (messages.size() < kSaveScreenTableEntries) {
-    auto empty = EncodeGameText("", "save-screen empty entry");
-    if (!empty) return std::unexpected(empty.error());
-    for (std::size_t entry = messages.size(); entry < kSaveScreenTableEntries;
-         ++entry) {
-      if (!put_offset(entry)) break;
+std::expected<CardMessages, std::string> ResolveCardMessages(
+    const NativeTextCatalog& catalog) {
+  CardMessages messages;
+  for (std::size_t entry = 0; entry < kCardTextIds.size(); ++entry) {
+    const auto id = kCardTextIds.at(entry);
+    const auto tokens = catalog.Find(id);
+    if (!tokens) return std::unexpected(tokens.error());
+    const bool multiline =
+        entry < kSaveScreenMessageCount && id != "text.save.screen.save" &&
+        id != "text.save.screen.load" && id != "text.save.screen.new" &&
+        id != "text.save.screen.empty" && !id.ends_with("-option") &&
+        !id.ends_with("-indent");
+    if (auto valid = ValidateVariableLabel(*tokens, id, multiline); !valid) {
+      return std::unexpected(valid.error());
     }
-    bytes.insert(bytes.end(), empty->begin(), empty->end());
-    if (bytes.size() % 2 != 0) bytes.push_back(std::byte{0});
+    auto& message = messages.at(entry);
+    message.text.assign(tokens->begin(), tokens->end());
+    message.confirm = CardWaitsForConfirmation(id);
   }
-  if (bytes.size() > kSaveScreenTextHalfwords * 2) {
-    return std::unexpected(std::format(
-        "save-screen text: {} encoded bytes exceed the {}-byte table",
-        bytes.size(), kSaveScreenTextHalfwords * 2));
-  }
-  SaveScreenTextTable table{};
-  for (std::size_t halfword = 0; halfword < bytes.size() / 2; ++halfword) {
-    table.at(halfword) = static_cast<std::uint16_t>(
-        std::to_integer<unsigned>(bytes[halfword * 2]) |
-        (std::to_integer<unsigned>(bytes[(halfword * 2) + 1]) << kByteBits));
-  }
-  if (used_halfwords != nullptr) *used_halfwords = bytes.size() / 2;
-  return table;
+  return messages;
 }
 
 std::expected<void, std::string> ReadSaveScreenPalettes(
@@ -232,7 +206,7 @@ std::expected<void, std::string> ReadSaveScreenIcons(const NativeImage& icons,
   return {};
 }
 
-std::expected<SaveScreenAssets, std::string> LoadSaveScreenAssets(
+std::expected<SaveScreenAssets, std::string> LoadSaveScreenImages(
     const std::filesystem::path& root, const ConversionManifest& manifest) {
   if (auto current = CheckRequiredConverters(manifest, kSaveScreenConverters);
       !current) {
@@ -272,19 +246,37 @@ std::expected<void, std::string> LoadSaveScreenCompanions(
   if (auto read = ReadSaveScreenIcons(*icons, assets); !read) {
     return std::unexpected(read.error());
   }
-  if (auto registered = Registered(manifest, kSaveScreenTextId,
-                                   kSaveScreenTextSource, kSaveScreenTextPath);
+  return {};
+}
+
+std::expected<SaveScreenAssets, std::string> LoadSaveScreenAssets(
+    const std::filesystem::path& root, const ConversionManifest& manifest,
+    const NativeTextCatalog* catalog) {
+  auto assets = LoadSaveScreenImages(root, manifest);
+  if (!assets) return std::unexpected(assets.error());
+  if (auto registered =
+          Registered(manifest, kSaveScreenTextId, kSaveScreenTextSource,
+                     kSaveScreenImportPath);
       !registered) {
     return std::unexpected(registered.error());
   }
-  auto json = ReadText(root, kSaveScreenTextPath);
-  if (!json) return std::unexpected(json.error());
-  auto messages = ParseSaveScreenStrings(*json);
+  if (!manifest.Find(kNativeTextCatalogId)) {
+    return std::unexpected(
+        "missing shared text; run VS.Extract save-screen <datadir>");
+  }
+  NativeTextCatalog base;
+  if (!catalog) {
+    auto json = ReadText(root, kSaveTextPath);
+    if (!json) return std::unexpected(json.error());
+    auto parsed = ParseNativeStrings(*json);
+    if (!parsed) return std::unexpected(parsed.error());
+    base = std::move(*parsed);
+    catalog = &base;
+  }
+  auto messages = ResolveCardMessages(*catalog);
   if (!messages) return std::unexpected(messages.error());
-  auto table = BuildSaveScreenTextTable(*messages, &assets.text_halfwords);
-  if (!table) return std::unexpected(table.error());
-  assets.text = *table;
-  return {};
+  assets->messages = std::move(*messages);
+  return assets;
 }
 
 }  // namespace VS::Content

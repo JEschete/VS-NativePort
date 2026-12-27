@@ -102,11 +102,11 @@ void Status(FileMenuLiveResources& picker, FileMenuScreen screen,
   SelectNativeFileText(picker.text, text);
   picker.status_id = text;
   if (screen == FileMenuScreen::kTitle) {
-    VS::Title::memoryCardMessage = nullptr;
+    VS::Title::memoryCardMessage.reset();
   } else if (picker.files_state != nullptr) {
     picker.files_state->memory_card_message_entry.reset();
   } else {
-    VS::Menu::Files::memoryCardMessage = nullptr;
+    VS::Menu::Files::memoryCardMessage.reset();
   }
 }
 

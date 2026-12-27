@@ -24,11 +24,13 @@
 #include "Content/DataStore.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/NativeImage.hpp"
+#include "Content/NativeText.hpp"
 #include "Content/SaveScreenAssets.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/ImageFilesWriter.hpp"
 #include "Extract/SaveScreenConversion.hpp"
+#include "Extract/TextContribution.hpp"
 
 namespace {
 namespace Content = VS::Content;
@@ -68,31 +70,11 @@ void PutWord(Bytes& bytes, std::size_t at, std::uint16_t value) {
   bytes[at + 1] = static_cast<std::byte>(value >> 8U);
 }
 
-// The bytes of a table entry, through its first terminator.
-std::span<const std::byte> TableEntry(const Content::SaveScreenTextTable& table,
-                                      std::size_t entry) {
-  const auto bytes = std::as_bytes(std::span(table));
-  const std::size_t start = std::size_t{table[entry]} * 2;
-  std::size_t end = start;
-  while (end < bytes.size() && bytes[end] != std::byte{0xE7}) ++end;
-  return bytes.subspan(start, std::min(end + 1, bytes.size()) - start);
-}
-
 std::span<const std::byte> ConsumedEntry(const Extract::SourceFile& text,
                                          const Content::JsonDocument& record) {
   const auto bytes = std::span<const std::byte>(text.bytes);
   const std::size_t start = record["halfword_offset"].get<std::size_t>() * 2;
   return bytes.subspan(start, record["consumed_bytes"].get<std::size_t>());
-}
-
-Content::SaveScreenTextTable TableOf(const Content::JsonDocument& strings) {
-  const std::string text = Content::FormatJsonText(strings);
-  auto messages =
-      Content::ParseSaveScreenStrings(std::as_bytes(std::span(text)));
-  REQUIRE(messages.has_value());
-  auto table = Content::BuildSaveScreenTextTable(*messages);
-  REQUIRE(table.has_value());
-  return *table;
 }
 
 std::expected<std::vector<std::string>, std::string> Parse(
@@ -183,9 +165,9 @@ Content::ConversionManifest ManifestOf(const fs::path& root) {
 // Copies message 2 over message 0 in the converted strings under `root`,
 // writes the edit and returns its text.
 std::string AuthorStrings(const fs::path& root) {
-  const fs::path strings = root / fs::path(Content::kSaveScreenTextPath);
+  const fs::path strings = root / fs::path(Content::kSaveTextPath);
   auto document =
-      Content::ParseJsonText(ReadBytes(strings), Content::kSaveScreenTextPath);
+      Content::ParseJsonText(ReadBytes(strings), Content::kSaveTextPath);
   REQUIRE(document.has_value());
   if (!document) return {};
   (*document)["strings"][Content::SaveScreenMessageId(0)] =
@@ -261,23 +243,27 @@ TEST_CASE("Save-screen text table entries match the original consumed bytes",
   REQUIRE(import.has_value());
   if (!import) return;
 
-  // Every message's table entry is the original entry's consumed bytes; the
-  // location names past the messages read the empty string.
-  const auto table = TableOf(import->strings);
+  const auto table = Extract::RebuildSaveScreenText(*import);
+  if (!table) FAIL(table.error());
   const auto& entries = import->provenance["text_entries"];
   REQUIRE(entries.size() == Content::kSaveScreenTableEntries);
   for (std::size_t entry = 0; entry < Content::kSaveScreenTableEntries;
        ++entry) {
     INFO("entry " << entry);
-    const auto encoded = TableEntry(table, entry);
-    if (entry < Content::kSaveScreenMessageCount) {
-      const auto original = ConsumedEntry(sources->text, entries[entry]);
-      CHECK(std::ranges::equal(encoded, original));
-    } else {
-      REQUIRE(encoded.size() == 1);
-      CHECK(encoded[0] == std::byte{0xE7});
-    }
+    const auto id = Content::kCardTextIds.at(entry);
+    CHECK(entries[entry].at("id").get<std::string>() == id);
+    const auto original = ConsumedEntry(sources->text, entries[entry]);
+    const auto encoded =
+        std::span(*table).subspan(Word(*table, entry * 2) * 2, original.size());
+    CHECK(std::ranges::equal(encoded, original));
+    CHECK_FALSE(import->strings.at(id).get<std::string>().empty());
   }
+  CHECK(import->strings.at("text.save.screen.placeholder.location-36") ==
+        "_36");
+  CHECK(import->strings.at("text.save.screen.placeholder.container-31") ==
+        "31/");
+  import->strings.at("text.save.screen.location.game-clear") = "Altered";
+  CHECK_FALSE(Extract::RebuildSaveScreenText(*import));
 }
 
 TEST_CASE("Save-screen decoding refuses sources it cannot rebuild",
@@ -340,15 +326,25 @@ TEST_CASE("Save-screen strings refuse documents outside their contract",
 
 TEST_CASE("Save-screen text tables refuse text past their capacity",
           "[save-screen]") {
-  std::vector<std::string> messages(Content::kSaveScreenMessageCount, "A");
-  std::size_t used = 0;
-  auto table = Content::BuildSaveScreenTextTable(messages, &used);
-  REQUIRE(table.has_value());
-  CHECK(used <= Content::kSaveScreenTextHalfwords);
-  CHECK((*table)[0] >= Content::kSaveScreenTableEntries);
-
-  messages.back() = std::string(Content::kSaveScreenTextHalfwords * 2, 'A');
-  CHECK_FALSE(Content::BuildSaveScreenTextTable(messages).has_value());
+  Content::NativeTextCatalog catalog;
+  for (const auto id : Content::kCardTextIds) {
+    catalog.strings[std::string(id)] = {{Content::TextTokenKind::kGlyph, "A"}};
+  }
+  const std::string id = "text.save.screen.save";
+  const auto wide = Content::ParseNativeText(std::string(4097, 'A'), id);
+  if (!wide) FAIL(wide.error());
+  catalog.strings[id] = *wide;
+  const auto native = Content::ResolveCardMessages(catalog);
+  if (!native) FAIL(native.error());
+  CHECK(native->front().text == *wide);
+  catalog.strings[id].push_back({Content::TextTokenKind::kNewline, {}});
+  CHECK_FALSE(Content::ResolveCardMessages(catalog));
+  const auto sources = RealSources();
+  if (!sources) SKIP("No extracted save-screen files");
+  auto imported = Decode(*sources);
+  if (!imported) FAIL(imported.error());
+  imported->strings[id] = std::string(4097, 'A');
+  CHECK_FALSE(Extract::RebuildSaveScreenText(*imported));
 }
 
 TEST_CASE(
@@ -407,7 +403,7 @@ TEST_CASE("Save-screen conversion rerun leaves its outputs unchanged",
   const fs::path& root = temporary.Root();
   REQUIRE(Extract::ConvertSaveScreen(root, false).has_value());
   const auto first = ManifestOf(root);
-  const fs::path strings = root / fs::path(Content::kSaveScreenTextPath);
+  const fs::path strings = root / fs::path(Content::kSaveTextPath);
   const Bytes original_strings = ReadBytes(strings);
   const Bytes original_image = ReadBytes(root / "textures/ui/save-screen.png");
   REQUIRE_FALSE(original_strings.empty());
@@ -426,12 +422,11 @@ TEST_CASE("Save-screen conversion is stable and keeps authored text",
   const TemporaryRoot temporary(*sources);
   const fs::path& root = temporary.Root();
   REQUIRE(Extract::ConvertSaveScreen(root, false).has_value());
-  const fs::path strings = root / fs::path(Content::kSaveScreenTextPath);
+  const fs::path strings = root / fs::path(Content::kSaveTextPath);
   auto loaded = Content::LoadSaveScreenAssets(root, ManifestOf(root));
   REQUIRE(loaded.has_value());
   CHECK(loaded->image.indices.size() == sources->image.bytes.size());
-  const auto load_entry = TableEntry(loaded->text, 2);
-  const Bytes load_bytes(load_entry.begin(), load_entry.end());
+  const auto load_entry = loaded->messages.at(2);
 
   // An authored message reaches the loaded table with no code change and
   // survives a second conversion run.
@@ -441,8 +436,98 @@ TEST_CASE("Save-screen conversion is stable and keeps authored text",
                                     std::as_bytes(std::span(edited)).end()));
   auto authored = Content::LoadSaveScreenAssets(root, ManifestOf(root));
   REQUIRE(authored.has_value());
-  const auto save_entry = TableEntry(authored->text, 0);
-  CHECK(Bytes(save_entry.begin(), save_entry.end()) == load_bytes);
+  CHECK(authored->messages.front() == load_entry);
+}
+
+TEST_CASE("Standalone card edits migrate into shared roles only once",
+          "[save-screen][save-screen-upgrade][extract]") {
+  const auto sources = RealSources();
+  if (!sources) SKIP("No extracted save-screen files");
+  const TemporaryRoot temporary(*sources);
+  const auto& root = temporary.Root();
+  REQUIRE(Extract::ConvertSaveScreen(root, false));
+  auto manifest = ManifestOf(root);
+  std::erase_if(manifest.outputs, [](const auto& output) {
+    return output.id == Extract::kTextCatalogId;
+  });
+  manifest.converters.erase(std::string(Extract::kTextCatalogConverter));
+  REQUIRE(fs::remove(root / Content::kSaveTextPath));
+  REQUIRE(fs::remove(root / Extract::kTextOwnershipPath));
+  auto old = std::ranges::find(manifest.outputs, Content::kSaveScreenTextId,
+                               &Content::ConversionOutput::id);
+  REQUIRE(old != manifest.outputs.end());
+  old->files.insert(old->files.begin(),
+                    std::string(Content::kLegacySaveScreenTextPath));
+  auto doc = PlainStrings();
+  doc["strings"]["text.save.screen.load"] = "Read";
+  doc["strings"]["text.save.screen.accessing-1"] = "Checking second slot";
+  doc["strings"]["text.save.screen.insert-error"] = "Insert card{confirm}";
+  const auto json = Content::FormatJsonText(doc);
+  WriteBytes(root / Content::kLegacySaveScreenTextPath,
+             std::as_bytes(std::span(json)));
+  REQUIRE(Extract::WriteConversionManifest(root, manifest));
+  REQUIRE(Extract::ConvertSaveScreen(root, false));
+  const auto result =
+      Content::ParseNativeStrings(ReadBytes(root / Content::kSaveTextPath));
+  if (!result) FAIL(result.error());
+  const auto messages = Content::ResolveCardMessages(*result);
+  if (!messages) FAIL(messages.error());
+  CHECK(Content::FormatNativeText(messages->at(23).text, "slot") ==
+        "Checking second slot");
+  CHECK(Content::FormatNativeText(messages->at(8).text, "error") ==
+        "Insert card");
+  CHECK(messages->at(8).confirm);
+  CHECK_FALSE(messages->at(32).confirm);
+  CHECK_FALSE(fs::exists(root / Content::kLegacySaveScreenTextPath));
+  const auto edited = AuthorStrings(root);
+  REQUIRE(Extract::ConvertSaveScreen(root, false));
+  CHECK(std::ranges::equal(ReadBytes(root / Content::kSaveTextPath),
+                           std::as_bytes(std::span(edited))));
+}
+
+TEST_CASE("File screens load authored prompts and both location families",
+          "[save-screen][extract]") {
+  const auto sources = RealSources();
+  if (!sources) SKIP("No extracted save-screen files");
+  const TemporaryRoot temporary(*sources);
+  const auto& root = temporary.Root();
+  REQUIRE(Extract::ConvertSaveScreen(root, false));
+  auto doc = Content::ParseJsonText(ReadBytes(root / Content::kSaveTextPath),
+                                    Content::kSaveTextPath);
+  if (!doc) FAIL(doc.error());
+  const std::array edits{
+      std::pair{"save-description", "Keep this journey"},
+      std::pair{"saved", "Stored"},
+      std::pair{"slot-1", "First card"},
+      std::pair{"load", "Resume"},
+      std::pair{"yes-option", "Accept"},
+      std::pair{"placeholder.location-59", "Location reserve"},
+      std::pair{"location.workers-breakroom", "Rest Room"},
+      std::pair{"placeholder.location-47", "Location spare"},
+      std::pair{"location.valdiman-gates", "Gates"},
+      std::pair{"location.sinners-corner", "Corner"},
+      std::pair{"placeholder.container-29", "Spare crate"},
+      std::pair{"placeholder.container-16", "Test chest"},
+      std::pair{"placeholder.container-24", "Extra vault"},
+      std::pair{"placeholder.container-13", "Reserve box"},
+      std::pair{"container.wkshop-junction-point", "Junction"}};
+  for (const auto& [key, value] : edits) {
+    doc->at("strings").at(std::string("text.save.screen.") + key) = value;
+  }
+  const auto json = Content::FormatJsonText(*doc);
+  WriteBytes(root / Content::kSaveTextPath, std::as_bytes(std::span(json)));
+  REQUIRE(Extract::ConvertSaveScreen(root, false));
+  const auto loaded = Content::LoadSaveScreenAssets(root, ManifestOf(root));
+  if (!loaded) FAIL(loaded.error());
+  for (const auto& [key, value] : edits) {
+    const auto id = std::string("text.save.screen.") + key;
+    const auto found = std::ranges::find(Content::kCardTextIds, id);
+    REQUIRE(found != Content::kCardTextIds.end());
+    const auto entry =
+        static_cast<std::size_t>(found - Content::kCardTextIds.begin());
+    CHECK(Content::FormatNativeText(loaded->messages.at(entry).text, id) ==
+          value);
+  }
 }
 
 TEST_CASE(
@@ -468,7 +553,7 @@ TEST_CASE(
   const auto json = Content::ParseJsonText(sidecar, "save-screen");
   if (!json) FAIL(json.error());
   CHECK(json->at("display_name") == "My slot thumbnails");
-  CHECK(std::ranges::equal(ReadBytes(root / Content::kSaveScreenTextPath),
+  CHECK(std::ranges::equal(ReadBytes(root / Content::kSaveTextPath),
                            std::as_bytes(std::span(text))));
   REQUIRE(Extract::ConvertSaveScreen(root, false));
   CHECK(ReadBytes(ui / "save-screen.image.json") == sidecar);
@@ -486,7 +571,7 @@ TEST_CASE("Save artwork validates retained assets before publishing an upgrade",
   const auto image = ReadBytes(ui / "save-screen.png");
   constexpr std::string_view kInvalid = "{}";
   SECTION("messages") {
-    WriteBytes(root / Content::kSaveScreenTextPath,
+    WriteBytes(root / Content::kSaveTextPath,
                std::as_bytes(std::span(kInvalid)));
   }
   SECTION("icons") {

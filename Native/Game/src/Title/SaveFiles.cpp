@@ -36,7 +36,7 @@ std::uint16_t VS::Title::transferProgressTarget;
 std::uint8_t VS::Title::isSaving;
 
 // decomp: _memoryCardMessage (_memoryCardMessage@src/TITLE/TITLE.PRG/22C.c)
-char* VS::Title::memoryCardMessage;
+std::optional<std::uint16_t> VS::Title::memoryCardMessage;
 
 // decomp: _selectCursorColor (_selectCursorColor@src/TITLE/TITLE.PRG/22C.c)
 std::uint8_t VS::Title::selectionCursorColor;
@@ -45,4 +45,4 @@ std::uint8_t VS::Title::selectionCursorColor;
 std::int32_t VS::Title::selectionCursorPosition;
 
 // decomp: _textTable (_textTable@src/TITLE/TITLE.PRG/22C.c)
-std::uint16_t* VS::Title::saveMenuText;
+const VS::Content::CardMessages* VS::Title::fileMessages;

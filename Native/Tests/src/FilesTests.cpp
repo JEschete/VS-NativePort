@@ -91,14 +91,13 @@ class FakeTarget final : public files::TextTarget {
 };
 
 // The packet target and the memory-card driver both overlays' hosts share:
-// a text table whose accessing and option entries point past the index, and
-// scripted readiness events.
+// independent messages and scripted readiness events.
 template <typename Base>
 class FakeCard : public Base {
  public:
   std::vector<std::vector<std::uint32_t>> packets;
   std::vector<std::string> refusals;
-  std::vector<std::uint16_t> table = std::vector<std::uint16_t>(200);
+  VS::Content::CardMessages messages{};
   std::vector<std::optional<std::uint16_t>> card_messages;
   std::deque<int> events;
   std::vector<int> started_ports;
@@ -106,18 +105,13 @@ class FakeCard : public Base {
   int found_slot = 0;
   framework::Buttons buttons{};
 
-  FakeCard() {
-    table[files::kIndexAccessing0] = 100;
-    table[files::kIndexAccessing0 + 1] = 110;
-    table[files::kIndexYesOption] = 140;
-    table[files::kIndexYesOption + 1] = 160;
-  }
-
   void Submit(std::span<const std::uint32_t> packet) override {
     packets.emplace_back(packet.begin(), packet.end());
   }
   void Refuse(std::string_view what) override { refusals.emplace_back(what); }
-  std::span<const std::uint16_t> TextTable() override { return table; }
+  std::span<const VS::Content::CardMessage> Messages() override {
+    return messages;
+  }
   void SetCardMessage(std::optional<std::uint16_t> entry) override {
     card_messages.push_back(entry);
   }
@@ -178,7 +172,7 @@ class FakeHost final : public FakeCard<files::Host> {
   std::vector<std::string> choices;
   std::string_view missing_choice;
   bool CardMessageIs(std::uint16_t) override { return false; }
-  std::span<const std::uint8_t> CardMessage() override { return {}; }
+  const VS::Content::CardMessage* CardMessage() override { return nullptr; }
   std::int32_t CursorPosition() override { return cursor; }
   void SetCursorPosition(std::int32_t position) override { cursor = position; }
   std::uint8_t DataNotSaved() override { return 0; }
@@ -221,8 +215,8 @@ class FakeHost final : public FakeCard<files::Host> {
   bool RowsIdle() override { return true; }
   void ClearMenuExcept(int) override {}
   int DrawMainMenuCursor(int step, int) override { return step; }
-  void CreateMenuRows(std::span<const std::span<const std::uint8_t>>,
-                      std::span<int>, int) override {}
+  void CreateMenuRows(std::span<const framework::RowText>, std::span<int>,
+                      int) override {}
   int SelectedRow() override { return 0; }
   int HighlightedRow() override { return 0; }
   void ClearCommandLabel() override {}
@@ -270,7 +264,7 @@ class FakeTitleHost final : public FakeCard<files::TitleHost> {
     int id = 0;
     std::uint32_t position = 0;
     std::uint32_t size = 0;
-    std::uint16_t text_offset = 0;
+    std::uint16_t entry = 0;
   };
 
   std::uint8_t frame_buffer = 7;
@@ -292,8 +286,8 @@ class FakeTitleHost final : public FakeCard<files::TitleHost> {
   void ClearScreen() override { ++clears; }
   void SetDisplayMask(bool shown) override { display_mask = shown; }
   void InitializeElement(int id, std::uint32_t position, std::uint32_t size,
-                         std::uint16_t text_offset) override {
-    inits.push_back({id, position, size, text_offset});
+                         std::uint16_t entry) override {
+    inits.push_back({id, position, size, entry});
   }
   void AnimateElement(int id, files::ElementState state,
                       std::int16_t target) override {
@@ -668,17 +662,18 @@ TEST_CASE("Files text handles spacing, new lines, the arrow and its end",
           "[menu-files][menu]") {
   FakeTarget target;
   std::uint8_t arrow = 0;
-  constexpr auto kText = std::to_array<std::uint8_t>(
-      {0x01, 0xFA, 0x04, 0x02, 0xE8, 0x03, 0xFA, 0xF8, 0xE6, 0xE7, 0x05});
-  files::DrawText(target, arrow, kText, 10, 20, 0);
+  auto text = VS::Content::ParseNativeText("1{spacing:4}2\n3{spacing:256}",
+                                           "file.test");
+  if (!text) FAIL(text.error());
+  files::DrawText(target, arrow, {*text, true}, 10, 20, 0);
   REQUIRE(target.packets.size() == 4);
   CHECK(target.packets[0][3] == PackXy(10, 20));
   CHECK(target.packets[1][3] == PackXy(20, 20));
   CHECK(target.packets[2][3] == PackXy(10, 33));
-  CHECK(target.packets[3][3] == PackXy(8, 33));
+  CHECK(target.packets[3][3] == PackXy(272, 33));
   CHECK(arrow == 1);
   arrow = 11;
-  files::DrawText(target, arrow, std::span(kText).subspan(8), 10, 20, 0);
+  files::DrawText(target, arrow, {{}, true}, 10, 20, 0);
   CHECK(arrow == 0);
   CHECK(target.packets.size() == 5);
 }
@@ -767,28 +762,30 @@ TEST_CASE("Files animations settle and the statics reset",
 TEST_CASE("Files elements copy their text within the record",
           "[menu-files][menu]") {
   FilesFixture fixture;
-  constexpr auto kText =
-      std::to_array<std::uint8_t>({0x01, 0xFA, 0x05, 0xE6, 0x02, 0xE7, 0x09});
+  auto text = VS::Content::ParseNativeText("1{spacing:5}2", "choice");
+  if (!text) FAIL(text.error());
   files::Element* element = files::InitializeElement(
-      fixture.ctx, 3, PackXy(10, 20), PackXy(30, 40), kText);
+      fixture.ctx, 3, PackXy(10, 20), PackXy(30, 40), *text);
+  text->clear();
   REQUIRE(element == &fixture.state.elements[3]);
   CHECK(element->state ==
         static_cast<std::uint8_t>(files::ElementState::kStatic));
   CHECK(element->slot_id == 0xFF);
   CHECK(element->x == 10);
   CHECK(element->h == 40);
-  CHECK(std::vector(element->text.begin(), element->text.begin() + 5) ==
-        std::vector<std::uint8_t>{0x01, 0xFA, 0x05, 0x02, 0xFF});
+  CHECK(VS::Content::FormatNativeText(element->text, "choice") ==
+        "1{spacing:5}2");
 }
 
 TEST_CASE("Files elements bound their text and refuse unknown records",
           "[menu-files][menu]") {
   FilesFixture fixture;
-  std::vector<std::uint8_t> long_text(40, 0x11);
+  const VS::Content::NativeText long_text(
+      40, {VS::Content::TextTokenKind::kGlyph, "B"});
   const files::Element* element =
       files::InitializeElement(fixture.ctx, 4, 0, 0, long_text);
   REQUIRE(element != nullptr);
-  CHECK(element->text[31] == 0x11);
+  CHECK(element->text == long_text);
   CHECK(files::InitializeElement(fixture.ctx, 10, 0, 0, {}) == nullptr);
   CHECK(fixture.host.refusals.size() == 1);
 }
@@ -796,7 +793,7 @@ TEST_CASE("Files elements bound their text and refuse unknown records",
 TEST_CASE("Files element clear resets one record", "[menu-files][menu]") {
   FilesFixture fixture;
   REQUIRE(files::InitializeElement(fixture.ctx, 2, 0, 0, {}) != nullptr);
-  CHECK(fixture.state.elements[2].text[0] == 0xFF);
+  CHECK(fixture.state.elements[2].text.empty());
   files::ClearElement(fixture.ctx, 2);
   CHECK(fixture.state.elements[2] == files::Element{});
   files::ClearElement(fixture.ctx, -1);
@@ -908,7 +905,7 @@ TEST_CASE("Files clear-save reminder slides in two options",
   CHECK(fixture.host.inits[1].id == 2);
   CHECK(fixture.host.inits[1].position == PackXy(320, 162));
   CHECK(fixture.host.inits[1].size == PackXy(126, 12));
-  CHECK(fixture.host.inits[1].text_offset == 160);
+  CHECK(fixture.host.inits[1].entry == files::kIndexYesOption + 1);
   CHECK(fixture.state.reminder_step == 2);
 }
 

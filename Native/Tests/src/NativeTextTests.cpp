@@ -1579,6 +1579,22 @@ TEST_CASE("Save text layers load transactionally and views own reset snapshots",
   CHECK_NOTHROW(VS::Game::Save::BeginNativeFileText());
 }
 
+TEST_CASE("Card location labels do not enter the picker footer layout",
+          "[native-text][card-refusal]") {
+  ImportedTextFixture fixture;
+  auto strings = text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  constexpr auto kLocation = "text.save.screen.placeholder.location-59";
+  strings["strings"][kLocation] = std::string(4097, 'A');
+  fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(strings)));
+  REQUIRE(text::DataStore::Open(fixture.root));
+  VS::Game::Save::NativeFileTextResources picker;
+  REQUIRE_NOTHROW(VS::Game::Save::BeginNativeFileText(picker));
+  CHECK_NOTHROW(
+      VS::Game::Save::SelectNativeFileText(picker, "text.save.select"));
+  CHECK_THROWS_AS(VS::Game::Save::SelectNativeFileText(picker, kLocation),
+                  std::runtime_error);
+}
+
 TEST_CASE("Native save text sessions are isolated per picker",
           "[native-text]") {
   ImportedTextFixture fixture;
@@ -2138,8 +2154,8 @@ TEST_CASE("Pending native text rejects missing glyphs and incompatible fonts",
   auto pending = text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
   std::string_view expected;
   SECTION("Missing glyph") {
-    pending["strings"]["text.test"] = "\xF0\x9F\x90\xBA";
-    expected = "missing font glyph";
+    pending["strings"]["text.test"] = "Hi\xF0\x9F\x90\xBA";
+    expected = "text.test: token 2: missing font glyph";
   }
   SECTION("Missing font identity") {
     pending["font"] = "font.missing";

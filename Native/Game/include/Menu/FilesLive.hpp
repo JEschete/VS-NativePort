@@ -55,10 +55,10 @@ void DrawLiveElement(Element& element, State& state);
 // MENU7.PRG _renderInteger (260.c:1239) and its TITLE.PRG copy.
 void DrawLiveInteger(std::int32_t position, std::uint32_t value,
                      std::uint32_t divisor);
-// MENU7.PRG _printString (260.c:1675) and its TITLE.PRG copy: the text runs
-// to the end of the MCMAN.BIN table or the native footer it lies in; other
-// text is refused.
-void DrawLiveText(const char* text, int x, int y, int clut);
+// MENU7.PRG _printString (260.c:1675) and its TITLE.PRG copy.
+void DrawLiveText(const Content::CardMessage& message, int x, int y, int clut);
+void DrawLiveLabel(std::span<const Content::TextToken> text, int x, int y,
+                   int clut, int right);
 // MENU7.PRG _intepolateMenuItemBgColour (260.c:1738) and its TITLE.PRG
 // copy; an inner factor past the colour tables is refused as black.
 [[nodiscard]] std::uint32_t LiveElementBackgroundColor(std::uint32_t outer,
@@ -88,11 +88,9 @@ void DrawLiveTitleFrame(
     VS::Game::Save::FileMenuLiveResources& file_menu_resources);
 // _drawFileMenuElement (22C.c:1601) of an element outside the title's table.
 void DrawLiveTitleElement(Element& element);
-// _initFileMenuElement (22C.c:1332) with MCMAN.BIN text at `text_offset`
-// halfwords; false when the table is missing, the offset lies past it or
-// the id names no element.
+// _initFileMenuElement (22C.c:1332) with the title's loaded message.
 bool InitializeLiveTitleElement(int id, std::uint32_t position,
-                                std::uint32_t size, std::uint16_t text_offset);
+                                std::uint32_t size, std::uint16_t entry);
 // _fileMenuElementsActive (22C.c:1375) over the title's elements.
 [[nodiscard]] bool AreLiveTitleAnimationsComplete();
 [[nodiscard]] bool AreLiveTitleAnimationsComplete(State& state);

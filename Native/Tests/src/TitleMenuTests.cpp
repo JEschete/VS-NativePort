@@ -724,14 +724,14 @@ class DirtyLiveTitleFiles {
  public:
   DirtyLiveTitleFiles() {
     std::ranges::copy(VS::Title::fileMenuElements, elements_.begin());
-    VS::Title::saveMenuText = nullptr;
+    VS::Title::fileMessages = nullptr;
     VS::Title::fileMenuElements[3].state = 2;
     VS::Title::fileMenuScreenFade = 9;
     VS::Title::selectionCursorColor = 5;
     VS::Title::selectionCursorPosition = 77;
     VS::Title::transferProgressCounter = 4;
     VS::Title::transferProgressTarget = 0;
-    VS::Title::memoryCardMessage = message_.data();
+    VS::Title::memoryCardMessage = VS::Menu::Files::kTextChecking;
   }
   DirtyLiveTitleFiles(const DirtyLiveTitleFiles&) = delete;
   DirtyLiveTitleFiles& operator=(const DirtyLiveTitleFiles&) = delete;
@@ -745,7 +745,7 @@ class DirtyLiveTitleFiles {
     VS::Title::transferProgressCounter = counter_;
     VS::Title::transferProgressTarget = target_;
     VS::Title::memoryCardMessage = saved_message_;
-    VS::Title::saveMenuText = text_;
+    VS::Title::fileMessages = text_;
   }
 
  private:
@@ -756,9 +756,9 @@ class DirtyLiveTitleFiles {
   std::int32_t position_ = VS::Title::selectionCursorPosition;
   std::int32_t counter_ = VS::Title::transferProgressCounter;
   std::uint16_t target_ = VS::Title::transferProgressTarget;
-  char* saved_message_ = VS::Title::memoryCardMessage;
-  std::uint16_t* text_ = VS::Title::saveMenuText;
-  std::array<char, 4> message_{'m', 's', 'g', '\0'};
+  decltype(VS::Title::memoryCardMessage) saved_message_ =
+      VS::Title::memoryCardMessage;
+  const VS::Content::CardMessages* text_ = VS::Title::fileMessages;
 };
 }  // namespace
 TEST_CASE("Title menu sounds play their effects", "[title][title-menu]") {
@@ -1961,7 +1961,7 @@ TEST_CASE("Title live file elements reset to the title's defaults",
   CHECK(VS::Title::selectionCursorPosition == 0);
   CHECK(VS::Title::transferProgressCounter == 0);
   CHECK(VS::Title::transferProgressTarget == kDefaultTarget);
-  CHECK(VS::Title::memoryCardMessage == nullptr);
+  CHECK_FALSE(VS::Title::memoryCardMessage);
 }
 
 TEST_CASE("Title live file animations complete after a reset",
@@ -1979,19 +1979,29 @@ TEST_CASE("Title live file animations complete after a reset",
   CHECK_FALSE(files::InitializeLiveTitleElement(0, 0, 0, 0));
 }
 
+TEST_CASE("Missing title messages cancel before a clear-save choice",
+          "[title][title-savefiles][card-refusal]") {
+  namespace files = VS::Menu::Files;
+  const DirtyLiveTitleFiles dirty;
+  files::State owned;
+  VS::Game::Save::FileMenuLiveResources resources;
+  resources.files_state = &owned;
+  REQUIRE(files::UpdateLiveClearSaveReminder(1, owned, resources) == 0);
+  CHECK(files::UpdateLiveClearSaveReminder(0, owned, resources) == 2);
+  CHECK(files::AreLiveTitleAnimationsComplete(owned));
+}
+
 TEST_CASE("Title clear-save reminder keeps its options in the owned state",
           "[title][title-savefiles]") {
   namespace files = VS::Menu::Files;
-  constexpr std::uint16_t kOptionText = 0x100;
   constexpr std::int16_t kOffscreenX = 320;
   const DirtyLiveTitleFiles dirty;
-  std::vector<std::uint16_t> text(VS::Content::kSaveScreenTextHalfwords);
-  text[files::kIndexYesOption] = kOptionText;
-  text[files::kIndexYesOption + 1] = kOptionText;
-  text[kOptionText] =
-      static_cast<std::uint16_t>(VS::Core::TextCode::kTerminator |
-                                 (VS::Core::TextCode::kTerminator << 8U));
-  VS::Title::saveMenuText = text.data();
+  VS::Content::CardMessages text{};
+  text[files::kIndexYesOption].text = {
+      {VS::Content::TextTokenKind::kGlyph, "Y"}};
+  text[files::kIndexYesOption + 1].text = {
+      {VS::Content::TextTokenKind::kGlyph, "N"}};
+  VS::Title::fileMessages = &text;
   files::State owned;
   files::ResetLiveTitleElements(owned);
   VS::Game::Save::FileMenuLiveResources resources;
@@ -2006,6 +2016,8 @@ TEST_CASE("Title clear-save reminder keeps its options in the owned state",
     CHECK(owned.elements[option].state ==
           static_cast<std::uint8_t>(files::ElementState::kAnimateX));
     CHECK(owned.elements[option].x == kOffscreenX);
+    CHECK(owned.elements[option].text ==
+          text[files::kIndexYesOption + option - 1].text);
   }
   CHECK_FALSE(files::AreLiveTitleAnimationsComplete(owned));
 }

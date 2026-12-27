@@ -14,7 +14,7 @@
 #include "Content/EffectPackages.hpp"
 #include "Content/GameplayDomains.hpp"
 #include "Content/NativeText.hpp"
-#include "Content/VariableFont.hpp"
+#include "Content/VariableLabel.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Content {
@@ -659,17 +659,9 @@ std::expected<ActionCatalog, std::string> FromRows(
       return std::unexpected(
           CellError(row.source, row.line, "name", name.error()));
     }
-    for (std::size_t i = 0; i < name->size(); ++i) {
-      const auto& token = (*name)[i];
-      if (token.kind == TextTokenKind::kNewline ||
-          token.kind == TextTokenKind::kArgument ||
-          (token.kind == TextTokenKind::kGlyph &&
-           !VariableFontCell(token.identity))) {
-        return std::unexpected(
-            CellError(row.source, row.line, "name",
-                      std::format("{}: invalid action label token {} '{}'",
-                                  identity, i, token.identity)));
-      }
+    if (auto valid = ValidateVariableLabel(*name, identity); !valid) {
+      return std::unexpected(
+          CellError(row.source, row.line, "name", valid.error()));
     }
     const auto byte = [&row](std::size_t column) {
       return static_cast<std::uint8_t>(row.values[column]);

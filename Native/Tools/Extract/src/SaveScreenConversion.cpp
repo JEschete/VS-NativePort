@@ -12,14 +12,17 @@
 #include <vector>
 
 #include "Content/ConvertedImages.hpp"
-#include "Content/GameTextCodec.hpp"
 #include "Content/SaveScreenAssets.hpp"
 #include "Extract/ImageFilesWriter.hpp"
+#include "Extract/IndexedText.hpp"
+#include "Extract/TextContribution.hpp"
 
 namespace VS::Extract {
 namespace {
 namespace screen = Content;
 constexpr std::string_view kImportSchema = "vs.save-screen-import";
+constexpr IndexedText kCardTable{0, 3014, screen::kCardTextIds};
+constexpr std::byte kAlignment{0xEB};
 constexpr std::size_t kImageBytes{
     std::size_t{screen::kSaveScreenImageWidth} * screen::kSaveScreenImageHeight,
 };
@@ -171,62 +174,24 @@ struct TextImport {
 
 std::expected<TextImport, std::string> TextOf(const SourceFile& source) {
   const auto bytes = std::span<const std::byte>(source.bytes);
-  constexpr std::size_t kIndexBytes = screen::kSaveScreenTableEntries * 2;
-  if (bytes.size() < kIndexBytes || bytes.size() % 2 != 0 ||
-      WordAt(bytes, 0) != screen::kSaveScreenTableEntries) {
-    return std::unexpected(std::format("{}: expected a {}-entry halfword index",
-                                       source.path,
-                                       screen::kSaveScreenTableEntries));
-  }
-  std::vector<std::size_t> starts;
+  auto decoded = DecodeIndexedText(kCardTable, bytes);
+  if (!decoded) return std::unexpected(source.path + ": " + decoded.error());
+  TextImport import{.strings = std::move(*decoded),
+                    .entries = Content::JsonDocument::array()};
   for (std::size_t entry = 0; entry < screen::kSaveScreenTableEntries;
        ++entry) {
     const std::size_t start = std::size_t{WordAt(bytes, entry * 2)} * 2;
-    if (start < kIndexBytes || start >= bytes.size() ||
-        (!starts.empty() && start <= starts.back())) {
-      return std::unexpected(std::format(
-          "{}: entry {} starts at byte {}, outside the ascending strings",
-          source.path, entry, start));
-    }
-    starts.push_back(start);
-  }
-  TextImport import{.strings = Content::JsonDocument::object(),
-                    .entries = Content::JsonDocument::array()};
-  for (std::size_t entry = 0; entry < starts.size(); ++entry) {
     const std::size_t end =
-        entry + 1 < starts.size() ? starts[entry + 1] : bytes.size();
-    const auto span = bytes.subspan(starts[entry], end - starts[entry]);
+        entry + 1 < kCardTable.ids.size()
+            ? std::size_t{WordAt(bytes, (entry + 1) * 2)} * 2
+            : bytes.size();
+    const auto span = bytes.subspan(start, end - start);
     Content::JsonDocument record{{"entry", entry},
-                                 {"halfword_offset", starts[entry] / 2},
+                                 {"id", kCardTable.ids[entry]},
+                                 {"halfword_offset", start / 2},
                                  {"bytes", source_bytes::Hex(span)}};
-    const bool message = entry < screen::kSaveScreenMessageCount;
-    const std::string id = message ? screen::SaveScreenMessageId(entry)
-                                   : std::format("mcman.entry.{}", entry);
-    auto decoded = Content::DecodeGameText(span, id);
-    if (!decoded) {
-      if (message) return std::unexpected(decoded.error());
-      record["markup"] = nullptr;
-      import.entries.push_back(std::move(record));
-      continue;
-    }
-    record["markup"] = decoded->markup;
-    record["consumed_bytes"] = decoded->consumed;
-    if (message) {
-      auto exact = Content::EncodeGameText(*decoded, id);
-      const auto original = span.first(decoded->consumed);
-      if (!exact || !std::ranges::equal(*exact, original)) {
-        return std::unexpected(
-            id + ": the decoded markup does not rebuild its bytes");
-      }
-      Content::JsonDocument ignored = Content::JsonDocument::array();
-      for (const auto& bits : decoded->ignored_font_bits) {
-        ignored.push_back(
-            {{"markup_offset", bits.markup_offset}, {"bits", bits.bits}});
-      }
-      if (!ignored.empty()) record["ignored_font_bits"] = std::move(ignored);
-      record["id"] = id;
-      import.strings[id] = decoded->markup;
-    }
+    record["consumed_bytes"] =
+        span.size() - (span.back() == kAlignment ? 1 : 0);
     import.entries.push_back(std::move(record));
   }
   return import;
@@ -282,6 +247,15 @@ struct ScreenOutputs {
             std::format("{}: missing or changed save-screen input; preserve "
                         "authored edits before reimport",
                         id));
+      }
+      if (id == screen::kSaveScreenTextId &&
+          old->files ==
+              std::vector<std::string>{
+                  std::string(screen::kLegacySaveScreenTextPath),
+                  std::string(screen::kSaveScreenImportPath)} &&
+          old->dependencies.empty()) {
+        batch.outputs.push_back(std::move(output));
+        return true;
       }
       if (!upgrade || id != screen::kSaveScreenImageId) {
         if (old->dependencies != output.dependencies ||
@@ -453,9 +427,7 @@ std::expected<SaveScreenImport, std::string> DecodeSaveScreen(
   import.image = std::move(*screen_image);
   import.palettes = std::move(data_images->palettes);
   import.icons = std::move(data_images->icons);
-  import.strings = {{"schema", screen::kSaveScreenStringsSchema},
-                    {"schema_version", 1},
-                    {"strings", std::move(text_import->strings)}};
+  import.strings = std::move(text_import->strings);
   import.provenance = {
       {"schema", kImportSchema},
       {"schema_version", 1},
@@ -468,13 +440,6 @@ std::expected<SaveScreenImport, std::string> DecodeSaveScreen(
              std::span(data.bytes).subspan(kReservedOffset, kReservedBytes))}}},
       {"text", SourceJson(text)},
       {"text_entries", std::move(text_import->entries)}};
-  const std::string strings_text = Content::FormatJsonText(import.strings);
-  auto messages =
-      Content::ParseSaveScreenStrings(std::as_bytes(std::span(strings_text)));
-  if (!messages) return std::unexpected(messages.error());
-  if (auto table = Content::BuildSaveScreenTextTable(*messages); !table) {
-    return std::unexpected(table.error());
-  }
   auto rebuilt_data = RebuildSaveScreenData(import);
   if (!rebuilt_data) return std::unexpected(rebuilt_data.error());
   if (*rebuilt_data != data.bytes) {
@@ -483,7 +448,7 @@ std::expected<SaveScreenImport, std::string> DecodeSaveScreen(
   auto rebuilt_text = RebuildSaveScreenText(import);
   if (!rebuilt_text) return std::unexpected(rebuilt_text.error());
   if (*rebuilt_text != text.bytes) {
-    return std::unexpected(text.path + ": the provenance does not rebuild it");
+    return std::unexpected(text.path + ": the messages do not rebuild it");
   }
   return import;
 }
@@ -546,8 +511,64 @@ std::expected<std::vector<std::byte>, std::string> RebuildSaveScreenText(
   for (const auto& entry : entries) {
     bytes.insert(bytes.end(), entry.begin(), entry.end());
   }
-  return bytes;
+  auto encoded = EncodeIndexedText(kCardTable, import.strings);
+  if (!encoded) return std::unexpected(encoded.error());
+  if (*encoded != bytes) {
+    return std::unexpected(
+        "save-screen messages differ from import provenance");
+  }
+  return encoded;
 }
+
+namespace {
+std::expected<PreparedTextContribution, std::string> PrepareCardText(
+    const std::filesystem::path& root,
+    const Content::ConversionManifest& previous, const SourceFile& source,
+    Content::JsonDocument strings, bool force) {
+  const auto* old = previous.Find(screen::kSaveScreenTextId);
+  if (!force && old &&
+      std::ranges::find(old->files, screen::kLegacySaveScreenTextPath) !=
+          old->files.end()) {
+    const auto bytes = ReadFileBytes(root / screen::kLegacySaveScreenTextPath);
+    if (!bytes) return std::unexpected(bytes.error());
+    auto legacy = screen::ParseSaveScreenStrings(*bytes);
+    if (!legacy) return std::unexpected(legacy.error());
+    constexpr std::string_view kConfirm = "{confirm}";
+    for (std::size_t i = 0; i < legacy->size(); ++i) {
+      const auto id = screen::kCardTextIds.at(i);
+      auto& markup = legacy->at(i);
+      if (screen::CardWaitsForConfirmation(id) && markup.ends_with(kConfirm)) {
+        markup.resize(markup.size() - kConfirm.size());
+      }
+      strings.at(id) = markup;
+    }
+  }
+  auto prepared = PrepareTextContribution(root, previous,
+                                          {"save-screen",
+                                           "text.save.screen.",
+                                           {source.path, HashOf(source)},
+                                           std::move(strings)},
+                                          force);
+  if (!prepared) return std::unexpected(prepared.error());
+  auto base = Content::ParseNativeStrings(
+      std::as_bytes(std::span(prepared->catalog_json)));
+  if (!base) return std::unexpected(base.error());
+  if (auto valid = Content::ResolveCardMessages(*base); !valid) {
+    return std::unexpected(valid.error());
+  }
+  if (previous.Find(Content::kSaveFontId)) {
+    const auto store = Content::DataStore::LoadResources(root);
+    if (!store) return std::unexpected(store.error());
+    const auto preview = Content::PreviewNativeTextAssets(
+        **store, std::as_bytes(std::span(prepared->catalog_json)));
+    if (!preview) return std::unexpected(preview.error());
+    if (auto valid = Content::ResolveCardMessages(preview->catalog); !valid) {
+      return std::unexpected(valid.error());
+    }
+  }
+  return prepared;
+}
+}  // namespace
 
 std::expected<void, std::string> ConvertSaveScreen(
     const std::filesystem::path& root, bool force) {
@@ -576,7 +597,7 @@ std::expected<void, std::string> ConvertSaveScreen(
     if (!upgraded) return std::unexpected(upgraded.error());
     label = std::move(*upgraded);
   } else if (!force && version != versions.end()) {
-    auto retained = Content::LoadSaveScreenAssets(root, start->previous);
+    auto retained = Content::LoadSaveScreenImages(root, start->previous);
     if (!retained) return std::unexpected(retained.error());
   }
   const std::array<const Content::ImageDocument*, 3> documents{
@@ -595,24 +616,25 @@ std::expected<void, std::string> ConvertSaveScreen(
   }
   if (auto icons = RecordSnapshotIcons(*start, outputs, files); !icons)
     return icons;
+  auto shared = PrepareCardText(root, start->previous, *text,
+                                std::move(import->strings), force);
+  if (!shared) return std::unexpected(shared.error());
   auto write_text = outputs.Add(
       screen::kSaveScreenTextId, *text,
-      {std::string(screen::kSaveScreenTextPath),
-       std::string(screen::kSaveScreenImportPath)},
-      "MCMAN entries 0-40 as game text markup; every entry's bytes, padding "
-      "and the 96 location names (47 unsupported Japanese labels among them) "
-      "kept in the import provenance.");
+      {std::string(screen::kSaveScreenImportPath)},
+      "All MCMAN messages and location labels are in the shared catalog. "
+      "The original bytes and alignment are offline provenance.");
   if (!write_text) return std::unexpected(write_text.error());
   if (*write_text) {
-    files.push_back({std::string(screen::kSaveScreenTextPath),
-                     Bytes(Content::FormatJsonText(import->strings) + "\n")});
     files.push_back(
         {std::string(screen::kSaveScreenImportPath),
          Bytes(Content::FormatJsonText(import->provenance) + "\n")});
   }
   std::vector<OutputBytes> written;
   for (const auto& file : files) written.push_back({file.name, file.bytes});
-  const std::array batches{batch};
+  for (const auto& file : shared->files)
+    written.push_back({file.name, file.bytes});
+  const std::array batches{batch, shared->batch};
   auto published =
       PublishPreparedBatches(root, start->previous, batches, written);
   if (!published) return std::unexpected(published.error());

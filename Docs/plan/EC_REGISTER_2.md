@@ -80,7 +80,7 @@ Partial typed adoptions that do **not** retire any row above:
   #199/#200/#203/#55 dependencies, and native glyphs still use the isolated page/packet backend (ASSET_PIPELINE §4.3/§5.2).
 - **Native text (#54/[#500](https://github.com/JEschete/VS-NativePort/issues/500)):** the indexed PRG tables,
   manual pages and file-picker notices and choices use semantic IDs and owned layouts.
-  The action-name projection and map caption cache are retired. MCMAN outside the shared choices, room summaries,
+  The action-name projection, map caption cache, MCMAN table rebuilder and room summary encoder are retired.
   ITEMNAME/ITEMHELP and progressive dialogue still have encoded readers. This is not EC-01, EC-04, #54,
   #498 or whole-module/font-source retirement (ASSET_PIPELINE §5.1).
 - **G01905 materials (#499):** raw module-data storage and address mapping are removed; the workshop reads

@@ -153,7 +153,7 @@ FILE_FONT_SECTIONS = {
     "font.ui.title-files": ("TITLE/TITLE.PRG", "G02120 at 0xA114-0xA6F7; 377 title file-list glyph advances"),
     "font.ui.data-files": ("MENU/MENU7.PRG", "G01332 at 0x7B38-0x811B; 377 Data file-list glyph advances"),
 }
-# Screen messages and checkpoint icons own only part of their original files.
+# Old standalone screen messages and checkpoint icons are partial conversions.
 SAVE_SCREEN_SECTIONS = {
     "image.ui.courtyard-card-icon": (
         "MENU/OPMCIMG1.BIN", "card palette and icon at 0x60-0xFF; courtyard save payload remains separate",
@@ -328,6 +328,7 @@ EVIDENCE = {
                               "Original credits timeline plays the byte script's frames and draws"),
     "save-screen": (
         "Save-screen sources decode and rebuild byte for byte",
+        "Save-screen text table entries match the original consumed bytes",
         "Live save image upload matches SPMCIMG.BIN byte for byte",
         "Version one save artwork upgrades both index bytes and keeps authored assets",
         "Intro checkpoints retain independent card art without changing the save payload",
@@ -536,21 +537,19 @@ def placeholder_reason(data: Path, entry: dict[str, str]) -> str | None:
     return PLACEHOLDER_REASONS.get(size)
 
 
-def setup_text_owner(data: Path, output: dict, dependency: dict) -> bool:
-    """An executable dependency is not a whole-file claim. MENU12 has one complete indexed owner."""
-    if dependency["source"] != "MENU/MENU12.BIN":
-        return False
+def check_text_owner(data: Path, output: dict, dependency: dict, name: str, prefix: str, count: int) -> None:
+    """Require the bounded whole-file contributor, not just a catalog dependency."""
+    source = dependency["source"].split("/")[-1].split(".")[0]
     ownership = "text/strings.import.json"
     if ownership not in output["files"] or "text/strings.en.json" not in output["files"]:
-        raise SystemExit("missing MENU12 text catalog or contributor inventory")
+        raise SystemExit(f"missing {source} text catalog or contributor inventory")
     owners = json.loads((data / ownership).read_text(encoding="utf-8"))["owners"]
-    owner = owners.get("menu-setup", {})
+    owner = owners.get(name, {})
     ids = owner.get("ids", [])
     if (owner.get("source") != dependency["source"] or not dependency.get("source_sha256")
-            or owner.get("source_sha256") != dependency["source_sha256"] or len(ids) != 87
-            or len(set(ids)) != len(ids) or not all(key.startswith("text.setup.") for key in ids)):
-        raise SystemExit("incomplete or stale MENU12 text contribution")
-    return True
+            or owner.get("source_sha256") != dependency["source_sha256"] or len(ids) != count
+            or len(set(ids)) != len(ids) or not all(key.startswith(prefix) for key in ids)):
+        raise SystemExit(f"incomplete or stale {source} text contribution")
 
 
 def expected_rows(root: Path, evidence: Evidence) -> list[dict[str, str]]:
@@ -577,7 +576,8 @@ def expected_rows(root: Path, evidence: Evidence) -> list[dict[str, str]]:
             sections.setdefault(output["source"], []).append(
                 "shared native text catalog; source importers account for byte coverage")
             for dependency in output.get("dependencies", []):
-                if setup_text_owner(data, output, dependency):
+                if dependency["source"] == "MENU/MENU12.BIN":
+                    check_text_owner(data, output, dependency, "menu-setup", "text.setup.", 87)
                     outputs.setdefault(dependency["source"], []).append(output)
                 else:
                     dependents.setdefault(dependency["source"], []).append(output["id"])
@@ -602,7 +602,17 @@ def expected_rows(root: Path, evidence: Evidence) -> list[dict[str, str]]:
             section = (text_section[0], output["id"], text_section[1])
         elif output["converter"] == "save-screen" and output["id"] in SAVE_SCREEN_SECTIONS:
             source, extent = SAVE_SCREEN_SECTIONS[output["id"]]
-            section = (source, output["id"], extent)
+            if output["id"] == "text.ui.save-screen" and output["files"] == ["text/save-screen.import.json"]:
+                shared = by_id.get("text.catalog.en", {})
+                if (output["source"] != source or output.get("alias_of")
+                        or shared.get("converter") != "text-catalog-json"
+                        or not any(item.get("source") == source and item.get("source_sha256") == output.get("source_sha256")
+                                   for item in [shared, *shared.get("dependencies", [])])):
+                    raise SystemExit("missing or stale shared MCMAN source")
+                check_text_owner(data, shared, output, "save-screen", "text.save.screen.", 137)
+                outputs.setdefault(source, []).append(shared)
+            else:
+                section = (source, output["id"], extent)
         elif output["converter"] == "evt-json" and not output["source"].startswith("EVENT/"):
             event_section = EVENT_SECTIONS.get(output["id"])
             if event_section is None:

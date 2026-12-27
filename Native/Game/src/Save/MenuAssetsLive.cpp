@@ -78,14 +78,15 @@ std::optional<FileAssets> LoadAssets(MenuAssetOwner owner) {
   const Content::DataStore* const store = Content::DataStore::Get();
   const AssetSource source{store, owner};
   if (source == liveRefusedSource) return std::nullopt;
-  if (store == nullptr || store->Conversions() == nullptr) {
+  if (store == nullptr || store->Conversions() == nullptr ||
+      !store->SaveText()) {
     VS::Core::Errorf("save.assets",
                      "Save-screen assets: no open converted data store");
     liveRefusedSource = source;
     return std::nullopt;
   }
-  auto assets =
-      Content::LoadSaveScreenAssets(store->Root(), *store->Conversions());
+  auto assets = Content::LoadSaveScreenAssets(
+      store->Root(), *store->Conversions(), &store->SaveText()->catalog);
   if (!assets) {
     VS::Core::Errorf("save.assets", "Save-screen assets: %s",
                      assets.error().c_str());
@@ -121,9 +122,9 @@ class LiveMenuAssets final : public MenuAssetHost {
     liveRefusedSource.reset();
     liveAssets = std::move(*assets);
     if (owner == MenuAssetOwner::kDataMenu) {
-      VS::Menu::Files::textTable = liveAssets->screen.text.data();
+      VS::Menu::Files::dataMessages = &liveAssets->screen.messages;
     } else {
-      VS::Title::saveMenuText = liveAssets->screen.text.data();
+      VS::Title::fileMessages = &liveAssets->screen.messages;
     }
     // The PS1 card adapter's workspace starts empty with each screen.
     ResetLiveCardWorkspace();
@@ -134,8 +135,10 @@ class LiveMenuAssets final : public MenuAssetHost {
     liveRequestPending = false;
     CloseLiveCardWorkspace();
     // #300: no view may outlive the assets it points into.
-    VS::Menu::Files::textTable = nullptr;
-    VS::Title::saveMenuText = nullptr;
+    VS::Menu::Files::dataMessages = nullptr;
+    VS::Title::fileMessages = nullptr;
+    VS::Menu::Files::memoryCardMessage.reset();
+    VS::Title::memoryCardMessage.reset();
   }
   void RequestImage() override { liveRequestPending = liveAssets.has_value(); }
   void RequestText() override { liveRequestPending = liveAssets.has_value(); }

@@ -60,13 +60,13 @@ struct EmptySlotsFixture {
       VS::Input::LiveControllerState().buttons.pressed;
   decltype(VS::Input::LiveControllerState().buttons.repeat) saved_repeat =
       VS::Input::LiveControllerState().buttons.repeat;
-  std::uint16_t* saved_table = VS::Menu::Files::textTable;
-  char* saved_message = VS::Menu::Files::memoryCardMessage;
+  const VS::Content::CardMessages* saved_table = files::dataMessages;
+  decltype(files::memoryCardMessage) saved_message = files::memoryCardMessage;
   int saved_cursor = VS::Menu::Files::selectCursorXy;
   std::array<files::Element, files::kElementCount> saved_elements =
       files::LiveFilesState().elements;
   static constexpr std::size_t kSummarySlots = 5;
-  std::array<std::uint16_t, 2048> text{};
+  VS::Content::CardMessages text{};
   std::array<std::uint32_t, 0x180> sfx_offsets{};
   std::array<std::uint16_t, 0x180> sfx_selectors{};
   VS::Audio::Playback::ScopedLiveEffectTables sfx_tables{
@@ -80,7 +80,7 @@ struct EmptySlotsFixture {
       VS::Save::MemoryCard::LiveCardSummary(slot)->summary.base.slot_state =
           VS::Save::CardFileSlotStatus::kAvailable;
     }
-    VS::Menu::Files::textTable = text.data();
+    files::dataMessages = &text;
     // Input feedback needs a bound bank, even when no sound programs exist.
     sfx_offsets.fill(UINT32_MAX);
     VS::Input::LiveControllerState().buttons.pressed = 0;
@@ -90,7 +90,7 @@ struct EmptySlotsFixture {
   ~EmptySlotsFixture() {
     files::LiveFilesState().elements = saved_elements;
     VS::Save::MemoryCard::CloseLiveCardWorkspace();
-    VS::Menu::Files::textTable = saved_table;
+    files::dataMessages = saved_table;
     VS::Menu::Files::memoryCardMessage = saved_message;
     VS::Menu::Files::selectCursorXy = saved_cursor;
     VS::Input::LiveControllerState().buttons.pressed = saved_pressed;

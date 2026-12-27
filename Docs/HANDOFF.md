@@ -2,27 +2,27 @@
 
 ## Current work
 
-`main` at `caa80760f`: [#500](https://github.com/JEschete/VS-NativePort/issues/500)
-is the active assignment. [Break Arts](https://github.com/JEschete/VS-NativePort/issues/500#issuecomment-8118898997)
-and [Battle Abilities](https://github.com/JEschete/VS-NativePort/issues/500#issuecomment-8119135553)
-use semantic labels, descriptions and owned action names. The last indexed
-programs are Magic (including action inspection) and Map. Their changes
-remove fixed action names, map name tables and the cached Paling bytes.
-The feathered-row [W correction](https://github.com/JEschete/VS-NativePort/issues/669#issuecomment-8119069244)
-is intentional.
+`main` at `2680ca94e`: [#500](https://github.com/JEschete/VS-NativePort/issues/500)
+is the active assignment. The [last indexed programs](https://github.com/JEschete/VS-NativePort/issues/500#issuecomment-8119749165)
+were Magic and Map. The MCMAN change moves card messages and location labels
+into the shared catalog, including edits in the old standalone document.
+File panels and room summaries own native tokens. Keep the
+[file-picker footer](https://github.com/JEschete/VS-NativePort/issues/500#issuecomment-8120039940)
+independent of card text layout.
 
 ## Next step
 
 Use the [text contract](pipeline/TEXT.md) and [menu roles](pipeline/MENU_TEXT.md).
 Refresh older extractions without `--force`: `VS.Extract help-pages <datadir>`,
-`battle-notices`, `menu-text`, `ending-results` and `authoring`. Keep each
-program's contribution separate and its reconstruction offline. Continue
-with MCMAN. Map room names come from area definitions, not chooser labels;
-the file summary still encodes those names and needs the same native labels.
+`battle-notices`, `menu-text`, `ending-results`, `authoring` and `save-screen`.
+Continue with the remaining ITEMNAME and ITEMHELP slots. Preserve the
+existing item contributors and add separate owners for the extra roles.
+Check full slot reconstruction and suffix preservation independently of
+runtime formatting.
 
 ## Open limits
 
-- The shared ITEMHELP and ITEMNAME readers, MCMAN file screens and progressive
+- The shared ITEMHELP and ITEMNAME readers and progressive
   event dialogue still need native ownership. A converted dependency does not
   retire a whole program. Stored weapon names and actor display names are
   distinct from table contents.

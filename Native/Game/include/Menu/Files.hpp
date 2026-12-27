@@ -9,8 +9,8 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <type_traits>
 
+#include "Content/CardText.hpp"
 #include "Content/NativeImage.hpp"
 #include "Input/Settings.hpp"
 #include "Items/InventoryModel.hpp"
@@ -29,7 +29,6 @@ namespace VS::Menu::Files {
 // _fileMenuElements: the cards (1, 2), the prompts (3, 4) and the slots
 // (5..9).
 inline constexpr std::size_t kElementCount = 10;
-inline constexpr std::size_t kElementTextBytes = 32;
 inline constexpr std::size_t kSaveSlots = 5;
 inline constexpr int kFirstSlotElement = 5;
 // _drawPlayTime's "00:00:00:00".
@@ -40,9 +39,7 @@ inline constexpr std::size_t kClutColors = 16;
 // _gameOverClutBuf: one 256-colour CLUT row.
 inline constexpr std::size_t kClutRowColors = 256;
 
-// Entries of the save-screen text table (VS::Content::text::mcman_bin::index;
-// Content/SaveScreenAssets.hpp): each names its message by index, so an
-// authored message of another length moves no constant.
+// Message roles in Content::kCardTextIds, independent of the display text.
 inline constexpr std::uint16_t kTextChecking = 7;
 inline constexpr std::uint16_t kTextInsertError = 8;
 inline constexpr std::uint16_t kTextSaveFailed = 10;
@@ -103,7 +100,7 @@ inline constexpr std::uint32_t kSlotAvailable = 1;
 inline constexpr std::uint32_t kSlotTemporary = 2;
 inline constexpr std::uint32_t kSlotInUse = 3;
 
-// fileMenuElements_t (260.c:134) in the record's layout (0x34 bytes).
+// File-menu elements own the label throughout their slide animation.
 struct Element {
   std::uint8_t state = 0;
   std::uint8_t slot_id = 0;
@@ -119,18 +116,9 @@ struct Element {
   std::int16_t y = 0;
   std::int16_t w = 0;
   std::int16_t h = 0;
-  std::array<std::uint8_t, kElementTextBytes> text{};
+  Content::NativeText text;
   friend bool operator==(const Element&, const Element&) = default;
 };
-namespace layout {
-inline constexpr std::size_t kElementBytes = 0x34;
-inline constexpr std::size_t kElementTargetOffset = 0x8;
-inline constexpr std::size_t kElementTextOffset = 0x14;
-}  // namespace layout
-static_assert(sizeof(Element) == layout::kElementBytes);
-static_assert(std::is_trivially_copyable_v<Element>);
-static_assert(offsetof(Element, target) == layout::kElementTargetOffset);
-static_assert(offsetof(Element, text) == layout::kElementTextOffset);
 
 // What the slot boxes read of the card adapter's summary of a slot.
 struct SlotSummary {
@@ -287,9 +275,7 @@ class CardHost {
  public:
   virtual ~CardHost() = default;
   virtual void Refuse(std::string_view what) = 0;
-  // The save-screen text table: each entry's halfword offset, then the
-  // strings. Empty before the screen's assets load.
-  [[nodiscard]] virtual std::span<const std::uint16_t> TextTable() = 0;
+  [[nodiscard]] virtual std::span<const Content::CardMessage> Messages() = 0;
   // _memoryCardMessage (VS::Title::memoryCardMessage on the title screen): the
   // table's text of `entry`, or none.
   virtual void SetCardMessage(std::optional<std::uint16_t> entry) = 0;
@@ -341,7 +327,7 @@ class Host : public TextTarget, public CardHost {
 
   [[nodiscard]] virtual bool CardMessageIs(std::uint16_t entry) = 0;
   // _memoryCardMessage's text, or empty for none.
-  [[nodiscard]] virtual std::span<const std::uint8_t> CardMessage() = 0;
+  [[nodiscard]] virtual const Content::CardMessage* CardMessage() = 0;
 
   // _selectCursorXy, _dataNotSaved and _fileProgressCounter.
   [[nodiscard]] virtual std::int32_t CursorPosition() = 0;
@@ -390,9 +376,8 @@ class Host : public TextTarget, public CardHost {
   virtual void ClearMenuExcept(int row) = 0;
   [[nodiscard]] virtual int DrawMainMenuCursor(int step, int position) = 0;
   // vs_mainmenu_setMenuRows with the rows' name and description text.
-  virtual void CreateMenuRows(
-      std::span<const std::span<const std::uint8_t>> strings,
-      std::span<int> row_types, int row_info) = 0;
+  virtual void CreateMenuRows(std::span<const Framework::RowText> strings,
+                              std::span<int> row_types, int row_info) = 0;
   [[nodiscard]] virtual int SelectedRow() = 0;
   [[nodiscard]] virtual int HighlightedRow() = 0;
   virtual void ClearCommandLabel() = 0;
@@ -444,8 +429,7 @@ class TitleHost : public Render::ImmediatePacketTarget, public CardHost {
   virtual void SetDisplayMask(bool shown) = 0;
   // VS::Title::fileMenuElements.
   virtual void InitializeElement(int id, std::uint32_t position,
-                                 std::uint32_t size,
-                                 std::uint16_t text_offset) = 0;
+                                 std::uint32_t size, std::uint16_t entry) = 0;
   virtual void AnimateElement(int id, ElementState state,
                               std::int16_t target) = 0;
   virtual void SetElementSelected(int id, bool selected) = 0;
@@ -487,7 +471,7 @@ void ResetElements(Context& context);
 // id outside the table.
 Element* InitializeElement(Context& context, int id, std::uint32_t position,
                            std::uint32_t size,
-                           std::span<const std::uint8_t> text);
+                           std::span<const Content::TextToken> text);
 // MENU7.PRG _clearFileMenuElement (260.c:1504).
 void ClearElement(Context& context, int id);
 // MENU7.PRG _fileMenuElementsActive (260.c:1512).
@@ -501,7 +485,9 @@ int FindCurrentDataSaveStep(Context& context, bool init);
 int CheckCardStep(Context& context, int port_mask);
 // MENU7.PRG _printString (260.c:1675) and its TITLE.PRG copy.
 void DrawText(TextTarget& target, std::uint8_t& arrow,
-              std::span<const std::uint8_t> text, int x, int y, int clut);
+              const Content::CardMessage& message, int x, int y, int clut);
+void DrawLabel(TextTarget& target, std::span<const Content::TextToken> text,
+               int x, int y, int clut, int right);
 // MENU7.PRG _intepolateMenuItemBgColour (260.c:1738) and its TITLE.PRG
 // copy; none for an inner factor past the original's colour tables.
 [[nodiscard]] std::optional<std::uint32_t> ElementBackgroundColor(

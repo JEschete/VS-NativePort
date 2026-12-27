@@ -39,10 +39,8 @@ labels reuse the same glyph map while keeping visible unknown-code markers. `Enc
 the ignored font bits; the markup-only overload emits canonical zero bits. Invalid, duplicate, stale or unused
 provenance offsets fail explicitly instead of changing unrelated text.
 
-This codec is **not** the complete string catalog, font/charmap asset or ID-based runtime adoption. Extended
-Japanese glyph pairs (`F6 EF`, the Japanese table's block glyph in the upstream decoder) occur in MCMAN
-location-label records 77..104 except 89, and 117..136. They are not a new English control: the English codec
-rejects them until their encoding/usage and placeholder status are reconciled.
+The English codec does not assign a glyph to `F6 EF`. The MCMAN and teleport importers
+restore those ignored pairs only in their numbered placeholders; they are not authoring controls.
 
 ### 5.1 Native file-picker prompt adoption (#54/#500)
 
@@ -51,10 +49,9 @@ rejects them until their encoding/usage and placeholder status are reconciled.
 Unchanged sources keep authored files; `--force` replaces only this contributor's strings.
 
 - `text\strings.en.json` includes native-owned status/notice/operation messages and two imported MCMAN choices,
-  `text.save.choice.yes/no`. Only MCMAN entries **36 and 37** (halfword offsets **779 and 782**) are imported; their
+  `text.save.choice.yes/no`. These are MCMAN entries **36 and 37** (halfword offsets **779 and 782**); their
   exact decoded markup/consumed extent stays in `text\save-text.import.json`, and leading spacing is a view-layout
-  concern. The other MCMAN entries, including the unsupported Japanese location labels, and other string tables are
-  not migrated.
+  concern. The [save-screen contributor](SAVE_SCREEN_ASSETS.md) imports all 137 original roles separately.
 - `text\save.font.json` names `font.ui.save` and the shared `image.ui.save-font` image. Its glyph keys are Unicode
   scalars or named symbols, with atlas-pixel rectangles, advances and line height. The offline importer reuses
   `GameTextCodec`'s glyph facts, not a second runtime byte map.
@@ -160,7 +157,7 @@ uses `text.menu.status.*` for stat, defense, equipment and effect text. Its limb
 template takes `limb` and `condition`, selected by `LiveLimbCondition`. Both views
 own layouts, not pointers into the original programs.
 
-See [menu text roles](MENU_TEXT.md) for Score, Setup, inventory, loot, Options and Rename.
+See [menu text roles](MENU_TEXT.md) for the indexed menu families.
 
 #### Shared publication
 

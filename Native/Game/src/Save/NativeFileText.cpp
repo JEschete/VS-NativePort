@@ -10,6 +10,7 @@
 
 #include "Content/DataStore.hpp"
 #include "Content/NativeText.hpp"
+#include "Content/SaveScreenAssets.hpp"
 #include "Core/Log.hpp"
 #include "Render/NativeTextDraw.hpp"
 #include "Render/NativeTextLayout.hpp"
@@ -17,7 +18,8 @@
 namespace VS::Game::Save {
 // NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
 struct NativeFileTextSession {
-  Content::NativeTextAssets assets;
+  Content::NativeImage atlas;
+  double scale;
   std::map<std::string, Render::TextLayout, std::less<>> layouts;
   std::string selected;
 };
@@ -52,10 +54,13 @@ void BeginNativeFileText(NativeFileTextResources& resources) {
     throw std::runtime_error(
         "Native save text is missing; run VS.Extract text <datadir>");
   }
-  auto session = std::make_unique<NativeFileTextSession>(
-      NativeFileTextSession{*source, {}, {}});
+  auto session = std::make_unique<NativeFileTextSession>(NativeFileTextSession{
+      source->atlas.image, source->catalog.scale, {}, {}});
   for (const auto& [id, text] : source->catalog.strings) {
-    if (!id.starts_with("text.save.")) continue;
+    if (!id.starts_with("text.save.") ||
+        id.starts_with(Content::kSaveScreenMessagePrefix)) {
+      continue;
+    }
     const bool choice = id == kYes || id == kNo;
     const Render::TextBox box{choice ? 100.0 : 304.0, choice ? 16.0 : 30.0,
                               source->catalog.scale};
@@ -84,9 +89,8 @@ void SelectNativeFileText(NativeFileTextResources& resources,
   }
   resources.session_->selected = id;
   Core::LogInfo("save.text", "{} scale={} glyphs={} size={}x{}", id,
-                resources.session_->assets.catalog.scale,
-                found->second.glyphs.size(), found->second.width,
-                found->second.height);
+                resources.session_->scale, found->second.glyphs.size(),
+                found->second.width, found->second.height);
 }
 
 void DrawNativeFileText(bool confirmation) {
@@ -103,8 +107,7 @@ void DrawNativeFileText(const NativeFileTextResources& resources,
       Render::NativeTextDraw{&layouts.at(std::string(kYes)), 24, 18},
       Render::NativeTextDraw{&layouts.at(std::string(kNo)), 24, 38}};
   auto result = Render::DrawLiveNativeText(
-      std::span(draws).first(confirmation ? draws.size() : 1),
-      session.assets.atlas.image);
+      std::span(draws).first(confirmation ? draws.size() : 1), session.atlas);
   if (!result) throw std::runtime_error(result.error());
 }
 }  // namespace VS::Game::Save

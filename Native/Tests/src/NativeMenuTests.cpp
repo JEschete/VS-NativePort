@@ -167,15 +167,16 @@ struct MenuFixture {
 };
 
 struct LegacyFileMenuState {
-  char message_marker = '\0';
-  char* message = VS::Menu::Files::memoryCardMessage;
+  static constexpr auto kMessageMarker = VS::Menu::Files::kTextSaving;
+  decltype(VS::Menu::Files::memoryCardMessage) message =
+      VS::Menu::Files::memoryCardMessage;
   int cursor = VS::Menu::Files::selectCursorXy;
   char not_saved = VS::Menu::Files::dataNotSaved;
   int progress = VS::Menu::Files::fileProgressCounter;
   std::uint16_t transfer_target = VS::Title::transferProgressTarget;
 
   LegacyFileMenuState() {
-    VS::Menu::Files::memoryCardMessage = &message_marker;
+    VS::Menu::Files::memoryCardMessage = kMessageMarker;
     VS::Menu::Files::selectCursorXy = 81;
     VS::Menu::Files::dataNotSaved = 1;
     VS::Menu::Files::fileProgressCounter = 42;
@@ -353,34 +354,6 @@ struct MenuContentFixture {
     REQUIRE(output.good());
   }
 };
-
-std::string Text(const char* text) {
-  REQUIRE(text != nullptr);
-  std::string result;
-  for (int i = 0; i < 49; ++i) {
-    const auto c = static_cast<unsigned char>(text[i]);
-    if (c == 0xE7) return result;
-    if (c < 10) {
-      result += static_cast<char>('0' + c);
-    } else if (c < 36) {
-      result += static_cast<char>('A' + c - 10);
-    } else if (c < 62) {
-      result += static_cast<char>('a' + c - 36);
-    } else if (c == 0x8F) {
-      result += ' ';
-    } else if (c == 0x9E) {
-      result += ':';
-    } else if (c == 0xA1) {
-      result += '/';
-    } else if (c == 0xA7) {
-      result += '-';
-    } else {
-      FAIL("Unexpected game glyph in native menu");
-    }
-  }
-  FAIL("Native file prompt is not terminated within its one-line buffer");
-  return {};
-}
 
 void Buttons(int pressed, int repeat = 0) {
   VS::Input::LiveControllerState().buttons.pressed = pressed;
@@ -579,7 +552,7 @@ TEST_CASE("Native Continue scrolls all one hundred files vertically",
   CHECK(SelectedSlot() == 0);
   CHECK(Screen().summaries.size() == 3);
   CHECK(VS::Menu::LiveFileMenuStatusId() == "text.save.select");
-  REQUIRE(VS::Title::memoryCardMessage == nullptr);
+  REQUIRE_FALSE(VS::Title::memoryCardMessage);
   for (int slot = 1; slot < 100; ++slot) {
     Move(VS::Input::Down, VS::Menu::UpdateLiveLoadMenu);
     CHECK(SelectedSlot() == slot);
@@ -777,7 +750,7 @@ TEST_CASE("Native session reset clears borrowed presentation and footer",
   Save::ResetFileMenuSession();
   CHECK_FALSE(Save::FileMenuPresentation());
   CHECK(VS::Menu::LiveFileMenuStatusId().empty());
-  CHECK(VS::Title::memoryCardMessage == nullptr);
+  CHECK_FALSE(VS::Title::memoryCardMessage);
   VS::Game::Save::DrawFileOverlay(false);
   VS::Game::Save::DrawFileOverlay(true);
 }
@@ -827,7 +800,8 @@ TEST_CASE("Data picker reset leaves shared card globals unchanged",
   picker.files_state = &state;
   BeginDataPicker(picker);
 
-  CHECK(VS::Menu::Files::memoryCardMessage == &legacy.message_marker);
+  CHECK(VS::Menu::Files::memoryCardMessage ==
+        LegacyFileMenuState::kMessageMarker);
   CHECK(VS::Menu::Files::selectCursorXy == 81);
   CHECK(VS::Menu::Files::dataNotSaved == 1);
   CHECK(VS::Menu::Files::fileProgressCounter == 42);
@@ -954,7 +928,8 @@ void CheckClearSaveSession() {
   CHECK(VS::Input::LiveSettings().cumulative_save_count == 20);
   CHECK(VS::Input::LiveSettings().current_game_save_count == 0);
   CHECK(VS::Menu::Files::dataNotSaved == 1);
-  CHECK(Text(Screen().summaries[0].room_name.data()) == "CLEAR GAME");
+  CHECK(VS::Content::FormatNativeText(Screen().summaries[0].room_name,
+                                      "summary") == "CLEAR GAME");
 }
 }  // namespace
 

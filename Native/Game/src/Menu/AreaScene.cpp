@@ -16,7 +16,7 @@
 #include "Content/AreaMap.hpp"
 #include "Content/AreaMapLoading.hpp"
 #include "Content/NativeText.hpp"
-#include "Content/VariableFont.hpp"
+#include "Content/VariableLabel.hpp"
 
 namespace VS::Menu::map {
 namespace {
@@ -121,15 +121,8 @@ std::expected<AreaScene, std::string> AreaScene::Build(
     }
     auto name = Content::ParseNativeText(*room.name, where);
     if (!name) return std::unexpected(name.error());
-    for (std::size_t i = 0; i < name->size(); ++i) {
-      const auto& token = (*name)[i];
-      if (token.kind == Content::TextTokenKind::kNewline ||
-          token.kind == Content::TextTokenKind::kArgument ||
-          (token.kind == Content::TextTokenKind::kGlyph &&
-           !Content::VariableFontCell(token.identity))) {
-        return std::unexpected(std::format(
-            "{}: invalid room name token {} '{}'", where, i, token.identity));
-      }
+    if (auto valid = Content::ValidateVariableLabel(*name, where); !valid) {
+      return std::unexpected(valid.error());
     }
     built.names_.emplace_back(std::move(*name));
   }

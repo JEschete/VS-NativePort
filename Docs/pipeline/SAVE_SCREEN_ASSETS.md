@@ -13,7 +13,7 @@ loaded into a memory-card resource block; `extract` runs it too. Converter `save
 | `image.ui.save-location-palettes` | `textures\ui\save-location-palettes.png` + `.image.json` | `MENU\MCDATA.BIN` 0x000-0x3FF: the two 256-color location-artwork palettes, one per row. Row 0 draws artwork 0-31, row 1 the others. |
 | `image.ui.save-file-icons` | `textures\ui\save-file-icons.png` + `.image.json` | `MENU\MCDATA.BIN` 0x400-0x85F: the seven 16 × 16 4-bit memory-card file icons, stacked, icon *i* with palette *i*. Only the PS1 card adapter writes them. |
 | `image.ui.courtyard-card-icon` and `image.ui.dtok-card-icon` | `textures\ui\{courtyard,dtok}-card-icon.png` + `.image.json` | The optional `MENU\OPMCIMG1.BIN` and `OPMCIMG2.BIN` checkpoint files each contain one 16 × 16 indexed 4-bit icon. Only the 16 palette words at `0x60` and the bitmap at `0x80` are artwork. |
-| `text.ui.save-screen` | `text\save-screen.en.json` | `MENU\MCMAN.BIN` entries 0-40: the screen messages as game-text markup (GameTextCodec), schema `vs.game-strings`, key `strings`, IDs `text.save.screen.<name>` (Content/SaveScreenAssets.hpp `kSaveScreenMessages`). |
+| `text.catalog.en` and `text.ui.save-screen` | `text\strings.en.json` and `text\save-screen.import.json` | All `MENU\MCMAN.BIN` entries as [card text roles](../../Native/Content/include/Content/CardText.hpp) and their offline provenance ([#500](https://github.com/JEschete/VS-NativePort/issues/500)). |
 
 **Editing the atlas ([#498](https://github.com/JEschete/VS-NativePort/issues/498)).**
 The first 64 pixels of each row hold the slot placeholders, each 64 × 32 pixels: new, in use,
@@ -25,8 +25,15 @@ frame samples the adjacent background; its cursor and caution glyphs use the int
 
 Run `VS.Extract save-screen <datadir>` **without force** on a version 1 tree. The upgrade
 decodes the authored 16-bit image, including its STP mask, and splits each word into its low
-and high index bytes. It keeps custom labels, messages, icons and palettes. Only the obsolete
+and high index bytes. It keeps custom labels, messages, icons and palettes. The obsolete
 atlas mask is removed after publication. Back up edits before using `--force`.
+
+Run the same command **without force** on older extractions with `text\save-screen.en.json`.
+The converter moves the 41 standalone messages into `text\strings.en.json`, replacing
+`accessing-0/1` with `accessing-slot-1/2` and moving the continuation arrow out of the
+message. Only successful publication retires the previous file. Edit `text.save.screen.*`
+in the shared catalog or in a text layer. The original `yes-indent` and `no-indent`
+belong to the card screens; the separate native picker buttons use `text.save.choice.*`.
 
 The two checkpoint icons initially match the first file icon. They have separate source
 registrations and are marked `unreferenced`: the intro restores a save, not a displayed
@@ -34,10 +41,13 @@ card icon. Editing them does not modify the save payload, the seven-icon sheet o
 
 `text\save-screen.import.json` (schema `vs.save-screen-import`) keeps, offline only, every source byte no output
 authors: each source's size and SHA-256, MCDATA's seven reserved 0x80-byte records at 0x860, and each of MCMAN's 137
-entries with its halfword offset, bytes, decoded markup and consumed length. The location names (entries 41-136)
-are card-summary data the native screens do not show, so they exist only here.
+entries with its role, halfword offset, bytes and consumed length. `location.*` names the
+card summary location, including the corrupt and clear-data records. The first 35 numbered
+save locations correspond to the [teleport destinations](MENU_TEXT.md#magic-and-teleportation).
+`container.*` names the independent storage locations. The 47 `placeholder.*` entries keep
+their visible fragments; `Files::DrawText` consumed the F6 EF pairs without printing them.
 
-The converter rebuilds MCDATA.BIN from the two images and the reserved bytes, and MCMAN.BIN from the import, and
+The converter rebuilds MCDATA.BIN from the two images and the reserved bytes, and MCMAN.BIN from the messages, and
 refuses a source that does not rebuild exactly: an SPMCIMG.BIN that is not 114,688 bytes, an MCDATA.BIN that is not
 3,040 bytes, an MCMAN.BIN without a 137-entry ascending halfword index or of odd size, and a message whose markup does
 not re-encode to its bytes. An output whose source and converter version are unchanged is kept as it is, with any
@@ -45,9 +55,10 @@ authored edits; a changed source over existing outputs needs `--force`.
 
 At run time `Save::MemoryCard::LiveSaveScreenAssets()` holds `Content::SaveScreenAssets`, loaded by ID from the open
 data store when a save screen opens and freed when it closes. The screen image is uploaded from the PNG. The
-messages are encoded into an indexed table (halfword *i* is entry *i*'s offset, then the strings, at most 0x800
-halfwords), so code names a message by its entry (StringTables.hpp `mcman_bin::index`) and an authored message of
-any length needs no code change. `VS::Title::saveMenuText` and `VS::Menu::Files::textTable` are views of that table.
+title and Data screens select owned native messages by role. Their sliding elements copy
+tokens, not a 32-byte field. Labels must fit on one line; notices can include line breaks.
+The original 4 KiB limit applies to neither the messages nor the catalog. The file panel
+clips a room label to leave room for the slot statistics; it does not truncate the source.
 A data store holding the three sources without this conversion does not open.
 
 The native screens take slot summaries from the native save store's typed `Save::FileInfo`. The PS1 card adapter
@@ -76,16 +87,5 @@ do not change native prompt text (`font.ui.save`) or battle and dialogue (`font.
 
 ### 5.1.2 Seeded save-screen cold read
 
-Python `random.Random("62:save-screen:1").sample(range(41), 5)` selected these messages of `text\save-screen.en.json`
-converted from the disc.
-
-| Id | Markup | Meaning and edit intent |
-|---|---|---|
-| `text.save.screen.slot-2` (entry 5) | `MEMORY CARD slot 2` | Slot heading for the second card port; rename freely, the slot list lays it out by width. |
-| `text.save.screen.load-description` (entry 3) | `Load saved game data.` | Help line under the Load command; one line, any length that fits the help box. |
-| `text.save.screen.save-disabled` (entry 40) | `Cannot save during battle.` | Refusal shown while saving is disabled; keep it a single statement. |
-| `text.save.screen.overwrite-prompt` (entry 33) | `Overwrite the file?` | Question before the Yes/No choice that replaces an occupied slot. |
-| `text.save.screen.empty-card` (entry 9) | `No save data found.{confirm}` | Notice for a card without files; `{confirm}` waits for a button and must stay. |
-
-Edits are validated through the converter's rebuild, the text-table build and the save-screen tests; there is no
-controller run of an edited message yet.
+The current message, save-location and container-location checks are tracked in
+[#500](https://github.com/JEschete/VS-NativePort/issues/500).

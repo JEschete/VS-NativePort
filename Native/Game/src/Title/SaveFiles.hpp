@@ -3,6 +3,7 @@
 // progress. Their images are content (Title/TitleArt.hpp).
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include "Menu/Files.hpp"
 
@@ -30,11 +31,11 @@ extern std::uint16_t transferProgressTarget;
 // decomp: _isSaving (_isSaving@src/TITLE/TITLE.PRG/22C.c)
 extern std::uint8_t isSaving;
 // decomp: _memoryCardMessage (_memoryCardMessage@src/TITLE/TITLE.PRG/22C.c)
-extern char* memoryCardMessage;
+extern std::optional<std::uint16_t> memoryCardMessage;
 // decomp: _selectCursorColor (_selectCursorColor@src/TITLE/TITLE.PRG/22C.c)
 extern std::uint8_t selectionCursorColor;
 // decomp: _selectCursorXy (_selectCursorXy@src/TITLE/TITLE.PRG/22C.c)
 extern std::int32_t selectionCursorPosition;
 // decomp: _textTable (_textTable@src/TITLE/TITLE.PRG/22C.c)
-extern std::uint16_t* saveMenuText;
+extern const Content::CardMessages* fileMessages;
 }  // namespace VS::Title

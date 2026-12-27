@@ -5,6 +5,10 @@
 // MENU7's per-screen state keeps its mutable message, cursor, unsaved flag and
 // progress counter without using these globals.
 
+#include <cstdint>
+#include <optional>
+
+#include "Content/CardText.hpp"
 #include "Legacy/Psx.hpp"
 
 namespace VS::Menu::Files {
@@ -17,12 +21,12 @@ extern char dataNotSaved;
 extern int fileProgressCounter;
 // decomp: _memoryCardMessage (MENU/MENU7.PRG 260.c): the text table's
 // message, the native file menu's footer, or null.
-extern char* memoryCardMessage;
+extern std::optional<std::uint16_t> memoryCardMessage;
 // decomp: _selectCursorXy (MENU/MENU7.PRG 260.c)
 extern int selectCursorXy;
 // decomp: _textTable (MENU/MENU7.PRG 260.c): MCMAN.BIN's text once the menu
 // resources load.
-extern std::uint16_t* textTable;
+extern const Content::CardMessages* dataMessages;
 // decomp: _frameBuf (TITLE/TITLE.PRG 22C.c)
 extern char frameBuf;
 }  // namespace VS::Menu::Files

@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
+#include <format>
 #include <span>
 #include <string>
 #include <utility>
@@ -115,15 +116,19 @@ std::expected<NativeTextAssets, std::string> LoadAssets(
     return std::unexpected("native text: unresolved font/image reference");
   }
   for (const auto& [id, tokens] : catalog->strings) {
-    for (const auto& token : tokens) {
+    for (std::size_t index = 0; index < tokens.size(); ++index) {
+      const auto& token = tokens[index];
       if (token.kind == TextTokenKind::kGlyph &&
           !font->glyphs.contains(token.identity)) {
-        return std::unexpected(id + ": missing font glyph " + token.identity);
+        return std::unexpected(std::format(
+            "{}: token {}: missing font glyph {}", id, index, token.identity));
       }
       if (token.kind == TextTokenKind::kPalette &&
           token.palette >= image->image.palettes.size()) {
         return std::unexpected(
-            id + ": selected palette slot is missing from the font image");
+            std::format("{}: token {}: selected palette slot is missing from "
+                        "the font image",
+                        id, index));
       }
     }
   }
