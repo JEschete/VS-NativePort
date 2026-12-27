@@ -27,8 +27,6 @@ inline constexpr std::string_view kActionHitsPath{
 };
 inline constexpr std::size_t kActionCount = 256;
 inline constexpr std::size_t kImportedActionHitSlots = 2;
-// The original record keeps a name in 24 bytes, including its terminator.
-inline constexpr std::size_t kActionNameBytes = 24;
 inline constexpr std::size_t kActionVolumeAxes = 3;
 
 // Names for the numeric selectors the original action record stores.
@@ -145,8 +143,7 @@ struct ActionVolume {
 
 struct ActionRule {
   std::string id;
-  // Readable text in game-text markup: ordinary spaces, {level} for the level
-  // glyph. It encodes to at most kActionNameBytes including the terminator.
+  // Single-line native markup. Only offline reconstruction has a byte limit.
   std::string name;
   std::uint8_t kind = 0;
   ActionCategoryRef category;
@@ -190,16 +187,6 @@ struct ActionCatalog {
   bool operator==(const ActionCatalog&) const = default;
 };
 
-using ActionNameBytes = std::array<std::byte, kActionNameBytes>;
-// The name's game-text bytes: spaces become the font's six-unit spacing, the
-// result is E7-terminated and padded with zeros. Refuses a name that does not
-// fit rather than truncating it.
-[[nodiscard]] std::expected<ActionNameBytes, std::string> EncodeActionName(
-    std::string_view name);
-// Every action's encoded name by runtime index: original actions, then native
-// ones. Refuses the catalog when any name does not fit.
-[[nodiscard]] std::expected<std::vector<ActionNameBytes>, std::string>
-EncodeActionNames(const ActionCatalog& catalog);
 // `action.<slug>`: lowercase letters and digits, apostrophes dropped, other
 // runs joined by '-', {markup} ignored.
 [[nodiscard]] std::string ActionSlug(std::string_view name);

@@ -15,6 +15,8 @@
 
 #include "Content/AreaMap.hpp"
 #include "Content/AreaMapLoading.hpp"
+#include "Content/NativeText.hpp"
+#include "Content/VariableFont.hpp"
 
 namespace VS::Menu::map {
 namespace {
@@ -95,7 +97,7 @@ std::expected<AreaScene, std::string> AreaScene::Build(
   built.rooms_.reserve(count);
   built.vertices_.reserve(count);
   built.markers_.reserve(count);
-  built.name_offsets_.reserve(count);
+  built.names_.reserve(count);
   for (std::size_t index = 0; index < count; ++index) {
     const Content::AreaMapRoom& room = area->rooms[index];
     const std::string where = std::format("{} room {}", area->id, index);
@@ -114,13 +116,22 @@ std::expected<AreaScene, std::string> AreaScene::Build(
     if (!markers) return std::unexpected(markers.error());
     built.markers_.push_back(std::move(*markers));
     if (!room.name) {
-      built.name_offsets_.emplace_back();
+      built.names_.emplace_back();
       continue;
     }
-    auto encoded = Content::EncodeAreaRoomName(*room.name, where);
-    if (!encoded) return std::unexpected(encoded.error());
-    built.name_offsets_.emplace_back(built.names_.size());
-    built.names_.insert(built.names_.end(), encoded->begin(), encoded->end());
+    auto name = Content::ParseNativeText(*room.name, where);
+    if (!name) return std::unexpected(name.error());
+    for (std::size_t i = 0; i < name->size(); ++i) {
+      const auto& token = (*name)[i];
+      if (token.kind == Content::TextTokenKind::kNewline ||
+          token.kind == Content::TextTokenKind::kArgument ||
+          (token.kind == Content::TextTokenKind::kGlyph &&
+           !Content::VariableFontCell(token.identity))) {
+        return std::unexpected(std::format(
+            "{}: invalid room name token {} '{}'", where, i, token.identity));
+      }
+    }
+    built.names_.emplace_back(std::move(*name));
   }
   built.views_.reserve(count);
   for (std::vector<MapVertex>& vertices : built.vertices_) {
@@ -142,11 +153,9 @@ RoomPlan AreaScene::Plan(std::size_t room) const {
           .markers = markers_.at(room)};
 }
 
-char* AreaScene::Name(std::size_t room) {
-  if (room >= name_offsets_.size() || !name_offsets_[room]) return nullptr;
-  // The text box reads the game's char-typed text.
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-  return reinterpret_cast<char*>(names_.data() + *name_offsets_[room]);
+const Content::NativeText* AreaScene::Name(std::size_t room) const {
+  if (room >= names_.size() || !names_[room]) return nullptr;
+  return &*names_[room];
 }
 
 }  // namespace VS::Menu::map

@@ -347,9 +347,10 @@ TEST_CASE("An open area holds rooms past the disc format's limits",
   CHECK(VertexAt(scene, 0, kVertices - 1).x ==
         static_cast<std::int16_t>(kVertices - 1));
   CHECK(scene.Rooms()[0] == MapRoom{.visited = 0, .zone_id = 3, .map_id = 5});
-  CHECK(scene.NameBytes().size() > kDiscNameBytes);
-  CHECK(std::to_integer<std::uint8_t>(scene.NameBytes().back()) == 0xE7);
-  CHECK(scene.Name(0) != nullptr);
+  const auto* label = scene.Name(0);
+  REQUIRE(label != nullptr);
+  CHECK(label->size() > kDiscNameBytes);
+  CHECK(label->back().identity == "s");
   CHECK(scene.Name(1) == nullptr);
 }
 

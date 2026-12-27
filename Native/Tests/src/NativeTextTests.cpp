@@ -678,6 +678,132 @@ TEST_CASE("Edited equipment and chest roles remain independent on reimport",
   }
 }
 
+TEST_CASE(
+    "Map area, connection, door and Paling texts reconstruct independently",
+    "[map-text][extract]") {
+  ImportedTextFixture fixture;
+  OriginalMenus(fixture, {text::kMapTextSource});
+  const auto file = fixture.Read("disc/MENU/MENU5.PRG");
+  const auto base =
+      text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  const auto& strings = base.at("strings");
+  for (const auto& table : notices::kMapTables) {
+    const auto original = Bytes(file).subspan(table.offset, table.bytes);
+    CHECK(std::ranges::equal(
+        Required(notices::EncodeIndexedText(table, strings)), original));
+    CHECK_FALSE(notices::DecodeIndexedText(table, original.subspan(2)));
+  }
+  const auto& catalog = OpenNotices(fixture);
+  CHECK(Required(catalog.Find("text.map.area.unused-018")).empty());
+  CHECK(Required(catalog.Find("text.map.exit.unused-031")).empty());
+  CHECK(Required(catalog.Find("text.map.door.reserved.state-128")).empty());
+  CHECK_FALSE(
+      strings.at(text::kPalingCaption).get<std::string>().contains('{'));
+}
+
+TEST_CASE("Map choices and directional labels retain independent edits",
+          "[map-text][extract]") {
+  ImportedTextFixture fixture;
+  OriginalMenus(fixture, {text::kMapTextSource});
+  auto base = text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  auto& strings = base.at("strings");
+  const std::array edits{
+      std::pair{"text.map.area.town-center-south", "Southern Quarter"},
+      std::pair{"text.map.area.iron-maiden-b1", "Labyrinth B1"},
+      std::pair{"text.map.area.iron-maiden-b3", "Labyrinth B3"},
+      std::pair{"text.map.area.sanctum", "Shrine"},
+      std::pair{"text.map.area.forgotten-pathway", "Lost Trail"},
+      std::pair{"text.map.exit.town-center-south", "To South"},
+      std::pair{"text.map.exit.iron-maiden-b1", "To Labyrinth B1"},
+      std::pair{"text.map.exit.wine-cellar", "To the Cellar"},
+      std::pair{"text.map.exit.iron-maiden-b3", "To Labyrinth B3"},
+      std::pair{"text.map.exit.sanctum", "To Shrine"},
+      std::pair{"text.map.door.stock-sigil", "Stock Seal"},
+      std::pair{"text.map.door.latch.the-fruits-of-friendship",
+                "Sliding latch"},
+      std::pair{"text.map.door.latch.villeport-way", "Catch"},
+      std::pair{"text.map.door.marigold-sigil", "Gold Seal"},
+      std::pair{"text.map.door.iron-key", "Iron lock"},
+      std::pair{"text.map.paling.caption", "A barrier blocks the view"},
+      std::pair{"text.map.door.one-way.bandits-hollow.lower-x", "Passage"},
+      std::pair{"text.map.door.one-way.bandits-hollow.higher-x", "Exit"}};
+  for (const auto& [id, value] : edits) strings.at(id) = value;
+  fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(base)));
+  REQUIRE(notices::ConvertMenuText(fixture.root, false));
+  const auto& catalog = OpenNotices(fixture);
+  for (const auto& [id, value] : edits) {
+    CHECK(Required(text::FormatNativeText(Required(catalog.Find(id)), id)) ==
+          value);
+  }
+  strings.at("text.map.door.iron-key") = "Iron\nlock";
+  fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(base)));
+  CHECK_FALSE(text::DataStore::Open(fixture.root));
+  CHECK_FALSE(notices::ConvertMenuText(fixture.root, false));
+}
+
+TEST_CASE("MENU0 preserves spell slots and numbered teleport fragments",
+          "[magic-text][extract]") {
+  ImportedTextFixture fixture;
+  OriginalMenus(fixture, {text::kMagicTextSource});
+  const auto file = fixture.Read("disc/MENU/MENU0.PRG");
+  const auto base =
+      text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  const auto& strings = base.at("strings");
+  for (const auto& table : {notices::kMagicTable, notices::kTeleportTable}) {
+    const auto original = Bytes(file).subspan(table.offset, table.bytes);
+    CHECK(std::ranges::equal(
+        Required(notices::EncodeIndexedText(table, strings)), original));
+    CHECK_FALSE(
+        notices::DecodeIndexedText(table, original.first(original.size() - 1)));
+  }
+  const auto& catalog = OpenNotices(fixture);
+  for (int i = 36; i <= 48; ++i) {
+    const auto id = std::format("text.teleport.placeholder.destination-{}", i);
+    CHECK(Required(text::FormatNativeText(Required(catalog.Find(id)), id)) ==
+          std::format("_{}", i));
+    CHECK(strings.at(id + ".help") == "\xC3\x88__");
+  }
+}
+
+TEST_CASE("Magic and teleport retain independent authored names and help",
+          "[magic-text][extract]") {
+  ImportedTextFixture fixture;
+  OriginalMenus(fixture, {text::kMagicTextSource});
+  auto base = text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  auto& strings = base.at("strings");
+  const std::array edits{
+      std::pair{"text.magic.warlock.fireball.help", "{spacing:256}Fire"},
+      std::pair{"text.magic.warlock.locked", "No attack spells"},
+      std::pair{"text.magic.warlock.spirit-surge", "Light Surge"},
+      std::pair{"text.magic.sorcerer.locked", "No aid spells"},
+      std::pair{"text.magic.warlock.dark-chant", "Dark Song"},
+      std::pair{"text.teleport.the-crumbling-market.help",
+                "Travel to the market"},
+      std::pair{"text.teleport.the-ore-road.help", "Travel to the mine"},
+      std::pair{"text.teleport.the-wood-gate", "Forest Gate"},
+      std::pair{"text.teleport.placeholder.destination-45",
+                "Spare destination"},
+      std::pair{"text.teleport.way-down", "Descent"}};
+  for (const auto& [id, value] : edits) strings.at(id) = value;
+  fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(base)));
+  REQUIRE(notices::ConvertMenuText(fixture.root, false));
+  const auto& catalog = OpenNotices(fixture);
+  for (const auto& [id, value] : edits) {
+    CHECK(Required(text::FormatNativeText(Required(catalog.Find(id)), id)) ==
+          value);
+  }
+  for (const auto id : {"text.magic.enchanter", "text.teleport.way-down"}) {
+    const auto saved = strings.at(id);
+    strings.at(id) = "First\nSecond";
+    fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(base)));
+    const auto refused = text::DataStore::Open(fixture.root);
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error().contains(id));
+    CHECK_FALSE(notices::ConvertMenuText(fixture.root, false));
+    strings.at(id) = saved;
+  }
+}
+
 TEST_CASE("MENU2 reconstructs assignment help and the separate unlock prompts",
           "[ability-text][extract]") {
   ImportedTextFixture fixture;

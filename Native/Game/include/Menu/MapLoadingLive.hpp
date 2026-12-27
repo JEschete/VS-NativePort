@@ -2,18 +2,19 @@
 // Hand-maintained (tools/port/owned.csv).
 // Binds MapLoading.hpp to the generated map menu: the area chooser over
 // VS::State::roomVisitProgress.area_flags, the area map's scene rows and
-// current row (Menu/Map.hpp), mapNames and the framework's menu rows; the
+// current row (Menu/Map.hpp), catalog labels and the framework's rows; the
 // background over its own native image; and the area map over the
 // content catalog (AreaScene.hpp) and MapNavigationLive.hpp's room rules.
 // Owned screens hold the loader view and the open area; legacy entry points
 // keep their background and chooser in MENU5.PRG program state, which a
-// reload drains and restarts. Each entry keeps the original call shape.
-// Missing menu text or names, a name offset or scene outside its table, a
+// reload drains and restarts.
+// Missing menu text or names, a scene outside its table, a
 // missing image and a missing menu row are refused and logged, where the
 // original reads or writes unchecked.
 
 #include <cstdint>
 #include <optional>
+#include <span>
 
 #include "Menu/AreaScene.hpp"
 
@@ -30,9 +31,10 @@ namespace VS::Menu::map {
 // Shared by the loader and terminal; callbacks can update the same view.
 [[nodiscard]] SceneMapView ReadLiveMapView();
 void WriteLiveMapView(const SceneMapView& view);
-void LiveConfigureAreaList(int row_count, int current_map, char* menu_text[]);
+void LiveConfigureAreaList(std::span<const std::int32_t> scenes,
+                           int current_map);
 int LivePollAreaSelection();
-void LiveShowAreaName(char* map_name, char font_color);
+void LiveShowAreaName(int scene, char font_color);
 void LiveShowAreaNameContext(Framework::Context& context, int scene,
                              char font_color);
 void LivePollMenuReady();

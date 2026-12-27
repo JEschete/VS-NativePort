@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -16,7 +17,6 @@ namespace {
 namespace map = VS::Menu::map;
 using map::LabelLine;
 using map::LabelText;
-using map::LabelTextTable;
 using map::MapLabel;
 using map::MarkerQuad;
 using map::MarkerRect;
@@ -52,12 +52,13 @@ class FakeMapMarkerHost final : public map::MapMarkerHost {
   bool sigil_unlocked = false;
 };
 
-// A self-indexed name table: entry n holds offset n.
-std::array<std::uint16_t, 40> NameTable() {
-  std::array<std::uint16_t, 40> names{};
-  for (std::size_t entry = 0; entry < names.size(); ++entry) {
-    names.at(entry) = static_cast<std::uint16_t>(entry);
-  }
+std::array<std::string_view, 40> NameTable() {
+  std::array<std::string_view, 40> names{};
+  names[5] = "text.map.exit.abandoned-mines-b2";
+  names[7] = "text.map.door.latch.villeport-way";
+  names[8] = "text.map.door.latch.rue-volnac";
+  names[map::kUnvisitedAreaName] = "text.map.exit.unvisited";
+  names[33] = "text.map.exit.practice";
   return names;
 }
 
@@ -212,15 +213,14 @@ TEST_CASE("A door label bends toward its pivot and steps the row up",
                                    .y = 100,
                                    .width = 128,
                                    .background_width = 16,
-                                   .table = LabelTextTable::kDoorNames,
-                                   .text_offset = 7});
+                                   .id = "text.map.door.latch.villeport-way"});
   CHECK(host.texts[1].y == 84);
   CHECK(label_y == 68);
 }
 
 TEST_CASE("A door label outside its name table is refused", "[map-markers]") {
   FakeMapMarkerHost host;
-  std::array<std::uint16_t, 4> names{0, 1, 2, 4};
+  const std::array<std::string_view, 4> names{"a", "b", "c", ""};
   std::int32_t label_y = 100;
   CHECK_FALSE(map::DrawDoorLabel(host, names, label_y, 0, 0, 4));
   CHECK_FALSE(map::DrawDoorLabel(host, names, label_y, 0, 0, 3));
@@ -244,8 +244,7 @@ TEST_CASE("A visited connecting area label shows its own name",
                                 .y = 50,
                                 .width = 144,
                                 .background_width = 8,
-                                .table = LabelTextTable::kAreaNames,
-                                .text_offset = 5}});
+                                .id = "text.map.exit.abandoned-mines-b2"}});
   CHECK(label_y == 34);
 }
 
@@ -260,8 +259,8 @@ TEST_CASE("An unvisited connecting area label shows the generic name",
   REQUIRE(
       map::DrawConnectingAreaLabel(host, names, visited, label_y, 0, 9, 33));
   REQUIRE(host.texts.size() == 2);
-  CHECK(host.texts[0].text_offset == map::kUnvisitedAreaName);
-  CHECK(host.texts[1].text_offset == 33);
+  CHECK(host.texts[0].id == "text.map.exit.unvisited");
+  CHECK(host.texts[1].id == "text.map.exit.practice");
   // Right of the pivot the bend is 170.
   CHECK(host.lines[0] == LabelLine{.from = {200, 9}, .to = {170, 58}});
 }
@@ -276,7 +275,7 @@ TEST_CASE("A connecting area outside the visit flags is refused",
       map::DrawConnectingAreaLabel(host, names, visited, label_y, 0, 0, 64));
   CHECK_FALSE(
       map::DrawConnectingAreaLabel(host, names, visited, label_y, 0, 0, -1));
-  const std::array<std::uint16_t, 8> short_names{};
+  const std::array<std::string_view, 8> short_names{};
   CHECK_FALSE(map::DrawConnectingAreaLabel(host, short_names, visited, label_y,
                                            0, 0, 3));
   CHECK(host.lines.empty());

@@ -18,7 +18,7 @@
     {
       "name": "name",
       "type": "text",
-      "description": "The name as the game shows it: ordinary spaces, {level} for the level glyph. It must encode to at most 23 game-text bytes."
+      "description": "Single-line native label with ordinary spaces and {level} for the level glyph. Only original export limits the encoded size."
     },
     {
       "name": "legacy_id",

@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 // The area map's markers and labels (MENU5.PRG 4D8.c:106-117, 2158-2270 and
 // 2403-2479): Ashley's position sprite, the feature and door-state icons, the
@@ -64,22 +65,14 @@ struct LabelLine {
 
 inline constexpr std::uint8_t kLabelLineShade = 128;
 
-// Which name table a label's text comes from.
-enum class LabelTextTable : std::uint8_t {
-  kDoorNames,
-  kAreaNames,
-};
-
 // A menu-row label: row 0 placed at (x, y) with `width`, its background
-// width set after placement and its state cleared once drawn. The text is
-// the name table entry `text_offset` halfwords from the table's start.
+// width set after placement and its state cleared once drawn.
 struct LabelText {
   std::int32_t x = 0;
   std::int32_t y = 0;
   std::int32_t width = 0;
   std::uint8_t background_width = 0;
-  LabelTextTable table = LabelTextTable::kDoorNames;
-  std::size_t text_offset = 0;
+  std::string_view id;
 
   friend bool operator==(const LabelText&, const LabelText&) = default;
 };
@@ -191,7 +184,7 @@ void AppendLabelLine(MapMarkerHost& host, std::int32_t x0, std::int32_t y0,
 // row 16 higher. False, with nothing drawn, when the name is outside
 // `door_names`.
 [[nodiscard]] bool DrawDoorLabel(MapMarkerHost& host,
-                                 std::span<const std::uint16_t> door_names,
+                                 std::span<const std::string_view> door_names,
                                  std::int32_t& label_y, std::int32_t x,
                                  std::int32_t y, std::int32_t door_id);
 
@@ -200,7 +193,7 @@ void AppendLabelLine(MapMarkerHost& host, std::int32_t x0, std::int32_t y0,
 // the unvisited name. False, with nothing drawn, when the area's flag word or
 // name is outside the tables.
 [[nodiscard]] bool DrawConnectingAreaLabel(
-    MapMarkerHost& host, std::span<const std::uint16_t> area_names,
+    MapMarkerHost& host, std::span<const std::string_view> area_names,
     std::span<const std::uint32_t> area_flags, std::int32_t& label_y,
     std::int32_t x, std::int32_t y, std::int32_t area_id);
 

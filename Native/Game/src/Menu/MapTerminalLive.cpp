@@ -1,6 +1,5 @@
 #include "Menu/MapTerminalLive.hpp"
 
-#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -16,7 +15,6 @@
 #include "Audio/SfxLive.hpp"
 #include "Battle/Hud.hpp"
 #include "Battle/HudStateLive.hpp"
-#include "Content/DataStore.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/Records.hpp"
@@ -52,9 +50,6 @@ namespace {
 namespace memory = Core::Memory;
 constexpr std::size_t kBackgroundBytes = 0xB600;
 constexpr std::size_t kClutBytes = 0x200;
-constexpr std::uint32_t kCaptionOffset = 0x64C4;
-constexpr std::size_t kCaptionBytes = 0x20;
-constexpr std::uint8_t kTextEnd = 0xE7;
 constexpr std::size_t kStatePacketWords = 3;
 constexpr std::size_t kStripPacketWords = 5;
 constexpr std::size_t kStripUvWord = 3;
@@ -72,16 +67,12 @@ constexpr unsigned kTextureRowShift = 8;
 constexpr int kMenuSound = 0x7E;
 constexpr int kRoomTextY = 224;
 constexpr int kRoomTextX = 60;
-constexpr int kRoomTextColumns = 16;
 constexpr int kSceneReadPhase = 4;
 constexpr Render::PageSpace::Rect kMapClut{768, 227, 256, 1};
 constexpr Render::PageSpace::Rect kMapBackground{672, 256, 96, 240};
 constexpr Render::PageSpace::Rect kLeftMargin{640, 256, 32, 240};
 constexpr Render::PageSpace::Rect kRightMargin{768, 256, 32, 240};
 
-std::array<std::uint8_t, kCaptionBytes> caption{};
-std::size_t captionStart = 0;
-bool captionLoaded = false;
 std::uint64_t refused = 0;
 
 void Refuse(std::string_view operation, std::string_view reason) {
@@ -124,11 +115,9 @@ std::span<std::byte> Payload(void* pointer) {
                   : std::span<std::byte>{};
 }
 
-// Closes `scene`, first releasing a text box that still shows one of its
-// room names.
 void ReleaseScene(std::optional<AreaScene>& scene) {
   if (!scene) return;
-  ClearLiveMapTextBorrow(scene->NameBytes());
+  ClearLiveMapText(false);
   scene.reset();
 }
 
@@ -139,9 +128,12 @@ AreaScene* SceneOf(MapScreenInstance& screen) {
 // A room without a name (placeholder areas) shows no text.
 bool ShowRoomText(std::int32_t room, AreaScene* scene) {
   if (scene == nullptr || room < 0) return false;
-  char* const name = scene->Name(static_cast<std::size_t>(room));
+  const auto* name = scene->Name(static_cast<std::size_t>(room));
   if (name == nullptr) return false;
-  SetLiveTextBoxText(0, name);
+  if (auto shown = ShowLiveMapRoomName(scene->Area().id, *name); !shown) {
+    Refuse("ShowRoomName", shown.error());
+    return false;
+  }
   return true;
 }
 
@@ -236,10 +228,8 @@ class LiveFrame final : public MapFrameHost {
     DrawPalingDistortionFrame(view_.menu_frames);
   }
   void SetPalingCaption() override {
-    const auto text = LiveMapPalingText();
-    if (!text.empty()) {
-      SetLiveTextBoxText(
-          0, reinterpret_cast<char*>(caption.data() + captionStart));
+    if (auto shown = ShowLivePalingCaption(); !shown) {
+      Refuse("PalingText", shown.error());
     }
   }
   void ApplyView() override { ApplyCameraView(view_); }
@@ -325,15 +315,7 @@ class LiveMapMenu final : public MapMenuHost {
       LiveShowAreaNameContext(*context_, scene, static_cast<char>(current));
       return;
     }
-    const std::size_t offset = mapNames[scene];
-    if (offset >= std::size(mapNames)) {
-      Refuse("ShowAreaName", "offset outside names");
-      return;
-    }
-    Call([&] {
-      LiveShowAreaName(reinterpret_cast<char*>(&mapNames[offset]),
-                       static_cast<char>(current));
-    });
+    Call([&] { LiveShowAreaName(scene, static_cast<char>(current)); });
   }
   bool BeginSceneRead(std::int32_t scene) override {
     if (screen_.pending_scene || !ValidScene(scene)) return false;
@@ -625,7 +607,7 @@ void ResetInstance(MapScreenInstance& instance) {
 bool ReleaseMapScreenInstanceImpl(MapScreenInstance& instance,
                                   Framework::Context* context) {
   instance.background_load = {};
-  ReleaseScene(instance.pending_scene);
+  instance.pending_scene.reset();
   ReleaseScene(instance.scene);
   if (!RestoreAndReleaseScreenResources(instance, context)) {
     Refuse("ReleaseScreen", "screen resource");
@@ -712,30 +694,6 @@ int RunLiveScreen(Framework::Context& context,
        .screen = Framework::Submenu::kMap});
 }
 
-std::span<const std::uint8_t> LiveMapPalingText() {
-  if (!captionLoaded) {
-    const auto* store = Content::DataStore::Get();
-    const auto* entry = store ? store->Find("MENU/MENU5.PRG") : nullptr;
-    std::array<std::uint8_t, kCaptionBytes> bytes{};
-    if (entry == nullptr || !store->Read(*entry, kCaptionOffset, bytes)) {
-      Refuse("PalingText", "original MENU5 caption is unavailable");
-      return {};
-    }
-    const std::size_t start =
-        (bytes[0] | (static_cast<std::size_t>(bytes[1]) << 8)) * 2;
-    if (start < sizeof(std::uint16_t) || start >= bytes.size() ||
-        std::find(bytes.begin() + static_cast<std::ptrdiff_t>(start),
-                  bytes.end(), kTextEnd) == bytes.end()) {
-      Refuse("PalingText", "caption offset or terminator");
-      return {};
-    }
-    caption = bytes;
-    captionStart = start;
-    captionLoaded = true;
-  }
-  return std::span(caption).subspan(captionStart);
-}
-
 void DrainMapTerminalLive() { DrainMapLoadingLive(); }
 
 bool ReleaseMapScreenInstance(MapScreenInstance& instance) {
@@ -755,10 +713,7 @@ bool DrainMapTerminalLive(MapScreenInstance& instance) {
 bool ResetMapTerminalColdState() {
   ResetMapDrawingLive();
   Framework::EndProgramState(Framework::MenuProgram::kMenu5);
-  ClearLiveMapTextBorrow(std::as_bytes(std::span(caption)));
-  caption = {};
-  captionStart = 0;
-  captionLoaded = false;
+  ClearLiveMapText(true);
   return true;
 }
 

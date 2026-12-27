@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 #include "Core/Math/ScalarMath.hpp"
 
@@ -93,14 +94,6 @@ void DrawLeader(MapMarkerHost& host, std::int32_t x, std::int32_t y,
   AppendLabelLine(host, bend, row_y, kLabelRowX, row_y);
 }
 
-// The text offset entry `id` of a self-indexed name table names, when both
-// lie inside it.
-[[nodiscard]] bool NameOffsetOf(std::span<const std::uint16_t> names,
-                                std::int32_t id, std::size_t& offset) {
-  if (id < 0 || static_cast<std::size_t>(id) >= names.size()) return false;
-  offset = names[static_cast<std::size_t>(id)];
-  return offset < names.size();
-}
 }  // namespace
 
 // decomp: MENU5.PRG renderDefaultIcon (src/MENU/MENU5.PRG/4D8.c:116; was
@@ -171,18 +164,20 @@ void AppendLabelLine(MapMarkerHost& host, std::int32_t x0, std::int32_t y0,
 // decomp: MENU5.PRG renderDoorName (src/MENU/MENU5.PRG/4D8.c:2232; was
 // _renderDoorName).
 bool DrawDoorLabel(MapMarkerHost& host,
-                   std::span<const std::uint16_t> door_names,
+                   std::span<const std::string_view> door_names,
                    std::int32_t& label_y, std::int32_t x, std::int32_t y,
                    std::int32_t door_id) {
-  std::size_t text_offset = 0;
-  if (!NameOffsetOf(door_names, door_id, text_offset)) return false;
+  if (door_id < 0 || static_cast<std::size_t>(door_id) >= door_names.size()) {
+    return false;
+  }
+  const auto id = door_names[static_cast<std::size_t>(door_id)];
+  if (id.empty()) return false;
   DrawLeader(host, x, y, LeaderBendOf(x, kDoorPivotX), label_y);
   host.DrawLabelText({.x = kLabelRowX,
                       .y = label_y,
                       .width = kDoorRowWidth,
                       .background_width = kDoorRowBackground,
-                      .table = LabelTextTable::kDoorNames,
-                      .text_offset = text_offset});
+                      .id = id});
   label_y = WrappingSubtract(label_y, kLabelRowStep);
   return true;
 }
@@ -190,7 +185,7 @@ bool DrawDoorLabel(MapMarkerHost& host,
 // decomp: MENU5.PRG renderConnectingMapName (src/MENU/MENU5.PRG/4D8.c:2408; was
 // _renderConnectingMapName).
 bool DrawConnectingAreaLabel(MapMarkerHost& host,
-                             std::span<const std::uint16_t> area_names,
+                             std::span<const std::string_view> area_names,
                              std::span<const std::uint32_t> area_flags,
                              std::int32_t& label_y, std::int32_t x,
                              std::int32_t y, std::int32_t area_id) {
@@ -201,18 +196,15 @@ bool DrawConnectingAreaLabel(MapMarkerHost& host,
   const std::uint32_t bit =
       1U << (static_cast<std::uint32_t>(area_id) & kAreaBitMask);
   const bool visited = (area_flags[static_cast<std::size_t>(word)] & bit) != 0;
-  std::size_t text_offset = 0;
-  if (!NameOffsetOf(area_names, visited ? area_id : kUnvisitedAreaName,
-                    text_offset)) {
-    return false;
-  }
+  const auto index =
+      static_cast<std::size_t>(visited ? area_id : kUnvisitedAreaName);
+  if (index >= area_names.size() || area_names[index].empty()) return false;
   DrawLeader(host, x, y, LeaderBendOf(x, kAreaPivotX), label_y);
   host.DrawLabelText({.x = kAreaRowX,
                       .y = label_y,
                       .width = kAreaRowWidth,
                       .background_width = kAreaRowBackground,
-                      .table = LabelTextTable::kAreaNames,
-                      .text_offset = text_offset});
+                      .id = area_names[index]});
   label_y = WrappingSubtract(label_y, kLabelRowStep);
   return true;
 }

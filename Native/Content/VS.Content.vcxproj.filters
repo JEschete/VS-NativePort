@@ -696,6 +696,12 @@
     <ClInclude Include="include\Content\LoadoutCatalog.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
+    <ClInclude Include="include\Content\MagicText.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\MapText.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
     <ClInclude Include="include\Content\MaterialCatalog.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>

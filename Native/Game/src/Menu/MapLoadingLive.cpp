@@ -1,13 +1,11 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Menu/MapLoadingLive.hpp"
 
-#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
-#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
@@ -17,7 +15,9 @@
 
 #include "Content/AreaMapLoading.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/MapText.hpp"
 #include "Content/MenuImages.hpp"
+#include "Content/NativeText.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/Records.hpp"
 #include "Field/RoomLoadingLive.hpp"
@@ -33,7 +33,6 @@
 #include "Menu/MapTerminalLive.hpp"
 #include "Render/Camera.hpp"
 #include "Render/DepthCueLive.hpp"
-#include "Render/EncodedTextLive.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPacketsLive.hpp"
@@ -45,11 +44,7 @@ using VS::Core::Math::SVECTOR;
 
 namespace VS::Menu::map {
 namespace {
-// mapNames' halfwords: the offsets, then the names.
-constexpr std::size_t kMapNameHalfwords = std::size(mapNames);
-// A chooser row's two menu text entries: the name and no description.
-constexpr std::size_t kMenuTextPerRow = 2;
-
+static_assert(Content::kMapAreaIds.size() == kSceneCount);
 static_assert(sizeof(VS::State::stateFlags.map_paling) == kSceneCount);
 
 std::uint64_t refusedCalls = 0;
@@ -61,29 +56,11 @@ void Refuse(std::string_view call, std::string_view reason) {
   }
 }
 
-// Scene `scene`'s name in mapNames, or null when the scene or its
-// offset is outside the table.
-[[nodiscard]] char* AreaNameOf(std::int32_t scene) {
-  if (scene < 0 || static_cast<std::size_t>(scene) >= kMapNameHalfwords) {
-    return nullptr;
-  }
-  const std::size_t offset = mapNames[scene];
-  if (offset >= kMapNameHalfwords) return nullptr;
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-  return reinterpret_cast<char*>(&mapNames[offset]);
-}
-
-[[nodiscard]] std::span<const std::uint8_t> AreaNameBytes(std::int32_t scene) {
-  if (scene < 0 || static_cast<std::size_t>(scene) >= kMapNameHalfwords) {
-    return {};
-  }
-  const std::size_t offset = mapNames[scene];
-  if (offset >= kMapNameHalfwords) return {};
-  const auto* const text =
-      reinterpret_cast<const std::uint8_t*>(&mapNames[offset]);
-  const std::size_t available =
-      (kMapNameHalfwords - offset) * sizeof(mapNames[0]);
-  return {text, std::min(available, Render::kTrustedEncodedTextBytes)};
+bool HasAreaName(Framework::Context& ctx, std::int32_t scene) {
+  const auto* catalog = ctx.host.TextCatalog();
+  if (scene < 0 || scene >= kSceneCount || !catalog) return false;
+  const auto name = catalog->Find(Content::kMapAreaIds.at(scene));
+  return name && !name->empty();
 }
 
 // vs_getXY: the packed VRAM position or size word.
@@ -94,64 +71,20 @@ void Refuse(std::string_view call, std::string_view reason) {
                           (static_cast<std::uint32_t>(low) & kHalfMask));
 }
 
-class PlayerSettingsAreaMenu : public AreaMenuHost {
+class ContextAreaMenu final : public AreaMenuHost {
  public:
+  explicit ContextAreaMenu(Framework::Context& context) : context_(context) {}
+
   std::uint8_t CursorMemorySetting() override {
     return Input::LiveSettings().cursor_memory;
   }
   void SetCursorMemorySetting(std::uint8_t setting) override {
     Input::LiveSettings().cursor_memory = setting;
   }
-};
-
-class LiveAreaMenu final : public PlayerSettingsAreaMenu {
- public:
-  explicit LiveAreaMenu(char** menu_text) : menu_text_(menu_text) {}
-
-  void ListAreas(std::span<const std::int32_t> areas) override {
-    listed_text_.assign(kSceneCount * kMenuTextPerRow, nullptr);
-    for (std::size_t row = 0; row < areas.size(); ++row) {
-      listed_text_[row * kMenuTextPerRow] = AreaNameOf(areas[row]);
-    }
-    menu_text_ = listed_text_.data();
-  }
-  void SetAreaCursor(AreaListCursor cursor) override {
-    VS::Menu::Framework::SessionMenuMemory().cursor_memories[0] = cursor.row;
-    VS::Menu::Framework::SessionMenuMemory().cursor_memories[1] =
-        cursor.first_row;
-  }
-  std::uint8_t AreaCursorRow() override {
-    return VS::Menu::Framework::SessionMenuMemory().cursor_memories[0];
-  }
-  void ShowAreaRows(std::int32_t row_info,
-                    std::span<const std::int32_t> row_types) override {
-    std::vector<int> types(row_types.begin(), row_types.end());
-    int no_rows = 0;
-    Framework::CreateLiveMenuRows(static_cast<int>(row_types.size()), row_info,
-                                  menu_text_,
-                                  types.empty() ? &no_rows : types.data());
-  }
-  std::int32_t SelectedRow() override { return Framework::LiveSelectedRow(); }
-  void ClearMenuExcept(std::int32_t row) override {
-    Framework::ClearLiveMenuExcept(row);
-  }
-  void FlyOutAndHoist(std::int32_t row, std::int32_t offset) override {
-    Framework::FlyOutLiveRowsAndHoistSelection(row, offset);
-  }
-
- private:
-  char** menu_text_;
-  std::vector<char*> listed_text_;
-};
-
-class ContextAreaMenu final : public PlayerSettingsAreaMenu {
- public:
-  explicit ContextAreaMenu(Framework::Context& context) : context_(context) {}
-
   void ListAreas(std::span<const std::int32_t> areas) override {
     row_texts_.assign(areas.size(), {});
     for (std::size_t row = 0; row < areas.size(); ++row) {
-      row_texts_[row].name = AreaNameBytes(areas[row]);
+      row_texts_[row].name_id = Content::kMapAreaIds.at(areas[row]);
     }
   }
   void SetAreaCursor(AreaListCursor cursor) override {
@@ -291,7 +224,7 @@ class LiveSceneMap final : public SceneMapHost {
     if (context_ != nullptr) {
       LiveShowAreaNameContext(*context_, scene, static_cast<char>(font_color));
     } else {
-      LiveShowAreaName(AreaNameOf(scene), static_cast<char>(font_color));
+      LiveShowAreaName(scene, static_cast<char>(font_color));
     }
   }
 
@@ -392,6 +325,11 @@ int LoadSceneMapLive(Framework::Context* context, MapScreenInstance& screen) {
 }
 int UpdateAreaSelectionLive(Framework::Context* context,
                             MapScreenInstance* screen, int initialize) {
+  if (!context) {
+    return Framework::WithLiveContext([&](Framework::Context& ctx) {
+      return UpdateAreaSelectionLive(&ctx, screen, initialize);
+    });
+  }
   AreaSelection& selection =
       screen != nullptr ? screen->area_selection : Legacy().area_selection;
   std::span<std::int32_t> scene_rows =
@@ -407,8 +345,8 @@ int UpdateAreaSelectionLive(Framework::Context* context,
       const bool visited = (static_cast<std::uint32_t>(
                                 VS::State::roomVisitProgress.area_flags[0]) &
                             (1U << static_cast<unsigned>(scene))) != 0;
-      if (visited && AreaNameOf(scene) == nullptr) {
-        Refuse("UpdateAreaSelection", "area name outside the table");
+      if (visited && !HasAreaName(*context, scene)) {
+        Refuse("UpdateAreaSelection", "missing visited area label");
         return kNoVisitedAreas;
       }
     }
@@ -418,11 +356,6 @@ int UpdateAreaSelectionLive(Framework::Context* context,
           VS::State::roomVisitProgress.area_flags[0]),
       .current_scene = view.current_scene,
       .current_scene_row = view.current_scene_row};
-  if (context == nullptr) {
-    LiveAreaMenu host(nullptr);
-    return UpdateAreaSelection(host, selection, input, scene_rows, current_row,
-                               initialize);
-  }
   ContextAreaMenu host(*context);
   return UpdateAreaSelection(host, selection, input, scene_rows, current_row,
                              initialize);
@@ -435,52 +368,48 @@ void WriteLiveMapView(const SceneMapView& view) { StoreView(view); }
 
 // decomp: MENU5.PRG configureMapMenu (src/MENU/MENU5.PRG/4D8.c:139; was
 // _configureMapMenu).
-void LiveConfigureAreaList(int row_count, int current_map, char* menu_text[]) {
-  if (row_count < 0) {
-    Refuse("ConfigureAreaList", "negative row count");
-    return;
-  }
-  if (menu_text == nullptr && row_count > 0) {
-    Refuse("ConfigureAreaList", "no menu text");
-    return;
-  }
-  LiveAreaMenu host(menu_text);
-  ConfigureAreaList(host, row_count, current_map, AreaMap().current_map_row);
+void LiveConfigureAreaList(std::span<const std::int32_t> scenes,
+                           int current_map) {
+  Framework::WithLiveContext([&](Framework::Context& ctx) {
+    if (scenes.empty() || scenes.size() > Content::kMapAreaIds.size()) {
+      Refuse("ConfigureAreaList", "invalid area count");
+      return;
+    }
+    for (auto scene : scenes) {
+      if (!HasAreaName(ctx, scene)) {
+        Refuse("ConfigureAreaList", "missing area label");
+        return;
+      }
+    }
+    ContextAreaMenu host(ctx);
+    host.ListAreas(scenes);
+    ConfigureAreaList(host, static_cast<int>(scenes.size()), current_map,
+                      AreaMap().current_map_row);
+  });
 }
 
 // decomp: MENU5.PRG mapSelection (src/MENU/MENU5.PRG/4D8.c:185; was
 // _mapSelection).
 int LivePollAreaSelection() {
-  LiveAreaMenu host(nullptr);
-  return PollAreaSelection(host);
+  return Framework::WithLiveContext([](Framework::Context& ctx) {
+    ContextAreaMenu host(ctx);
+    return PollAreaSelection(host);
+  });
 }
 
 // decomp: MENU5.PRG setMenuItemMapName (src/MENU/MENU5.PRG/4D8.c:198; was
 // _setMenuItemMapName).
-void LiveShowAreaName(char* map_name, char font_color) {
-  if (map_name == nullptr) {
-    Refuse("ShowAreaName", "no area name");
-    return;
-  }
-  const AreaNameRow area = AreaNameRowOf(font_color);
-  Framework::MenuRow* row = Framework::SetLiveMenuItem(
-      area.placement.row, area.placement.x, area.placement.y,
-      area.placement.width, area.placement.background_width, map_name);
-  if (row == nullptr) {
-    Refuse("ShowAreaName", "no menu row");
-    return;
-  }
-  row->state = area.state;
-  row->target0 = area.target_x;
-  row->selected = area.selected;
-  row->font_color = area.font_color;
+void LiveShowAreaName(int scene, char font_color) {
+  Framework::WithLiveContext([&](Framework::Context& ctx) {
+    LiveShowAreaNameContext(ctx, scene, font_color);
+  });
 }
 
 void LiveShowAreaNameContext(Framework::Context& context, int scene,
                              char font_color) {
-  const auto text = AreaNameBytes(scene);
-  if (text.empty()) {
-    Refuse("ShowAreaName", "area name outside the table");
+  const auto* catalog = context.host.TextCatalog();
+  if (scene < 0 || scene >= kSceneCount || !catalog) {
+    Refuse("ShowAreaName", "missing area or text catalog");
     return;
   }
   if (context.host.Rows().empty()) {
@@ -488,18 +417,19 @@ void LiveShowAreaNameContext(Framework::Context& context, int scene,
     return;
   }
   const AreaNameRow area = AreaNameRowOf(font_color);
-  Framework::MenuRow& row = Framework::SetMenuItem(
+  auto* row = Framework::SetMenuItemLabel(
       context,
       {.row = area.placement.row,
        .x = area.placement.x,
        .y = area.placement.y,
        .w = area.placement.width,
        .background_width = area.placement.background_width},
-      text);
-  row.state = area.state;
-  row.target0 = area.target_x;
-  row.selected = area.selected;
-  row.font_color = area.font_color;
+      *catalog, Content::kMapAreaIds.at(scene));
+  if (!row) return;
+  row->state = area.state;
+  row->target0 = area.target_x;
+  row->selected = area.selected;
+  row->font_color = area.font_color;
 }
 
 // decomp: MENU5.PRG menuReady (src/MENU/MENU5.PRG/4D8.c:214; was _menuReady).

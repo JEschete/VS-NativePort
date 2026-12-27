@@ -15,12 +15,13 @@
 
 #include "Battle/AbilityState.hpp"
 #include "Battle/Actor.hpp"
+#include "Content/MagicText.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
+#include "Menu/CommandTextFixture.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
-#include "Menu/Magic.hpp"
 #include "Menu/MagicCosts.hpp"
 #include "Menu/MagicCostsLive.hpp"
 #include "Menu/MenuSessionRestore.hpp"
@@ -55,7 +56,6 @@ class FakeHost final : public magic::Host {
   std::map<int, std::optional<std::uint32_t>> flags;
   magic::SavePointTable save_points = magic::OriginalSavePoints();
   std::vector<std::uint8_t> states = std::vector<std::uint8_t>(48);
-  std::vector<std::uint16_t> strings = std::vector<std::uint16_t>(200);
   bool title_available = true;
   std::optional<std::int16_t> mp = 30;
   int room = kRoomOfSavePointFive;
@@ -77,12 +77,6 @@ class FakeHost final : public magic::Host {
   std::optional<magic::MenuItem> menu_item;
   int information_boxes = 0;
 
-  FakeHost() {
-    for (std::size_t index = 0; index < strings.size(); ++index) {
-      strings[index] = static_cast<std::uint16_t>(100 + index % 90);
-    }
-  }
-
   void Refuse(std::string_view reason) override {
     refusals.emplace_back(reason);
   }
@@ -100,11 +94,6 @@ class FakeHost final : public magic::Host {
   const magic::SavePointTable& SavePoints() override { return save_points; }
   std::span<const std::uint8_t> SavePointStates() override { return states; }
   std::optional<std::int16_t> CurrentMp() override { return mp; }
-  std::span<const std::uint16_t> TeleportationStrings() override {
-    return strings;
-  }
-  std::uint16_t LocationsIndex() const override { return 3; }
-  std::uint16_t DisabledDescriptionOffset() const override { return 144; }
   void FlyOutRowsAndHoistSelection(int row, int offset) override {
     fly_outs.emplace_back(row, offset);
   }
@@ -117,9 +106,10 @@ class FakeHost final : public magic::Host {
   void SetCursorMemorySetting(std::uint8_t value) override {
     cursor_setting = value;
   }
-  void CreateRows(int row_info,
+  bool CreateRows(int row_info,
                   std::span<const magic::TeleportRow> rows) override {
     created = CreatedRows{row_info, {rows.begin(), rows.end()}, cursor_setting};
+    return true;
   }
   int SelectedRow() override { return selected_row; }
   int HighlightedRow() override { return highlighted_row; }
@@ -364,9 +354,6 @@ void DiscoverThreeSavePoints(FakeHost& host) {
   host.states[3] = 1;
   host.states[5] = 2;
   host.states[10] = 1;
-  host.strings[3 + 3 * 2] = 11;
-  host.strings[3 + 3 * 2 + 1] = 12;
-  host.strings[3 + 5 * 2] = 13;
 }
 }  // namespace
 
@@ -383,7 +370,27 @@ TEST_CASE("Magic UpdateTeleportMenu lists discovered save points",
   // Row 1 is the current save point and disabled: the disabled description,
   // type 1 | 4. Row 2 costs more than the 30 MP available.
   CHECK(created.rows == std::vector<magic::TeleportRow>{
-                            {11, 12, 0}, {13, 144, 5}, {123, 124, 1}});
+                            {"text.teleport.hall-of-sworn-revenge",
+                             "text.teleport.hall-of-sworn-revenge.help", 0},
+                            {"text.teleport.workshop-work-of-art",
+                             "text.teleport.disabled.help", 5},
+                            {"text.teleport.the-dark-tunnel",
+                             "text.teleport.the-dark-tunnel.help", 1}});
+}
+
+TEST_CASE("Teleport preserves the last numbered destination when discovered",
+          "[magic-costs]") {
+  FakeHost host;
+  host.states.back() = 1;
+  const auto state = OpenedState(host);
+  REQUIRE(host.created.has_value());
+  const auto created = host.created.value_or(CreatedRows{});
+  REQUIRE(created.rows.size() == 1);
+  CHECK(created.rows.front().name_id ==
+        "text.teleport.placeholder.destination-48");
+  CHECK(created.rows.front().help_id ==
+        "text.teleport.placeholder.destination-48.help");
+  CHECK(state.save_points.front() == 47);
 }
 
 TEST_CASE("Magic UpdateTeleportMenu records listed costs and save points",
@@ -613,6 +620,7 @@ TEST_CASE("Magic CreateHeader refuses a label outside the menu strings",
 
 namespace {
 struct TeleportLiveFixture {
+  VS::test_support::CommandTextFixture catalog;
   VS::Input::Settings saved_settings = VS::Input::LiveSettings();
   VS::Menu::Framework::MenuMemory saved_memory =
       VS::Menu::Framework::SessionMenuMemory();
@@ -627,7 +635,6 @@ struct TeleportLiveFixture {
       VS::Menu::Framework::SessionState().main_menu.display_action_cost;
   VS::Battle::Actor* saved_character = VS::Battle::characterState;
   std::array<char, 48> saved_states{};
-  std::array<std::uint16_t, magic::kTeleportationStringWords> saved_strings{};
   alignas(VS::Core::Memory::kHeapUnitBytes)
       std::array<std::byte, VS::Core::Memory::kHeapUnitBytes * 768> arena{};
   VS::Core::Memory::ScopedLiveGameHeap heap{arena};
@@ -638,9 +645,11 @@ struct TeleportLiveFixture {
   TeleportLiveFixture() {
     std::copy_n(VS::State::stateFlags.save_point_states, 48,
                 saved_states.begin());
-    std::ranges::copy(magic::teleportationStrings, saved_strings.begin());
+    for (auto id : VS::Content::kTeleportTextIds) {
+      catalog.text["strings"][id] = "Destination";
+    }
+    catalog.Publish();
     std::fill_n(VS::State::stateFlags.save_point_states, 48, char{0});
-    std::ranges::fill(magic::teleportationStrings, std::uint16_t{0});
     VS::Menu::Framework::SessionWorkspace().rows = rows;
     VS::Menu::Framework::SessionItemRows() = {};
     VS::Menu::Framework::SessionMenuMemory() = {};
@@ -659,8 +668,6 @@ struct TeleportLiveFixture {
     }
     std::copy(saved_states.begin(), saved_states.end(),
               VS::State::stateFlags.save_point_states);
-    std::copy(saved_strings.begin(), saved_strings.end(),
-              magic::teleportationStrings);
     VS::Input::LiveSettings() = saved_settings;
     VS::Menu::Framework::SessionMenuMemory() = saved_memory;
     VS::Menu::Framework::SessionItemRows() = saved_text;
@@ -717,6 +724,22 @@ TEST_CASE("Magic TeleportMpCostLive refuses targets outside the table",
   const int cost = magic::TeleportMpCostLive(48);
   CHECK(cost >= magic::kTeleportBaseMpCost);
   CHECK(cost <= magic::kTeleportBaseMpCost + 4 * 47);
+}
+
+TEST_CASE("Teleport refuses an incomplete help catalog before accepting input",
+          "[magic-costs-live]") {
+  TeleportLiveFixture fixture;
+  fixture.catalog.text["strings"].erase(
+      "text.teleport.hall-of-sworn-revenge.help");
+  fixture.catalog.Publish();
+  magic::TeleportMenuState state;
+  VS::State::stateFlags.save_point_states[3] = 1;
+  REQUIRE(magic::UpdateOwnedTeleportMenuLive(1, state) == 0);
+  fixture.FinishRowAnimations();
+  CHECK(magic::UpdateOwnedTeleportMenuLive(0, state) == 0);
+  CHECK(state.step == magic::TeleportStep::kInit);
+  CHECK(framework::SessionItemRows().items == nullptr);
+  CHECK(VS::Input::LiveSettings().cursor_memory == 0);
 }
 
 TEST_CASE("Magic owned teleport update packs the confirmed destination",

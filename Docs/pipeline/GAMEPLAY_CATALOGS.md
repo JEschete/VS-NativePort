@@ -182,7 +182,8 @@ A renamed value's earlier spelling, listed under the column's `legacy_values`, i
 Rules beyond the schemas:
 
 - `catalogs\battle\actions.csv`: one row per action. `id` is `action.<slug>` from the in-game name, with `-2`, `-3`
-  after a repeated name and `untitled-NNN` for placeholder records. `name` allows only the `{level}` markup.
+  after a repeated name and `untitled-NNN` for placeholder records. `name` is single-line native text
+  (ordinary spaces, `{level}` for the level symbol, no arguments); only original export has a 24-byte field.
   `legacy_id`, when present, is an original-number import/export mapping, not the runtime identity. Legacy numeric
   event references resolve through the action catalog; native event scripts may name the action identity directly.
   `category` references an `action-category.<slug>`. `cost` accepts 0..2147483647 independently of

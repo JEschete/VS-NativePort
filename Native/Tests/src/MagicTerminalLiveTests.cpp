@@ -15,6 +15,7 @@
 #include "Battle/Actor.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/DiscLayout.hpp"
+#include "Content/MagicText.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/RoomStateLive.hpp"
 #include "Input/ControllerLive.hpp"
@@ -28,6 +29,7 @@
 #include "Menu/MagicTerminalLive.hpp"
 #include "Menu/MenuSessionRestore.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
@@ -44,8 +46,6 @@ namespace framework = VS::Menu::Framework;
 using equipment_detail_tests::ArrayRestore;
 using equipment_detail_tests::ValueRestore;
 constexpr std::array kActions{106, 13, 30, 48};
-constexpr std::size_t kTextOffset = 400;
-constexpr std::size_t kStringIndices = 80;
 constexpr std::size_t kRetainedCursor = 31;
 constexpr std::size_t kSavePoint = 3;
 constexpr std::size_t kRankSelected = 12;
@@ -88,10 +88,6 @@ struct MagicLiveFixture : equipment_detail_tests::LiveFixture {
       decltype(VS::Menu::Framework::SessionState().action_restrictions)>
       saved_restrictions{
           VS::Menu::Framework::SessionState().action_restrictions};
-  ArrayRestore<std::uint16_t, std::size(magic::magicStrings)> saved_magic{
-      magic::magicStrings};
-  ArrayRestore<std::uint16_t, std::size(magic::teleportationStrings)>
-      saved_teleport{magic::teleportationStrings};
   ArrayRestore<std::uint8_t, std::size(magic::warlockSpellIds)> saved_warlock{
       magic::warlockSpellIds};
   ArrayRestore<std::uint8_t, std::size(magic::shamanSpellIds)> saved_shaman{
@@ -133,16 +129,9 @@ struct MagicLiveFixture : equipment_detail_tests::LiveFixture {
     framework::ResetLiveMainMenuStatics();
   }
   void InitializeStrings() {
-    for (auto text : {std::span<std::uint16_t>(magic::magicStrings),
-                      std::span<std::uint16_t>(magic::teleportationStrings)}) {
-      std::ranges::fill(text, std::uint16_t{0});
-      std::fill_n(text.begin(), kStringIndices,
-                  static_cast<std::uint16_t>(kTextOffset));
-      text[kTextOffset] = 0xE701;
-    }
-    for (const std::size_t offset : {80U, 134U, 202U, 283U}) {
-      magic::magicStrings[offset] = 0xE701;
-    }
+    auto& strings = action_catalog.text["strings"];
+    for (const auto id : VS::Content::kMagicTextIds) strings[id] = "School";
+    for (const auto id : VS::Content::kTeleportTextIds) strings[id] = "Travel";
   }
   void InitializeSpells() {
     const std::array<std::span<std::uint8_t>, 4> schools{
@@ -152,8 +141,8 @@ struct MagicLiveFixture : equipment_detail_tests::LiveFixture {
       std::ranges::fill(schools[school], std::uint8_t{0});
       schools[school][0] = static_cast<std::uint8_t>(kActions[school]);
       VS::Battle::SetLiveActionUnlocked(kActions[school], true);
-      // The glyph whose byte is 2.
-      action_catalog.definitions.actions.at(kActions[school]).name = "2";
+      action_catalog.definitions.actions.at(kActions[school]).name =
+          "Healing Winds Across the City";
     }
     action_catalog.Publish();
   }
@@ -178,7 +167,17 @@ struct MagicLiveFixture : equipment_detail_tests::LiveFixture {
     CHECK(VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count ==
           1);
     CHECK(item.flags == flags);
-    CHECK(item.name[0] == (school == 0 ? 1 : 2));
+    const auto& labels = framework::SessionState().main_menu.list_text;
+    REQUIRE(labels.size() == 1);
+    if (school == 0) {
+      CHECK(labels.front().name == "text.magic.warlock.solid-shock");
+      CHECK(labels.front().name_markup.empty());
+    } else {
+      const auto& rule =
+          action_catalog.definitions.actions.at(kActions.at(school));
+      CHECK(labels.front().name == rule.id);
+      CHECK(labels.front().name_markup == "Healing Winds Across the City");
+    }
   }
   void EnterRanks() {
     VS::Battle::SetLiveActionUnlocked(kActions[0] + 1, true);
@@ -336,6 +335,19 @@ TEST_CASE("Magic framework opens populated restricted school rows",
   CHECK(magic::RefusedMagicMenuCount() == refusals);
 }
 
+TEST_CASE("Magic help expires with its program",
+          "[magic-terminal-live][menu-overlay-reload]") {
+  MagicLiveFixture fixture;
+  fixture.OpenSchool(1);
+  const auto& labels = framework::SessionState().main_menu.list_text;
+  REQUIRE(labels.size() == 1);
+  REQUIRE(labels.front().help == "text.magic.shaman.heal.help");
+  REQUIRE(VS::Menu::ShowLiveInformationHelp(labels.front().help.value_or("")));
+  REQUIRE(VS::Menu::LiveInformationHelp() != nullptr);
+  MagicLiveFixture::ResetThroughBoundary(false);
+  CHECK(VS::Menu::LiveInformationHelp() == nullptr);
+}
+
 TEST_CASE("Magic framework path owns its step outside the submenu byte",
           "[magic-terminal-live][menu-screen]") {
   MagicLiveFixture fixture;
@@ -370,7 +382,7 @@ TEST_CASE("Magic action exit applies the framework resume contract",
   CHECK(VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count == 1);
   fixture.IdleRows();
   CHECK(RunFrameworkMagicFrame() == 0);
-  CHECK(fixture.FirstItem().name[0] == 1);
+  fixture.CheckSchoolRow(0, 0);
 }
 
 TEST_CASE("MENU0 completion and cold sessions restart every school owner",
@@ -424,6 +436,10 @@ TEST_CASE("owned teleport update uses its screen state",
   fixture.IdleRows();
   REQUIRE(magic::UpdateOwnedTeleportMenuLive(0, first) == 0);
   CHECK(first.step == magic::TeleportStep::kHandleInput);
+  const auto& labels = framework::SessionState().main_menu.list_text;
+  REQUIRE(labels.size() == 1);
+  CHECK(labels.front().name == "text.teleport.hall-of-sworn-revenge");
+  CHECK(labels.front().help == "text.teleport.hall-of-sworn-revenge.help");
   CHECK(second.step == magic::TeleportStep::kInit);
   CHECK(VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count == 1);
 }

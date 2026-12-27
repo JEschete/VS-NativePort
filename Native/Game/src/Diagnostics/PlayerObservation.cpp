@@ -220,6 +220,23 @@ int WarlockSpellRankCount(int action) {
                                                              : kThirdRank;
 }
 
+std::string InspectNativeLabel(std::span<const Content::TextToken> text) {
+  std::string result;
+  for (const auto& token : text) {
+    if (token.kind == Content::TextTokenKind::kGlyph) result += token.identity;
+    if (token.kind == Content::TextTokenKind::kSpacing && token.advance != 0) {
+      result += ' ';
+    }
+  }
+  return result;
+}
+
+std::string InspectMarkup(std::string_view markup, std::string_view id) {
+  const auto text = Content::ParseNativeText(markup, id);
+  if (!text) throw std::runtime_error(text.error());
+  return InspectNativeLabel(*text);
+}
+
 void InspectActionOptions(PlayerObservationState& state) {
   const auto* player = VS::Battle::actors[0];
   if (player == nullptr || player->stats == nullptr ||
@@ -239,13 +256,10 @@ void InspectActionOptions(PlayerObservationState& state) {
       for (int rank = 0; rank < ranks; ++rank) {
         const int action = id + rank;
         const auto& rule = VS::Battle::RequireLiveActionRule(action);
-        const auto* name = VS::Battle::LiveActionName(action);
-        if (name == nullptr) {
-          throw std::runtime_error("observed action has no catalog name");
-        }
         state.action_options.push_back(
-            {action, InspectGameText(*name), std::string(family), menu_order,
-             static_cast<int>(rule.kind), static_cast<int>(rule.cost),
+            {action, InspectMarkup(rule.name, rule.id), std::string(family),
+             menu_order, static_cast<int>(rule.kind),
+             static_cast<int>(rule.cost),
              VS::Battle::LiveActorActionRestrictionFlags(0, action),
              static_cast<std::uint16_t>(rule.behavior &
                                         Content::kBehaviorAiMask),
@@ -325,14 +339,13 @@ void InspectItemOptions(PlayerObservationState& state) {
     const int action =
         Menu::Inventory::RankedItemAction(*base, Battle::LiveActionUnlocked);
     const auto* rule = VS::Battle::LiveActionRule(action);
-    const auto* name = VS::Battle::LiveActionName(action);
-    if (rule == nullptr || name == nullptr) {
+    if (rule == nullptr) {
       throw std::runtime_error(
           "observed item action exceeds the action catalog");
     }
     const Content::ActionHit hit = Content::HitAt(*rule, 0);
     state.item_options.push_back(
-        {item.id, action, item.count, InspectGameText(*name),
+        {item.id, action, item.count, InspectMarkup(rule->name, rule->id),
          VS::Battle::LiveActorActionRestrictionFlags(0, action),
          static_cast<int>(hit.effect), static_cast<int>(hit.stat_calculator),
          static_cast<int>(hit.stat_factor)});
@@ -363,17 +376,6 @@ void InspectItemMenuRow(EncounterMenuRowState& row) {
   row.item_count = item->count;
 }
 
-std::string InspectNativeLabel(std::span<const Content::TextToken> text) {
-  std::string result;
-  for (const auto& token : text) {
-    if (token.kind == Content::TextTokenKind::kGlyph) result += token.identity;
-    if (token.kind == Content::TextTokenKind::kSpacing && token.advance != 0) {
-      result += ' ';
-    }
-  }
-  return result;
-}
-
 std::string InspectListLabel(std::size_t index,
                              const VS::Menu::Framework::ItemText& row) {
   const auto& labels = VS::Menu::Framework::SessionState().main_menu.list_text;
@@ -381,10 +383,7 @@ std::string InspectListLabel(std::size_t index,
     return InspectGameText(std::as_bytes(std::span(row.name)));
   }
   if (!labels[index].name_markup.empty()) {
-    const auto text =
-        Content::ParseNativeText(labels[index].name_markup, labels[index].name);
-    if (!text) throw std::runtime_error(text.error());
-    return InspectNativeLabel(*text);
+    return InspectMarkup(labels[index].name_markup, labels[index].name);
   }
   const auto* store = Content::DataStore::Get();
   if (!store || !store->SaveText()) {

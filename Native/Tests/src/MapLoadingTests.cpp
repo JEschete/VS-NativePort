@@ -486,11 +486,11 @@ TEST_CASE("The live area list refuses missing text and names",
           "[map-loading-live]") {
   const LiveLoadingState saved;
   map::AreaMap().current_map_row = -1;
-  map::LiveConfigureAreaList(2, 1, nullptr);
-  map::LiveConfigureAreaList(-1, 1, nullptr);
+  map::LiveConfigureAreaList({}, 1);
+  map::LiveConfigureAreaList(std::array<std::int32_t, 1>{-1}, 1);
   CHECK(map::AreaMap().current_map_row == -1);
-  map::LiveShowAreaName(nullptr, 1);
-  map::LiveConfigureAreaList(-3, 0, nullptr);
+  map::LiveShowAreaName(-1, 1);
+  map::LiveConfigureAreaList(std::array<std::int32_t, 1>{map::kSceneCount}, 0);
   CHECK(map::AreaMap().current_map_row == -1);
 }
 

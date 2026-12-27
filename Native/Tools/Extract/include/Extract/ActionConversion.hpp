@@ -18,6 +18,10 @@
 namespace VS::Extract {
 inline constexpr std::size_t kActionSourceOffset = 0x3C1DC;
 inline constexpr std::size_t kActionRecordBytes = 52;
+inline constexpr std::size_t kActionNameBytes = 24;
+using ActionNameBytes = std::array<std::byte, kActionNameBytes>;
+[[nodiscard]] std::expected<ActionNameBytes, std::string> EncodeActionName(
+    std::string_view name, std::string_view id);
 inline constexpr std::size_t kActionSourceBytes = 13312;
 static_assert(kActionSourceBytes == Content::kActionCount * kActionRecordBytes);
 inline constexpr std::string_view kActionImportPath{

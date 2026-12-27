@@ -78,10 +78,10 @@ Partial typed adoptions that do **not** retire any row above:
   out-of-list records are provenance, not invented enemies; native-only entries have explicit identity, preview and
   unlock policies. The preview-table index, BATTLE defeat/cursor storage and model/actor loading remain
   #199/#200/#203/#55 dependencies, and native glyphs still use the isolated page/packet backend (ASSET_PIPELINE §4.3/§5.2).
-- **Native text (#54/#500):** the file-picker status/notice and Yes/No consent slice consumes semantic IDs, owned
-  Unicode/control tokens, font metrics and layout, with no runtime encoded footer or choice offsets. Only MCMAN entries
-  36/37 and the TITLE G02022 base English font image/metrics are imported; room summaries and other encoded menus are
-  unchanged, and scaled glyph quads still use the isolated page/palette/packet backend. Not EC-01/EC-04, #54, #500,
+- **Native text (#54/[#500](https://github.com/JEschete/VS-NativePort/issues/500)):** the indexed PRG tables,
+  manual pages and file-picker notices and choices use semantic IDs and owned layouts.
+  The action-name projection and map caption cache are retired. MCMAN outside the shared choices, room summaries,
+  ITEMNAME/ITEMHELP and progressive dialogue still have encoded readers. This is not EC-01, EC-04, #54,
   #498 or whole-module/font-source retirement (ASSET_PIPELINE §5.1).
 - **G01905 materials (#499):** raw module-data storage and address mapping are removed; the workshop reads
   `MaterialCatalog` definitions from the layered SQLite cache with no runtime material encoder. Native modifiers are

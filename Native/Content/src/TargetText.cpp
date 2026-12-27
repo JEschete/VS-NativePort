@@ -70,6 +70,9 @@ std::expected<void, std::string> ValidateText(
                        id == "text.target.part.reserved" ||
                        id == "text.target.detail.breakable" ||
                        id == kEmptyTarget ||
+                       id.starts_with("text.map.area.unused-") ||
+                       id.starts_with("text.map.exit.unused-") ||
+                       id.starts_with("text.map.door.reserved.") ||
                        id.starts_with("text.setup.reserved.") ||
                        id.starts_with("text.rename.reserved.") ||
                        id.starts_with("text.transfer.reserved.") ||
@@ -83,12 +86,14 @@ std::expected<void, std::string> ValidateText(
     for (const auto& token : *text) {
       if (token.kind == TextTokenKind::kNewline && id != kTargetSummary &&
           (InventoryLabel(id) || id.starts_with("text.target.") ||
-           id == "text.ability.chain" || id == "text.ability.defense" ||
-           id == "text.ability.unlock.chain" ||
+           id.starts_with("text.map.") || id == "text.ability.chain" ||
+           id == "text.ability.defense" || id == "text.ability.unlock.chain" ||
            id == "text.ability.unlock.defense" ||
            id.starts_with("text.ability.unlock.weapon.") ||
-           (id.starts_with("text.break-arts.") && !id.ends_with(".help") &&
-            !id.ends_with(".locked")) ||
+           ((id.starts_with("text.break-arts.") ||
+             id.starts_with("text.magic.") ||
+             id.starts_with("text.teleport.")) &&
+            !id.ends_with(".help") && !id.ends_with(".locked")) ||
            id.starts_with("text.rename.choice.") ||
            (id.starts_with("text.options.") && !id.ends_with(".help")) ||
            id.starts_with("text.riskbreaker-rank.") ||
@@ -161,6 +166,27 @@ std::expected<void, std::string> ValidateAbilityText(
     return valid;
   }
   return ValidateText(catalog, kAbilityUnlockIds);
+}
+
+std::expected<void, std::string> ValidateMagicText(
+    const NativeTextCatalog& catalog) {
+  if (auto valid = ValidateText(catalog, kMagicTextIds); !valid) {
+    return valid;
+  }
+  return ValidateText(catalog, kTeleportTextIds);
+}
+
+std::expected<void, std::string> ValidateMapText(
+    const NativeTextCatalog& catalog) {
+  for (const auto ids : {std::span<const std::string_view>(kMapAreaIds),
+                         std::span<const std::string_view>(kMapExitIds),
+                         std::span<const std::string_view>(kMapDoorIds),
+                         std::span<const std::string_view>(kMapCaptionIds)}) {
+    if (auto valid = ValidateText(catalog, ids); !valid) {
+      return valid;
+    }
+  }
+  return {};
 }
 
 std::expected<void, std::string> ValidateSettingsText(

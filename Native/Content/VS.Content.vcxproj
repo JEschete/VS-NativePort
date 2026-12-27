@@ -278,6 +278,8 @@
     <ClInclude Include="include\Content\JsonText.hpp" />
     <ClInclude Include="include\Content\LearningCatalog.hpp" />
     <ClInclude Include="include\Content\LoadoutCatalog.hpp" />
+    <ClInclude Include="include\Content\MagicText.hpp" />
+    <ClInclude Include="include\Content\MapText.hpp" />
     <ClInclude Include="include\Content\MaterialCatalog.hpp" />
     <ClInclude Include="include\Content\MenuImages.hpp" />
     <ClInclude Include="include\Content\MenuText.hpp" />

@@ -845,42 +845,22 @@ TEST_CASE("Status detail transitions resolve the selected equipment page",
   CHECK(f.host.rows[10].selected == 0);
 }
 
-// The door-name table and label row the map labels read, restored after.
-class SavedDoorNames {
+class SavedLabelPosition {
  public:
-  SavedDoorNames() {
-    std::copy(std::begin(VS::Menu::map::doors), std::end(VS::Menu::map::doors),
-              doors_.begin());
-  }
-  ~SavedDoorNames() {
-    std::copy(doors_.begin(), doors_.end(), std::begin(VS::Menu::map::doors));
-    VS::Menu::map::AreaMap().map_label_y = label_y_;
-  }
-  SavedDoorNames(const SavedDoorNames&) = delete;
-  SavedDoorNames& operator=(const SavedDoorNames&) = delete;
-  SavedDoorNames(SavedDoorNames&&) = delete;
-  SavedDoorNames& operator=(SavedDoorNames&&) = delete;
+  SavedLabelPosition() = default;
+  ~SavedLabelPosition() { VS::Menu::map::AreaMap().map_label_y = label_y_; }
+  SavedLabelPosition(const SavedLabelPosition&) = delete;
+  SavedLabelPosition& operator=(const SavedLabelPosition&) = delete;
 
  private:
-  std::array<std::uint16_t, VS::Menu::map::kDoorNameWords> doors_{};
   int label_y_ = VS::Menu::map::AreaMap().map_label_y;
 };
-
-// Door 0's text starts two halfwords in: A, B and the terminator.
-void ArmDoorZeroLabel(int label_y) {
-  VS::Menu::map::doors[0] = 2;
-  VS::Menu::map::doors[2] =
-      static_cast<std::uint16_t>(kGlyphA | (kGlyphB << 8));
-  VS::Menu::map::doors[3] = kTerminator;
-  VS::Menu::map::AreaMap().map_label_y = label_y;
-}
 
 void CheckDoorLabelRow(const fw::MenuRow& row, int label_y) {
   constexpr int kLabelRowX = 194;
   constexpr int kDoorRowWidth = 128;
   constexpr int kDoorRowBackground = 16;
-  CHECK(row.text[0] == kGlyphA);
-  CHECK(row.text[1] == kGlyphB);
+  CHECK(row.native_text_slot == 1);
   CHECK(row.x == kLabelRowX);
   CHECK(row.y == label_y);
   CHECK(row.w == kDoorRowWidth);
@@ -892,11 +872,18 @@ TEST_CASE("Owned Map door labels draw on Context rows",
           "[menu-framework][map-markers-live]") {
   constexpr int kLabelY = 40;
   constexpr int kLabelRowStep = 16;
-  const SavedDoorNames saved;
+  const SavedLabelPosition saved;
   Fixture fixture;
   const std::array<std::uint32_t, fw::kGradientWindowWords> gradient{};
   fixture.tables.gradient_colors = gradient;
-  ArmDoorZeroLabel(kLabelY);
+  std::array<std::uint16_t, VS::Render::kVariableFontGlyphCount> widths{};
+  widths.fill(6);
+  fixture.tables.glyph_widths = widths;
+  const std::string name = "text.map.door.unknown.students-of-death";
+  const auto label = content::ParseNativeText("Door{spacing:6}A", name);
+  if (!label) FAIL(label.error());
+  fixture.host.catalog.strings[name] = *label;
+  VS::Menu::map::AreaMap().map_label_y = kLabelY;
 
   VS::Menu::map::LiveDrawDoorLabelContext(fixture.ctx, 0, 0, 0);
 

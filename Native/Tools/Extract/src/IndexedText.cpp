@@ -23,12 +23,37 @@ constexpr std::byte kAlign{0xEB};
 constexpr std::string_view kCenter = "{justify:toggle}";
 constexpr std::string_view kStart = "{glyph-cost:0}{justify:toggle}";
 constexpr std::string_view kConfirm = "{confirm}";
+constexpr std::string_view kPalingStart{
+    "{font:base}{justify:toggle}{glyph-cost:0}",
+};
+constexpr std::array kIgnoredPair{std::byte{0xF6}, std::byte{0xEF}};
+constexpr std::string_view kTeleportPlaceholder = "text.teleport.placeholder.";
+
+// Both row copying and progressive help ignore F6 EF. The numbered
+// placeholders still display three glyphs each. Preserve the pair counts
+// before each of those glyphs and the terminator only for offline export.
+std::expected<Bytes, std::string> TeleportPlaceholder(
+    std::string_view id, std::span<const std::byte> text) {
+  const auto counts =
+      id.ends_with(".help") ? std::array{1, 1, 4, 4} : std::array{1, 1, 0, 0};
+  if (text.size() != counts.size()) {
+    return std::unexpected(std::string(id) + ": not an original placeholder");
+  }
+  Bytes result;
+  for (std::size_t i = 0; i < counts.size(); ++i) {
+    for (int pair = 0; pair < counts[i]; ++pair) {
+      result.insert(result.end(), kIgnoredPair.begin(), kIgnoredPair.end());
+    }
+    result.push_back(text[i]);
+  }
+  return result;
+}
+
 // The blocker is invisible in the progressive drawer. The last Score field
 // is never selected. Don't assign a glyph meaning to either sequence.
 Bytes OriginalBlank(std::string_view id) {
   constexpr int kBlockerPairs = 3;
   constexpr int kReservedChoicePairs = 7;
-  constexpr std::array kIgnoredPair{std::byte{0xF6}, std::byte{0xEF}};
   const int pairs = id == Content::kBlockerLabel          ? kBlockerPairs
                     : id == Content::kScoreChoices.back() ? kReservedChoicePairs
                                                           : 0;
@@ -93,9 +118,27 @@ std::expected<std::string, std::string> DecodeEntry(
     }
     return std::string{};
   }
+  Bytes visible;
+  if (id.starts_with(kTeleportPlaceholder)) {
+    while (!entry.empty()) {
+      if (std::ranges::starts_with(entry, kIgnoredPair)) {
+        entry = entry.subspan(kIgnoredPair.size());
+      } else {
+        visible.push_back(entry.front());
+        entry = entry.subspan(1);
+      }
+    }
+    entry = visible;
+  }
   auto decoded = Content::DecodeGameText(entry, id);
   if (!decoded) return std::unexpected(decoded.error());
   auto& markup = decoded->markup;
+  if (id == Content::kPalingCaption) {
+    if (!markup.starts_with(kPalingStart)) {
+      return std::unexpected(std::string(id) + ": invalid caption layout");
+    }
+    markup.erase(0, kPalingStart.size());
+  }
   if (id == Content::kChainLocked || id == Content::kNoDefense) {
     if (!markup.starts_with(kCenter)) {
       return std::unexpected(std::string(id) +
@@ -135,6 +178,7 @@ std::expected<Bytes, std::string> EncodeEntry(const IndexedText& table,
     if (!blank.empty()) return blank;
   }
   auto markup = Arguments(table, text, true);
+  if (id == Content::kPalingCaption) markup.insert(0, kPalingStart);
   if (id == Content::kChainLocked || id == Content::kNoDefense) {
     markup.insert(0, kCenter);
   }
@@ -150,7 +194,11 @@ std::expected<Bytes, std::string> EncodeEntry(const IndexedText& table,
     markup.insert(split + 1, kCenter);
     markup.insert(0, kStart);
   }
-  return Content::EncodeGameText(markup, id);
+  auto encoded = Content::EncodeGameText(markup, id);
+  if (encoded && id.starts_with(kTeleportPlaceholder)) {
+    return TeleportPlaceholder(id, *encoded);
+  }
+  return encoded;
 }
 }  // namespace
 
@@ -223,6 +271,11 @@ struct MenuSection {
   std::span<const IndexedText> tables;
 };
 constexpr auto kMenuSections = std::to_array<MenuSection>({
+    {Content::kMapTextSource, "menu-map", "text.map.", kMapTables},
+    {Content::kMagicTextSource, "menu-magic", "text.magic.",
+     std::span(&kMagicTable, 1)},
+    {Content::kMagicTextSource, "menu-teleport", "text.teleport.",
+     std::span(&kTeleportTable, 1)},
     {Content::kAbilityTextSource, "menu-abilities", "text.ability.",
      kAbilityTables},
     {Content::kBreakArtTextSource, "menu-break-arts", "text.break-arts.",

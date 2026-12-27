@@ -66,8 +66,8 @@ TEST_CASE("F02604 restricted partial rows keep original text and action order",
   world.action_restrictions = 0x80;
   CHECK(magic::UpdateWarlockMenu(0, state, world) == 0);
   REQUIRE(world.rows.size() == 2);
-  CHECK(world.rows[0].name.index == world.strings[63]);
-  CHECK(world.rows[1].description.index == world.strings[29]);
+  CHECK(world.rows[0].name_id == "text.magic.warlock.lightning-bolt");
+  CHECK(world.rows[1].help_id == "text.magic.warlock.drain-mind.help");
   CHECK(world.rows[0].type == 1);
   CHECK(world.rows[1].type == 1);
   CHECK(state.available.spells[1].action_id == world.ids[17]);
@@ -84,9 +84,9 @@ TEST_CASE(
   CHECK(magic::UpdateShamanMenu(0, state, world) == 0);
   REQUIRE(world.rows.size() == 1);
   CHECK(world.style == 0x208);
-  CHECK(world.rows[0].name.table == magic::TextTable::kActionName);
-  CHECK(world.rows[0].name.index == world.ids[5]);
-  CHECK(world.rows[0].description.index == world.strings[35]);
+  CHECK(world.rows[0].name_id.empty());
+  CHECK(world.rows[0].action == world.ids[5]);
+  CHECK(world.rows[0].help_id == "text.magic.shaman.surging-balm.help");
   CHECK(world.rows[0].type == 1);
 }
 
@@ -102,7 +102,7 @@ TEST_CASE(
   CHECK(world.style == 0x209);
   CHECK(world.rows.front().type == 0);
   CHECK(world.rows.back().type == 1);
-  CHECK(world.rows.back().description.index == world.strings[53]);
+  CHECK(world.rows.back().help_id == "text.magic.sorcerer.analyze.help");
 }
 
 TEST_CASE(
@@ -117,7 +117,7 @@ TEST_CASE(
   CHECK(magic::UpdateSorcererMenu(0, state, world) == 0);
   REQUIRE(world.rows.size() == 1);
   CHECK(world.rows.front().type == 1);
-  CHECK(world.rows.front().description.index == world.strings[53]);
+  CHECK(world.rows.front().help_id == "text.magic.sorcerer.analyze.help");
   CHECK(state.available.count == 1);
   CHECK(state.available.spells.front().action_id == world.ids[17]);
 }
@@ -136,7 +136,7 @@ TEST_CASE(
   CHECK(world.style == 0x20A);
   if (any) {
     CHECK(world.rows.front().type == 1);
-    CHECK(world.rows.front().description.index == world.strings[61]);
+    CHECK(world.rows.front().help_id == "text.magic.enchanter.aqua-guard.help");
   } else {
     CHECK_FALSE(magic::UpdateEnchanterMenu(0, state, world));
     CHECK(world.refusals.size() == 1);
@@ -167,7 +167,7 @@ TEST_CASE("Magic schools refuse missing sources without publishing a list",
   World world;
   SpellMenuState state;
   world.id_count = failure == 0 ? 0 : world.ids.size();
-  world.string_count = failure == 1 ? 0 : world.strings.size();
+  world.refuse_rows = failure == 1;
   world.refuse_action = failure == 2;
   world.refuse_flags = failure == 3;
   CHECK_FALSE(kEntries[index](0, state, world));
@@ -397,11 +397,12 @@ TEST_CASE(
   CHECK(magic::Update(state, world) ==
         VS::Menu::Framework::ScreenOutcome::kRunning);
   REQUIRE(world.rows.size() == 5);
-  CHECK(world.rows[2].description.index == world.strings[8]);
+  CHECK(world.rows[2].help_id == "text.magic.sorcerer.locked");
   CHECK(world.rows[2].type == 1);
   CHECK(world.rows[4].type == (world.teleport_availability == 2 ? 1 : 0));
-  CHECK(world.rows[4].description.index ==
-        (world.teleport_availability == 2 ? 144 : 106));
+  CHECK(world.rows[4].help_id == (world.teleport_availability == 2
+                                      ? "text.teleport.disabled.help"
+                                      : "text.teleport.help"));
   CHECK(world.cursor_setting == 255);
   CHECK(state.step == 5);
 }
@@ -415,7 +416,7 @@ TEST_CASE("F02600 teleport description preserves repeated live-query ordering",
   CHECK(magic::Update(state, world) ==
         VS::Menu::Framework::ScreenOutcome::kRunning);
   REQUIRE(world.rows.size() == 5);
-  CHECK(world.rows.back().description.index == 144);
+  CHECK(world.rows.back().help_id == "text.teleport.disabled.help");
   CHECK(world.save_point_query == 2);
   CHECK(world.cursor_at_create == 0);
 }
@@ -435,6 +436,9 @@ TEST_CASE("F02600 shortcuts publish their state before nested school calls",
   CHECK(magic::Update(state, world) ==
         VS::Menu::Framework::ScreenOutcome::kRunning);
   CHECK(state.step == 200);
+  CHECK(world.title == std::array{"text.magic.warlock", "text.magic.shaman",
+                                  "text.magic.sorcerer", "text.magic.enchanter"}
+                           .at(school));
   CHECK((world.calls.back() ==
          std::vector<std::int64_t>{17, school, 1, 7 + school * 2}));
 }
@@ -454,6 +458,9 @@ TEST_CASE(
   CHECK(magic::Update(state, world) ==
         VS::Menu::Framework::ScreenOutcome::kRunning);
   CHECK(state.step == 7 + school * 2);
+  CHECK(world.title == std::array{"text.magic.warlock", "text.magic.shaman",
+                                  "text.magic.sorcerer", "text.magic.enchanter"}
+                           .at(school));
   CHECK((world.calls.back() ==
          std::vector<std::int64_t>{17, school, 2, 6 + school * 2}));
 }
@@ -575,7 +582,7 @@ TEST_CASE("F02600 refuses malformed sources and does not mask child failures",
                                failure == 0 ? 3 : (failure < 3 ? 4 : 6))};
   World world;
   world.shortcut = failure == 0 ? 255 : 0;
-  world.string_count = failure == 1 ? 0 : world.strings.size();
+  world.refuse_rows = failure == 1;
   world.teleport_availability = failure == 2 ? 1 : 0;
   world.save_point_count = failure == 2 ? 0 : world.save_points.size();
   world.refuse_header = failure == 3;

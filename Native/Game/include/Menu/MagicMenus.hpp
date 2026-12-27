@@ -38,15 +38,10 @@ struct SpellMenuState {
   std::uint8_t blink = 0;
 };
 
-enum class TextTable : std::uint8_t { kMagic, kTeleport, kActionName };
-struct TextRef {
-  TextTable table = TextTable::kMagic;
-  std::uint16_t index = 0;  // Halfword offset, or action ID for kActionName.
-  friend bool operator==(const TextRef&, const TextRef&) = default;
-};
 struct SpellRow {
-  TextRef name;
-  TextRef description;
+  std::string_view name_id{};
+  std::string_view help_id{};
+  std::optional<std::uint8_t> action{};
   std::int32_t type = 0;
   friend bool operator==(const SpellRow&, const SpellRow&) = default;
 };
@@ -78,7 +73,6 @@ class MenuHost {
  public:
   virtual ~MenuHost() = default;
   virtual void Refuse(std::string_view reason) = 0;
-  virtual std::span<const std::uint16_t> MagicStrings() = 0;
   virtual std::span<const std::uint8_t> SpellIds(School school) = 0;
   virtual std::optional<bool> SpellUnlocked(int action) = 0;
   virtual std::optional<std::uint32_t> SpellRestrictions(int action) = 0;
@@ -109,7 +103,8 @@ class MenuHost {
   virtual std::uint8_t TeleportAvailability() = 0;
   virtual std::span<const std::uint8_t> SavePointStates() = 0;
   virtual bool AtSavePoint() = 0;
-  virtual bool SetSchoolTitle(School school, TextRef text, int width) = 0;
+  virtual bool SetSchoolTitle(School school, std::string_view id,
+                              int width) = 0;
   virtual bool CreateHeader() = 0;
   virtual std::optional<int> RunSchool(School school, unsigned int init,
                                        SpellMenuState& state) = 0;

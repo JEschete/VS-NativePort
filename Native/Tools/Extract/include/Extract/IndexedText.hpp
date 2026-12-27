@@ -21,6 +21,18 @@ struct IndexedText {
   std::span<const std::string_view> strings{};
   std::span<const std::string_view> numbers{};
 };
+inline constexpr IndexedText kMagicTable{0x2258, 4922, Content::kMagicTextIds};
+inline constexpr IndexedText kTeleportTable{
+    0x3594,
+    2632,
+    Content::kTeleportTextIds,
+};
+inline constexpr auto kMapTables = std::to_array<IndexedText>({
+    {0x5BFC, 562, Content::kMapAreaIds},
+    {0x5E30, 638, Content::kMapExitIds},
+    {0x60B0, 1044, Content::kMapDoorIds},
+    {0x64C4, 32, Content::kMapCaptionIds},
+});
 inline constexpr auto kAbilityTables = std::to_array<IndexedText>({
     {0x1E90, 2082, Content::kAbilityTextIds},
     {0x26D8, 390, Content::kAbilityUnlockIds, Content::kUnlockRoles},

@@ -61,7 +61,7 @@ constexpr std::size_t kAiOffset = 14;
 constexpr std::size_t kReservedOffset = 16;
 constexpr std::size_t kHitOffset = 20;
 constexpr std::size_t kNameOffset = 28;
-static_assert(kNameOffset + Content::kActionNameBytes == kActionRecordBytes);
+static_assert(kNameOffset + kActionNameBytes == kActionRecordBytes);
 
 struct BitField {
   unsigned shift;
@@ -505,6 +505,28 @@ std::expected<ImportedActions, std::string> DecodeActions(
   return imported;
 }
 
+std::expected<ActionNameBytes, std::string> EncodeActionName(
+    std::string_view name, std::string_view id) {
+  std::string markup;
+  for (const char glyph : name) {
+    if (glyph == ' ') {
+      markup += kSpacing;
+    } else {
+      markup += glyph;
+    }
+  }
+  auto encoded = Content::EncodeGameText(markup, id);
+  if (!encoded) return std::unexpected(encoded.error());
+  if (encoded->size() > kActionNameBytes) {
+    return std::unexpected(std::format(
+        "{}: name encodes to {} bytes; at most {} fit with the terminator", id,
+        encoded->size(), kActionNameBytes));
+  }
+  ActionNameBytes bytes{};
+  std::ranges::copy(*encoded, bytes.begin());
+  return bytes;
+}
+
 std::expected<std::vector<std::byte>, std::string> ReconstructActionSource(
     const ImportedActions& imported) {
   if (!imported.definitions.native_actions.empty()) {
@@ -520,12 +542,12 @@ std::expected<std::vector<std::byte>, std::string> ReconstructActionSource(
     if (auto valid = CheckRecordFields(rule, original); !valid) {
       return std::unexpected(valid.error());
     }
-    const auto name = Content::EncodeActionName(rule.name);
+    const auto name = EncodeActionName(rule.name, rule.id);
     if (!name) return std::unexpected(name.error());
     const auto end = std::ranges::find(*name, kTerminator);
     const auto text = static_cast<std::size_t>(end - name->begin()) + 1;
     if (end == name->end() ||
-        text + original.name_tail.size() != Content::kActionNameBytes) {
+        text + original.name_tail.size() != kActionNameBytes) {
       return std::unexpected(std::format(
           "action {}: the name and its preserved tail do not fill the field",
           index));

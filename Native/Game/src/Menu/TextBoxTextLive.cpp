@@ -54,11 +54,13 @@ struct PageText {
   static constexpr Framework::ProgramSet kPrograms{
       Framework::MenuProgram::kMenuE, Framework::MenuProgram::kMenu9};
   std::optional<Render::TextLayout> layout;
+  PageTextSource source = PageTextSource::kDocument;
 };
 
 struct InformationItem {
   static constexpr Framework::ProgramSet kPrograms{
-      Framework::MenuProgram::kMainMenu, Framework::MenuProgram::kMenu2,
+      Framework::MenuProgram::kMainMenu, Framework::MenuProgram::kMenu0,
+      Framework::MenuProgram::kMenu1,    Framework::MenuProgram::kMenu2,
       Framework::MenuProgram::kMenu3,    Framework::MenuProgram::kMenu4,
       Framework::MenuProgram::kMenu7,    Framework::MenuProgram::kMenu8,
       Framework::MenuProgram::kMenuB,    Framework::MenuProgram::kMenu9,
@@ -143,11 +145,15 @@ char* PageStart(const TextBoxState& box, const Render::TextPosition& page) {
 
 std::uint64_t RefusedLiveTextBoxCount() noexcept { return textBoxProblems; }
 
-void BindLivePageText(Render::TextLayout layout) {
-  Framework::ProgramState<PageText>().layout = std::move(layout);
+void BindLivePageText(Render::TextLayout layout, PageTextSource source) {
+  Framework::ProgramState<PageText>() = {std::move(layout), source};
 }
 
-void ClearLivePageText() { Framework::ProgramState<PageText>().layout.reset(); }
+void ClearLivePageText() { Framework::ProgramState<PageText>() = {}; }
+
+PageTextSource LivePageSource() {
+  return Framework::ProgramState<PageText>().source;
+}
 
 const Render::TextLayout* LivePageText() {
   const auto& layout = Framework::ProgramState<PageText>().layout;

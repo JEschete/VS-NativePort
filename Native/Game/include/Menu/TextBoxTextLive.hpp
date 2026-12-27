@@ -23,8 +23,11 @@ void StartLiveNotice(Battle::NoticePages pages, bool targeting);
 void ShowLiveTargetSummary(Battle::NoticePages pages);
 void BindLiveNotice(Battle::NoticePages pages, bool targeting);
 [[nodiscard]] const Battle::NoticePages* LiveSceneNotice();
-void StartLivePageText(Render::TextLayout layout);
-void BindLivePageText(Render::TextLayout layout);
+enum class PageTextSource { kDocument, kMapRoom, kPaling };
+void StartLivePageText(Render::TextLayout layout,
+                       PageTextSource source = PageTextSource::kDocument);
+void BindLivePageText(Render::TextLayout layout, PageTextSource source);
+[[nodiscard]] PageTextSource LivePageSource();
 void ClearLivePageText();
 [[nodiscard]] const Render::TextLayout* LivePageText();
 [[nodiscard]] std::expected<void, std::string> BindLiveInformationItem(

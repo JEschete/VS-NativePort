@@ -1,7 +1,6 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Menu/MagicCostsLive.hpp"
 
-#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -17,7 +16,7 @@
 #include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionCostsLive.hpp"
 #include "Battle/Actor.hpp"
-#include "Content/StringTables.hpp"
+#include "Content/NativeText.hpp"
 #include "Core/Log.hpp"
 #include "Field/RoomStateLive.hpp"
 #include "Input/ControllerLive.hpp"
@@ -26,11 +25,8 @@
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/Menus.hpp"
-#include "Menu/Magic.hpp"
 #include "Menu/MagicCosts.hpp"
 #include "State/StateFlags.hpp"
-
-namespace menu0_teleportation = VS::Content::text::menu0_prg::teleportation;
 
 namespace VS::Menu::Magic {
 namespace {
@@ -41,21 +37,6 @@ constexpr std::uint32_t kRefusalLogInterval = 1024;
 std::uint32_t refusals = 0;
 
 char ToStorageChar(std::uint8_t value) { return std::bit_cast<char>(value); }
-
-std::optional<std::span<const std::uint8_t>> NullTerminated(
-    std::span<const std::uint16_t> strings, std::size_t offset) {
-  if (offset >= strings.size()) {
-    return std::nullopt;
-  }
-  const std::span<const std::uint8_t> bytes(
-      reinterpret_cast<const std::uint8_t*>(strings.data() + offset),
-      (strings.size() - offset) * sizeof(strings[0]));
-  const auto terminator = std::ranges::find(bytes, std::uint8_t{0});
-  if (terminator == bytes.end()) {
-    return std::nullopt;
-  }
-  return bytes.first(static_cast<std::size_t>(terminator - bytes.begin()) + 1);
-}
 
 class LiveHost final : public Host {
  public:
@@ -111,15 +92,6 @@ class LiveHost final : public Host {
     }
     return VS::Battle::characterState->stats->current_mp;
   }
-  std::span<const std::uint16_t> TeleportationStrings() override {
-    return teleportationStrings;
-  }
-  std::uint16_t LocationsIndex() const override {
-    return menu0_teleportation::index::kLocations;
-  }
-  std::uint16_t DisabledDescriptionOffset() const override {
-    return menu0_teleportation::offset::kTeleportationDisabled;
-  }
 
   void FlyOutRowsAndHoistSelection(int row, int offset) override {
     if (context_ != nullptr) {
@@ -150,42 +122,39 @@ class LiveHost final : public Host {
   void SetCursorMemorySetting(std::uint8_t value) override {
     VS::Input::LiveSettings().cursor_memory = ToStorageChar(value);
   }
-  void CreateRows(int row_info, std::span<const TeleportRow> rows) override {
+  bool CreateRows(int row_info, std::span<const TeleportRow> rows) override {
     if (rows.size() > kSavePointCount) {
       Refuse("Magic teleport row count exceeds the live row buffer");
-      return;
+      return false;
     }
-    std::array<char*, kSavePointCount * 2> strings{};
-    std::array<Framework::RowText, kSavePointCount> row_texts{};
-    std::array<int, kSavePointCount> types{};
-    const std::span<const std::uint16_t> table = TeleportationStrings();
-    for (std::size_t i = 0; i < rows.size(); ++i) {
-      const auto name = NullTerminated(table, rows[i].name_offset);
-      const auto description =
-          NullTerminated(table, rows[i].description_offset);
-      if (!name || !description) {
-        Refuse("Magic teleport row text is unavailable or unterminated");
-        return;
+    const auto publish = [&](Framework::Context& ctx) {
+      const auto* catalog = ctx.host.TextCatalog();
+      if (!catalog) {
+        Refuse("missing teleport text catalog");
+        return false;
       }
-      if (context_ != nullptr) {
-        row_texts[i] = {.name = *name, .description = *description};
-      } else {
-        strings[i * 2] =
-            reinterpret_cast<char*>(const_cast<std::uint8_t*>(name->data()));
-        strings[(i * 2) + 1] = reinterpret_cast<char*>(
-            const_cast<std::uint8_t*>(description->data()));
+      std::array<Framework::RowText, kSavePointCount> row_texts{};
+      std::array<int, kSavePointCount> types{};
+      for (std::size_t i = 0; i < rows.size(); ++i) {
+        const auto& row = rows[i];
+        for (const auto id : {row.name_id, row.help_id}) {
+          if (auto found = catalog->Find(id); !found) {
+            Refuse(found.error());
+            return false;
+          }
+        }
+        row_texts[i] = {.name = {},
+                        .description = {},
+                        .name_id = row.name_id,
+                        .help_id = row.help_id};
+        types[i] = row.type;
       }
-      types[i] = rows[i].type;
-    }
-    if (context_ != nullptr) {
-      Framework::CreateMenuRows(*context_, static_cast<int>(rows.size()),
-                                row_info,
+      Framework::CreateMenuRows(ctx, static_cast<int>(rows.size()), row_info,
                                 std::span(row_texts).first(rows.size()),
                                 std::span(types).first(rows.size()));
-    } else {
-      Framework::CreateLiveMenuRows(static_cast<int>(rows.size()), row_info,
-                                    strings.data(), types.data());
-    }
+      return true;
+    };
+    return context_ ? publish(*context_) : Framework::WithLiveContext(publish);
   }
   int SelectedRow() override {
     return context_ != nullptr ? Framework::GetSelectedRow(*context_)

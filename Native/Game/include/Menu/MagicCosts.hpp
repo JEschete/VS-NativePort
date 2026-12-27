@@ -61,11 +61,10 @@ struct TeleportDestination {
 [[nodiscard]] TeleportDestination UnpackTeleportDestination(
     std::int32_t packed) noexcept;
 
-// A teleport row: halfword offsets into the teleportation strings and the
-// framework row type (bit 0 disabled, bit 2 the current save point).
+// Framework row type: bit 0 disabled, bit 2 the current save point.
 struct TeleportRow {
-  std::uint16_t name_offset = 0;
-  std::uint16_t description_offset = 0;
+  std::string_view name_id;
+  std::string_view help_id;
   std::int32_t type = 0;
   friend bool operator==(const TeleportRow&, const TeleportRow&) = default;
 };
@@ -126,10 +125,6 @@ class Host {
   [[nodiscard]] virtual const SavePointTable& SavePoints() = 0;
   [[nodiscard]] virtual std::span<const std::uint8_t> SavePointStates() = 0;
   [[nodiscard]] virtual std::optional<std::int16_t> CurrentMp() = 0;
-  [[nodiscard]] virtual std::span<const std::uint16_t>
-  TeleportationStrings() = 0;
-  [[nodiscard]] virtual std::uint16_t LocationsIndex() const = 0;
-  [[nodiscard]] virtual std::uint16_t DisabledDescriptionOffset() const = 0;
 
   // Menu framework.
   virtual void FlyOutRowsAndHoistSelection(int row, int offset) = 0;
@@ -139,7 +134,7 @@ class Host {
                                        std::uint8_t scroll) = 0;
   [[nodiscard]] virtual std::uint8_t CursorMemorySetting() = 0;
   virtual void SetCursorMemorySetting(std::uint8_t value) = 0;
-  virtual void CreateRows(int row_info, std::span<const TeleportRow> rows) = 0;
+  virtual bool CreateRows(int row_info, std::span<const TeleportRow> rows) = 0;
   [[nodiscard]] virtual int SelectedRow() = 0;
   [[nodiscard]] virtual int HighlightedRow() = 0;
   virtual void SetDisplayActionCost(int enabled) = 0;

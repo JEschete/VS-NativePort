@@ -94,7 +94,7 @@ inline void FillRule(std::size_t index, Content::ActionRule& rule) {
 // The offline bits of action `index` named `name`.
 inline void FillOriginal(std::size_t index, const std::string& name,
                          Extract::ActionSourceRecord& original) {
-  const auto text = Content::EncodeActionName(name);
+  const auto text = Extract::EncodeActionName(name, "synthetic action");
   if (!text) FAIL(text.error());
   const auto terminator =
       std::ranges::find(*text, std::byte{0xE7}) - text->begin() + 1;
@@ -103,7 +103,7 @@ inline void FillOriginal(std::size_t index, const std::string& name,
   original.reserved10 = std::bit_cast<std::int32_t>(
       static_cast<std::uint32_t>(index) * kReservedStep);
   for (auto at = static_cast<std::size_t>(terminator);
-       at < Content::kActionNameBytes; ++at) {
+       at < Extract::kActionNameBytes; ++at) {
     original.name_tail.push_back(
         static_cast<std::byte>((index * 7 + at) & 0x7F));
   }

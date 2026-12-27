@@ -1,7 +1,6 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Menu/MapMarkersLive.hpp"
 
-#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -10,6 +9,7 @@
 #include <span>
 #include <string_view>
 
+#include "Content/MapText.hpp"
 #include "Core/Log.hpp"
 #include "Field/RoomSwitchesLive.hpp"
 #include "Legacy/Psx.hpp"
@@ -17,7 +17,6 @@
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Map.hpp"
 #include "Menu/MapMarkers.hpp"
-#include "Render/EncodedTextLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/Sprites.hpp"
 #include "Render/SpritesLive.hpp"
@@ -81,24 +80,18 @@ template <typename Primitive>
       Render::ReserveLivePrimitiveWords(kWords));
 }
 
-// Row 0 drawn as a label on an owned screen's framework context; the text
-// runs to its terminator inside the name table.
-void DrawLabelOnContext(Framework::Context& context,
-                        std::span<const std::uint16_t> table,
-                        const LabelText& text) {
-  const auto bytes = std::as_bytes(table);
-  const std::size_t offset = text.text_offset * sizeof(std::uint16_t);
-  if (offset >= bytes.size()) {
-    Refuse("DrawLabelText", "label text outside its name table");
+void DrawLabelOnContext(Framework::Context& context, const LabelText& text) {
+  const auto* catalog = context.host.TextCatalog();
+  if (!catalog) {
+    Refuse("DrawLabelText", "missing map text catalog");
     return;
   }
-  const auto rest = bytes.subspan(offset);
-  Framework::MenuRow& row = Framework::SetMenuItem(
-      context, {.row = 0, .x = text.x, .y = text.y, .w = text.width},
-      {reinterpret_cast<const std::uint8_t*>(rest.data()),
-       std::min(rest.size(), Render::kTrustedEncodedTextBytes)});
-  row.background_width = text.background_width;
-  Framework::DrawMenuItem(context, row);
+  auto* row = Framework::SetMenuItemLabel(
+      context, {.row = 0, .x = text.x, .y = text.y, .w = text.width}, *catalog,
+      text.id);
+  if (!row) return;
+  row->background_width = text.background_width;
+  Framework::DrawMenuItem(context, *row);
   Framework::MenuItem(context, 0).state = Framework::RowState::kInactive;
 }
 
@@ -168,21 +161,11 @@ class LiveMapMarkerHost final : public MapMarkerHost {
 
   void DrawLabelText(const LabelText& text) override {
     if (context_ != nullptr) {
-      DrawLabelOnContext(*context_,
-                         text.table == LabelTextTable::kDoorNames
-                             ? std::span<const std::uint16_t>(doors)
-                             : std::span<const std::uint16_t>(connectingMaps),
-                         text);
+      DrawLabelOnContext(*context_, text);
       return;
     }
-    std::uint16_t* table =
-        text.table == LabelTextTable::kDoorNames ? doors : connectingMaps;
-    Framework::MenuRow* row = Framework::SetLiveMenuItem(
-        0, text.x, text.y, text.width, 0,
-        reinterpret_cast<char*>(&table[text.text_offset]));
-    row->background_width = text.background_width;
-    Framework::DrawLiveMenuItem(row);
-    Framework::LiveMenuItem(0)->state = Framework::RowState::kInactive;
+    Framework::WithLiveContext(
+        [&](Framework::Context& ctx) { DrawLabelOnContext(ctx, text); });
   }
 
   bool IsSigilDoorUnlocked(std::int32_t zone_id, std::int32_t map_id,
@@ -199,8 +182,9 @@ class LiveMapMarkerHost final : public MapMarkerHost {
 void DoorLabel(Framework::Context* context, int x, int y, int door_id) {
   constexpr std::string_view kCall = "DrawDoorLabel";
   LiveMapMarkerHost host(kCall, nullptr, context);
-  if (!DrawDoorLabel(host, doors, AreaMap().map_label_y, x, y, door_id)) {
-    Refuse(kCall, "door name outside _doors");
+  if (!DrawDoorLabel(host, Content::kMapDoorIds, AreaMap().map_label_y, x, y,
+                     door_id)) {
+    Refuse(kCall, "door has no map label");
   }
 }
 
@@ -212,9 +196,9 @@ void ConnectingAreaLabel(Framework::Context* context, int x, int y,
   std::memcpy(flags.data(), VS::State::roomVisitProgress.area_flags,
               sizeof(flags));
   LiveMapMarkerHost host(kCall, nullptr, context);
-  if (!DrawConnectingAreaLabel(host, connectingMaps, flags,
+  if (!DrawConnectingAreaLabel(host, Content::kMapExitIds, flags,
                                AreaMap().map_label_y, x, y, map_id)) {
-    Refuse(kCall, "area outside the visit flags or _connectingMaps");
+    Refuse(kCall, "area outside the visit flags or exit labels");
   }
 }
 }  // namespace

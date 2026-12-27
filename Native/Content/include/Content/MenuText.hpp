@@ -9,6 +9,8 @@
 #include "Content/BreakArtText.hpp"
 #include "Content/ContainerText.hpp"
 #include "Content/InventoryText.hpp"
+#include "Content/MagicText.hpp"
+#include "Content/MapText.hpp"
 #include "Content/SettingsText.hpp"
 #include "Content/SetupText.hpp"
 #include "Content/StatusText.hpp"
@@ -41,6 +43,10 @@ inline constexpr auto kScoreChoices = std::to_array<std::string_view>({
     const NativeTextCatalog& catalog);
 [[nodiscard]] std::expected<void, std::string> ValidateAbilityText(
     const NativeTextCatalog& catalog);
+[[nodiscard]] std::expected<void, std::string> ValidateMagicText(
+    const NativeTextCatalog& catalog);
+[[nodiscard]] std::expected<void, std::string> ValidateMapText(
+    const NativeTextCatalog& catalog);
 
 struct MenuTextSource {
   std::string_view path;
@@ -57,5 +63,7 @@ inline constexpr auto kMenuTextSources = std::to_array<MenuTextSource>({
     {kTransferTextSource, ValidateTransferText},
     {kBreakArtTextSource, ValidateBreakArtText},
     {kAbilityTextSource, ValidateAbilityText},
+    {kMagicTextSource, ValidateMagicText},
+    {kMapTextSource, ValidateMapText},
 });
 }  // namespace VS::Content

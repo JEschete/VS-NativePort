@@ -168,12 +168,12 @@ int SetLiveTextBoxText(int box_id, char* text) {
   return result;
 }
 
-void StartLivePageText(Render::TextLayout layout) {
+void StartLivePageText(Render::TextLayout layout, PageTextSource source) {
   auto box = ReadLiveTextBox(manual::kPageTextBox);
   LiveTextBoxHost host;
   box.flags.speaker_texture = kNoTextBoxSpeaker;
   StartTextBoxText(box, host, nullptr);
-  BindLivePageText(std::move(layout));
+  BindLivePageText(std::move(layout), source);
   WriteLiveTextBox(manual::kPageTextBox, box);
 }
 

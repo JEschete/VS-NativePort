@@ -27,9 +27,6 @@ inline void SetActionAiFlags(Content::ActionRule& rule, ActionAiFlags flags) {
 
 [[nodiscard]] const Content::ActionCatalog* LiveActionCatalog();
 [[nodiscard]] const Content::ActionRule* LiveActionRule(int runtime_index);
-// The active store's encoded name for the action, valid while that store is
-// published; null without a catalog or outside it.
-[[nodiscard]] const Content::ActionNameBytes* LiveActionName(int runtime_index);
 [[nodiscard]] std::uint16_t RequireLiveActionEffect(int runtime_index);
 [[nodiscard]] std::optional<int> LiveActionRuntimeIndex(
     std::string_view identity);

@@ -555,8 +555,15 @@ TEST_CASE("Action schema refuses unfit names and inconsistent tables",
   CHECK_FALSE(Parses(Replaced(actions, "Rend {level}", "Rend\tlevel"), hits));
   CHECK(Parses(Replaced(actions, "Rend {level}", "Abcdefghijklmnopqrstuvw"),
                hits));
-  CHECK_FALSE(Parses(
-      Replaced(actions, "Rend {level}", "Abcdefghijklmnopqrstuvwx"), hits));
+  CHECK(Parses(Replaced(actions, "Rend {level}", "Abcdefghijklmnopqrstuvwx"),
+               hits));
+  CHECK_FALSE(
+      Parses(Replaced(actions, "Rend {level}", "Rend{value:item}"), hits));
+  const auto invalid = content::ParseActionCatalog(
+      Replaced(actions, "Rend {level}", "Rend \xE2\x98\x83"), hits);
+  REQUIRE_FALSE(invalid);
+  CHECK(invalid.error().contains("action.rend"));
+  CHECK(invalid.error().contains("token 5"));
   CHECK_FALSE(Parses(actions.substr(0, actions.rfind("\naction.") + 1), hits));
   CHECK_FALSE(Parses(
       actions, Replaced(hits, "action.move-ab,first", "action.move,first")));
@@ -724,9 +731,21 @@ TEST_CASE("Action table bridge reproduces the original record layout",
   CHECK(extract::ReconstructActionSource(imported) == SyntheticSection());
   root.definitions.actions[3].name = "Abcdefghijklmnopqrstuvwx";
   root.Write(content::kActionsPath, content::FormatActions(root.definitions));
+  REQUIRE(content::DataStore::Open(root.Root()));
+  const auto* loaded = content::DataStore::Get();
+  REQUIRE(loaded != nullptr);
+  REQUIRE(loaded->Actions() != nullptr);
+  imported.definitions = *loaded->Actions();
+  CHECK(imported.definitions.actions[3].name ==
+        root.definitions.actions[3].name);
+  const auto refused = extract::ReconstructActionSource(imported);
+  REQUIRE_FALSE(refused);
+  CHECK(refused.error().contains(root.definitions.actions[3].id));
+  root.definitions.actions[3].name = "Spell {bad}";
+  root.Write(content::kActionsPath, content::FormatActions(root.definitions));
   CHECK_FALSE(content::DataStore::Open(root.Root()));
-  CHECK(content::DataStore::Get() == store);
-  CHECK(*store->Actions() == imported.definitions);
+  CHECK(content::DataStore::Get() == loaded);
+  CHECK(*loaded->Actions() == imported.definitions);
 }
 
 TEST_CASE("Action bridge fills the live table from the configured disc",

@@ -8,6 +8,8 @@
 #include <optional>
 #include <span>
 
+#include "Content/MagicText.hpp"
+
 namespace VS::Menu::Magic {
 namespace {
 enum Step : std::uint8_t {
@@ -28,12 +30,6 @@ enum Step : std::uint8_t {
   kExecute,
   kExit
 };
-constexpr std::array<std::uint16_t, kSchoolCount> kSchoolTitles = {
-    80,
-    134,
-    202,
-    283,
-};
 constexpr std::array<std::uint8_t, kSchoolCount> kSchoolSteps = {
     kWarlock,
     kShaman,
@@ -47,23 +43,15 @@ constexpr int kResumedTitleWidth = 126;
 constexpr int kShortcutTitleWidth = 140;
 constexpr std::int16_t kTeleportSelectionKind = 10;
 constexpr std::int16_t kActionSelectionKind = 7;
-constexpr std::uint16_t kTeleportTitle = 99;
-constexpr std::uint16_t kTeleportDescription = 106;
-constexpr std::uint16_t kTeleportDisabled = 144;
 
 std::optional<int> InitializeSubmenu(ScreenState& state, MenuHost& host) {
-  const auto strings = host.MagicStrings();
-  if (strings.size() < kSchoolCount * kStringsPerSchool) {
-    host.Refuse("Magic school text index table is truncated");
-    return std::nullopt;
-  }
+  const auto& strings = Content::kMagicTextIds;
   std::array<SpellRow, kSchoolCount + 1> rows{};
   for (std::size_t i = 0; i < kSchoolCount; ++i) {
     const bool unlocked = host.SchoolUnlocked(static_cast<School>(i));
     rows[i] = {
-        .name = {TextTable::kMagic, strings[i * kStringsPerSchool]},
-        .description = {TextTable::kMagic,
-                        strings[i * kStringsPerSchool + (unlocked ? 1U : 2U)]},
+        .name_id = strings.at(i * kStringsPerSchool),
+        .help_id = strings.at(i * kStringsPerSchool + (unlocked ? 1U : 2U)),
         .type = unlocked ? 0 : 1};
   }
   std::size_t count = kSchoolCount;
@@ -77,15 +65,13 @@ std::optional<int> InitializeSubmenu(ScreenState& state, MenuHost& host) {
         std::ranges::any_of(points.first(kSavePoints),
                             [](std::uint8_t value) { return value != 0; });
     auto& teleport = rows[count++];
-    teleport.name = {TextTable::kTeleport, kTeleportTitle};
-    teleport.description = {
-        TextTable::kTeleport,
-        host.AtSavePoint() && host.TeleportAvailability() == 2
-            ? kTeleportDisabled
-            : kTeleportDescription};
+    teleport.name_id = Content::kTeleportTextIds.front();
+    teleport.help_id = host.AtSavePoint() && host.TeleportAvailability() == 2
+                           ? Content::kTeleportTextIds[2]
+                           : Content::kTeleportTextIds[1];
     // Preserve the original repeated live query and its short-circuit order.
     if (host.AtSavePoint() && host.TeleportAvailability() == 2) {
-      teleport.description.index = kTeleportDisabled;
+      teleport.help_id = Content::kTeleportTextIds[2];
     }
     teleport.type =
         !discovered || host.TeleportAvailability() == 2 || !host.AtSavePoint()
@@ -143,8 +129,9 @@ std::optional<int> HandleSchool(ScreenState& state, MenuHost& host) {
   const auto school = static_cast<School>(index);
   if ((state.step & 1U) == 0) {
     if (!host.CreateHeader() ||
-        !host.SetSchoolTitle(school, {TextTable::kMagic, kSchoolTitles[index]},
-                             kResumedTitleWidth) ||
+        !host.SetSchoolTitle(
+            school, Content::kMagicTextIds.at(index * kStringsPerSchool),
+            kResumedTitleWidth) ||
         !host.RunSchool(school, 2, state.schools[index])) {
       return std::nullopt;
     }
@@ -175,14 +162,13 @@ std::optional<int> HandleShortcut(ScreenState& state, MenuHost& host) {
   if (shortcut == 0) {
     return InitializeSubmenu(state, host);
   }
-  const auto strings = host.MagicStrings();
   const std::size_t title_index = (shortcut - 1U) * kStringsPerSchool;
-  if (shortcut > kSchoolCount || title_index >= strings.size()) {
+  if (shortcut > kSchoolCount) {
     host.Refuse("Magic shortcut school is out of range");
     return std::nullopt;
   }
   if (!host.SetSchoolTitle(static_cast<School>(shortcut - 1),
-                           {TextTable::kMagic, strings[title_index]},
+                           Content::kMagicTextIds.at(title_index),
                            kShortcutTitleWidth)) {
     return std::nullopt;
   }

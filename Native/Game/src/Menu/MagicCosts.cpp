@@ -9,6 +9,7 @@
 #include <span>
 #include <string_view>
 
+#include "Content/MagicText.hpp"
 #include "Core/Math/ScalarMath.hpp"
 
 namespace VS::Menu::Magic {
@@ -118,18 +119,6 @@ std::string_view FormatCost(std::uint32_t cost, bool variable,
   return {buffer.data() + index, buffer.size() - index - 1};
 }
 
-bool ReadString(Host& host, std::span<const std::uint16_t> strings,
-                std::size_t index, std::uint16_t& offset) {
-  if (index >= strings.size() || strings[index] >= strings.size()) {
-    host.Refuse("Magic teleport string offset exceeds its halfword table");
-    return false;
-  }
-  offset = strings[index];
-  return true;
-}
-
-// The teleport rows for the discovered save points; false (after a refusal)
-// when the string or state tables cannot describe them.
 bool BuildTeleportRows(TeleportMenuState& state, Host& host,
                        std::array<TeleportRow, kSavePointCount>& rows,
                        std::size_t& row_count, int& nearest_row) {
@@ -138,11 +127,10 @@ bool BuildTeleportRows(TeleportMenuState& state, Host& host,
     host.Refuse("Magic teleport save-point states are unavailable");
     return false;
   }
-  const std::span<const std::uint16_t> strings = host.TeleportationStrings();
-  if (host.DisabledDescriptionOffset() >= strings.size()) {
-    host.Refuse("Magic teleport disabled description exceeds its table");
-    return false;
-  }
+  constexpr std::size_t kLocations = 3;
+  const auto& ids = Content::kTeleportTextIds;
+  static_assert(Content::kTeleportTextIds.size() ==
+                kLocations + 2 * kSavePointCount);
   const SavePointTable& save_points = host.SavePoints();
   const int room_id = host.CurrentRoomId();
   row_count = 0;
@@ -151,17 +139,11 @@ bool BuildTeleportRows(TeleportMenuState& state, Host& host,
     if (discovered == kSavePointUndiscovered) {
       continue;
     }
-    const std::size_t name_index = host.LocationsIndex() + index * 2;
+    const std::size_t name_index = kLocations + index * 2;
     TeleportRow& row = rows[row_count];
-    if (!ReadString(host, strings, name_index, row.name_offset)) {
-      return false;
-    }
-    if (discovered == kSavePointDisabled) {
-      row.description_offset = host.DisabledDescriptionOffset();
-    } else if (!ReadString(host, strings, name_index + 1,
-                           row.description_offset)) {
-      return false;
-    }
+    row.name_id = ids.at(name_index);
+    row.help_id =
+        discovered == kSavePointDisabled ? ids[2] : ids.at(name_index + 1);
     const std::optional<int> cost =
         TeleportMpCost(static_cast<int>(index), room_id, save_points);
     const auto mp_cost = static_cast<std::uint16_t>(cost.value_or(0));
@@ -213,9 +195,9 @@ void OpenTeleportList(TeleportMenuState& state, Host& host) {
   RememberTeleportCursor(static_cast<int>(row_count), nearest_row, host);
   const std::uint8_t cursor_memory = host.CursorMemorySetting();
   host.SetCursorMemorySetting(1);
-  host.CreateRows(kTeleportRowInfo,
-                  std::span<const TeleportRow>(rows.data(), row_count));
-  state.step = TeleportStep::kHandleInput;
+  if (host.CreateRows(kTeleportRowInfo, std::span(rows).first(row_count))) {
+    state.step = TeleportStep::kHandleInput;
+  }
   host.SetCursorMemorySetting(cursor_memory);
 }
 

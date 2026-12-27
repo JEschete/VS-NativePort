@@ -1846,7 +1846,7 @@ TEST_CASE("Player reads actual learned spell data without granting an action",
   auto& heal = Present(fixture.catalogs.actions).actions[kHeal];
   heal.kind = static_cast<std::uint8_t>(kActionTypeSpell);
   heal.cost = 5;
-  heal.name = "Heal";
+  heal.name = "Healing{spacing:6}Winds Across the City {level}2";
   fixture.catalogs.Publish();
   VS::Battle::SetLiveActionUnlocked(kHeal, false);
   const auto absent =
@@ -1860,7 +1860,7 @@ TEST_CASE("Player reads actual learned spell data without granting an action",
   const auto found = std::ranges::find(state.action_options, kHeal,
                                        &VS::Game::EncounterActionOption::id);
   REQUIRE(found != state.action_options.end());
-  CHECK(found->name == "Heal");
+  CHECK(found->name == "Healing Winds Across the City {level}2");
   CHECK(found->cost == 5);
   CHECK(found->family == "shaman");
   CHECK(VS::State::IsActionUnlocked(heal.id));

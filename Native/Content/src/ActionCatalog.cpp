@@ -12,15 +12,15 @@
 
 #include "Content/ActionCategoryCatalog.hpp"
 #include "Content/EffectPackages.hpp"
-#include "Content/GameTextCodec.hpp"
 #include "Content/GameplayDomains.hpp"
+#include "Content/NativeText.hpp"
+#include "Content/VariableFont.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Content {
 namespace {
 constexpr std::int64_t kByteMax = 255;
 constexpr std::int64_t kFiveBitMax = 31;
-constexpr std::string_view kSpacing = "{spacing:6}";
 
 template <std::size_t N>
 constexpr std::array<EnumValue, N> Numbered(
@@ -337,8 +337,8 @@ constexpr std::array kActionColumns{
         .type = ColumnType::kText,
         .references = {},
         .description =
-            "The name as the game shows it: ordinary spaces, {level} for the "
-            "level glyph. It must encode to at most 23 game-text bytes.",
+            "Single-line native label with ordinary spaces and {level} for "
+            "the level glyph. Only original export limits the encoded size.",
     },
     ColumnSpec{
         .name = "legacy_id",
@@ -653,10 +653,23 @@ std::expected<ActionCatalog, std::string> FromRows(
       return std::unexpected(CellError(row.source, row.line, "category",
                                        "unknown action category"));
     }
-    if (const auto encoded = EncodeActionName(row.cells[kNameColumn]);
-        !encoded) {
+    const auto& identity = row.cells[kIdColumn];
+    const auto name = ParseNativeText(row.cells[kNameColumn], identity);
+    if (!name) {
       return std::unexpected(
-          CellError(row.source, row.line, "name", encoded.error()));
+          CellError(row.source, row.line, "name", name.error()));
+    }
+    for (std::size_t i = 0; i < name->size(); ++i) {
+      const auto& token = (*name)[i];
+      if (token.kind == TextTokenKind::kNewline ||
+          token.kind == TextTokenKind::kArgument ||
+          (token.kind == TextTokenKind::kGlyph &&
+           !VariableFontCell(token.identity))) {
+        return std::unexpected(
+            CellError(row.source, row.line, "name",
+                      std::format("{}: invalid action label token {} '{}'",
+                                  identity, i, token.identity)));
+      }
     }
     const auto byte = [&row](std::size_t column) {
       return static_cast<std::uint8_t>(row.values[column]);
@@ -818,55 +831,6 @@ std::optional<std::uint8_t> ActionCatalog::LegacyId(
     }
   }
   return std::nullopt;
-}
-
-std::expected<ActionNameBytes, std::string> EncodeActionName(
-    std::string_view name) {
-  std::string markup;
-  for (const char glyph : name) {
-    if (glyph == ' ') {
-      markup += kSpacing;
-    } else {
-      markup += glyph;
-    }
-  }
-  auto encoded = EncodeGameText(markup, "action name");
-  if (!encoded) return std::unexpected(encoded.error());
-  if (encoded->size() > kActionNameBytes) {
-    return std::unexpected(std::format(
-        "'{}' encodes to {} bytes; at most {} fit with the terminator", name,
-        encoded->size(), kActionNameBytes));
-  }
-  ActionNameBytes bytes{};
-  std::ranges::copy(*encoded, bytes.begin());
-  return bytes;
-}
-
-std::expected<std::vector<ActionNameBytes>, std::string> EncodeActionNames(
-    const ActionCatalog& catalog) {
-  std::vector<ActionNameBytes> names;
-  names.reserve(catalog.actions.size() + catalog.native_actions.size());
-  const auto add =
-      [&names](const ActionRule& rule) -> std::expected<void, std::string> {
-    auto encoded = EncodeActionName(rule.name);
-    if (!encoded) {
-      return std::unexpected(
-          std::format("action '{}': {}", rule.id, encoded.error()));
-    }
-    names.push_back(*encoded);
-    return {};
-  };
-  for (const auto& rule : catalog.actions) {
-    if (auto added = add(rule); !added) {
-      return std::unexpected(added.error());
-    }
-  }
-  for (const auto& rule : catalog.native_actions) {
-    if (auto added = add(rule); !added) {
-      return std::unexpected(added.error());
-    }
-  }
-  return names;
 }
 
 std::string ActionSlug(std::string_view name) {

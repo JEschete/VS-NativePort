@@ -15,8 +15,6 @@ std::uint8_t enchanterSpellIds[kEnchanterSpellIdCount];
 
 // decomp: magicStrings (src/MENU/MENU0.PRG/84.c:93): filled from the disc
 // (ModuleData.cpp).
-std::uint16_t magicStrings[kMagicStringWords];
 // decomp: teleportationStrings (src/MENU/MENU0.PRG/84.c:98): filled from the
 // disc (ModuleData.cpp).
-std::uint16_t teleportationStrings[kTeleportationStringWords];
 }  // namespace VS::Menu::Magic

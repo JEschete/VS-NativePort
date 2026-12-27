@@ -63,8 +63,7 @@ int RunLiveScreen(Framework::Context& context,
 void DrainMapTerminalLive();
 [[nodiscard]] bool DrainMapTerminalLive(MapScreenInstance& instance);
 // Cold session: drain the legacy background, end MENU5.PRG's program state
-// (as its reload does) and invalidate the cached caption bytes.
+// (as its reload does) and release any remaining map caption.
 [[nodiscard]] bool ResetMapTerminalColdState();
-[[nodiscard]] std::span<const std::uint8_t> LiveMapPalingText();
 [[nodiscard]] std::uint64_t MapTerminalLiveRefusalCount() noexcept;
 }  // namespace VS::Menu::map

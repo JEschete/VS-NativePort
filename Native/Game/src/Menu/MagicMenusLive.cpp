@@ -1,6 +1,5 @@
 #include "Menu/MagicMenusLive.hpp"
 
-#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -16,7 +15,7 @@
 #include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionCostsLive.hpp"
 #include "Battle/Actor.hpp"
-#include "Content/StringTables.hpp"
+#include "Content/NativeText.hpp"
 #include "Core/Log.hpp"
 #include "Field/ChestInteractionsLive.hpp"
 #include "Input/Actions.hpp"
@@ -59,33 +58,11 @@ void Refuse(std::string_view reason) {
 
 char StorageByte(std::uint8_t value) { return std::bit_cast<char>(value); }
 
-std::optional<std::span<const std::uint8_t>> Terminated(
-    std::span<const std::uint8_t> bytes) {
-  const auto end = std::ranges::find(bytes, std::uint8_t{0});
-  if (end == bytes.end()) {
-    return std::nullopt;
-  }
-  return bytes.first(static_cast<std::size_t>(end - bytes.begin()) + 1);
-}
-
-std::optional<std::span<const std::uint8_t>> TableText(
-    std::span<const std::uint16_t> table, std::size_t offset) {
-  if (offset >= table.size()) {
-    return std::nullopt;
-  }
-  const auto tail = table.subspan(offset);
-  return Terminated(
-      {reinterpret_cast<const std::uint8_t*>(tail.data()), tail.size_bytes()});
-}
-
 class LiveHost final : public MenuHost {
  public:
   explicit LiveHost(Framework::Context& context) : context_(context) {}
 
   void Refuse(std::string_view reason) override { Magic::Refuse(reason); }
-  std::span<const std::uint16_t> MagicStrings() override {
-    return magicStrings;
-  }
   std::span<const std::uint8_t> SpellIds(School school) override {
     switch (school) {
       case School::kWarlock:
@@ -133,17 +110,37 @@ class LiveHost final : public MenuHost {
       Refuse("Magic rows exceed the native row capacity");
       return false;
     }
+    const auto* catalog = context_.host.TextCatalog();
+    if (!catalog) {
+      Refuse("missing Magic text catalog");
+      return false;
+    }
     std::array<Framework::RowText, AvailableSpellList::kCapacity> texts{};
     std::array<std::int32_t, AvailableSpellList::kCapacity> types{};
     for (std::size_t i = 0; i < rows.size(); ++i) {
-      const auto name = Resolve(rows[i].name);
-      const auto description = Resolve(rows[i].description);
-      if (!name || !description) {
-        Refuse("Magic row text is out of bounds or unterminated");
+      const auto& row = rows[i];
+      if (auto help = catalog->Find(row.help_id); !help) {
+        Refuse(help.error());
         return false;
       }
-      texts[i] = {.name = *name, .description = *description};
-      types[i] = rows[i].type;
+      auto& text = texts[i];
+      text.help_id = row.help_id;
+      if (row.action) {
+        const auto* rule = Battle::LiveActionRule(*row.action);
+        if (!rule || rule->name.empty()) {
+          Refuse("Magic spell has no action name");
+          return false;
+        }
+        text.name_id = rule->id;
+        text.name_markup = rule->name;
+      } else {
+        if (auto name = catalog->Find(row.name_id); !name) {
+          Refuse(name.error());
+          return false;
+        }
+        text.name_id = row.name_id;
+      }
+      types[i] = row.type;
     }
     Framework::CreateMenuRows(context_, static_cast<int>(rows.size()), style,
                               std::span(texts).first(rows.size()),
@@ -244,11 +241,11 @@ class LiveHost final : public MenuHost {
   bool AtSavePoint() override {
     return VS::Field::CurrentSavePointIdEntry() != 0;
   }
-  bool SetSchoolTitle(School school, TextRef text, int width) override {
+  bool SetSchoolTitle(School school, std::string_view id, int width) override {
     const auto index = static_cast<std::size_t>(school);
-    const auto bytes = Resolve(text);
-    if (index >= kSchoolCount || !bytes) {
-      Refuse("Magic school title is invalid or unterminated");
+    const auto* catalog = context_.host.TextCatalog();
+    if (index >= kSchoolCount || !catalog) {
+      Refuse("Magic school or text catalog is unavailable");
       return false;
     }
     const Framework::RowPlacement placement{
@@ -257,8 +254,9 @@ class LiveHost final : public MenuHost {
         .y = kTitleY,
         .w = width,
         .background_width = kTitleBackgroundWidth};
-    auto& row = Framework::SetMenuItem(context_, placement, *bytes);
-    row.selected = 1;
+    auto* row = Framework::SetMenuItemLabel(context_, placement, *catalog, id);
+    if (!row) return false;
+    row->selected = 1;
     return true;
   }
   bool CreateHeader() override { return CreateHeaderInContext(context_); }
@@ -297,20 +295,6 @@ class LiveHost final : public MenuHost {
 
   static bool ValidAction(int action) {
     return VS::Battle::LiveActionRule(action) != nullptr;
-  }
-  std::optional<std::span<const std::uint8_t>> Resolve(TextRef text) {
-    switch (text.table) {
-      case TextTable::kMagic:
-        return TableText(magicStrings, text.index);
-      case TextTable::kTeleport:
-        return TableText(teleportationStrings, text.index);
-      case TextTable::kActionName:
-        if (const auto* name = VS::Battle::LiveActionName(text.index)) {
-          return Terminated(Bytes(*name));
-        }
-        break;
-    }
-    return std::nullopt;
   }
 };
 

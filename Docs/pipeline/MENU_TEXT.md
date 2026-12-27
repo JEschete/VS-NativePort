@@ -98,3 +98,37 @@ takes `{value:weapon}` and `{value:action}` once each; `learned` takes only
 symbols. The two question-mark placeholders are independent. `unknown-action`
 is the existing reward help for actions with no mapped description; the one
 before `select` is not a reward choice.
+
+## Magic and teleportation
+
+[MENU0 roles](../../Native/Content/include/Content/MagicText.hpp) use
+`text.magic.<school>` with `.help` and `.locked` for each school. The four
+spell lists in G00201-G00204 determine the order of the spell `.help` fields
+before filtering by learned state. Warlock labels name the group, independently
+of its numbered ranks. The other schools use the [action name](GAMEPLAY_CATALOGS.md)
+directly. Only offline action export counts bytes; neither the list nor player
+inspection uses an encoded name.
+
+`text.teleport.<location>` and its `.help` match the `room_id` of each
+[original save point](../../Native/Game/src/Menu/MagicCosts.cpp) to
+`field-locations.csv`, before destination packing. A disabled save point
+uses `text.teleport.disabled.help`. The last thirteen destination words are
+zero. Their independent `placeholder.destination-36` through `-48` pairs
+retain the visible fragments, not invented destinations. Only import and
+reconstruction handle the ignored F6 EF pairs in these records.
+
+## Map
+
+[MENU5 roles](../../Native/Content/include/Content/MapText.hpp) name the
+chooser and heading `text.map.area.<area-slug>` and the connection label
+`text.map.exit.<area-slug>`. Both follow the scene identities in
+`areas\<slug>.json`. Unvisited destinations use `text.map.exit.unvisited`.
+`text.map.paling.caption` is the separate warning over the distorted map,
+not the area title. Change individual room names in the area definitions.
+
+`text.map.door.*` labels follow `DrawDoorStateMarker`'s door state, **not**
+the inventory slot. Keys and sigils are named directly. A repeated latch,
+Rood Inverse, one-way or unknown label names a room with that marker in its
+area file; a shared state may label more than one room. The two one-way
+markers in Bandit's Hollow are distinguished by their model X coordinates
+(96 and 110). Reserved states and unused areas retain distinct empty entries.

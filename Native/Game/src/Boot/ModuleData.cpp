@@ -108,7 +108,6 @@
 #include "Menu/Framework/TextBoxes.hpp"
 #include "Menu/Inventory/Inventory.hpp"
 #include "Menu/Magic.hpp"
-#include "Menu/Map.hpp"
 #include "Menu/Score/Records.hpp"
 #include "Menu/Score/ScoreScreen.hpp"
 #include "Menu/Status/ActorStatus.hpp"
@@ -1199,17 +1198,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
      sizeof VS::Effects::Plg301::closedRingColorFactors,
      &VS::Effects::Plg301::closedRingColorFactors,
      sizeof VS::Effects::Plg301::closedRingColorFactors},  // G00786 D_800FC528
-    {"MENU/MENU0.PRG", 0x2258, 4924u, &VS::Menu::Magic::magicStrings,
-     sizeof VS::Menu::Magic::magicStrings},  // G00978 _magicStrings
-    {"MENU/MENU0.PRG", 0x3594, 3197u, &VS::Menu::Magic::teleportationStrings,
-     sizeof VS::Menu::Magic::teleportationStrings},  // G00980
-                                                     // _teleportationStrings
-    {"MENU/MENU5.PRG", 0x5BFC, 564u, &VS::Menu::map::mapNames,
-     sizeof VS::Menu::map::mapNames},  // G01228 _mapNames
-    {"MENU/MENU5.PRG", 0x5E30, 640u, &VS::Menu::map::connectingMaps,
-     sizeof VS::Menu::map::connectingMaps},  // G01213 _connectingMaps
-    {"MENU/MENU5.PRG", 0x60B0, 1044u, &VS::Menu::map::doors,
-     sizeof VS::Menu::map::doors},  // G01218 _doors
     {"SLUS_010.40", 0x1FD48, sizeof VS::Audio::Driver::recentTickCostTotal,
      &VS::Audio::Driver::recentTickCostTotal,
      sizeof VS::Audio::Driver::recentTickCostTotal},  // G01827 D_8002F548

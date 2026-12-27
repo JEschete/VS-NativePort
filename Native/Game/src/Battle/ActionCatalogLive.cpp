@@ -20,11 +20,6 @@ const Content::ActionRule* LiveActionRule(int runtime_index) {
                             : nullptr;
 }
 
-const Content::ActionNameBytes* LiveActionName(int runtime_index) {
-  const auto* store = Content::DataStore::Get();
-  return store != nullptr ? store->ActionName(runtime_index) : nullptr;
-}
-
 std::uint16_t RequireLiveActionEffect(int runtime_index) {
   const auto* store = Content::DataStore::Get();
   const auto effect = store ? store->ActionEffect(runtime_index) : std::nullopt;

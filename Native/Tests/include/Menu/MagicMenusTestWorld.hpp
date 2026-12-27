@@ -37,9 +37,6 @@ class Packets final : public Render::PacketQueue {
 class World final : public MenuHost {
  public:
   World() {
-    for (std::size_t i = 0; i < strings.size(); ++i) {
-      strings[i] = static_cast<std::uint16_t>(100 + i);
-    }
     for (std::size_t i = 0; i < ids.size(); ++i) {
       ids[i] = static_cast<std::uint8_t>(140 + i);
     }
@@ -47,8 +44,7 @@ class World final : public MenuHost {
     brightness.fill(128);
   }
 
-  std::array<std::uint16_t, 128> strings{};
-  std::size_t string_count = strings.size();
+  std::string_view title;
   std::array<std::uint8_t, 18> ids{};
   std::size_t id_count = ids.size();
   std::array<bool, 256> unlocked{};
@@ -102,9 +98,6 @@ class World final : public MenuHost {
   void Refuse(std::string_view reason) override {
     refusals.emplace_back(reason);
   }
-  std::span<const std::uint16_t> MagicStrings() override {
-    return std::span(strings).first(string_count);
-  }
   std::span<const std::uint8_t> SpellIds(School) override {
     return std::span(ids).first(id_count);
   }
@@ -149,12 +142,6 @@ class World final : public MenuHost {
     cursor_at_create = cursor_setting;
     calls.push_back(
         {3, style, cursor_setting, static_cast<std::int64_t>(rows.size())});
-    for (const auto& row : rows) {
-      auto& call = calls.back();
-      call.insert(call.end(), {static_cast<int>(row.name.table), row.name.index,
-                               static_cast<int>(row.description.table),
-                               row.description.index, row.type});
-    }
     if (callback) {
       callback(3);
     }
@@ -204,9 +191,9 @@ class World final : public MenuHost {
     const auto index = std::min(save_point_query++, at_save_point.size() - 1);
     return at_save_point[index];
   }
-  bool SetSchoolTitle(School school, TextRef label, int width) override {
-    Record({15, static_cast<int>(school), static_cast<int>(label.table),
-            label.index, width});
+  bool SetSchoolTitle(School school, std::string_view id, int width) override {
+    title = id;
+    Record({15, static_cast<int>(school), width});
     if (refuse_title) {
       Refuse("title refused");
     }

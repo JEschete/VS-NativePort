@@ -8,6 +8,7 @@
 #include <optional>
 #include <span>
 
+#include "Content/MagicText.hpp"
 #include "Render/Sprites.hpp"
 #include "Render/UiPackets.hpp"
 
@@ -77,13 +78,11 @@ void CloseSpellMenu(MenuHost& host) {
 bool InitializeRows(School school, SpellMenuState& state, MenuHost& host) {
   const auto school_index = static_cast<std::size_t>(school);
   const auto ids = host.SpellIds(school);
-  const auto strings = host.MagicStrings();
+  const auto& strings = Content::kMagicTextIds;
   const std::size_t count = kSpellCounts[school_index];
   const auto description = kDescriptionIndices[school_index];
-  if (ids.size() < count ||
-      strings.size() < static_cast<std::size_t>(description) + count ||
-      (school == School::kWarlock && strings.size() < kWarlockNames + count)) {
-    host.Refuse("Magic spell or text index table is truncated");
+  if (ids.size() < count) {
+    host.Refuse("Magic spell action list is truncated");
     return false;
   }
   std::array<SpellCandidate, AvailableSpellList::kCapacity> candidates{};
@@ -110,12 +109,12 @@ bool InitializeRows(School school, SpellMenuState& state, MenuHost& host) {
       host.Refuse("Magic spell restriction source is unavailable");
       return false;
     }
-    rows[row].name = school == School::kWarlock
-                         ? TextRef{TextTable::kMagic,
-                                   strings[kWarlockNames + spell.source_index]}
-                         : TextRef{TextTable::kActionName, spell.action_id};
-    rows[row].description = {TextTable::kMagic,
-                             strings[description + spell.source_index]};
+    if (school == School::kWarlock) {
+      rows[row].name_id = strings.at(kWarlockNames + spell.source_index);
+    } else {
+      rows[row].action = spell.action_id;
+    }
+    rows[row].help_id = strings.at(description + spell.source_index);
     types[row] = *flags != 0 ? 1 : 0;
   }
   ApplyGlobalSpellRestrictions(*available, types,

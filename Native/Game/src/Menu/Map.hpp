@@ -1,8 +1,7 @@
 #pragma once
 // MENU5.PRG's area map state and tables (src/MENU/MENU5.PRG/4D8.c). The map
 // terminal, loading, navigation, drawing and marker bindings (Map*Live.cpp)
-// share them as the original's functions did; ModuleData.cpp fills the three
-// name tables from the module image.
+// share them. Content/MapText.hpp defines the map's text roles.
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -14,11 +13,6 @@
 #include "Menu/MapMarkers.hpp"
 
 namespace VS::Menu::map {
-// The module's string tables: halfword offsets, then the strings.
-inline constexpr std::size_t kMapNameWords = 282;
-inline constexpr std::size_t kConnectingMapWords = 320;
-inline constexpr std::size_t kDoorNameWords = 522;
-
 using AshleyBrightness = std::array<std::int32_t, kAshleyBrightnessSteps>;
 // decomp: ashleyIconBrightness (src/MENU/MENU5.PRG/4D8.c:413): the position
 // marker's pulse, one colour word per step.
@@ -28,11 +22,8 @@ inline constexpr AshleyBrightness kAshleyIconBrightness{
     0x00707070, 0x00606060, 0x00505050, 0x00404040,
 };
 // decomp: mapNames (src/MENU/MENU5.PRG/4D8.c:421)
-extern std::uint16_t mapNames[kMapNameWords];
 // decomp: connectingMaps (src/MENU/MENU5.PRG/4D8.c:902)
-extern std::uint16_t connectingMaps[kConnectingMapWords];
 // decomp: doors (src/MENU/MENU5.PRG/4D8.c:905)
-extern std::uint16_t doors[kDoorNameWords];
 
 // The area map's statics, MENU5.PRG program state that its reload restarts:
 // the program image holds currentMapRow's -1 and zeros for the rest.

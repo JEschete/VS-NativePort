@@ -1177,15 +1177,14 @@ std::expected<void, std::string> DataStore::Open(const fs::path& root) {
         std::move((**tables).records.action_categories);
     store->m_actions_ = std::move((**tables).records.actions);
     if (store->m_actions_) {
-      auto names = EncodeActionNames(*store->m_actions_);
-      if (!names) return std::unexpected(names.error());
-      store->m_action_names_ = std::move(*names);
       if (store->m_conversion_manifest_) {
         auto effects = PublishedEffectIds(*store->m_conversion_manifest_);
         if (!effects) return std::unexpected(effects.error());
         store->m_effect_ids_ = std::move(*effects);
       }
-      for (std::size_t i = 0; i < store->m_action_names_.size(); ++i) {
+      const auto count = store->m_actions_->actions.size() +
+                         store->m_actions_->native_actions.size();
+      for (std::size_t i = 0; i < count; ++i) {
         const auto index = static_cast<int>(i);
         if (!store->ActionEffect(index)) {
           const auto* rule = store->m_actions_->RuleByRuntimeIndex(index);

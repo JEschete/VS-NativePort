@@ -24,6 +24,7 @@
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/DiscReaderLive.hpp"
+#include "Content/MapText.hpp"
 #include "Content/ModuleData.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Core/Math/Matrix.hpp"
@@ -51,11 +52,15 @@
 #include "Menu/Map.hpp"
 #include "Menu/MapDrawingLive.hpp"
 #include "Menu/MapLoadingLive.hpp"
+#include "Menu/MapSceneStorageLive.hpp"
 #include "Menu/MapTerminalLive.hpp"
 #include "Menu/MenuSessionRestore.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "Render/DepthCueLive.hpp"
+#include "Render/GameFontLive.hpp"
+#include "Render/NativeTextLayout.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/RoomDrawLive.hpp"
 #include "Save/MenuAssetsLive.hpp"
@@ -98,7 +103,8 @@ struct RestorePages {
 struct LiveWorld {
   VS::test_support::CompactFontFixture compact;
   ValueRestore<map::AreaMapState> saved_area_map{map::AreaMap()};
-  ArrayRestore<std::uint16_t, 282> saved_map_names{map::mapNames};
+  VS::Render::ScopedLiveVariableFont variable{
+      VS::test_support::StockFonts().advances};
   ValueRestore<VS::Render::FrameScratch> saved_frame{
       VS::Render::FrameScratchpad()};
   ArrayRestore<void*, 2> saved_buffers{VS::Render::legacyPrimitiveBuffers};
@@ -188,12 +194,7 @@ struct LiveWorld {
     }
     ResetFrame();
     if (data) {
-      const auto* entry = content::DataStore::Get()->Find("MENU/MENU5.PRG");
-      REQUIRE(entry != nullptr);
-      REQUIRE(content::DataStore::Get()->Read(
-          *entry, 0x5BFC,
-          {reinterpret_cast<std::uint8_t*>(map::mapNames),
-           sizeof(map::mapNames)}));
+      REQUIRE(content::DataStore::Get()->SaveText() != nullptr);
       room.emplace(SceneFirstRoom(1));
     }
   }
@@ -292,6 +293,7 @@ bool HasPendingRead(const File& file) {
 
 void CheckNoSceneOwners() {
   CHECK(VS::Menu::ReadLiveTextBox(0).text == nullptr);
+  CHECK(VS::Menu::LivePageSource() != VS::Menu::PageTextSource::kMapRoom);
 }
 
 void CheckFrameworkMapScreenDrained() {
@@ -522,7 +524,8 @@ void CheckSwappedTo(map::MapScreenInstance& screen, std::int32_t scene) {
   CHECK(ShownArea(screen).Scene() == scene);
   CHECK_FALSE(screen.pending_scene.has_value());
   CHECK(map::AreaMap().current_scene == scene);
-  CHECK(VS::Menu::ReadLiveTextBox(0).text != nullptr);
+  CHECK(VS::Menu::LivePageSource() == VS::Menu::PageTextSource::kMapRoom);
+  CHECK(VS::Menu::LivePageText() != nullptr);
   CHECK(screen.menu.view.geometry_offset_x == 0);
 }
 
@@ -536,10 +539,21 @@ void CheckResetExports() {
   CheckNoSceneOwners();
 }
 
+std::vector<content::NativeText> AreaLabels() {
+  const auto& catalog = content::DataStore::Get()->SaveText()->catalog;
+  std::vector<content::NativeText> labels;
+  for (const auto id : content::kMapAreaIds) {
+    const auto label = catalog.Find(id);
+    if (!label) FAIL(label.error());
+    labels.emplace_back(label->begin(), label->end());
+  }
+  return labels;
+}
+
 void CheckPreservedData(
-    const decltype(std::to_array(map::mapNames))& names,
+    const std::vector<content::NativeText>& names,
     const decltype(VS::Render::FrameScratchpad().camera)& camera) {
-  CHECK(std::to_array(map::mapNames) == names);
+  CHECK(AreaLabels() == names);
   CHECK(VS::State::stateFlags.map_paling[5] == 19);
   CHECK(std::memcmp(&VS::Render::FrameScratchpad().camera, &camera,
                     sizeof(camera)) == 0);
@@ -591,23 +605,34 @@ std::array<std::uint8_t, 30> OriginalPalingCaption() {
   return bytes;
 }
 
-// The original caption, borrowed by text box 0.
-void CheckShownOriginalCaption(std::span<const std::uint8_t> caption) {
-  REQUIRE(caption.size() == 30);
-  CHECK(caption.back() == 0xE7);
-  CHECK(std::ranges::equal(caption, OriginalPalingCaption()));
-  CHECK(VS::Menu::ReadLiveTextBox(0).text ==
-        reinterpret_cast<const char*>(caption.data()));
+void CheckShownOriginalCaption() {
+  const auto original = OriginalPalingCaption();
+  constexpr std::size_t kPrefix = 6;
+  const auto line =
+      std::span(original).subspan(kPrefix, original.size() - kPrefix - 1);
+  const auto& widths = VS::test_support::StockFonts().advances;
+  int length = 0;
+  for (const auto glyph : line) length += widths.at(glyph);
+  int x = (32 - length / 6) * 3;
+  const auto* layout = VS::Menu::LivePageText();
+  REQUIRE(layout != nullptr);
+  std::size_t index = 0;
+  for (const auto glyph : line) {
+    if (glyph != VS::Render::kTextSpaceGlyph) {
+      const auto& placed = layout->glyphs.at(index++);
+      CHECK(VS::Render::VariableLayoutCell(placed) == glyph);
+      CHECK(placed.x == x);
+    }
+    x += widths.at(glyph);
+  }
+  CHECK(layout->glyphs.size() == index);
+  CHECK(VS::Menu::ReadLiveTextBox(0).text == nullptr);
 }
 
-// A MENU5 module reset keeps the caption and text box 0's borrow of it.
-void CheckCaptionSurvivesModuleReset(std::span<const std::uint8_t> caption) {
-  const std::vector<std::uint8_t> original(caption.begin(), caption.end());
-  auto* borrow = VS::Menu::ReadLiveTextBox(0).text;
-  CHECK(borrow == reinterpret_cast<const char*>(caption.data()));
+void CheckCaptionSurvivesModuleReset() {
+  CheckShownOriginalCaption();
   framework::EndProgramState(framework::MenuProgram::kMenu5);
-  CHECK(VS::Menu::ReadLiveTextBox(0).text == borrow);
-  CHECK(std::ranges::equal(caption, original));
+  CheckShownOriginalCaption();
 }
 
 // Shows the Paling caption on a loaded map: its area is marked jammed and
@@ -706,16 +731,13 @@ TEST_CASE(
   map::MapScreenInstance screen;
   REQUIRE(StartOwnedScreen(world, screen));
   ShowPalingCaption(world, screen);
-  const auto caption = map::LiveMapPalingText();
-  CheckShownOriginalCaption(caption);
+  CheckShownOriginalCaption();
   REQUIRE(map::ReleaseMapScreenInstance(screen));
-  CHECK(VS::Menu::ReadLiveTextBox(0).text ==
-        reinterpret_cast<const char*>(caption.data()));
-  framework::EndProgramState(framework::MenuProgram::kMenu5);
-  CHECK(map::LiveMapPalingText().data() == caption.data());
+  CheckCaptionSurvivesModuleReset();
   CHECK(VS::State::stateFlags.map_paling[1] == 1);
   REQUIRE(map::ResetMapTerminalColdState());
   CHECK(VS::Menu::ReadLiveTextBox(0).text == nullptr);
+  CHECK(VS::Menu::LivePageText() == nullptr);
 }
 
 TEST_CASE(
@@ -872,7 +894,7 @@ TEST_CASE(
     "[map-terminal][map-terminal-live][F04149][F04151]") {
   LiveWorld world(true);
   BeginBackground();
-  const auto names = std::to_array(map::mapNames);
+  const auto names = AreaLabels();
   map::AreaMap().chosen_map = 27;
   map::AreaMap().camera_distance = 512;
   map::AreaMap().map_label_count = 8;
@@ -1060,7 +1082,8 @@ TEST_CASE("Production framework dispatch owns Map and builds rows on Context",
   const menu_session_tests::SavedMenuState saved_menu;
   StartFrameworkMapScreen();
   REQUIRE(AdvanceFrameworkMapToInput(world));
-  CHECK(VS::Menu::ReadLiveTextBox(0).text != nullptr);
+  CHECK(VS::Menu::LivePageSource() == VS::Menu::PageTextSource::kMapRoom);
+  CHECK(VS::Menu::LivePageText() != nullptr);
   OpenFrameworkAreaChooser(world);
   CheckFrameworkMapScreenDrained();
 }
@@ -1202,7 +1225,7 @@ TEST_CASE(
   BeginBackground();
   map::AreaMap().chosen_map = 27;
   map::AreaMap().camera_distance = 512;
-  const auto names = std::to_array(map::mapNames);
+  const auto names = AreaLabels();
   VS::State::stateFlags.map_paling[5] = 19;
   const auto camera = VS::Render::FrameScratchpad().camera;
   const VS::Content::DiscFile file =
@@ -1305,13 +1328,12 @@ TEST_CASE("Original map caption survives module reset but not a cold session",
   REQUIRE(StartOwnedScreen(world, screen));
   ShowPalingCaption(world, screen);
   REQUIRE(map::ReleaseMapScreenInstance(screen));
-  const auto caption = map::LiveMapPalingText();
-  REQUIRE_FALSE(caption.empty());
-  CheckCaptionSurvivesModuleReset(caption);
+  CheckCaptionSurvivesModuleReset();
   CHECK(VS::Boot::RunLiveSessionLoop([] { return 7; }, [] { return 9; }) == 7);
   CHECK(VS::Menu::ReadLiveTextBox(0).text == nullptr);
   const content::DataStore::ScopedOverride unavailable;
-  CHECK(map::LiveMapPalingText().empty());
+  CHECK(VS::Menu::LivePageText() == nullptr);
+  CHECK_FALSE(map::ShowLivePalingCaption());
 }
 
 TEST_CASE("Normal map exit leaves the stored view for the next field draw",
