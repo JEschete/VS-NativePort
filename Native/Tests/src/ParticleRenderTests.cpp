@@ -63,7 +63,9 @@
 #include "Legacy/Psx.hpp"
 #include "Render/Camera.hpp"
 #include "Render/Display.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameDrawListProbe.hpp"
 #include "Render/LegacyPackets.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/Render.hpp"
@@ -184,6 +186,8 @@ struct ParticleFixture {
     VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
     VS::Render::FrameScratchpad().ordering_table = ordering.data() + 16;
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
+    REQUIRE(VS::Render::GameFrameDrawList().Open(
+        ordering, {.surface = &VS::Render::GamePages()}));
     VS::Render::nearClip = 0;
     VS::Render::projectionDistance = 256;
     SetScreenOffset(160, 120);
@@ -191,6 +195,7 @@ struct ParticleFixture {
   }
 
   ~ParticleFixture() {
+    static_cast<void>(VS::Render::GameFrameDrawList().Abandon());
     VS::Render::FrameScratchpad() = saved_frame;
     VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
     VS::Render::legacyOrderingTables[0] = saved_ordering;
@@ -893,7 +898,47 @@ void CheckLiveSegmentPacket(const std::uint32_t* packet,
   CHECK(packet[2] == ((live.code << 24) | 0x808080));
   CHECK(packet[live.words - 1] == 0xE1000200);
 }
+
+void CheckLineSegments(const ParticleFixture& fixture, int bias) {
+  const auto draws = render_tests::ListedItems();
+  REQUIRE(draws.size() == 8);
+  constexpr std::array<int, 5> kDepths{112, 2046, -15, -13, -11};
+  const auto slot = static_cast<std::size_t>(16 + kDepths.at(bias));
+  CHECK(draws.front().slot == slot);
+  for (const auto& item : draws) {
+    if (bias != 0) {
+      CHECK(item.slot == slot);
+    }
+    CHECK(VS::Render::IsFieldLine(item.polygon));
+    CHECK(item.polygon.material.semi_transparent);
+    CHECK(item.polygon.material.solid_blend == VS::Render::BlendMode::kAverage);
+    const auto& start = item.polygon.corners.front();
+    const std::array color{start.red, start.green, start.blue};
+    CHECK(color == std::array<std::uint8_t, 3>{128, 128, 128});
+  }
+  CHECK(std::ranges::all_of(fixture.storage,
+                            [](auto word) { return word == 0xDEADBEEF; }));
+}
 }  // namespace
+
+TEST_CASE("Field line depths outside the frame do not consume draw capacity",
+          "[field-lines][particle-dispatch]") {
+  ParticleFixture fixture;
+  const auto cursor = VS::Render::FrameScratchpad().primitive_cursor;
+  const VS::Render::DrawPolygon line{
+      .material = {.semi_transparent = true,
+                   .solid_blend = VS::Render::BlendMode::kAdd},
+      .corner_count = VS::Render::kFieldLineEndpoints};
+  CHECK_FALSE(VS::Render::SubmitFieldDraw(line, -17));
+  CHECK_FALSE(VS::Render::SubmitFieldDraw(line, 2048));
+  CHECK_FALSE(VS::Render::SubmitFieldDraw(line, UINT32_MAX));
+  CHECK(VS::Render::FrameScratchpad().primitive_cursor == cursor);
+  CHECK(VS::Render::FieldDrawCount() == 0);
+  REQUIRE(VS::Render::SubmitFieldDraw(line, -16));
+  REQUIRE(VS::Render::SubmitFieldDraw(line, 2047));
+  CHECK(render_tests::ListedItemAt(0).slot == 0);
+  CHECK(render_tests::ListedItemAt(1).slot == fixture.ordering.size() - 1);
+}
 
 TEST_CASE("Live particle ticks link every ribbon segment into the scene table",
           "[effects][particle-dispatch][effects-particles][template-explicit-"
@@ -910,6 +955,10 @@ TEST_CASE("Live particle ticks link every ribbon segment into the scene table",
   const SavedCounter saved{*live.counter};
   *live.counter = 3;
   PrepareLiveCornerSet(fixture);
+  const bool line = live.code == 0x42;
+  const int bias = line ? GENERATE(0, 1, 2, 3, 4) : 0;
+  fixture.definitions[0].vector_ranges[5][0] = static_cast<std::int16_t>(bias);
+  CAPTURE(live.dispatch, bias);
   VS::Effects::LiveRendererSlot renderer{};
   REQUIRE(RunBehavior(live.dispatch, renderer, 1, 0));
   const ParticleProjectionProbe independent;
@@ -922,7 +971,11 @@ TEST_CASE("Live particle ticks link every ribbon segment into the scene table",
   }
   CHECK(state->age == 1);
   CHECK(*live.counter == 4);
-  CheckLiveSegmentPacket(fixture.storage.data() + 1, live);
+  if (line) {
+    CheckLineSegments(fixture, bias);
+  } else {
+    CheckLiveSegmentPacket(fixture.storage.data() + 1, live);
+  }
   CHECK_FALSE(RunBehavior(live.dispatch, renderer, 4, 0));
   renderer.state.Release();
   CHECK(VS::Core::Memory::GameHeap().Empty());

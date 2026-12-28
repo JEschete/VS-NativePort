@@ -631,9 +631,8 @@ void LiveParticleHost::SubmitQuad(const ParticleQuad& quad,
 
 void LiveParticleHost::SubmitLine(const ParticleLine& line,
                                   std::int32_t depth) {
-  if (depth < 0 || line.blend > kBlendMask ||
-      !Render::SubmitFieldDraw(ParticleLineDraw(line),
-                               static_cast<std::uint32_t>(depth))) {
+  if (line.blend > kBlendMask ||
+      !Render::SubmitFieldDraw(ParticleLineDraw(line), depth)) {
     if (ShouldReport(droppedPackets)) {
       VS::Core::LogWarn(
           "effects",

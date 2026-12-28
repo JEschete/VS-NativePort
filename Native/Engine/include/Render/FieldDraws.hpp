@@ -30,8 +30,9 @@ struct TextureCopy {
 // passes operate on the draws emitted by one producer, not on source data.
 [[nodiscard]] bool FieldDrawsReady();
 [[nodiscard]] std::size_t FieldDrawCount();
+// Depth is relative to the scene origin. Foreground layers are negative.
 [[nodiscard]] bool SubmitFieldDraw(const DrawPolygon& polygon,
-                                   std::uint32_t depth);
+                                   std::int64_t depth);
 [[nodiscard]] bool ModifyFieldDraws(
     std::size_t first, std::size_t end,
     const std::function<void(DrawPolygon&)>& modify);

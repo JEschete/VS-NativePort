@@ -4,6 +4,7 @@
 #include <memory>
 #include <string>
 #include <unordered_set>
+#include <utility>
 
 #include "Core/Log.hpp"
 #include "Render/FieldDraws.hpp"
@@ -191,14 +192,21 @@ bool SubmitFieldTextureCopy(const TextureCopy& copy) {
   return GameFrameTextureCopies().Submit(copy);
 }
 
-bool SubmitFieldDraw(const DrawPolygon& polygon, std::uint32_t depth) {
+bool SubmitFieldDraw(const DrawPolygon& polygon, std::int64_t depth) {
   const auto origin = SceneOrigin();
+  if (!origin) return false;
+  if (!std::in_range<std::int32_t>(depth) ||
+      depth < -static_cast<std::int64_t>(*origin)) {
+    VS::Core::LogWarn("render", "field draw refused at depth {}", depth);
+    return false;
+  }
+  const auto slot =
+      static_cast<std::size_t>(static_cast<std::int64_t>(*origin) + depth);
   const auto mode_words =
       polygon.material.solid_blend ? (polygon.material.gouraud ? 1U : 2U) : 0U;
   const auto words = RoomPacketEquivalentWords(polygon) + mode_words;
   auto* storage = ReserveLivePrimitiveWords(words);
-  if (!origin || !storage ||
-      !GameFrameDrawList().SubmitField(polygon, *origin + depth)) {
+  if (!storage || !GameFrameDrawList().SubmitField(polygon, slot)) {
     return false;
   }
   FrameScratchpad().primitive_cursor = storage + words;
