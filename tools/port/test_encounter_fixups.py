@@ -533,16 +533,24 @@ int func_800F9800(void) {
             source = source.replace(old, new)
         self.assertTrue(source.endswith("    }\n    return arg0;\n}"))
 
-    def test_map_darken_background_owns_bounded_native_packet_chains(self):
-        self.assertNotIn("F02699", copy_fixups.FIXES)
-        self.assertNotIn("F02699", copy_fixups.FIXUP_VARIANT_COUNTS)
-        self.assertEqual(self.owned_items()["F02699"]["path"], r"Native\Game\src\Menu\MapTerminal.cpp")
+    def test_map_feedback_owns_bounded_native_draws(self):
+        owned = self.owned_items()
+        for identifier in ("F02699", "F02702"):
+            self.assertNotIn(identifier, copy_fixups.FIXES)
+            self.assertNotIn(identifier, copy_fixups.FIXUP_VARIANT_COUNTS)
+            self.assertEqual(owned[identifier]["path"], r"Native\Game\src\Menu\MapTerminal.cpp")
         root = Path(__file__).resolve().parents[2]
+        core = (root / owned["F02699"]["path"]).read_text(encoding="utf-8")
+        self.assertIn(".displayed_origin_x = 0", core)
+        self.assertIn("return host.Composite(kBackgroundSlot,", core)
+        self.assertIn("return host.Composite(kDistortionSlot,", core)
+        self.assertIn("if (!host.Darken()) return false;", core)
+        self.assertIn("if (!host.DrawDistortion()) return false;", core)
         live = (root / r"Native\Game\src\Menu\MapTerminalLive.cpp").read_text(encoding="utf-8")
-        self.assertIn("Render::LivePacketQueue queue_;", live)
-        self.assertIn("if (!queue_.Emit(words)) return false;", live)
-        self.assertIn("*entry_ = length | (*entry_ & Render::kPacketLinkMask);", live)
-        self.assertNotIn("Core_ScratchAddr", live)
+        self.assertIn("return Render::SubmitSceneOverlay(depth, draws);", live)
+        for retired in ("LivePacketQueue", "ReserveLivePrimitiveWords", "LiveFrameOrderingEntry",
+                        "kPacketLinkMask", "Core_ScratchAddr"):
+            self.assertNotIn(retired, live)
 
     def test_absent_model_effect_targets_empty_slot_without_deferred_proof(self):
         for fixup_id in ("F01433", "F01438"):
