@@ -1281,7 +1281,11 @@ TEST_CASE("Production stream pan and Mono settings reach actual device samples",
   AudioDeviceFixture device;
   const bool unicode_path = GENERATE(false, true);
   StreamFixture fixture(false, true, unicode_path);
-  fixture.BindAndPlay(0);
+  // The original gain curve peaks at 64. Its mirrored peak is 191;
+  // both outputs are silent at the two ends of the byte range.
+  constexpr int kLeftPeak = 64;
+  constexpr int kRightPeak = 255 - kLeftPeak;
+  fixture.BindAndPlay(kLeftPeak);
   StreamFixture::Tick();
   VS::Audio::Driver::SetOutputReverbDepth(0, 0);
   VS::Audio::Driver::TickVoiceOutput();
@@ -1291,7 +1295,7 @@ TEST_CASE("Production stream pan and Mono settings reach actual device samples",
     CHECK(Energy(output.samples, 0) > 0.1);
     CHECK(Energy(output.samples, 1) == 0);
   }
-  TestsStreamControl(2, 255, 0);
+  TestsStreamControl(2, kRightPeak, 0);
   StreamFixture::Tick();
   {
     OutputProbe output(device.source.get());

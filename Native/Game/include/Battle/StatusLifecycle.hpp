@@ -12,6 +12,15 @@
 
 namespace VS::Battle {
 inline constexpr std::size_t kStatusTimerCount = 8;
+// The last bucket is health regeneration/poison, handled separately by AI.
+inline constexpr auto kTimerStatuses = std::to_array<std::uint32_t>({
+    0x7E0,
+    0x810,
+    0x1FF80000,
+    0x2000,
+    0x8000,
+    0x24000,
+});
 inline constexpr std::size_t kPlayerLimbStatusCount = 4;
 using LimbStatusMasks = std::array<std::uint32_t, kPlayerLimbStatusCount>;
 struct StatusAttributes {

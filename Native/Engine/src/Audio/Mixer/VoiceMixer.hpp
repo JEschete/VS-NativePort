@@ -2,6 +2,7 @@
 // The voice mixer's records and state: each voice's parameters and envelope,
 // the voice scheduler, the voice modes and owners, the pan gains, the pitch
 // and tempo scales and the command table.
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
@@ -80,7 +81,8 @@ inline constexpr std::size_t kCommandHandlerCount = 0x100;
 // kPanGains[0x80] is the decomp's D_8002F89C view.
 // decomp: g_Sound_StereoPanGainTableQ15
 // (g_Sound_StereoPanGainTableQ15@SLUS_010.40)
-extern std::int16_t kPanGains[kPanGainCount];
+using PanGainTable = std::array<std::int16_t, kPanGainCount>;
+extern const PanGainTable kPanGains;
 // decomp: D_800301E0 (D_800301E0@SLUS_010.40)
 extern CommandHandler kCommandHandlers[kCommandHandlerCount];
 // decomp: g_SpuVoiceInfo (g_SpuVoiceInfo@SLUS_010.40)

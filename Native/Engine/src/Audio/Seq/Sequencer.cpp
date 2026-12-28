@@ -2,39 +2,89 @@
 // decomp line.
 #include "Audio/Seq/Sequencer.hpp"
 
+#include <algorithm>
+#include <array>
+#include <initializer_list>
+
 #include "Audio/Mixer/MixControl.hpp"
 #include "Audio/Mixer/VoiceMixer.hpp"
 #include "Audio/Seq/Channel.hpp"
 #include "Audio/SeqControlCommandsLive.hpp"
 #include "Audio/SeqVoiceCommandsLive.hpp"
+#include "Core/NoteDurations.hpp"
 #include "Legacy/Psx.hpp"
 
+namespace VS::Audio::Seq {
+namespace {
+// Lookahead widths include the opcode itself, but not an extended prefix.
+// Zero delegates control flow, note timing and track ends to the scanner.
+template <std::size_t N>
+constexpr void Widths(std::array<std::uint8_t, N>& widths, int first,
+                      std::uint8_t width, std::initializer_list<int> commands) {
+  for (int opcode : commands) {
+    widths.at(static_cast<std::size_t>(opcode - first)) = width;
+  }
+}
+}  // namespace
+
 // decomp: D_8002F54C (D_8002F54C@SLUS_010.40)
-// contents: module image (ModuleData.cpp)
-std::uint16_t VS::Audio::Seq::tickCounter;
+std::uint16_t tickCounter;
 
 // decomp: D_8002F5A0 (D_8002F5A0@SLUS_010.40)
-// contents: module image (ModuleData.cpp)
-std::uint8_t
-    VS::Audio::Seq::kOpcodeLengths[VS::Audio::Seq::kOpcodeLengthTableSize];
+constexpr std::array<std::uint8_t, kOpcodeCount> kOpcodeLengths = [] {
+  constexpr int kFirst = 0xA0;
+  std::array<std::uint8_t, kOpcodeCount> table{};
+  Widths(table, kFirst, 1,
+         {0xA6, 0xA7, 0xB3, 0xB6, 0xBA, 0xBE, 0xC2, 0xC3, 0xC4, 0xC5, 0xC6,
+          0xC7, 0xC8, 0xCC, 0xD0, 0xD4, 0xD5, 0xD6, 0xD7, 0xE0, 0xE2});
+  Widths(table, kFirst, 2,
+         {0xA1, 0xA2, 0xA3, 0xA5, 0xA8, 0xAA, 0xAC, 0xAD, 0xAE, 0xAF,
+          0xB1, 0xB2, 0xB5, 0xB7, 0xB9, 0xBB, 0xBD, 0xBF, 0xC0, 0xC1,
+          0xCE, 0xCF, 0xD2, 0xD3, 0xD8, 0xD9, 0xDA, 0xDC, 0xE1});
+  Widths(table, kFirst, 3, {0xA4, 0xA9, 0xAB, 0xB0, 0xBC, 0xDD, 0xDE, 0xDF});
+  Widths(table, kFirst, 4, {0xB4, 0xB8});
+  return table;
+}();
 
 // decomp: D_8002F600 (D_8002F600@SLUS_010.40)
-// contents: module image (ModuleData.cpp)
-std::uint8_t VS::Audio::Seq::kExtendedOpcodeLengths
-    [VS::Audio::Seq::kExtendedOpcodeLengthTableSize];
+constexpr ExtendedLengths kExtendedOpcodeLengths = [] {
+  ExtendedLengths table{};
+  Widths(table, 0, 1, {0x04, 0x05, 0x0C, 0x11, 0x1A, 0x1B, 0x1D, 0x1E});
+  Widths(table, 0, 2, {0x0A, 0x10, 0x14, 0x1C});
+  Widths(table, 0, 3, {0x00, 0x02, 0x12, 0x15, 0x16});
+  Widths(table, 0, 4, {0x01, 0x03, 0x19});
+  Widths(table, 0, 5, {0x0B});
+  return table;
+}();
 
 // decomp: D_8002F620 (D_8002F620@SLUS_010.40)
-// contents: module image (ModuleData.cpp)
-std::uint16_t VS::Audio::Seq::kNoteLengths[VS::Audio::Seq::kNoteLengthCount];
+constexpr std::array<std::uint16_t, kNoteLengthCount> kNoteLengths = [] {
+  std::array<std::uint16_t, kNoteLengthCount> table{};
+  static_assert(Core::kNoteDurations.size() + 1 == kNoteLengthCount);
+  std::ranges::copy(Core::kNoteDurations, table.begin());
+  return table;
+}();
 
 // decomp: g_Sound_ProgramCounter (g_Sound_ProgramCounter@SLUS_010.40)
-// contents: module image (ModuleData.cpp)
-std::uint32_t VS::Audio::Seq::kIdleProgram;
+// Released channels still carry a mutable cursor into this stop sentinel.
+constexpr std::uint32_t kIdleStops = 0xA0A0A0A0;
+constinit std::uint32_t kIdleProgram = kIdleStops;
 
 // decomp: D_8002F63C (D_8002F63C@SLUS_010.40)
-// contents: module image (ModuleData.cpp)
-std::uint32_t
-    VS::Audio::Seq::kSemitonePitches[VS::Audio::Seq::kSemitonePitchTableSize];
+// Equal temperament in Q12. G sharp rounds up at 6501.995; the other
+// semitones truncate.
+constexpr std::array<std::uint32_t, kSemitoneCount> kSemitonePitches = [] {
+  constexpr double kSemitoneRatio = 1.0594630943592953;
+  constexpr std::size_t kGSharp = 8;
+  std::array<std::uint32_t, kSemitoneCount> pitch{};
+  double step = 4096.0;
+  for (std::size_t i = 0; i < pitch.size(); ++i) {
+    pitch[i] = static_cast<std::uint32_t>(step + (i == kGSharp ? 0.5 : 0.0));
+    step *= kSemitoneRatio;
+  }
+  return pitch;
+}();
+}  // namespace VS::Audio::Seq
 
 // decomp: D_8002F66C (D_8002F66C@SLUS_010.40)
 // contents: module image (ModuleData.cpp)

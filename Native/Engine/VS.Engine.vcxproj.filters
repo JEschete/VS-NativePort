@@ -402,9 +402,6 @@
     <ClCompile Include="src\Core\Math\FixedPoint.cpp">
       <Filter>src\Core\Math</Filter>
     </ClCompile>
-    <ClInclude Include="src\Core\Math\FixedPoint.hpp">
-      <Filter>src\Core\Math</Filter>
-    </ClInclude>
     <ClCompile Include="src\Core\Math\Interpolation.cpp">
       <Filter>src\Core\Math</Filter>
     </ClCompile>
@@ -963,6 +960,9 @@
     <ClInclude Include="include\Core\Math\Distance.hpp">
       <Filter>include\Core\Math</Filter>
     </ClInclude>
+    <ClInclude Include="include\Core\Math\FixedPoint.hpp">
+      <Filter>include\Core\Math</Filter>
+    </ClInclude>
     <ClInclude Include="include\Core\Math\Interpolation.hpp">
       <Filter>include\Core\Math</Filter>
     </ClInclude>
@@ -1007,6 +1007,9 @@
     </ClInclude>
     <ClInclude Include="include\Core\Memory\WordCopyLive.hpp">
       <Filter>include\Core\Memory</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Core\NoteDurations.hpp">
+      <Filter>include\Core</Filter>
     </ClInclude>
     <ClInclude Include="include\Core\PointerSort.hpp">
       <Filter>include\Core</Filter>

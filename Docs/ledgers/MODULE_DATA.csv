@@ -1,5 +1,5 @@
 module,offset,ledger_or_extent,original_disposition,load,destination,owner,reason
-BATTLE/BATTLE.PRG,0x13BC,G00013,constexpr,module-copy,constexpr,Battle::Ai::kTimedStatusFlags,Gives the five status flags the planning simulation clears once their status timers run out.
+BATTLE/BATTLE.PRG,0x13BC,G00013,constexpr,native-rule,constexpr,Battle::Ai::kTimedStatusFlags,Gives the five status flags the planning simulation clears once their status timers run out.
 BATTLE/BATTLE.PRG,0x1418,G00014,constexpr,module-copy,catalog,Battle::Ai::kTerrainRejectMasks,Terrain reject masks selected by AI settings bits 30-31; tiles whose flag bits 8-15 match one are not walkable (skipped when movement flags bits 6-7 are set).
 BATTLE/BATTLE.PRG,0x141C,G00015,constexpr,module-copy,catalog,Battle::Ai::kPerceptionRangesSquared,Gives the squared perception range selected by bits 18-20 of the AI settings word.
 BATTLE/BATTLE.PRG,0x143C,G00016,constexpr,module-copy,catalog,Battle::Ai::kWanderTimingPresets,"Gives the wander move period, rest period and chance exponent selected by bits 4-6 of the AI settings word."
@@ -51,8 +51,8 @@ BATTLE/BATTLE.PRG,0x80790,G00070,catalog,module-copy,catalog,Actors::textureSlot
 BATTLE/BATTLE.PRG,0x807A8,G00071,catalog,module-copy,catalog,Field::gimmickPaletteParameters,Provides two palette parameters per gimmick kind applied when building a gimmick mesh.
 BATTLE/BATTLE.PRG,0x807C0,G00073,state,native-reset,state,Actors::forcedModelOverrides,Nonzero while the first-person camera transition runs; forces actor models through the override drawers.
 BATTLE/BATTLE.PRG,0x807C8,G00075,catalog,module-copy,catalog,Items::weaponMaterialPaletteIndices,Maps each weapon material to its palette.
-BATTLE/BATTLE.PRG,0x807D0,G00076,constexpr,module-copy,constexpr,Field::kGimmickRollOrientations,Maps a gimmick orientation and push direction to the orientation after it rolls.
-BATTLE/BATTLE.PRG,0x80830,G00077,constexpr,module-copy,constexpr,Field::kGimmickOrientationRotations,Gives quarter-turn rotations about each axis for every gimmick orientation.
+BATTLE/BATTLE.PRG,0x807D0,G00076,constexpr,native-rule,constexpr,Field::kGimmickRollOrientations,Maps a gimmick orientation and push direction to the orientation after it rolls.
+BATTLE/BATTLE.PRG,0x80830,G00077,constexpr,native-rule,constexpr,Field::kGimmickOrientationRotations,Gives quarter-turn rotations about each axis for every gimmick orientation.
 BATTLE/BATTLE.PRG,0x80890,G00078,catalog,module-copy,catalog,Actors::drawnWeaponAnimationBases,Gives per-actor-kind animation bases used when the weapon is drawn.
 BATTLE/BATTLE.PRG,0x8089C,G00079,catalog,module-copy,catalog,Actors::sheathedWeaponAnimationBases,Row 0 gives the weapon draw/sheathe sound base by weapon category (base+1 on sheathe); the block's 28-key rows are channel-0 texture animation timelines.
 BATTLE/BATTLE.PRG,0x808A8,G00080,state,native-reset,state,Field::interactingGimmickId,Identifies the gimmick an actor is currently pushing or interacting with.
@@ -109,7 +109,7 @@ BATTLE/BATTLE.PRG,0x82F08,G00149,catalog,replaced,catalog,Content::CompactFont::
 BATTLE/BATTLE.PRG,0x82FB4,G00150,catalog,replaced,catalog,Content::GlyphMetric::advance,font.ui.compact glyph advances (#498)
 BATTLE/BATTLE.PRG,0x82FD4,G00151,catalog,replaced,catalog,Content::CompactFont::glyphs,font.ui.compact atlas rectangles (#498)
 BATTLE/BATTLE.PRG,0x83010,G00152,catalog,replaced,catalog,Content::VariableFontAdvances,font.ui.variable advances and continuation frames (#498)
-BATTLE/BATTLE.PRG,0x8318C,G00153,constexpr,module-copy,constexpr,Render::kGlyphPixelExpansion,Expands a four-bit glyph source value for blending into framebuffer pixels.
+BATTLE/BATTLE.PRG,0x8318C,G00153,constexpr,native-rule,constexpr,Render::kGlyphPixelExpansion,Expands a four-bit glyph source value for blending into framebuffer pixels.
 BATTLE/BATTLE.PRG,0x831AC,G00154,state,native-reset,state,Battle::reuseSphereVolumes,Set when target selection closes on a type-2 primary volume; the next SetSphereVolumes keeps the current volume transition and only replaces the secondary volume.
 BATTLE/BATTLE.PRG,0x831AE,G00156,state,native-reset,state,Battle::hudStatusIconsHidden,Hides the HUD status icons while the status menu is open.
 BATTLE/BATTLE.PRG,0x831AF,G00157,state,native-reset,state,Battle::hudHidden,Slides the battle HUD offscreen while set.
@@ -368,15 +368,15 @@ SLUS_010.40,0x1FD48,G01827,drop,native-reset,state,Audio::Driver::recentTickCost
 SLUS_010.40,0x1FD4C,G01828,state,native-reset,state,Audio::Seq::tickCounter,Counts driver ticks; every fourth tick advances the secondary music fade.
 SLUS_010.40,0x1FD50,G01829,drop,native-reset,state,Audio::Driver::recentTickCosts,Keeps the root-counter cost of the last four driver ticks.
 SLUS_010.40,0x1FD60,G01830,drop,replaced,drop,Audio::Driver::legacySpuFlushBytes,The native output driver does not flush SPU RAM
-SLUS_010.40,0x1FDA0,G01831,constexpr,module-copy,constexpr,Audio::Seq::kOpcodeLengths,Gives the byte length of AKAO opcodes 0xA0 to 0xFF; zero marks opcodes that need special handling.
-SLUS_010.40,0x1FE00,G01832,constexpr,module-copy,constexpr,Audio::Seq::kExtendedOpcodeLengths,Gives the byte length of 0xFE-prefixed AKAO opcodes; zero marks opcodes that need special handling.
-SLUS_010.40,0x1FE20,G01833,constexpr,module-copy,constexpr,Audio::Seq::kNoteLengths,Gives the note length selected by a note opcode's remainder modulo 11 when no fixed length is set.
-SLUS_010.40,0x1FE38,G01834,constexpr,module-copy,constexpr,Audio::Seq::kIdleProgram,Is the program word a released or idle channel points at instead of real bytecode.
-SLUS_010.40,0x1FE3C,G01835,constexpr,module-copy,constexpr,Audio::Seq::kSemitonePitches,Gives the pitch of each of the twelve semitones before octave shifting and fine tuning.
-SLUS_010.40,0x1FE6C,G01836,constexpr,module-copy,constexpr,Audio::Seq::kNoteRemapTables,Holds key remap tables that opcode 0xFE1C selects for the active music by byte offset.
-SLUS_010.40,0x1FE9C,G01837,constexpr,module-copy,constexpr,Audio::Seq::kRandomPitchOffsets,Gives signed random pitch offsets indexed by the global phase; bit 7 selects a downward shift.
-SLUS_010.40,0x1FF9C,G01838,constexpr,module-copy,constexpr,Audio::Mixer::kPanGains,Gives the Q15 left or right gain for each of 256 pan positions.
-SLUS_010.40,0x31214,G01903,constexpr,module-copy,constexpr,Core::Math::kArcTangentTable,"Gives the arctangent for a ratio scaled to 0-512, used by the fixed-point atan2."
+SLUS_010.40,0x1FDA0,G01831,constexpr,native-rule,constexpr,Audio::Seq::kOpcodeLengths,Gives the byte length of AKAO opcodes 0xA0 to 0xFF; zero marks opcodes that need special handling.
+SLUS_010.40,0x1FE00,G01832,constexpr,native-rule,constexpr,Audio::Seq::kExtendedOpcodeLengths,Gives the byte length of 0xFE-prefixed AKAO opcodes; zero marks opcodes that need special handling.
+SLUS_010.40,0x1FE20,G01833,constexpr,native-rule,constexpr,Audio::Seq::kNoteLengths,Gives the note length selected by a note opcode's remainder modulo 11 when no fixed length is set.
+SLUS_010.40,0x1FE38,G01834,constexpr,native-rule,constexpr,Audio::Seq::kIdleProgram,Is the program word a released or idle channel points at instead of real bytecode.
+SLUS_010.40,0x1FE3C,G01835,constexpr,native-rule,constexpr,Audio::Seq::kSemitonePitches,Gives the pitch of each of the twelve semitones before octave shifting and fine tuning.
+SLUS_010.40,0x1FE6C,G01836,constexpr,module-copy,catalog,Audio::Seq::kNoteRemapTables,Authored semitone shifts with byte selectors into the overlapping modulation data
+SLUS_010.40,0x1FE9C,G01837,constexpr,module-copy,catalog,Audio::Seq::kRandomPitchOffsets,Phase-indexed pitch modulation samples
+SLUS_010.40,0x1FF9C,G01838,constexpr,native-rule,constexpr,Audio::Mixer::kPanGains,Gives the Q15 left or right gain for each of 256 pan positions.
+SLUS_010.40,0x31214,G01903,constexpr,native-rule,constexpr,Core::Math::MaskedVectorLength,Integer root normalization and two octant prefix samples for the screen warp
 SLUS_010.40,0x39950,G02006,drop,replaced,drop,Content::NativeImage,Content decoded texture dimensions (#498)
 SLUS_010.40,0x39954,G02005,asset,replaced,asset,Content::SystemImage::kLoading,image.ui.loading at textures/ui/loading.png (#498)
 SLUS_010.40,0x3C1DC,G01904,catalog,replaced,catalog,Content::ActionCatalog,"Content::ActionCatalog rules read through Battle::LiveActionRule and RequireLiveActionRule (Battle/ActionCatalogLive.hpp), effect package numbers through DataStore::ActionEffect and unlocks through State::unlockedActionIds"

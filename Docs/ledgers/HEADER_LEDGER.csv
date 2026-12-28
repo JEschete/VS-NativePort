@@ -67,7 +67,7 @@ H0065,header,Native/Engine/src/Audio/SoundEffects/SoundEffects.hpp,generated,no,
 H0066,header,Native/Engine/src/Audio/StreamFormat.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0067,header,Native/Engine/src/Audio/Voices.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0068,header,Native/Engine/src/Core/Legacy.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
-H0069,header,Native/Engine/src/Core/Math/FixedPoint.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
+H0069,header,Native/Engine/include/Core/Math/FixedPoint.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0070,header,Native/Engine/src/Core/Overlays.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,Original slot table replaced by owned screen/menu/effect/module images (#488).
 H0071,header,Native/Engine/src/Core/Random.h,generated,yes,pragma-once,0,0,0,0,0,0,3,0,0,retired,merged into Core/RandomLive.hpp (#441)
 H0072,header,Native/Engine/src/Input/Buttons.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,#489: the legacy stick layout is removed; LowButtonByte and its frozen provenance moved to Input/Actions.hpp.

@@ -1838,7 +1838,8 @@ int func_800F9800(void) {
         ).read_text(encoding="utf-8")
         self.assertNotIn("ScratchBase", live)
         self.assertNotIn("0x1F800", live)
-        self.assertIn("Core::Math::kArcTangentTable", live)
+        self.assertIn("Core::Math::MaskedVectorLength(", core)
+        self.assertNotIn("kArcTangentTable", live + core + table)
 
     def test_screen_effect_defaults_own_native_state_and_use_typed_access(self):
         root = Path(__file__).resolve().parents[2]

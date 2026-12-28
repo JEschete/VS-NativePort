@@ -30,7 +30,6 @@
 #include "Battle/StatusEffects.hpp"
 #include "Battle/TargetingState.hpp"
 #include "Content/ActorAssetsLive.hpp"
-#include "Core/Math/FixedPoint.hpp"
 #include "Core/RandomLive.hpp"
 #include "Effects/BoneTrailLiveState.hpp"
 #include "Effects/Particles.hpp"
@@ -146,9 +145,6 @@ std::int16_t
     VS::Content::residentLfoSamples[VS::Content::kResidentLfoSampleCount];
 
 const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
-    {"BATTLE/BATTLE.PRG", 0x13BC, sizeof VS::Battle::Ai::kTimedStatusFlags,
-     &VS::Battle::Ai::kTimedStatusFlags,
-     sizeof VS::Battle::Ai::kTimedStatusFlags},  // G00013 D_80069BBC
     {"BATTLE/BATTLE.PRG", 0x1418, sizeof VS::Battle::Ai::kTerrainRejectMasks,
      &VS::Battle::Ai::kTerrainRejectMasks,
      sizeof VS::Battle::Ai::kTerrainRejectMasks},  // G00014 D_80069C18
@@ -247,13 +243,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
      &VS::Items::weaponMaterialPaletteIndices,
      sizeof VS::Items::
          weaponMaterialPaletteIndices},  // G00075 _weaponMaterialPaletteMap
-    {"BATTLE/BATTLE.PRG", 0x807D0, sizeof VS::Field::kGimmickRollOrientations,
-     &VS::Field::kGimmickRollOrientations,
-     sizeof VS::Field::kGimmickRollOrientations},  // G00076 D_800E8FD0
-    {"BATTLE/BATTLE.PRG", 0x80830,
-     sizeof VS::Field::kGimmickOrientationRotations,
-     &VS::Field::kGimmickOrientationRotations,
-     sizeof VS::Field::kGimmickOrientationRotations},  // G00077 D_800E9030
     {"BATTLE/BATTLE.PRG", 0x80890, sizeof VS::Actors::drawnWeaponAnimationBases,
      &VS::Actors::drawnWeaponAnimationBases,
      sizeof VS::Actors::drawnWeaponAnimationBases},  // G00078 D_800E9090
@@ -387,9 +376,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
      sizeof VS::Battle::positionCursorSpriteTexCoords,
      &VS::Battle::positionCursorSpriteTexCoords,
      sizeof VS::Battle::positionCursorSpriteTexCoords},  // G00141 D_800EA698
-    {"BATTLE/BATTLE.PRG", 0x8318C, sizeof VS::Render::kGlyphPixelExpansion,
-     &VS::Render::kGlyphPixelExpansion,
-     sizeof VS::Render::kGlyphPixelExpansion},  // G00153 D_800EB98C
     {"BATTLE/BATTLE.PRG", 0x833B8,
      sizeof VS::Menu::Framework::gradientTopColors,
      &VS::Menu::Framework::gradientTopColors,
@@ -560,34 +546,12 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
     {"BATTLE/BATTLE.PRG", 0x88FDC, sizeof VS::Battle::Ai::radialRetreatPath,
      &VS::Battle::Ai::radialRetreatPath,
      sizeof VS::Battle::Ai::radialRetreatPath},  // G00237 D_800F17DC
-    {"SLUS_010.40", 0x1FDA0, sizeof VS::Audio::Seq::kOpcodeLengths,
-     &VS::Audio::Seq::kOpcodeLengths,
-     sizeof VS::Audio::Seq::kOpcodeLengths},  // G01831 D_8002F5A0
-    {"SLUS_010.40", 0x1FE00, sizeof VS::Audio::Seq::kExtendedOpcodeLengths,
-     &VS::Audio::Seq::kExtendedOpcodeLengths,
-     sizeof VS::Audio::Seq::kExtendedOpcodeLengths},  // G01832 D_8002F600
-    {"SLUS_010.40", 0x1FE20, sizeof VS::Audio::Seq::kNoteLengths,
-     &VS::Audio::Seq::kNoteLengths,
-     sizeof VS::Audio::Seq::kNoteLengths},  // G01833 D_8002F620
-    {"SLUS_010.40", 0x1FE38, sizeof VS::Audio::Seq::kIdleProgram,
-     &VS::Audio::Seq::kIdleProgram,
-     sizeof VS::Audio::Seq::kIdleProgram},  // G01834 g_Sound_ProgramCounter
-    {"SLUS_010.40", 0x1FE3C, sizeof VS::Audio::Seq::kSemitonePitches,
-     &VS::Audio::Seq::kSemitonePitches,
-     sizeof VS::Audio::Seq::kSemitonePitches},  // G01835 D_8002F63C
     {"SLUS_010.40", 0x1FE6C, sizeof VS::Audio::Seq::kNoteRemapTables,
      &VS::Audio::Seq::kNoteRemapTables,
      sizeof VS::Audio::Seq::kNoteRemapTables},  // G01836 D_8002F66C
     {"SLUS_010.40", 0x1FE9C, sizeof VS::Audio::Seq::kRandomPitchOffsets,
      &VS::Audio::Seq::kRandomPitchOffsets,
      sizeof VS::Audio::Seq::kRandomPitchOffsets},  // G01837 D_8002F69C
-    {"SLUS_010.40", 0x1FF9C, sizeof VS::Audio::Mixer::kPanGains,
-     &VS::Audio::Mixer::kPanGains,
-     sizeof VS::Audio::Mixer::kPanGains},  // G01838
-                                           // g_Sound_StereoPanGainTableQ15
-    {"SLUS_010.40", 0x31214, sizeof VS::Core::Math::kArcTangentTable,
-     &VS::Core::Math::kArcTangentTable,
-     sizeof VS::Core::Math::kArcTangentTable},  // G01903 D_80040A14
     {"SLUS_010.40", 0x404CC, sizeof VS::Field::zoneMusicIds,
      &VS::Field::zoneMusicIds,
      sizeof VS::Field::zoneMusicIds},  // G01914 vs_main_zndMusicMap

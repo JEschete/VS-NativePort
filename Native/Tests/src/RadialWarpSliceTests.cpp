@@ -25,24 +25,6 @@ std::uint32_t Point(int x, int y) {
           << kCoordinateBits);
 }
 
-// A root table whose radius lookup is the true square root, so a half scale
-// pulls every vertex halfway toward the screen centre.
-std::vector<std::uint8_t> RootTable() {
-  constexpr std::size_t kRootOffset = 516;
-  constexpr unsigned kRootEntries = 192;
-  constexpr unsigned kRootBias = 64;
-  constexpr unsigned kRootScale = 262144;
-  std::vector<std::uint8_t> table(warp::kRadialWarpRootTableBytes);
-  for (std::size_t index = 0; index < kRootEntries; ++index) {
-    std::size_t root = 0;
-    while ((root + 1) * (root + 1) <= (index + kRootBias) * kRootScale) ++root;
-    const std::size_t entry = kRootOffset + (index * 2);
-    table[entry] = static_cast<std::uint8_t>(root);
-    table[entry + 1] = static_cast<std::uint8_t>(root >> 8);
-  }
-  return table;
-}
-
 class FakePackets final : public VS::Render::PrimitivePacketCursor {
  public:
   explicit FakePackets(std::vector<std::vector<std::uint32_t>> packets)
@@ -77,11 +59,9 @@ std::vector<std::uint32_t> Triangle() {
 
 TEST_CASE("Typed radial warp scales triangle vertices toward the centre",
           "[effects][screen-warp][typed]") {
-  const auto table = RootTable();
   FakePackets packets({Triangle()});
   warp::WarpPolygonVertices(
-      warp::RadialWarpField({.scale = kHalfScale, .growth = 0}, table),
-      packets);
+      warp::RadialWarpField({.scale = kHalfScale, .growth = 0}), packets);
   const auto& triangle = packets.Packet(0);
   CHECK(triangle[0] == kTriangleCommand);
   CHECK(triangle[1] == Point(96, 88));
@@ -92,13 +72,11 @@ TEST_CASE("Typed radial warp scales triangle vertices toward the centre",
 
 TEST_CASE("Typed radial warp skips mode prefixes and visits every packet",
           "[effects][screen-warp][typed]") {
-  const auto table = RootTable();
   auto prefixed = Triangle();
   prefixed.insert(prefixed.begin(), kModeCommand);
   FakePackets packets({{}, {kModeCommand}, prefixed, Triangle()});
   warp::WarpPolygonVertices(
-      warp::RadialWarpField({.scale = kHalfScale, .growth = 0}, table),
-      packets);
+      warp::RadialWarpField({.scale = kHalfScale, .growth = 0}), packets);
   CHECK(packets.Packet(0).empty());
   CHECK(packets.Packet(1) == std::vector<std::uint32_t>{kModeCommand});
   CHECK(packets.Packet(2)[0] == kModeCommand);
@@ -109,24 +87,20 @@ TEST_CASE("Typed radial warp skips mode prefixes and visits every packet",
 
 TEST_CASE("Typed radial warp leaves non-polygon draw commands untouched",
           "[effects][screen-warp][typed]") {
-  const auto table = RootTable();
   const std::vector<std::uint32_t> line{kLineCommand, Point(0, 0),
                                         Point(320, 240)};
   FakePackets packets({line});
   warp::WarpPolygonVertices(
-      warp::RadialWarpField({.scale = kHalfScale, .growth = 0}, table),
-      packets);
+      warp::RadialWarpField({.scale = kHalfScale, .growth = 0}), packets);
   CHECK(packets.Packet(0) == line);
   CHECK(packets.Writes() == 0);
 }
 
 TEST_CASE("Typed radial warp at identity scale rewrites the same coordinates",
           "[effects][screen-warp][typed]") {
-  const auto table = RootTable();
   FakePackets packets({Triangle()});
   warp::WarpPolygonVertices(
-      warp::RadialWarpField({.scale = kIdentityScale, .growth = 0}, table),
-      packets);
+      warp::RadialWarpField({.scale = kIdentityScale, .growth = 0}), packets);
   CHECK(packets.Packet(0) == Triangle());
   CHECK(packets.Writes() == 3);
 }

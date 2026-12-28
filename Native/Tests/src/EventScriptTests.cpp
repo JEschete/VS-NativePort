@@ -63,7 +63,6 @@ static int sessionBattleCalls;
 static int sessionFallthrough;
 static VS::Audio::CommandParams menuSoundObserved;
 static int menuSoundCalls;
-static int16_t savedStreamPan[256];
 static VS::Audio::CommandHandler savedStreamCommands[7];
 static VS::Audio::CommandHandler savedXaCommands[3];
 static VS::Content::DiscDrive savedXaDrive;
@@ -489,11 +488,6 @@ void TestsPrepareStreamPlayback(void) {
       VS::Audio::Cutscene::PauseLiveStream};
   int index;
   VS::Audio::Driver::ResetLivePlaybackState();
-  memcpy(savedStreamPan, VS::Audio::Mixer::kPanGains, sizeof(savedStreamPan));
-  memset(VS::Audio::Mixer::kPanGains, 0, sizeof(savedStreamPan));
-  VS::Audio::Mixer::kPanGains[0] = 32767;
-  VS::Audio::Mixer::kPanGains[127] = 23170;
-  VS::Audio::Mixer::kPanGains[128] = 23170;
   for (index = 0; index < 7; ++index) {
     savedStreamCommands[index] =
         VS::Audio::Mixer::kCommandHandlers[kStreamCommandIds[index]];
@@ -505,7 +499,6 @@ void TestsPrepareStreamPlayback(void) {
 void TestsRestoreStreamPlayback(void) {
   int index;
   VS::Audio::Driver::ResetVoiceOutput();
-  memcpy(VS::Audio::Mixer::kPanGains, savedStreamPan, sizeof(savedStreamPan));
   for (index = 0; index < 7; ++index) {
     VS::Audio::Mixer::kCommandHandlers[kStreamCommandIds[index]] =
         savedStreamCommands[index];

@@ -40,23 +40,8 @@ struct WarpFixture {
   VS::Effects::LiveScreenEffectOverlay overlay{};
   std::array<std::uint32_t, 2048> ordering{};
   std::array<std::uint32_t, 5> triangle{};
-  std::array<std::uint8_t, 1296> saved_lookup{};
 
   WarpFixture() {
-    std::copy_n(VS::Core::Math::kArcTangentTable, saved_lookup.size(),
-                saved_lookup.begin());
-    for (std::size_t index = 0; index < saved_lookup.size(); ++index) {
-      VS::Core::Math::kArcTangentTable[index] =
-          static_cast<std::uint8_t>((index * 37 + 13) & 255);
-    }
-    for (unsigned index = 0; index < 192; ++index) {
-      const auto value = static_cast<unsigned>(
-          std::sqrt(static_cast<double>((index + 64) * 262144)));
-      VS::Core::Math::kArcTangentTable[516 + index * 2] =
-          static_cast<std::uint8_t>(value & 255);
-      VS::Core::Math::kArcTangentTable[517 + index * 2] =
-          static_cast<std::uint8_t>(value >> 8);
-    }
     overlay.radial_warp_scale = 2048;
     VS::Effects::screenEffectOverlay = &overlay;
     VS::Render::FrameScratchpad() = {};
@@ -71,8 +56,6 @@ struct WarpFixture {
   }
 
   ~WarpFixture() {
-    std::copy(saved_lookup.begin(), saved_lookup.end(),
-              VS::Core::Math::kArcTangentTable);
     VS::Render::FrameScratchpad() = saved_frame;
     VS::Effects::screenEffectOverlay = saved_overlay;
   }
@@ -121,9 +104,12 @@ unsigned ReferenceRadius(int x, int y) {
       static_cast<unsigned>(24 - static_cast<int>(aligned)) % 32;
   const auto normalized =
       FloorDivide(SignedWord(sum), std::int64_t{1} << shift);
-  const auto offset = static_cast<std::size_t>(516 + (normalized - 64) * 2);
-  const unsigned sample = VS::Core::Math::kArcTangentTable[offset] +
-                          VS::Core::Math::kArcTangentTable[offset + 1] * 256u;
+  // Only these two halfwords of the octant prefix can be selected.
+  const unsigned sample = normalized < 0 ? 0x5352U
+                          : normalized == 0
+                              ? 0xD4D3U
+                              : static_cast<unsigned>(std::sqrt(
+                                    static_cast<double>(normalized * 262144)));
   const auto scaled = static_cast<std::uint32_t>(
       std::uint64_t{sample} * (std::uint64_t{1} << ((31 - aligned) / 2)));
   const auto radius = FloorDivide(SignedWord(scaled), 4096);
@@ -269,12 +255,15 @@ TEST_CASE(
   auto sky = fixture.triangle;
   fixture.ordering[2047] = GpuHandle(sky.data());
   const auto before = sky;
-  std::array<std::uint8_t, 1296> lookup{};
-  std::copy_n(VS::Core::Math::kArcTangentTable, lookup.size(), lookup.begin());
+  const auto scale = fixture.overlay.radial_warp_scale;
+  const auto growth = fixture.overlay.radial_warp_growth;
   VS::Effects::ScreenDistortion::WarpLivePolygonVertices();
   CHECK(sky == before);
-  CHECK(std::equal(lookup.begin(), lookup.end(),
-                   VS::Core::Math::kArcTangentTable));
+  CHECK(fixture.overlay.radial_warp_scale == scale);
+  CHECK(fixture.overlay.radial_warp_growth == growth);
+  CHECK(VS::Content::ResolveModuleAddress(VS::Content::ModuleSymbols(),
+                                          "SLUS_010.40",
+                                          0x80040A14u) == nullptr);
 }
 
 TEST_CASE("Screen warp no longer publishes an original overlay entry",

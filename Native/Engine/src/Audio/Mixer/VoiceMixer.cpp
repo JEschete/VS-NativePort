@@ -13,10 +13,29 @@
 
 // decomp: g_Sound_StereoPanGainTableQ15
 // (g_Sound_StereoPanGainTableQ15@SLUS_010.40)
-// contents: module image (ModuleData.cpp)
-std::int16_t VS::Audio::Mixer::kPanGains[VS::Audio::Mixer::kPanGainCount];
-
 namespace VS::Audio::Mixer {
+// Quadratic attack, two linear ramps separated by the two center samples,
+// then silence. Position six is the one non-quadratic sample in the attack.
+constexpr PanGainTable kPanGains = [] {
+  constexpr int kPeak = 24576;
+  constexpr int kCenter = 17418;
+  constexpr int kSegment = 64;
+  constexpr int kLast = kSegment - 1;
+  constexpr int kQuadraticGain = 6;
+  constexpr int kExceptionPosition = 6;
+  constexpr int kExceptionGain = 219;
+  PanGainTable gains{};
+  for (int i = 0; i < kSegment; ++i) {
+    gains.at(i) = static_cast<std::int16_t>(kQuadraticGain * i * i);
+    gains.at(kSegment + i) =
+        static_cast<std::int16_t>((kPeak * (kLast - i) + kCenter * i) / kLast);
+    gains.at(2 * kSegment + i) =
+        static_cast<std::int16_t>(kCenter * (kLast - i) / kLast);
+  }
+  gains[kExceptionPosition] = kExceptionGain;
+  return gains;
+}();
+
 // decomp: D_800301E0 (D_800301E0@SLUS_010.40)
 // contents: typed registration of the original table's handlers, one per
 // command byte (each comment gives the original handler address);

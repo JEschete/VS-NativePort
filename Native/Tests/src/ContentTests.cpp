@@ -30,7 +30,9 @@
 #include "Actors/SequencePlaybackLive.hpp"
 #include "Audio/AudioDevice.hpp"
 #include "Audio/Driver/SoundDriver.hpp"
+#include "Audio/Mixer/VoiceMixer.hpp"
 #include "Audio/Seq/Sequencer.hpp"
+#include "Battle/Ai/ActionPlanning.hpp"
 #include "Battle/Ai/Perception.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/Hud.hpp"
@@ -46,6 +48,8 @@
 #include "Content/MpdFile.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
 #include "Core/Log.hpp"
+#include "Core/Math/FixedPoint.hpp"
+#include "Core/Math/ScalarMath.hpp"
 #include "Core/RandomLive.hpp"
 #include "Effects/EffectTransformDefinitions.hpp"
 #include "Effects/Particles.hpp"
@@ -95,6 +99,7 @@
 #include "Legacy/Psx.hpp"
 #include "Movie/MoviePlayer.hpp"
 #include "Render/PageSpace.hpp"
+#include "Render/Text/VariableFont.hpp"
 
 using VS::u16;
 using VS::u32;
@@ -1613,6 +1618,69 @@ void CheckIndependentTrailCursors() {
   CHECK(VS::Content::plg074TrailEmissionCounter[0] == 0);
 }
 }  // namespace
+
+namespace {
+template <typename T>
+void CheckNativeTable(const Content::DataStore& store, std::string_view module,
+                      std::size_t offset, const T& table) {
+  CAPTURE(module, offset);
+  const auto* file = store.Find(module);
+  REQUIRE(file != nullptr);
+  const auto bytes = std::as_bytes(std::span(&table, 1));
+  std::vector<u8> source(bytes.size());
+  REQUIRE(store.Read(*file, offset, source));
+  CHECK(std::ranges::equal(bytes, std::as_bytes(std::span(source))));
+  CHECK(std::ranges::none_of(
+      Content::ModuleDataEntries(), [&](const auto& entry) {
+        return module == entry.module && offset == entry.offset;
+      }));
+}
+
+void CheckWarpSamples(std::span<const u8> image) {
+  constexpr std::size_t kOctant = 0x31214;
+  constexpr std::size_t kRoots = kOctant + 516;
+  REQUIRE(image.size() >= kRoots + 384);
+  const auto sample = [&](std::size_t at) {
+    return unsigned{image[at]} | (unsigned{image[at + 1]} << 8);
+  };
+  for (int i = 0; i <= 512; ++i) {
+    CHECK(VS::Core::Math::Arctangent2(i, 512) / 2 == image[kOctant + i]);
+  }
+  for (unsigned index = 64; index < 256; ++index) {
+    const auto expected = sample(kRoots + 2 * (index - 64));
+    CHECK(VS::Core::Math::SquareRootInteger(static_cast<int>(index << 18)) ==
+          expected);
+  }
+  CHECK(VS::Core::Math::MaskedVectorLength(1, 0) ==
+        (sample(kOctant + 388) >> 12));
+  CHECK(VS::Core::Math::MaskedVectorLength(-32768, -32768) ==
+        (sample(kOctant + 132) << 3));
+}
+}  // namespace
+
+TEST_CASE(
+    "Engine rules reproduce their original consumed extents without startup "
+    "copies",
+    "[content][module][module-rules][disc]") {
+  LoadOriginalLfoModules();
+  const auto& store = *Content::DataStore::Get();
+  constexpr auto kBattle = "BATTLE/BATTLE.PRG";
+  constexpr auto kMain = "SLUS_010.40";
+  CheckNativeTable(store, kBattle, 0x13BC, VS::Battle::Ai::kTimedStatusFlags);
+  CheckNativeTable(store, kBattle, 0x807D0,
+                   VS::Field::kGimmickRollOrientations);
+  CheckNativeTable(store, kBattle, 0x80830,
+                   VS::Field::kGimmickOrientationRotations);
+  CheckNativeTable(store, kBattle, 0x8318C, VS::Render::kGlyphPixelExpansion);
+  CheckNativeTable(store, kMain, 0x1FDA0, VS::Audio::Seq::kOpcodeLengths);
+  CheckNativeTable(store, kMain, 0x1FE00,
+                   VS::Audio::Seq::kExtendedOpcodeLengths);
+  CheckNativeTable(store, kMain, 0x1FE20, VS::Audio::Seq::kNoteLengths);
+  CheckNativeTable(store, kMain, 0x1FE38, VS::Audio::Seq::kIdleProgram);
+  CheckNativeTable(store, kMain, 0x1FE3C, VS::Audio::Seq::kSemitonePitches);
+  CheckNativeTable(store, kMain, 0x1FF9C, VS::Audio::Mixer::kPanGains);
+  CheckWarpSamples(ReadOriginalLfoImage());
+}
 
 TEST_CASE("Native module defaults restore dirty state without overlay copies",
           "[content][module][module-defaults][disc]") {

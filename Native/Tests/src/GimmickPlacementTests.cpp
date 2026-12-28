@@ -5518,21 +5518,7 @@ struct RecordingGimmickOrientationHost : VS::Field::GimmickOrientationHost {
 };
 
 struct GimmickOrientationLiveFixture : GimmickResourcesLiveFixture {
-  static constexpr std::size_t kRotationBytes =
-      VS::Field::kGimmickOrientationCount *
-      sizeof(VS::Field::GimmickOrientationRow);
-  std::array<std::uint8_t, kRotationBytes> saved{};
-  GimmickOrientationLiveFixture() {
-    std::copy_n(VS::Field::kGimmickOrientationRotations.begin(), saved.size(),
-                saved.begin());
-    std::fill_n(VS::Field::kGimmickOrientationRotations.begin(), saved.size(),
-                0);
-    instances[0].object_info.object_id = 1;
-  }
-  ~GimmickOrientationLiveFixture() {
-    std::copy(saved.begin(), saved.end(),
-              VS::Field::kGimmickOrientationRotations.begin());
-  }
+  GimmickOrientationLiveFixture() { instances[0].object_info.object_id = 1; }
 };
 }  // namespace
 
@@ -5601,7 +5587,6 @@ TEST_CASE(
     "[gimmick-orientation-live][field]") {
   GimmickOrientationLiveFixture fixture;
   auto& record = fixture.instances[0];
-  VS::Field::kGimmickOrientationRotations[4] = 1;
   record.matrices[4].t[0] = 0x12345678;
   constexpr auto kPaddingStart = sizeof(MATRIX{}.m);
   static_assert(offsetof(MATRIX, t) >= kPaddingStart + sizeof(std::uint16_t));
@@ -5609,12 +5594,12 @@ TEST_CASE(
   matrix_bytes[kPaddingStart] = std::byte{0x34};
   matrix_bytes[kPaddingStart + 1] = std::byte{0x12};
   const auto expected = VS::Core::Math::BuildEulerRotationMatrix({1024, 0, 0});
-  REQUIRE(VS::Field::SetGimmickOrientationEntry(1, 1) == 0);
+  REQUIRE(VS::Field::SetGimmickOrientationEntry(1, 18) == 0);
   CHECK(VS::Core::Math::MatrixOf(record.matrices[4]) == expected);
   CHECK(record.matrices[4].t[0] == 0x12345678);
   CHECK(matrix_bytes[kPaddingStart] == std::byte{0x34});
   CHECK(matrix_bytes[kPaddingStart + 1] == std::byte{0x12});
-  CHECK(record.object_info.material == 1);
+  CHECK(record.object_info.material == 18);
 }
 
 TEST_CASE(
@@ -7359,10 +7344,7 @@ struct GimmickStartLiveFixture : GimmickInteractionLiveFixture {
       VS::Field::interactingGimmickId;
   using FlagsRow = std::uint16_t[32];
   std::array<FlagsRow, 32> flags{};
-  std::array<std::uint8_t, 96> saved_roll{};
   GimmickStartLiveFixture() {
-    std::copy_n(VS::Field::kGimmickRollOrientations.begin(), saved_roll.size(),
-                saved_roll.begin());
     VS::Battle::Ai::tileFlagMap = flags.data();
     instances[0].position_x = 64;
     instances[0].position_z = 192;
@@ -7376,8 +7358,6 @@ struct GimmickStartLiveFixture : GimmickInteractionLiveFixture {
     flags[0][0] = 0x400;
   }
   ~GimmickStartLiveFixture() {
-    std::copy(saved_roll.begin(), saved_roll.end(),
-              VS::Field::kGimmickRollOrientations.begin());
     VS::Battle::Ai::tileFlagMap = saved_flags;
     VS::Field::interactingGimmickId = saved_selected;
   }
@@ -7708,9 +7688,8 @@ TEST_CASE(
   GimmickStartLiveFixture fixture;
   fixture.instances[0].object_info.object_id = 0;
   SECTION("Original unsigned table byte becomes material") {
-    VS::Field::kGimmickRollOrientations[0] = 17;
     REQUIRE(VS::Field::BeginGimmickInteractionEntry(0) == 0);
-    CHECK(fixture.instances[0].object_info.material == 17);
+    CHECK(fixture.instances[0].object_info.material == 6);
     CHECK(fixture.instances[0].slide_z == -128);
   }
   SECTION("Oversized backing declaration does not authorize material255") {

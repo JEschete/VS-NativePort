@@ -299,17 +299,6 @@ class Fixture {
 
  private:
   void InitializeMusic() {
-    std::ifstream stream(R"(Native\data\disc\SLUS_010.40)", std::ios::binary);
-    REQUIRE(stream.good());
-    const std::vector<unsigned char> image{
-        std::istreambuf_iterator<char>(stream), {}};
-    const auto entries = VS::Content::ModuleDataEntries();
-    const auto idle = std::ranges::find(
-        entries, static_cast<void*>(&VS::Audio::Seq::kIdleProgram),
-        &VS::Content::ModuleDataEntry::target);
-    REQUIRE(idle != entries.end());
-    REQUIRE(std::string_view(idle->module) == "SLUS_010.40");
-    REQUIRE(content::CopyModuleDataEntry(*idle, image));
     audio::LiveSequences() = {};
     VS::Audio::soundState = {};
     VS::Audio::soundState.playing_music_handle = audio::kNoMusicHandle;

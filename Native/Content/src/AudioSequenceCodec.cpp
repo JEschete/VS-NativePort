@@ -14,6 +14,7 @@
 #include "Content/AudioSequenceImport.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/SourceBytes.hpp"
+#include "Core/NoteDurations.hpp"
 
 namespace VS::Content {
 namespace {
@@ -143,8 +144,7 @@ constexpr auto kCommands = std::to_array<Command>({
 
 // G01833 at SLUS_010.40:0x1FE20. The twelfth (zero) cell is not a
 // duration: there are eleven spellings per semitone, tie and rest.
-constexpr auto kDurations =
-    std::to_array<std::uint16_t>({192, 96, 48, 24, 12, 6, 3, 32, 16, 8, 4});
+constexpr auto& kDurations = Core::kNoteDurations;
 constexpr auto kNotes = std::to_array<Op>({Op::kNote, Op::kTie, Op::kRest});
 constexpr auto kTimed =
     std::to_array<Op>({Op::kTimedNote, Op::kTimedTie, Op::kTimedRest});

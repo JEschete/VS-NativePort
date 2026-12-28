@@ -2,6 +2,68 @@
 #include "Field/Gimmicks.hpp"
 
 namespace VS::Field {
+namespace {
+// Each group of four materials is a face-up choice followed by yaw turns.
+constexpr CubeAngles CubeRotations() {
+  constexpr auto kFaces = std::to_array<GimmickOrientationRow>({
+      {0, 2, 0},
+      {3, 0, 0},
+      {0, 1, 3},
+      {0, 3, 1},
+      {1, 2, 0},
+      {2, 0, 0},
+  });
+  CubeAngles rotations{};
+  for (std::size_t i = 0; i < rotations.size(); ++i) {
+    auto row = kFaces.at(i / kGimmickRollColumns);
+    row.quarter_y =
+        static_cast<std::uint8_t>((row.quarter_y + i) % kGimmickRollColumns);
+    rotations[i] = row;
+  }
+  return rotations;
+}
+
+// The signed local axes seen along world X, Y and Z.
+struct Basis {
+  int x = 1;
+  int y = 2;
+  int z = 3;
+  constexpr bool operator==(const Basis&) const = default;
+};
+
+constexpr Basis Orientation(GimmickOrientationRow row) {
+  Basis axes;
+  for (int i = 0; i < row.quarter_x; ++i) {
+    axes = {axes.x, -axes.z, axes.y};
+  }
+  for (int i = 0; i < row.quarter_z; ++i) {
+    axes = {-axes.y, axes.x, axes.z};
+  }
+  for (int i = 0; i < row.quarter_y; ++i) {
+    axes = {axes.z, axes.y, -axes.x};
+  }
+  return axes;
+}
+
+constexpr RollTable CubeRolls(const CubeAngles& rotations) {
+  RollTable rolls{};
+  std::array<Basis, kGimmickOrientationCount> axes{};
+  for (std::size_t i = 0; i < axes.size(); ++i) {
+    axes[i] = Orientation(rotations[i]);
+  }
+  std::size_t next = 0;
+  for (auto [x, y, z] : axes) {
+    // Push directions are -Z, -X, +Z, +X.
+    for (auto target :
+         {Basis{x, -z, y}, Basis{y, -x, z}, Basis{x, z, -y}, Basis{-y, x, z}}) {
+      std::size_t index = 0;
+      while (axes.at(index) != target) ++index;
+      rolls.at(next++) = static_cast<std::uint8_t>(index);
+    }
+  }
+  return rolls;
+}
+}  // namespace
 // decomp: D_800E85A0 (D_800E85A0@BATTLE/BATTLE.PRG); contents: module image
 // (ModuleData.cpp)
 std::array<char, kTriggerMarkerRecordTailBytes> triggerMarkerRecordTail;
@@ -16,11 +78,11 @@ std::array<void*, kGimmickModelTemplateCount> gimmickModelTemplates;
 
 // decomp: D_800E8FD0 (D_800E8FD0@BATTLE/BATTLE.PRG); contents: module image
 // (ModuleData.cpp)
-GimmickBytes<kGimmickRollOrientationsBytes> kGimmickRollOrientations;
+constexpr RollTable kGimmickRollOrientations = CubeRolls(CubeRotations());
 
 // decomp: D_800E9030 (D_800E9030@BATTLE/BATTLE.PRG); contents: module image
 // (ModuleData.cpp)
-GimmickBytes<kOrientationRotationsBytes> kGimmickOrientationRotations;
+constexpr CubeAngles kGimmickOrientationRotations = CubeRotations();
 
 // decomp: D_800E90A8 (D_800E90A8@BATTLE/BATTLE.PRG); contents: module image
 // (ModuleData.cpp)

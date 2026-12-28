@@ -69,14 +69,10 @@ To Same(From value) {
 
 const SequencerTables& LiveTables() {
   static const SequencerTables tables{
-      std::span<const std::uint8_t>(VS::Audio::Seq::kOpcodeLengths,
-                                    kOpcodeCount),
-      std::span<const std::uint8_t>(VS::Audio::Seq::kExtendedOpcodeLengths,
-                                    kExtendedOpcodeCount),
-      std::span<const std::uint16_t, kNoteLengthCount>(
-          VS::Audio::Seq::kNoteLengths),
-      std::span<const std::uint32_t, kSemitoneCount>(
-          std::data(VS::Audio::Seq::kSemitonePitches), kSemitoneCount),
+      kOpcodeLengths,
+      kExtendedOpcodeLengths,
+      kNoteLengths,
+      kSemitonePitches,
       std::span<const std::int8_t>(VS::Audio::Seq::kNoteRemapTables),
       std::span<const std::uint8_t, kRandomPitchOffsetCount>(
           VS::Audio::Seq::kRandomPitchOffsets),

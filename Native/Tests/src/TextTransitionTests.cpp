@@ -33,8 +33,7 @@ struct TextTransitionFixture {
   VS::Core::Memory::ScopedLiveGameHeap heap{arena};
   VS::Content::VariableFontAdvances widths{};
   VS::Render::ScopedLiveVariableFont variable{widths};
-  decltype(std::to_array(VS::Render::kGlyphPixelExpansion)) expansion =
-      std::to_array(VS::Render::kGlyphPixelExpansion);
+  VS::Render::GlyphExpansion expansion = VS::Render::kGlyphPixelExpansion;
   VS::Render::FontStyle font_style = VS::Render::LiveFontStyle();
   int frame_buffer = VS::Render::frameBuf;
   decltype(VS::Input::LiveControllerState().buttons.pressed) buttons =

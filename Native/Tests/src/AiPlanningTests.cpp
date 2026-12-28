@@ -126,7 +126,6 @@ struct PlanningFixture {
 
 struct PlanningAdvanceFixture : PlanningFixture {
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
-  std::array<std::uint32_t, 5> saved_masks{};
   VS::test_support::ScopedRoomAiState room_owner;
   VS::Battle::Ai::RoomAiState& room = room_owner.State();
   VS::Battle::Actor battle_actor{};
@@ -141,10 +140,6 @@ struct PlanningAdvanceFixture : PlanningFixture {
 
   PlanningAdvanceFixture() {
     VS::Actors::ResetLiveActorHandles();
-    std::copy_n(VS::Battle::Ai::kTimedStatusFlags.begin(), saved_masks.size(),
-                saved_masks.begin());
-    std::fill_n(VS::Battle::Ai::kTimedStatusFlags.begin(), saved_masks.size(),
-                0);
     catalogs.status.timings.poison_interval = 1;
     catalogs.status.timings.regeneration_interval = 1;
     catalogs.Publish();
@@ -165,8 +160,6 @@ struct PlanningAdvanceFixture : PlanningFixture {
     VS::Actors::ResetLiveActorHandles();
     std::copy(saved_actors.begin(), saved_actors.end(),
               VS::Battle::actors.begin());
-    std::copy(saved_masks.begin(), saved_masks.end(),
-              VS::Battle::Ai::kTimedStatusFlags.begin());
   }
 };
 
@@ -832,8 +825,7 @@ TEST_CASE(
     "[ai][planning][simulation-advance-live]") {
   PlanningAdvanceFixture fixture;
   fixture.room.readiness_level = 2880;
-  fixture.stats.statuses = 0x11;
-  VS::Battle::Ai::kTimedStatusFlags[0] = 1;
+  fixture.stats.statuses = 0x30;
   for (auto& limb : fixture.stats.limbs) {
     limb.hp = 0;
     limb.max_hp = 10;
@@ -882,8 +874,7 @@ TEST_CASE("Explicit planning simulation projects stats per workspace",
   PlanningAdvanceFixture fixture;
   fixture.room.readiness_level = 2880;
   fixture.stats.current_hp = 0;
-  fixture.stats.statuses = 1;
-  VS::Battle::Ai::kTimedStatusFlags[0] = 1;
+  fixture.stats.statuses = 0x20;
   for (auto& limb : fixture.stats.limbs) {
     limb.hp = 0;
     limb.max_hp = 10;

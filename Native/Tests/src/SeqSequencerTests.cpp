@@ -689,11 +689,7 @@ void LoadTrackTables() {
       VS::test_support::ReadTestFile("Native\\data\\disc\\SLUS_010.40");
   const std::span image(reinterpret_cast<const unsigned char*>(bytes.data()),
                         bytes.size());
-  const std::array<void*, 7> tables{Seq::kOpcodeLengths,
-                                    Seq::kExtendedOpcodeLengths,
-                                    Seq::kNoteLengths,
-                                    Seq::kSemitonePitches,
-                                    Seq::kRandomPitchOffsets,
+  const std::array<void*, 3> tables{Seq::kRandomPitchOffsets,
                                     Seq::kNoteRemapTables,
                                     VS::Content::residentLfoSamples};
   const auto entries = VS::Content::ModuleDataEntries();

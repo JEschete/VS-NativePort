@@ -42,8 +42,6 @@ constexpr int kAir = 1;
 constexpr int kFire = 2;
 constexpr int kEarth = 3;
 constexpr int kWater = 4;
-constexpr auto kTimerStatuses = std::to_array<std::uint32_t>(
-    {0x7E0, 0x810, 0x1FF80000, 0x2000, 0x8000, 0x24000});
 
 bool ValidMobility(const StatusLifecycleState& state) {
   return std::ranges::all_of(state.mobility_limbs, [&](auto index) {

@@ -13,6 +13,7 @@
 #include "Actors/ModelInstance.hpp"
 #include "Actors/Shadow.hpp"
 #include "Core/Math/Records.hpp"
+#include "Field/GimmickPlacement.hpp"
 #include "Field/InteractionTarget.hpp"
 #include "Field/Mpd.hpp"
 #include "Items/ItemRecords.hpp"
@@ -335,8 +336,6 @@ struct GimmickPhysicsView {
 inline constexpr std::size_t kTriggerMarkerRecordTailBytes = 192;
 inline constexpr std::size_t kGimmickPaletteParametersBytes = 32;
 inline constexpr std::size_t kGimmickModelTemplateCount = 5;
-inline constexpr std::size_t kGimmickRollOrientationsBytes = 3424;
-inline constexpr std::size_t kOrientationRotationsBytes = 3328;
 inline constexpr std::size_t kGimmickTemplateIndicesBytes = 2964;
 inline constexpr std::size_t kSpinHeightStepsBytes = 2948;
 inline constexpr std::size_t kSpinPitchStepsBytes = 2932;
@@ -366,8 +365,11 @@ using BounceOffsetTable = std::array<std::int16_t, kPlatformBounceOffsetCount>;
 extern std::array<char, kTriggerMarkerRecordTailBytes> triggerMarkerRecordTail;
 extern GimmickBytes<kGimmickPaletteParametersBytes> gimmickPaletteParameters;
 extern std::array<void*, kGimmickModelTemplateCount> gimmickModelTemplates;
-extern GimmickBytes<kGimmickRollOrientationsBytes> kGimmickRollOrientations;
-extern GimmickBytes<kOrientationRotationsBytes> kGimmickOrientationRotations;
+constexpr auto kRollEntries = kGimmickOrientationCount * kGimmickRollColumns;
+using RollTable = std::array<std::uint8_t, kRollEntries>;
+using CubeAngles = std::array<GimmickOrientationRow, kGimmickOrientationCount>;
+extern const RollTable kGimmickRollOrientations;
+extern const CubeAngles kGimmickOrientationRotations;
 extern std::int32_t interactingGimmickId;
 extern GimmickBytes<kGimmickTemplateIndicesBytes> gimmickTemplateIndices;
 extern GimmickBytes<kSpinHeightStepsBytes> kGimmickSpinHeightSteps;

@@ -39,11 +39,6 @@ constexpr unsigned kTileByteBits = 8;
 constexpr unsigned kTileZShift = 16;
 constexpr unsigned kTileReservedShift = 24;
 constexpr std::size_t kOrientationMatrixIndex = 4;
-using OrientationRow = VS::Field::GimmickOrientationRow;
-constexpr auto kOrientationRows = VS::Field::kGimmickOrientationCount;
-using OrientationRows = std::array<OrientationRow, kOrientationRows>;
-constexpr auto kRollColumns = VS::Field::kGimmickRollColumns;
-constexpr auto kGimmickRollBytes = kOrientationRows * kRollColumns;
 constexpr int kGimmickInteractionFrames = 4;
 constexpr int kGimmickIdleAnimation = 1;
 constexpr int kGimmickIdleBlendFrames = 8;
@@ -427,10 +422,7 @@ class LiveGimmickInteractionStartHost final
     return static_cast<std::uint8_t>(gimmicks_[slot]->object_info.material);
   }
   std::span<const std::uint8_t> RollOrientations() override {
-    static_assert(kGimmickRollBytes <=
-                  sizeof(VS::Field::kGimmickRollOrientations));
     return Valid() ? std::span(VS::Field::kGimmickRollOrientations)
-                         .first(kGimmickRollBytes)
                    : std::span<const std::uint8_t>{};
   }
   bool StoreMaterial(std::size_t slot, std::uint8_t material) override {
@@ -724,13 +716,8 @@ bool SetLiveGimmickOrientation(std::int32_t slot, std::int32_t orientation) {
   if (slot < 0 || static_cast<std::size_t>(slot) >= kGimmickQuerySlots) {
     return false;
   }
-  OrientationRows rows{};
-  static_assert(sizeof(rows) <=
-                sizeof(VS::Field::kGimmickOrientationRotations));
-  std::memcpy(rows.data(), VS::Field::kGimmickOrientationRotations.data(),
-              sizeof(rows));
   LiveGimmickOrientationHost host(static_cast<std::size_t>(slot));
-  return SetGimmickOrientation(orientation, rows, host);
+  return SetGimmickOrientation(orientation, kGimmickOrientationRotations, host);
 }
 
 bool AreLiveGimmicksMoving() {
