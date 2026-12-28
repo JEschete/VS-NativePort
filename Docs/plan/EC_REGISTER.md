@@ -101,8 +101,12 @@ their callers migrate.
 **Native foundation (#604):** `NativeRenderer` and `Device::PresentNative` implement the independent GPU path
 described in [§6.2](SYSTEMS.md#62-graphics-enginerender). `TitleLogos` owns the complete publisher/developer
 sequence's targets, decoded images and materials; its draw, display and cleanup path emits no GP0 or OT links
-and never draws into PageSpace. Its comparison renderer lives only in test fixtures. This does not migrate
-the rest of `TitleMenuLive` or retire EC-01.
+and never draws into PageSpace. Its comparison renderer lives only in test fixtures.
+
+**Title and ending ([#556](https://github.com/JEschete/VS-NativePort/issues/556)):** `MenuScene` and
+`EndingScene` own native targets, image-local materials and ordered draws through the title fade,
+credits and clear results. `TitleMenuLive` and `EndingLive` no longer consume the EC-01 bridges.
+The shared file picker belongs to #636 and the gameplay display handoff to #637.
 
 **Field item text ([#648](https://github.com/JEschete/VS-NativePort/issues/648)):** catalog rows, inline
 item names and information layouts use ordered GPU text in both hosts. `FieldText` still consumes
@@ -117,7 +121,6 @@ the remaining software layers at their existing draw boundaries; #636 and #637 o
 | Effects, particles, trails/rings/surfaces and weather | Effect live queues and `WeatherRenderLive` packet links | [#639](https://github.com/JEschete/VS-NativePort/issues/639) |
 | Framebuffer-dependent effects and transitions | `ScreenOverlaysLive`, `FrameCaptureLive`, screen-transition packets and capture lifetimes | #639 with the shared integration gate #637 |
 | HUD, targeting/labels, menus, text/fonts, maps, save/file UI | `HudRenderingLive`, `UiPacketsLive`, `MapTerminalLive` and other screen adapters | [#636](https://github.com/JEschete/VS-NativePort/issues/636); reuse converted fonts/layouts/images |
-| Remaining title and ending | `TitleMenuLive` menu/capture/palette paths; `EndingLive` illustrations, ripple and results | [#556](https://github.com/JEschete/VS-NativePort/issues/556), using #604's native API |
 | Shared frame/display and host presentation; incidental legacy-header dependencies | `DrawList`, `Frame`, `Display`, `LegacyPackets`, `GameplayLoopLive`, Desktop and CombatLab | [#637](https://github.com/JEschete/VS-NativePort/issues/637) |
 
 The existing `gates.py` EC-01 report is the complete direct/transitive file inventory. It includes test oracles

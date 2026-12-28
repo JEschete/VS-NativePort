@@ -10,7 +10,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "Content/EndingArt.hpp"
 #include "Content/NativeImage.hpp"
@@ -211,16 +210,8 @@ constexpr int kGeometryCenterX = 0xA0;
 constexpr int kGeometryCenterY = 0x70;
 constexpr int kProjectionDistance = 0x200;
 constexpr std::int16_t kScrollSpeedFixed8 = -128;
-constexpr std::size_t kPrimitiveBufferBytes = 0x20000;
-constexpr std::size_t kOrderingTableBytes = 0x2088;
-constexpr OrderingTableLayout kOrderingTables{
-    .entries = 0x822,
-    .overlay_offset = 2,
-    .scene_offset = 0x12,
-};
 constexpr std::int16_t kViewportBorder = 16;
 constexpr Render::ScreenRect kScreenWindow{0, 8, 256, 224};
-constexpr Render::ScreenRect kWholeVram{0, 0, 1024, 512};
 constexpr DisplaySettings kStaffRollDisplay{
     .width = kScreenWidth,
     .height = kScreenHeight,
@@ -545,11 +536,6 @@ bool ExecuteEvent(State& state, const Content::CreditsTimeline& timeline) {
       return false;
   }
   return false;
-}
-
-Render::ScreenRect ScreenRectOf(const Content::TimRect& rect) {
-  return {rect.x, rect.y, static_cast<std::int16_t>(rect.width),
-          static_cast<std::int16_t>(rect.height)};
 }
 
 // Uploads illustration `index` (Content::EndingIllustration) to its slot.
@@ -1107,14 +1093,8 @@ bool UploadTexture(std::string_view id, StaffRollHost& host) {
     VS::Core::LogWarn("ending", "Texture upload refused: {}", refusal);
     return false;
   }
-  const Content::EndingArtIdentity& art = *Content::EndingArtById(id);
   const Content::NativeImage& image = *host.StaffRollImage(id);
-  const std::vector<std::uint16_t> colors = Content::PaletteWords(image);
-  host.LoadImage(ScreenRectOf(*art.origin.clut),
-                 std::as_bytes(std::span(colors)));
-  const std::vector<std::uint16_t> words = Content::PackedWords(image);
-  host.LoadImage(ScreenRectOf(art.origin.image),
-                 std::as_bytes(std::span(words)));
+  host.BindImage({ImageRole::kStaffRoll, id}, image);
   return true;
 }
 
@@ -1219,7 +1199,6 @@ void InitializeDisplay(const DisplaySettings& settings, DisplayHost& host) {
                            .display_origins = {{{width, 0}, {0, 0}}},
                            .screen = kScreenWindow,
                            .background = settings.background});
-  host.ClearVram(kWholeVram, {});
   host.ShowFrameBuffer(host.FrameBuffer());
 }
 
@@ -1231,7 +1210,7 @@ void PresentFrame(int ordering_slot, DisplayHost& host) {
   host.SetFrameBuffer(buffer);
   host.AdvanceFrameClock();
   host.ShowFrameBuffer(buffer);
-  host.DrawOrderingTable(ordering_slot);
+  host.DrawFrame(ordering_slot);
 }
 
 // decomp: ENDING.PRG initEnvironment (src/ENDING/ENDING.PRG/D4.c:1600; was
@@ -1239,23 +1218,13 @@ void PresentFrame(int ordering_slot, DisplayHost& host) {
 void AllocateRenderBuffers(DisplayHost& host) {
   InitializeDisplay(kStaffRollDisplay, host);
   host.ResetHeap();
-  host.AllocateFrameBuffer(FrameBufferKind::kPrimitives, 0,
-                           kPrimitiveBufferBytes);
-  host.AllocateFrameBuffer(FrameBufferKind::kPrimitives, 1,
-                           kPrimitiveBufferBytes);
-  host.AllocateFrameBuffer(FrameBufferKind::kOrderingTable, 0,
-                           kOrderingTableBytes);
-  host.AllocateFrameBuffer(FrameBufferKind::kOrderingTable, 1,
-                           kOrderingTableBytes);
 }
 
 // decomp: ENDING.PRG beginFrame (src/ENDING/ENDING.PRG/D4.c:1619; was
 // func_8006B930)
 void BeginFrame(DisplayHost& host) {
   host.UpdateControllers();
-  OrderingTableLayout layout = kOrderingTables;
-  layout.buffer = host.FrameBuffer();
-  host.BeginOrderingTables(layout);
+  host.BeginDraws(host.FrameBuffer());
 }
 
 // decomp: ENDING.PRG streamEndingXa (src/ENDING/ENDING.PRG/D4.c:1634; was

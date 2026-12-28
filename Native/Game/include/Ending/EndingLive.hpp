@@ -11,8 +11,8 @@
 
 // Live binding for ENDING.PRG's staff roll (Credits/StaffRollCore.hpp) and
 // clear results (ClearResultsCore.hpp): the game's score, playthrough and room
-// records, the module image's script, art and results tables, the disc queue,
-// the game heap and the current frame's GPU buffers (EndingLive.cpp).
+// records, the native timeline, art and results tables, and the shared
+// presentation targets (EndingLive.cpp).
 namespace VS::Ending {
 // The last ending run's progress, for the scene inspection and the Combat
 // Lab's scene trials. Each LiveRunStaffRoll starts it over; it is kept after
@@ -34,9 +34,6 @@ struct EndingInspection {
 // The results to show, or nothing when the clear was refused (logged) and the
 // records are untouched.
 [[nodiscard]] std::optional<ClearResults> LiveCommitClearProgress();
-// func_8006C3CC: the rank screen's panels at `fade_frame`, queued into the
-// current frame's ordering table.
-void LiveDrawRankBackground(int fade_frame);
 
 // The staff roll's ripple projection: Begin captures an unrotated view
 // `depth` in front of the eye and the shared projection; Project applies

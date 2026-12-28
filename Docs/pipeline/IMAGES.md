@@ -186,9 +186,9 @@ packed form or a `SMALL\*.DIS` file the registry does not name is a conversion e
 `DataStore::RequireConversions` refuses to start when a file lacks one of its images or its hash is stale.
 
 The clear-results screen loads each `image.results.*` by ID through the manifest (`ResultsHost::LoadResultsImage`) and
-never reads the DIS files. It uploads the same VRAM words as the disc build: each page's first 255 rows at
-(832 + 64 × page, 256), page 0's first 128 colours with the first two cleared at (768, 511), and the rank screen at
-(0, 256). Every load completes in its frame, so the original's CD read time is not emulated. The regions, ranks and
+never reads the DIS files. Its GPU textures use the first 255 rows of each atlas sheet with the labels sheet's
+normal and flash palettes. The first two normal colours are cleared. The rank background is a separate direct-colour
+texture. Every load completes in its frame, so the original's CD read time is not emulated. The regions, ranks and
 colors the screen draws with are the tables of
 [§4.8](ENDING_RESULTS.md#48-native-ending-results-tables-62).
 

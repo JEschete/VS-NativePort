@@ -4,15 +4,18 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <span>
+#include <string_view>
 
 #include "Render/DisplayControl.hpp"
 
+namespace VS::Content {
+struct NativeImage;
+}
+
 // The display, frame and primitive services ENDING.PRG's staff roll
 // (Credits/StaffRollCore.hpp) and clear-results screen (ClearResultsCore.hpp)
-// share. Primitives are typed records: an ordering slot counts entries from
-// the frame's scene ordering table, and the Live adapter (EndingLive.cpp)
-// turns each record into its GPU packet.
+// share. Higher depths draw first; equal depths draw in reverse submission
+// order. The live presenter binds image-local materials to these records.
 namespace VS::Ending {
 inline constexpr std::size_t kQuadCorners = 4;
 
@@ -132,8 +135,7 @@ struct TileDraw {
   friend bool operator==(const TileDraw&, const TileDraw&) = default;
 };
 
-// A draw-mode command selecting texture_page for the primitives queued after
-// it in the same slot.
+// Closes the preceding sprite run at this depth with its texture selection.
 struct TexturePageChange {
   int ordering_slot = 0;
   std::uint16_t texture_page = 0;
@@ -162,17 +164,13 @@ struct DrawEnvironment {
   std::uint16_t texture_page = 0;
 };
 
-// The frame's ordering tables: `entries` are cleared in reverse, the overlay
-// table starts overlay_offset entries in and the scene table scene_offset
-// entries in.
-struct OrderingTableLayout {
-  int buffer = 0;
-  int entries = 0;
-  int overlay_offset = 0;
-  int scene_offset = 0;
+enum class ImageRole { kStaffRoll, kAtlas, kRank };
+struct ImageBinding {
+  ImageRole role;
+  std::string_view id;
+  std::size_t page = 0;
+  bool supplies_atlas_palette = false;
 };
-
-enum class FrameBufferKind : std::uint8_t { kPrimitives, kOrderingTable };
 
 class DisplayHost {
  public:
@@ -192,26 +190,20 @@ class DisplayHost {
   virtual void ApplyDrawEnvironment(int buffer,
                                     const DrawEnvironment& environment) = 0;
   virtual void SetInterlaced(int buffer, bool interlaced) = 0;
-  // Fills the VRAM area with the colour.
-  virtual void ClearVram(const Render::ScreenRect& area,
-                         Render::ClearColor color) = 0;
-  // Uploads the halfword pixels covering the VRAM area.
-  virtual void LoadImage(const Render::ScreenRect& area,
-                         std::span<const std::byte> pixels) = 0;
+  // The image can be released immediately after its native resources bind.
+  virtual void BindImage(const ImageBinding& binding,
+                         const Content::NativeImage& image) = 0;
   // Makes the buffer's display and draw environments current.
   virtual void ShowFrameBuffer(int buffer) = 0;
   [[nodiscard]] virtual int FrameBuffer() const = 0;
   virtual void SetFrameBuffer(int buffer) = 0;
-  // Draws the frame's ordering table from the scene slot.
-  virtual void DrawOrderingTable(int ordering_slot) = 0;
+  virtual void DrawFrame(int deepest) = 0;
   // Waits a tick, then advances pending loads and play time.
   virtual void AdvanceFrameClock() = 0;
   virtual void UpdateControllers() = 0;
   [[nodiscard]] virtual std::uint32_t ButtonsPressed() const = 0;
-  virtual void BeginOrderingTables(const OrderingTableLayout& layout) = 0;
+  virtual void BeginDraws(int buffer) = 0;
   virtual void ResetHeap() = 0;
-  virtual void AllocateFrameBuffer(FrameBufferKind kind, int buffer,
-                                   std::size_t bytes) = 0;
   // VSync(0): waits for the next logical tick.
   virtual void WaitTick() = 0;
 };

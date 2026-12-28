@@ -1830,6 +1830,9 @@
     <ClCompile Include="src\Ending\EndingLive.cpp">
       <Filter>src\Ending</Filter>
     </ClCompile>
+    <ClCompile Include="src\Ending\EndingScene.cpp">
+      <Filter>src\Ending</Filter>
+    </ClCompile>
     <ClCompile Include="src\Event\Actors.cpp">
       <Filter>src\Event</Filter>
     </ClCompile>
@@ -4063,6 +4066,9 @@
       <Filter>include\Ending</Filter>
     </ClInclude>
     <ClInclude Include="include\Ending\EndingLive.hpp">
+      <Filter>include\Ending</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Ending\EndingScene.hpp">
       <Filter>include\Ending</Filter>
     </ClInclude>
     <ClInclude Include="include\Event\CutsceneLifecycle.hpp">

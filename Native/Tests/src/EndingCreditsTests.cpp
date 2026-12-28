@@ -49,7 +49,6 @@ namespace Render = VS::Render;
 using VS::test_support::BlankStaffRollImage;
 using VS::test_support::ChannelWarnings;
 using VS::test_support::EndingDisplayRecorder;
-using VS::test_support::FrameBufferAllocation;
 using DisplayRecorder = EndingDisplayRecorder<Ending::DisplayHost>;
 
 constexpr std::int16_t kScrollSpeed = -128;
@@ -1107,8 +1106,7 @@ TEST_CASE("InitializeDisplay lays out both buffers and clears VRAM",
   CHECK(host.calls == std::vector<std::string>{"display off", "offset 160 120",
                                                "projection 512", "layout",
                                                "show 1"});
-  CHECK(host.cleared_areas ==
-        std::vector<Render::ScreenRect>{{0, 0, 1024, 512}});
+  CHECK(host.loaded_areas.empty());
   CHECK((host.layout.width == 320 && host.layout.viewport_height == 224));
   CHECK(host.layout.draw_origins ==
         std::array<Ending::ScreenPoint, 2>{{{0, 0}, {320, 0}}});
@@ -1135,12 +1133,9 @@ TEST_CASE("AllocateRenderBuffers sets up the display and both frames' buffers",
           "[ending][ending-results-credits]") {
   DisplayRecorder host;
   Credits::AllocateRenderBuffers(host);
-  using Kind = Ending::FrameBufferKind;
-  CHECK(host.allocations ==
-        std::vector<FrameBufferAllocation>{{Kind::kPrimitives, 0, 0x20000},
-                                           {Kind::kPrimitives, 1, 0x20000},
-                                           {Kind::kOrderingTable, 0, 0x2088},
-                                           {Kind::kOrderingTable, 1, 0x2088}});
+  CHECK(host.layout.draw_origins[0] == host.layout.display_origins[1]);
+  CHECK(host.layout.draw_origins[1] == host.layout.display_origins[0]);
+  CHECK(host.layout.draw_origins[0] != host.layout.draw_origins[1]);
   CHECK(host.calls.back() == "reset heap");
   CHECK(host.calls.at(1) == "offset 160 120");
   CHECK((host.layout.width == 320 && host.layout.viewport_height == 224));
@@ -1152,10 +1147,10 @@ TEST_CASE("BeginFrame reads the controllers and clears the frame's tables",
   host.frame_buffer = 1;
   Credits::BeginFrame(host);
   CHECK(host.controller_updates == 1);
-  REQUIRE(host.ordering_layouts.size() == 1);
-  const Ending::OrderingTableLayout& layout = host.ordering_layouts[0];
-  CHECK((layout.buffer == 1 && layout.entries == 0x822));
-  CHECK((layout.overlay_offset == 2 && layout.scene_offset == 0x12));
+  CHECK(host.begun_buffers == std::vector<int>{1});
+  Credits::PresentFrame(Credits::kFrameOrderingSlot, host);
+  Credits::BeginFrame(host);
+  CHECK(host.begun_buffers == std::vector<int>{1, 0});
 }
 
 TEST_CASE("Staff roll music starts the XA stream and stops it",
@@ -1317,7 +1312,7 @@ TEST_CASE(
                                       "update progress", "show results"};
   REQUIRE(host.calls.size() >= tail.size());
   CHECK(std::ranges::equal(std::span(host.calls).last(tail.size()), tail));
-  CHECK(host.allocations.size() == 4);
+  CHECK(host.begun_buffers.empty());
   CHECK(host.loaded_areas.empty());
   CHECK(warnings.messages ==
         std::vector<std::string>{

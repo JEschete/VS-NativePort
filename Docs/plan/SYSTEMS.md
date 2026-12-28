@@ -40,6 +40,9 @@ These are target designs, not an implemented-feature inventory. See §0.2 and §
     pending runs and retires the targets. The walk and fragment adapter are temporary (#636, #637).
   - Materials select flat/Gouraud shading, point-sampled owned images, modulation/raw colour, dithering,
     blend mode and explicit blend coverage. The base path keeps affine mapping and five-bit colour rules.
+    At unit scale, integral base polygons use integer triangle weights for half-up texel and tint rounding
+    ([#677](https://github.com/JEschete/VS-NativePort/issues/677)). Scaled or fractional draws retain
+    floating-point interpolation.
   - **Images:** decoded native images, with an explicit palette row, or RGBA plus a coverage mask become
     texture handles. Handles are never recycled, including after reset or across renderer instances.
     Texture updates replace GPU storage transactionally. Texture-page/CLUT lookup belongs only to the
@@ -61,9 +64,10 @@ These are target designs, not an implemented-feature inventory. See §0.2 and §
     unmigrated consumers.
 - **Adoption:** [#604](https://github.com/JEschete/VS-NativePort/issues/604) adopts the complete publisher/developer
   logo sequence through `TitleLogos`, including fades, skip timing, double buffering and cancellation cleanup.
-  Base presentation uses this path without an enhancement toggle. Compatibility comparisons are test-only;
-  remaining title/ending rendering belongs to [#556](https://github.com/JEschete/VS-NativePort/issues/556), and
-  the complete family inventory/retirement gates are in [EC-01](EC_REGISTER.md#ec-01-gpu-packet-interpreter-and-page-image-renderer).
+  [#556](https://github.com/JEschete/VS-NativePort/issues/556) uses the same renderer for the title menu,
+  staff roll and clear results. Both ending stages share the same pair of targets. The title releases its
+  target before opening the shared file picker. These are base presentation paths, not enhancement toggles.
+  See [EC-01](EC_REGISTER.md#ec-01-gpu-packet-interpreter-and-page-image-renderer) for remaining families.
 - **Absorbs:** libgpu (78 symbols, 1,742 uses) via `Legacy\gpu_*.cpp` shims, then migrated; `Graphics` (121 rows).
 - **Phase 1:** native resolution 320×240 (and the 512/640 modes the game uses), point sampling, affine mapping, dithering optional. Parity first.
 - **Phase 2:** resolution scale, widescreen, perspective-correct mapping, sub-pixel vertices, 60 fps interpolation (the queue stores previous transforms).

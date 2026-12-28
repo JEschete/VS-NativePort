@@ -253,7 +253,7 @@ class TraceHost final
   [[nodiscard]] bool UpdateClearProgress() override { return true; }
   void ShowClearResults() override {}
 
-  void DrawOrderingTable(int ordering_slot) override {
+  void DrawFrame(int ordering_slot) override {
     Fold(ordering_slot);
     FoldFrame();
   }

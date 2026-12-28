@@ -100,8 +100,6 @@ constexpr unsigned kClutColumnShift = 4;
 constexpr auto kAtlasClut = static_cast<std::uint16_t>(
     (static_cast<unsigned>(kAtlasPaletteArea.y) << kClutRowShift) |
     (static_cast<unsigned>(kAtlasPaletteArea.x) >> kClutColumnShift));
-// The palette's first two colors are cleared before it is uploaded.
-constexpr std::size_t kAtlasPaletteClearedWords = 2;
 constexpr std::int16_t kRankScreenLeft = 0;
 constexpr std::int16_t kRankScreenTop = 0x100;
 constexpr std::int16_t kVramWidth = 1024;
@@ -292,10 +290,7 @@ ClearResults ScoreClear(const ClearProgress& committed,
           .rank = state.rank};
 }
 
-// Uploads the first kAtlasHeight rows of atlas page `page`, a 4-bit image one
-// texture page (kAtlasPageWidth halfwords) wide, beside the pages before it.
-// The labels page also brings the atlas palette: its first eight 16-color
-// rows, with the first two colors cleared.
+// The labels page supplies the palette for every results page.
 void UploadAtlasPage(std::size_t page, const Content::NativeImage& image,
                      ResultsHost& host) {
   constexpr auto kWidth =
@@ -311,27 +306,18 @@ void UploadAtlasPage(std::size_t page, const Content::NativeImage& image,
         kWidth, kAtlasHeight);
     return;
   }
-  const std::vector<std::uint16_t> words = Content::PackedWords(image);
-  const auto left = static_cast<std::int16_t>(
-      kAtlasLeft + (static_cast<int>(page) * kAtlasPageWidth));
-  const auto texels =
-      std::span(words).first(static_cast<std::size_t>(kAtlasPageWidth) *
-                             static_cast<std::size_t>(kAtlasHeight));
-  host.LoadImage({left, kAtlasTop, kAtlasPageWidth, kAtlasHeight},
-                 std::as_bytes(texels));
-  if (page != 0) return;
-  std::vector<std::uint16_t> colors = Content::PaletteWords(image);
   const auto count = static_cast<std::size_t>(kAtlasPaletteArea.width);
-  if (colors.size() < count) {
+  const auto colors = image.palettes.size() * image.PaletteEntries();
+  const bool supplies_palette = page == 0 && colors >= count;
+  if (page == 0 && colors < count) {
     VS::Core::LogWarn("ending",
                       "Results atlas palette refused: the page has {} "
                       "colors; the atlas palette has {}",
-                      colors.size(), count);
-    return;
+                      colors, count);
   }
-  colors.resize(count);
-  std::fill_n(colors.begin(), kAtlasPaletteClearedWords, std::uint16_t{0});
-  host.LoadImage(kAtlasPaletteArea, std::as_bytes(std::span(colors)));
+  host.BindImage({ImageRole::kAtlas, Content::ResultsAtlasPages()[page].id,
+                  page, supplies_palette},
+                 image);
 }
 
 void UploadAtlas(ResultsHost& host) {
@@ -360,11 +346,7 @@ void UploadRankScreen(std::string_view id, ResultsHost& host) {
         kVramWidth - kRankScreenLeft, kVramHeight - kRankScreenTop);
     return;
   }
-  const std::vector<std::uint16_t> words = Content::PackedWords(*image);
-  host.LoadImage(
-      {kRankScreenLeft, kRankScreenTop, static_cast<std::int16_t>(image->width),
-       static_cast<std::int16_t>(image->height)},
-      std::as_bytes(std::span(words)));
+  host.BindImage({ImageRole::kRank, id}, *image);
 }
 
 void ScoreFile(ResultsState& state, const ClearResults& results,

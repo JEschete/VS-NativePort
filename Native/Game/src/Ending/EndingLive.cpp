@@ -1,7 +1,7 @@
 // Hand-maintained (tools/port/owned.csv).
 // Live binding for ENDING.PRG's staff roll (Credits/StaffRollCore.cpp) and
-// clear results (ClearResultsCore.cpp): the frame's primitive buffer and
-// ordering tables, the display environments, the shared projection and the
+// clear results (ClearResultsCore.cpp): the native targets,
+// image materials, the shared projection and the
 // ripple's captured view, the XA stream, the staff roll's and the results'
 // converted images, the results' catalog, the progress records a clear
 // commits and the field's countable rooms. A clear is resolved
@@ -14,13 +14,13 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <expected>
 #include <functional>
 #include <iterator>
 #include <map>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -37,72 +37,25 @@
 #include "Core/Log.hpp"
 #include "Core/Math/Matrix.hpp"
 #include "Core/Math/Projection.hpp"
-#include "Core/Memory/HeapLive.hpp"
 #include "Ending/ClearResultsCore.hpp"
 #include "Ending/Credits/StaffRollCore.hpp"
+#include "Ending/EndingScene.hpp"
 #include "Field/LocationCatalogLive.hpp"
 #include "Field/Mpd.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Legacy/Psx.hpp"
 #include "Platform/LogicalTicks.hpp"
-#include "Render/Display.hpp"
-#include "Render/Frame.hpp"
+#include "Render/DisplayControlLive.hpp"
 #include "Render/FrameProjection.hpp"
-#include "Render/Images.hpp"
-#include "Render/Render.hpp"
-#include "Render/UiPackets.hpp"
-#include "Render/UiPacketsLive.hpp"
-#include "Render/UiPrimitives.hpp"
+#include "Render/NativeRenderer.hpp"
 #include "State/GameClockLive.hpp"
 #include "State/Location.hpp"
 #include "State/PlayTime.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
 
-using VS::Legacy::ClearImage;
-using VS::Legacy::ClearOTagR;
-using VS::Legacy::DISPENV;
-using VS::Legacy::DRAWENV;
-using VS::Legacy::DrawOTag;
-using VS::Legacy::POLY_FT4;
-using VS::Legacy::POLY_G4;
-using VS::Legacy::POLY_GT4;
-using VS::Legacy::PutDispEnv;
-using VS::Legacy::PutDrawEnv;
-using VS::Legacy::RECT;
-using VS::Legacy::SetDefDispEnv;
-using VS::Legacy::SetDefDrawEnv;
-using VS::Legacy::SetDispMask;
-using VS::Legacy::setPolyFT4;
-using VS::Legacy::setPolyG4;
-using VS::Legacy::setPolyGT4;
-using VS::Legacy::setRGB0;
-using VS::Legacy::setRGB1;
-using VS::Legacy::setRGB2;
-using VS::Legacy::setRGB3;
-using VS::Legacy::setSemiTrans;
-using VS::Legacy::setShadeTex;
-using VS::Legacy::setSprt;
-using VS::Legacy::setSprt8;
-using VS::Legacy::setTile;
-using VS::Legacy::setUV0;
-using VS::Legacy::setUV4;
-using VS::Legacy::setWH;
-using VS::Legacy::setXY0;
-using VS::Legacy::setXY4;
-using VS::Legacy::SPRT;
-using VS::Legacy::SPRT_8;
-using VS::Legacy::TILE;
-
 namespace VS::Ending {
 namespace {
 constexpr const char* kChannel = "ending";
-constexpr std::size_t kFrameBufferCount = 2;
-// AllocateRenderBuffers' 0x2088-byte ordering tables.
-constexpr std::int64_t kOrderingTableEntries = 0x822;
-// Region quads sit seven ordering-table words before the scene table
-// (renderTextures.h: `p[1] - 0x1C`).
-constexpr int kRegionQuadSlot = -7;
 constexpr int kSoundGroup = 0x7E;
 // The playthrough flags after the clear count, difficulty and normal-mode
 // clear's block are cleared by a clear.
@@ -113,293 +66,75 @@ static_assert(offsetof(VS::State::StateFlags, text_box_selection) ==
 // The last ending run's progress (LiveEndingInspection).
 EndingInspection liveRun;
 
-std::size_t BufferIndex(int buffer) {
-  return static_cast<std::size_t>(buffer & 1);
-}
-
-// Links the packet in front of the scene ordering slot (addPrim) in the
-// frame's primitive buffer; a full buffer or a slot outside the table drops
-// it (LivePacketQueue counts the drop).
-template <typename Packet>
-void QueuePacket(const Packet& packet, int ordering_slot) {
-  static_assert(sizeof(Packet) % sizeof(std::uint32_t) == 0);
-  std::array<std::uint32_t, sizeof(Packet) / sizeof(std::uint32_t)> words{};
-  std::memcpy(words.data(), &packet, sizeof packet);
-  Render::LivePacketQueue queue(Render::LiveFrameOrderingEntry(
-      Render::LiveOrderingBase::kScene, ordering_slot));
-  words.front() = (words.front() & ~Render::kPacketLinkMask) |
-                  (queue.ChainLink() & Render::kPacketLinkMask);
-  queue.Emit(words);
-}
-
-template <typename Packet>
-void SetCorners(Packet& packet,
-                const std::array<ScreenPoint, kQuadCorners>& corners) {
-  setXY4(&packet, corners[0].x, corners[0].y, corners[1].x, corners[1].y,
-         corners[2].x, corners[2].y, corners.back().x, corners.back().y);
-}
-
-template <typename Packet>
-void SetTexels(Packet& packet,
-               const std::array<TexelPoint, kQuadCorners>& texels) {
-  setUV4(&packet, texels[0].u, texels[0].v, texels[1].u, texels[1].v,
-         texels[2].u, texels[2].v, texels.back().u, texels.back().v);
-}
-
-// Entry `slot` from the scene table BeginFrame set, in whichever frame's
-// table holds it: PresentFrame draws the table after flipping the frame
-// buffer (D4.c:1480 takes the address before the flip).
-std::uint32_t* SceneOrderingEntry(int slot) {
-  const auto head = reinterpret_cast<std::uintptr_t>(
-      VS::Render::FrameScratchpad().ordering_table);
-  for (void* const frame_table : VS::Render::legacyOrderingTables) {
-    const auto table = reinterpret_cast<std::uintptr_t>(frame_table);
-    if (table == 0 || head < table ||
-        (head - table) % sizeof(std::uint32_t) != 0) {
-      continue;
-    }
-    const auto entry =
-        static_cast<std::int64_t>((head - table) / sizeof(std::uint32_t)) +
-        slot;
-    if (entry >= 0 && entry < kOrderingTableEntries) {
-      return std::span(static_cast<std::uint32_t*>(frame_table),
-                       static_cast<std::size_t>(kOrderingTableEntries))
-          .subspan(static_cast<std::size_t>(entry))
-          .data();
-    }
-  }
-  return nullptr;
-}
-
-RECT ToRect(const Render::ScreenRect& area) {
-  return {area.x, area.y, area.width, area.height};
-}
-
-// The DisplayHost services over the legacy frame globals, libgpu and the
-// GTE. PublishState runs before every frame yield.
+// The two hosts share their targets through the credits-to-results handoff.
 template <typename Host>
 class LiveDisplay : public Host {
  public:
-  virtual void PublishState() {}
+  explicit LiveDisplay(EndingScene& scene) : scene_(scene) {}
+  virtual void PublishState() = 0;
 
-  void DrawSprite(const SpriteDraw& sprite) override {
-    SPRT packet{};
-    setSprt(&packet);
-    setSemiTrans(&packet, sprite.semi_transparent ? 1 : 0);
-    setXY0(&packet, sprite.position.x, sprite.position.y);
-    setUV0(&packet, sprite.texel.u, sprite.texel.v);
-    setWH(&packet, sprite.width, sprite.height);
-    packet.clut = sprite.palette;
-    setRGB0(&packet, sprite.brightness, sprite.brightness, sprite.brightness);
-    QueuePacket(packet, sprite.ordering_slot);
-  }
-
-  void DrawGlyph(const GlyphDraw& glyph) override {
-    SPRT_8 packet{};
-    setSprt8(&packet);
-    setShadeTex(&packet, 1);
-    setXY0(&packet, glyph.position.x, glyph.position.y);
-    setUV0(&packet, glyph.texel.u, glyph.texel.v);
-    packet.clut = glyph.palette;
-    QueuePacket(packet, glyph.ordering_slot);
-  }
-
+  void DrawSprite(const SpriteDraw& sprite) override { scene_.Submit(sprite); }
+  void DrawGlyph(const GlyphDraw& glyph) override { scene_.Submit(glyph); }
   void DrawTexturedQuad(const TexturedQuadDraw& quad) override {
-    POLY_FT4 packet{};
-    setPolyFT4(&packet);
-    setSemiTrans(&packet, quad.semi_transparent ? 1 : 0);
-    SetCorners(packet, quad.corners);
-    SetTexels(packet, quad.texels);
-    packet.clut = quad.palette;
-    packet.tpage = quad.texture_page;
-    setRGB0(&packet, quad.brightness, quad.brightness, quad.brightness);
-    QueuePacket(packet, quad.ordering_slot);
+    scene_.Submit(quad);
   }
-
   void DrawGradientQuad(const GradientQuadDraw& quad) override {
-    POLY_G4 packet{};
-    setPolyG4(&packet);
-    setSemiTrans(&packet, quad.semi_transparent ? 1 : 0);
-    SetCorners(packet, quad.corners);
-    const auto& shade = quad.brightness;
-    setRGB0(&packet, shade[0], shade[0], shade[0]);
-    setRGB1(&packet, shade[1], shade[1], shade[1]);
-    setRGB2(&packet, shade[2], shade[2], shade[2]);
-    setRGB3(&packet, shade.back(), shade.back(), shade.back());
-    QueuePacket(packet, quad.ordering_slot);
+    scene_.Submit(quad);
   }
-
-  void DrawTile(const TileDraw& tile) override {
-    TILE packet{};
-    setTile(&packet);
-    setSemiTrans(&packet, tile.semi_transparent ? 1 : 0);
-    setXY0(&packet, tile.position.x, tile.position.y);
-    setWH(&packet, tile.width, tile.height);
-    setRGB0(&packet, tile.brightness, tile.brightness, tile.brightness);
-    QueuePacket(packet, tile.ordering_slot);
-  }
-
+  void DrawTile(const TileDraw& tile) override { scene_.Submit(tile); }
   void ChangeTexturePage(const TexturePageChange& change) override {
-    Render::AppendLiveTexturePage(change.texture_page, change.ordering_slot);
+    scene_.Select(change);
   }
-
-  void SetDisplayEnabled(bool enabled) override {
-    SetDispMask(enabled ? 1 : 0);
-  }
+  void SetDisplayEnabled(bool enabled) override { scene_.SetVisible(enabled); }
   void SetGeometryOffset(int x, int y) override {
     Render::LiveFrameProjection().SetScreenOffset(x, y);
   }
   void SetProjectionDistance(int distance) override {
     Render::LiveFrameProjection().SetDistance(distance);
   }
-
   void ApplyDisplayLayout(const DisplayLayout& layout) override {
-    for (std::size_t buffer = 0; buffer < kFrameBufferCount; ++buffer) {
-      DRAWENV& draw = VS::Render::legacyDrawEnvironments[buffer];
-      DISPENV& display = VS::Render::legacyDisplayEnvironments[buffer];
-      const ScreenPoint draw_origin = layout.draw_origins[buffer];
-      const ScreenPoint display_origin = layout.display_origins[buffer];
-      SetDefDrawEnv(&draw, draw_origin.x, draw_origin.y, layout.width,
-                    layout.viewport_height);
-      SetDefDispEnv(&display, display_origin.x, display_origin.y, layout.width,
-                    layout.viewport_height);
-      display.screen = ToRect(layout.screen);
-      draw.dtd = 0;
-      draw.isbg = 1;
-      setRGB0(&draw, layout.background.red, layout.background.green,
-              layout.background.blue);
-    }
-    VS::Render::legacyViewportLeft = 0;
-    VS::Render::legacyViewportTop = 0;
-    VS::Render::viewportWidth = layout.width;
-    VS::Render::viewportHeight =
-        static_cast<std::uint16_t>(layout.viewport_height);
+    scene_.Configure(layout);
   }
-
   void ApplyDrawEnvironment(int buffer,
                             const DrawEnvironment& environment) override {
-    DRAWENV& draw = VS::Render::legacyDrawEnvironments[BufferIndex(buffer)];
-    draw.isbg = environment.clear_background ? 1 : 0;
-    draw.dtd = environment.dither ? 1 : 0;
-    draw.dfe = environment.draw_on_display ? 1 : 0;
-    setRGB0(&draw, environment.background.red, environment.background.green,
-            environment.background.blue);
-    draw.tpage = environment.texture_page;
+    scene_.Environment(buffer, environment);
   }
-
-  void SetInterlaced(int buffer, bool interlaced) override {
-    VS::Render::legacyDisplayEnvironments[BufferIndex(buffer)].isinter =
-        interlaced ? 1 : 0;
+  void SetInterlaced(int /*buffer*/, bool interlaced) override {
+    if (interlaced) throw std::invalid_argument("interlaced ending display");
   }
-
-  void ClearVram(const Render::ScreenRect& area,
-                 Render::ClearColor color) override {
-    RECT rect = ToRect(area);
-    ClearImage(&rect, color.red, color.green, color.blue);
+  void BindImage(const ImageBinding& binding,
+                 const Content::NativeImage& image) override {
+    scene_.Bind(binding, image);
   }
-
-  void LoadImage(const Render::ScreenRect& area,
-                 std::span<const std::byte> pixels) override {
-    constexpr std::size_t kPixelBytes = 2;
-    const std::size_t bytes = area.width < 0 || area.height < 0
-                                  ? 0
-                                  : static_cast<std::size_t>(area.width) *
-                                        static_cast<std::size_t>(area.height) *
-                                        kPixelBytes;
-    if (area.width < 0 || area.height < 0 || pixels.size() < bytes) {
-      VS::Core::LogWarn(
-          kChannel,
-          "VRAM upload refused: {}x{} at ({}, {}) needs {} bytes, "
-          "has {}",
-          area.width, area.height, area.x, area.y, bytes, pixels.size());
-      return;
-    }
-    RECT rect = ToRect(area);
-    // libgpu's LoadImage only reads the pixels.
-    VS::Legacy::LoadImage(&rect, reinterpret_cast<std::uint32_t*>(
-                                     const_cast<std::byte*>(pixels.data())));
-  }
-
-  void ShowFrameBuffer(int buffer) override {
-    const std::size_t index = BufferIndex(buffer);
-    PutDispEnv(&VS::Render::legacyDisplayEnvironments[index]);
-    PutDrawEnv(&VS::Render::legacyDrawEnvironments[index]);
-  }
+  void ShowFrameBuffer(int buffer) override { scene_.Show(buffer); }
   [[nodiscard]] int FrameBuffer() const override {
-    return VS::Render::frameBuf;
+    return Render::LiveFrameIndex();
   }
-  void SetFrameBuffer(int buffer) override { VS::Render::frameBuf = buffer; }
-
-  void DrawOrderingTable(int ordering_slot) override {
-    std::uint32_t* entry = SceneOrderingEntry(ordering_slot);
-    if (entry == nullptr) {
-      VS::Core::LogWarn(
-          kChannel,
-          "Frame draw refused: scene slot {} is outside the frame's "
-          "ordering table",
-          ordering_slot);
-      return;
-    }
-    DrawOTag(entry);
+  void SetFrameBuffer(int buffer) override {
+    Render::SetLiveFrameIndex(buffer);
   }
-
+  void DrawFrame(int deepest) override { scene_.Finish(deepest); }
   void AdvanceFrameClock() override {
     PublishState();
     State::UpdateLivePlayTimeAndLoading();
   }
   void UpdateControllers() override { Input::UpdateLiveControllers(); }
   [[nodiscard]] std::uint32_t ButtonsPressed() const override {
-    return VS::Input::LiveButtons().pressed;
+    return Input::LiveButtons().pressed;
   }
-
-  void BeginOrderingTables(const OrderingTableLayout& layout) override {
-    const std::size_t buffer = BufferIndex(layout.buffer);
-    VS::Render::BeginLegacyFrame(buffer);
-    auto* base =
-        static_cast<std::uint32_t*>(VS::Render::legacyOrderingTables[buffer]);
-    VS::Render::FrameScratchpad().primitive_cursor =
-        VS::Render::legacyPrimitiveBuffers[buffer];
-    if (base == nullptr) {
-      VS::Core::LogWarn(kChannel, "Frame {} has no ordering table", buffer);
-      VS::Render::FrameScratchpad().overlay_ordering_table = nullptr;
-      VS::Render::FrameScratchpad().ordering_table = nullptr;
-      return;
-    }
-    const std::span<std::uint32_t> table(
-        base, static_cast<std::size_t>(layout.entries));
-    VS::Render::FrameScratchpad().overlay_ordering_table =
-        table.subspan(static_cast<std::size_t>(layout.overlay_offset)).data();
-    VS::Render::FrameScratchpad().ordering_table =
-        table.subspan(static_cast<std::size_t>(layout.scene_offset)).data();
-    ClearOTagR(base, layout.entries);
-  }
-
+  void BeginDraws(int buffer) override { scene_.Begin(buffer); }
   void ResetHeap() override { Boot::ResetLiveSessionHeap(); }
-
-  void AllocateFrameBuffer(FrameBufferKind kind, int buffer,
-                           std::size_t bytes) override {
-    void* allocation = Core::Memory::AllocateLiveFromLowEnd(bytes);
-    if (allocation == nullptr) {
-      VS::Core::LogWarn(kChannel,
-                        "Frame {} buffer of {} bytes refused by the heap",
-                        buffer, bytes);
-    }
-    const std::size_t index = BufferIndex(buffer);
-    VS::Render::SetLegacyFrameMemory(
-        kind == FrameBufferKind::kPrimitives
-            ? VS::Render::FrameMemory::kPrimitives
-            : VS::Render::FrameMemory::kOrderingTable,
-        index, allocation, bytes);
-  }
-
   void WaitTick() override {
     PublishState();
-    VS::Platform::WaitTicks();
+    Platform::WaitTicks();
   }
-};
 
-// A display with no state of its own (the rank background draw).
-class LiveFrameHost final : public LiveDisplay<DisplayHost> {};
+ protected:
+  EndingScene& Scene() { return scene_; }
+
+ private:
+  EndingScene& scene_;
+};
 
 // ---- progress records
 
@@ -516,33 +251,19 @@ std::expected<ResultsTables, std::string> LiveResultsTables() {
   return ResultsTablesFrom(*catalog, locations->Countable());
 }
 
+// decomp: ENDING.PRG fadeIn (src/ENDING/ENDING.PRG/D4.c:2013; was
+// func_8006C3CC)
 class LiveResultsHost final : public LiveDisplay<ResultsHost> {
  public:
-  explicit LiveResultsHost(const ResultsState& state) : state_(state) {}
+  LiveResultsHost(EndingScene& scene, const ResultsState& state)
+      : LiveDisplay(scene), state_(state) {}
 
   void PublishState() override {
     liveRun.results_frame = state_.animation_frame;
     liveRun.results_leaving = state_.is_leaving;
   }
 
-  void Draw(const Render::RegionQuad& quad) override {
-    POLY_GT4 packet{};
-    setPolyGT4(&packet);
-    setXY4(&packet, quad.left, quad.top, quad.right, quad.top, quad.left,
-           quad.bottom, quad.right, quad.bottom);
-    setUV4(&packet, quad.u_left, quad.v_top, quad.u_right, quad.v_top,
-           quad.u_left, quad.v_bottom, quad.u_right, quad.v_bottom);
-    const Render::QuadColor& left = quad.left_color;
-    const Render::QuadColor& right = quad.right_color;
-    setRGB0(&packet, left.r, left.g, left.b);
-    setRGB1(&packet, right.r, right.g, right.b);
-    setRGB2(&packet, left.r, left.g, left.b);
-    setRGB3(&packet, right.r, right.g, right.b);
-    setSemiTrans(&packet, 1);
-    packet.clut = quad.clut;
-    packet.tpage = quad.texture_page;
-    QueuePacket(packet, kRegionQuadSlot);
-  }
+  void Draw(const Render::RegionQuad& quad) override { Scene().Submit(quad); }
 
   void PlaySound(int sound) override {
     Audio::LivePlaySfxCentered(kSoundGroup, sound);
@@ -582,14 +303,14 @@ class LiveResultsHost final : public LiveDisplay<ResultsHost> {
   std::map<std::string, VS::Content::NativeImage, std::less<>> images_;
 };
 
-void RunLiveClearResults(const ClearResults& results) {
+void RunLiveClearResults(EndingScene& scene, const ClearResults& results) {
   const auto tables = LiveResultsTables();
   if (!tables) {
     VS::Core::LogWarn(kChannel, "Clear results skipped: {}", tables.error());
     return;
   }
   ResultsState state;
-  LiveResultsHost host(state);
+  LiveResultsHost host(scene, state);
   ShowClearResults(state, results, *tables, host);
   host.PublishState();
 }
@@ -604,7 +325,8 @@ const VS::Content::CreditsFont* LiveCreditsFont() {
 
 class LiveCreditsHost final : public LiveDisplay<Credits::StaffRollHost> {
  public:
-  explicit LiveCreditsHost(Credits::State& state) : state_(state) {}
+  LiveCreditsHost(EndingScene& scene, Credits::State& state)
+      : LiveDisplay(scene), state_(state) {}
 
   void PublishState() override;
 
@@ -646,7 +368,7 @@ class LiveCreditsHost final : public LiveDisplay<Credits::StaffRollHost> {
     return results_.has_value();
   }
   void ShowClearResults() override {
-    if (results_) RunLiveClearResults(*results_);
+    if (results_) RunLiveClearResults(Scene(), *results_);
   }
   // The committed clear's results; nothing before the commit or when refused.
   [[nodiscard]] const std::optional<ClearResults>& Results() const {
@@ -694,7 +416,10 @@ EndingInspection LiveEndingInspection() { return liveRun; }
 std::optional<ClearResults> LiveRunStaffRoll() {
   liveRun = {};
   Credits::State state;
-  LiveCreditsHost host(state);
+  auto* renderer = Render::LiveNativeRenderer();
+  if (!renderer) throw std::runtime_error("ending requires a native renderer");
+  EndingScene scene(*renderer);
+  LiveCreditsHost host(scene, state);
   if (host.Font() == nullptr) {
     VS::Core::LogError(kChannel,
                        "Staff roll refused: no credits font metrics are "
@@ -721,13 +446,6 @@ std::optional<ClearResults> LiveCommitClearProgress() {
   }
   ApplyClear(outcome->progress);
   return outcome->results;
-}
-
-// decomp: ENDING.PRG fadeIn (src/ENDING/ENDING.PRG/D4.c:2013; was
-// func_8006C3CC)
-void LiveDrawRankBackground(int fade_frame) {
-  LiveFrameHost host;
-  DrawRankBackground(fade_frame, host);
 }
 
 void LiveRippleProjection::Begin(int depth) {

@@ -23,12 +23,14 @@ reimport does not replace edited siblings to recover a missing plane
 `VS.Extract images <datadir>` runs the `title-png` converter (version 2) on
 `TITLE/TITLE.PRG`. It writes eleven images under `textures\title\`, each a PNG at its true depth with an
 `.image.json` sidecar. Only the importer and comparison tests decode the original background run.
-The title loads each image by id from the open `DataStore` (`Title/TitleArt.hpp`)
-and uploads the same VRAM rectangles and halfwords as the module bytes did. The eight module-image globals
+The title loads each image by id from the open `DataStore` (`Title/TitleArt.hpp`).
+`MenuScene` owns the background and strip pixels, blends the copyright before sampling the overlapping
+backdrop, and recolours the indexed labels and outlines on palette changes. It releases the target before
+the shared file picker opens ([#556](https://github.com/JEschete/VS-NativePort/issues/556)). The eight module-image globals
 (G02019-G02024, G02089, G02143), their `ModuleData.cpp` spans and the `Title/Credits` and `Title/TitleScreen`
 headers are retired.
 
-| Id (`image.title.`) | Source (TITLE.PRG) | Image | Title upload |
+| Id (`image.title.`) | Source (TITLE.PRG) | Image | Original placement |
 |---|---|---|---|
 | `publisher` | G02143, palette at 0xA70C, pixels at 0xA72C | 4-bit 256x48, 1 palette | palette (320,64) 16x1; pixels (320,0) 64x48 |
 | `developer` | G02019, pixels at 0xBF2C, then 2 palettes | 4-bit 128x13 | (0,240) 32x14, pixels then both palettes |
@@ -43,16 +45,15 @@ headers are retired.
 | `save-menu-background` | G02089, palette at 0x68A68, pixels at 0x68C68 | 8-bit 192x240, 1 palette | palette (768,227) 256x1; pixels (672,256) 96x240 |
 
 The sidecar's provenance keeps the source, its SHA-256, the byte offset and the VRAM placement. The two pixel-only UI
-pages name `save-menu-secondary-font` palette row 12 as their preview palette; the title uploads only their pixels. Each
-upload is the image's halfwords in source order: a palette-first image puts its palette rows first, a pixels-first
-image its pixels first.
+pages name `save-menu-secondary-font` palette row 12 as their preview palette. The shared file picker uses only their
+pixels. Comparison fixtures preserve the original pixel and palette order.
 
 **Decisions:**
 
 - **One encoded run, two images.** The run decodes to 313344 halfwords: the 544x512 title background and the 544x64
   menu strip. An image is at most 512 rows (§6.4), so the run becomes two images. The decoder refuses a run that
   does not fill its 544x576 image exactly. The title used to decode the run into a heap workspace in the same frame
-  as its uploads; it now uploads the converted pixels in that frame, so the workspace is retired and visible timing
+  as its uploads; it now binds the converted pixels in that frame, so the workspace is retired and visible timing
   is unchanged.
 - **Debug font rows.** The module-image span ended at the UI pages, 4 rows short of the 158-row upload, and the old
   upload sent 154 rows with a warning. The converted image holds the 154 pixel rows and the 16 palettes after them,
@@ -65,12 +66,12 @@ image its pixels first.
   artwork at the two upload locations, not for a numbered hardware page.
 - **Blank pages.** The retail bytes of `save-menu-secondary-font` and `debug-font` pixels are all zero; their images are
   blank and their palettes carry the data.
-- **Developer tail.** The ledger's G02019 span is 9128 bytes; the title uploads its first 896 (832 pixel bytes and
+- **Developer tail.** The ledger's G02019 span is 9128 bytes; the logo uses its first 896 (832 pixel bytes and
   the first palette row). The image keeps 832 pixel bytes and both palettes; the remaining bytes are not read.
 
 **Refusals:** a missing image, a damaged PNG or sidecar, and an image of another size, depth or palette count refuse
-with the image id and the reason, and the title logs the refusal instead of uploading. There is no fallback to module
-bytes. An authored replacement of the same size reaches the title's upload without code changes.
+with the image id and the reason. The title logs the refusal without falling back to module
+bytes. An authored replacement of the same size reaches the title without code changes.
 
 The tests (`[title-art]`, `[title-menu]`) cover the decoder, the round trip of every image, the parts the title
 uploads, the refusals, an authored replacement, and halfword-identical uploads against the extracted TITLE.PRG.

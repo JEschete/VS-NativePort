@@ -181,8 +181,7 @@ void RunFrames(State& state, StaffRollHost& host);
 // rectangles); empty when it can.
 [[nodiscard]] std::string StaffRollImageRefusal(std::string_view id,
                                                 const StaffRollHost& host);
-// Uploads the staff-roll image `id`'s palette to its CLUT rectangle, then its
-// pixels to its image rectangle; false, uploading nothing, when it is refused.
+// Validates `id` and binds its native pixels and palettes together.
 bool UploadTexture(std::string_view id, StaffRollHost& host);
 void ResetElements(State& state);
 int DrawElements(State& state, StaffRollHost& host);

@@ -863,6 +863,7 @@
     <ClCompile Include="src\Ending\EndingLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\Ending\EndingScene.cpp" />
     <ClCompile Include="src\Event\Actors.cpp" />
     <ClCompile Include="src\Event\CutsceneLifecycle.cpp" />
     <ClCompile Include="src\Event\CutsceneLifecycleLive.cpp">
@@ -2073,6 +2074,7 @@
     <ClInclude Include="include\Ending\Credits\StaffRollCore.hpp" />
     <ClInclude Include="include\Ending\DisplayHost.hpp" />
     <ClInclude Include="include\Ending\EndingLive.hpp" />
+    <ClInclude Include="include\Ending\EndingScene.hpp" />
     <ClInclude Include="include\Event\CutsceneLifecycle.hpp" />
     <ClInclude Include="include\Event\CutsceneLifecycleLive.hpp" />
     <ClInclude Include="include\Event\EventCameraControl.hpp" />

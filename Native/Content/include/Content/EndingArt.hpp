@@ -20,8 +20,8 @@
 // with the original codec. Every image becomes one native image under
 // textures\ending, and the staff roll loads them by id. The registry fixes each
 // image's VRAM placement, as the original TIM headers did; the converters
-// refuse a source whose header disagrees, and the staff roll uploads each
-// image to these rectangles in registry order.
+// refuse a source whose header disagrees. The staff roll uses the origins
+// to map its draw records to image-local coordinates and palette bindings.
 namespace VS::Content {
 
 inline constexpr std::string_view kEndingArtConverterName = "ending-art-png";

@@ -14,7 +14,7 @@ display name, the source and offset, the depth, and the VRAM rectangles of the o
 | `credits-font` | ENDING.PRG `0x785C` | 4-bit 256 × 224 | (960, 256) 64 × 224 / (960, 480) | Staff-roll letters, the small font and the title underline |
 | `parchment-background` | ENDING.PRG `0x66B3C` | 4-bit 320 × 224 | (768, 0) 80 × 224 / (768, 255) | Background behind the text |
 | `copyright` | ENDING.PRG `0x6F77C` | 4-bit 120 × 16 | (960, 48) 30 × 16 / (960, 64) | Copyright line |
-| `japanese-end-caption` | ENDING.PRG `0x70F5C` | 4-bit 160 × 80 | (896, 0) 40 × 80 / (896, 80) | 終劇 caption. It is uploaded but never drawn, and `title-logo`'s palettes then overwrite its CLUT. |
+| `japanese-end-caption` | ENDING.PRG `0x70F5C` | 4-bit 160 × 80 | (896, 0) 40 × 80 / (896, 80) | 終劇 caption. Bound but never drawn; `title-logo` replaces its palette binding. |
 | `title-logo` | ENDING.PRG `0x6FB7C` | 4-bit 208 × 48, 2 palettes | (896, 96) 52 × 48 / (896, 80) 16 × 2 | Vagrant Story logo and its shadow |
 | `fin-caption` | ENDING.PRG `0x7289C` | 4-bit 40 × 20 | (896, 160) 10 × 20 / (896, 82) | "Fin." caption |
 | `phantom-pain-title` | ENDING.PRG `0x72A6C` | 4-bit 144 × 16 | (896, 180) 36 × 16 / (896, 83) | "The Phantom Pain" title on the ripple |
@@ -62,19 +62,20 @@ staff roll used to run at runtime, moved to the converter.
 **Loading and timing.** `LiveCreditsHost::LoadStaffRollImages` loads every image through the manifest before the
 roll. If one is missing or malformed, the roll is skipped with the reason and the clear is still committed.
 
-- `UploadTexture(id, host)` uploads the palettes to the CLUT rectangle and the packed pixels to the image rectangle.
-  It refuses an image whose depth, size or palette count does not match its rectangles.
-- The first twelve registry images are uploaded at start, in the original order.
-- From illustration 5 on, illustration N + 1 is uploaded into the slot of illustration N − 4 on the last fade-out
+- `UploadTexture(id, host)` validates depth, dimensions and palette count against the provenance rectangles.
+  `EndingScene` binds image-local GPU textures by palette row, without reconstructing a page image
+  ([#556](https://github.com/JEschete/VS-NativePort/issues/556)).
+- The first twelve registry images are bound at start, in the original order.
+- From illustration 5 on, illustration N + 1 replaces the binding of illustration N − 4 on the last fade-out
   frame of illustration N, the same roll frame as before.
 
 Pixels arrive decoded, so the decode phase, the per-frame decode budget, the shared decode workspace and the
 illustration disc reads are retired. The frames spent waiting for the pre-roll disc reads before "display on" are
 gone. The CD read time is not emulated, as with the results images (§6.4).
 
-**Authoring.** An edited PNG of the same size and depth reaches the upload without code changes (test `An authored
+**Authoring.** An edited PNG of the same size and depth reaches the renderer without code changes (test `An authored
 staff-roll illustration reaches the staff roll's upload`). A new illustration, or one of another size, needs a
-registry entry and its VRAM slot.
+registry entry and an illustration binding.
 
 ### 6.4.2.1 Seeded ending-art cold read
 
