@@ -30,17 +30,14 @@
 #include "Field/GimmickLookup.hpp"
 #include "Field/GimmickPlacementLive.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/Framework/Menus.hpp"
+#include "Render/FieldDraws.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/FrameProjection.hpp"
+#include "Render/InterfaceArt.hpp"
 #include "Render/Render.hpp"
-#include "Render/SpritesLive.hpp"
-#include "Render/UiPrimitives.hpp"
 
 using VS::Core::Math::SVECTOR;
-
-using VS::Battle::TargetVolume;
-using VS::Legacy::GpuHandle;
 
 namespace VS::Battle {
 namespace {
@@ -51,12 +48,9 @@ constexpr std::size_t kBasisCosine = 0;
 constexpr std::size_t kBasisSine = 2;
 constexpr std::size_t kBasisNegatedSine = 8;
 constexpr std::size_t kBasisCosineAgain = 10;
-constexpr std::size_t kWireLineWords = 5;
-constexpr std::size_t kCursorQuadWords = 1 + kSphereCursorQuadWords;
-constexpr std::uint32_t kLinkMask = 0x00FFFFFF;
-constexpr std::uint32_t kWireLineTag = 0x04000000;
-constexpr std::uint32_t kCursorQuadTag = 0x09000000;
-constexpr std::size_t kSpriteTexcoordWord = 4;
+constexpr std::uint32_t kTranslucentLineBit = 0x02000000;
+constexpr std::uint32_t kCursorPaletteId = 0x37FD;
+constexpr int kCursorDepth = -1;
 constexpr unsigned kHalfwordBits = 16;
 
 static_assert(kBasisCosineAgain < kSphereCameraBasisHalfwords);
@@ -184,14 +178,21 @@ class LiveSphereDrawPort final : public SphereDrawPort {
   math::PerspectiveProjection projection_{};
 };
 
-[[nodiscard]] SphereCursorTables LiveCursorTables() {
+[[nodiscard]] std::optional<SphereCursorTables> LiveCursorTables() {
   SphereCursorTables tables;
   std::copy_n(std::begin(VS::Battle::positionCursorSpriteOffsets),
               kSphereCursorPoses, tables.offsets.begin());
   std::copy_n(std::begin(VS::Battle::positionCursorSpriteSizes),
               kSphereCursorPoses, tables.sizes.begin());
-  std::copy_n(std::begin(VS::Battle::positionCursorSpriteTexCoords),
-              kSphereCursorPoses, tables.texcoords.begin());
+  for (std::size_t pose = 0; pose < tables.texcoords.size(); ++pose) {
+    const auto sample =
+        static_cast<std::uint32_t>(positionCursorSpriteTexCoords[pose]);
+    if ((sample >> kHalfwordBits) != kCursorPaletteId) {
+      Refuse("unknown position cursor palette");
+      return std::nullopt;
+    }
+    tables.texcoords[pose] = static_cast<std::uint16_t>(sample);
+  }
   // D_800EC270 is read with lbu: the brightness bytes are unsigned.
   for (std::size_t frame = 0; frame < kSphereCursorBlinkFrames; ++frame) {
     tables.brightness[frame] = static_cast<std::uint8_t>(
@@ -237,20 +238,46 @@ class LiveTerrainSource final : public SphereTerrainSource {
   }
 };
 
-[[nodiscard]] std::uint32_t* OrderingTable() {
-  return static_cast<std::uint32_t*>(
-      VS::Render::FrameScratchpad().ordering_table);
-}
-
-// Reserves `words` words at the frame cursor and advances it past them.
-[[nodiscard]] std::uint32_t* ReserveLinkedPacket(std::size_t words) {
-  std::uint32_t* packet = VS::Render::ReserveLivePrimitiveWords(words);
-  if (packet != nullptr) {
-    VS::Render::FrameScratchpad().primitive_cursor = packet + words;
+void DrawCursor(const Render::InterfaceArt& art,
+                const SpherePositionCursorFrame& frame) {
+  std::array<Render::DrawPolygon, kSphereCursorQuads + kSphereCursorSprites>
+      draws{};
+  std::size_t count = 0;
+  constexpr auto kPalette = Render::InterfacePalette::kPointer;
+  if (frame.pitch_quads) {
+    for (const auto& corners : *frame.pitch_quads) {
+      draws.at(count++) = {
+          .material = {.textured = true,
+                       .native_texture =
+                           art.Material(Render::InterfaceSheet::kHud, kPalette),
+                       .dither = false},
+          .corner_count = Render::kDrawQuadCorners,
+          .corners = corners};
+    }
   }
-  return packet;
+  for (const auto& sprite : frame.sprites) {
+    draws.at(count++) =
+        art.Sprite({.palette = kPalette, .uv = sprite.texcoord},
+                   {.brightness_transparency = sprite.brightness,
+                    .packed_position = static_cast<int>(sprite.xy),
+                    .packed_size = static_cast<int>(sprite.wh)});
+  }
+  if (!Render::SubmitSceneOverlay(kCursorDepth,
+                                  std::span(draws).first(count))) {
+    Refuse("position cursor outside field capacity");
+  }
 }
 }  // namespace
+
+void SubmitSphereWireLine(const TargetWirePoint& start,
+                          const TargetWirePoint& end, TargetWireColor color,
+                          int intensity) {
+  const auto line = DrawSphereWireLine(start, end, color, intensity);
+  if (line &&
+      !Render::SubmitSceneOverlay(line->depth, std::span(&line->geometry, 1))) {
+    Refuse("wire line outside field capacity");
+  }
+}
 
 // decomp: BATTLE.PRG func_800C0990 (src/BATTLE/BATTLE.PRG/57B1C.c:204).
 void LiveDrawSphereWireLine(SVECTOR* start, SVECTOR* end, std::uint32_t color,
@@ -259,28 +286,11 @@ void LiveDrawSphereWireLine(SVECTOR* start, SVECTOR* end, std::uint32_t color,
     Refuse("wire line without both endpoints");
     return;
   }
-  const std::optional<SphereWireLinePacket> line = DrawSphereWireLine(
+  SubmitSphereWireLine(
       {.x = start->vx, .y = start->vy, .depth = start->vz},
-      {.x = end->vx, .y = end->vy, .depth = end->vz}, color, intensity);
-  if (!line.has_value()) {
-    return;
-  }
-  std::uint32_t* ordering = OrderingTable();
-  if (ordering == nullptr) {
-    Refuse("wire line without an ordering table");
-    return;
-  }
-  std::uint32_t* packet = ReserveLinkedPacket(kWireLineWords);
-  if (packet == nullptr) {
-    Refuse("wire line with a full primitive buffer");
-    return;
-  }
-  std::uint32_t& slot = ordering[line->slot];
-  const std::array<std::uint32_t, kWireLineWords> words{
-      (slot & kLinkMask) | kWireLineTag, line->mode, line->color,
-      line->start_xy, line->end_xy};
-  std::copy(words.begin(), words.end(), packet);
-  slot = GpuHandle(packet);
+      {.x = end->vx, .y = end->vy, .depth = end->vz},
+      {.rgb = color, .translucent = (color & kTranslucentLineBit) != 0},
+      intensity);
 }
 
 // decomp: BATTLE.PRG func_800C0D78 (src/BATTLE/BATTLE.PRG/58578.c:53).
@@ -319,11 +329,13 @@ void LiveDrawSpherePositionCursor(SVECTOR* position, int lock_pitch) {
     Refuse("position cursor without a position");
     return;
   }
-  std::uint32_t* ordering = OrderingTable();
-  if (ordering == nullptr) {
-    Refuse("position cursor without an ordering table");
+  const auto* field = Render::LiveFieldText();
+  if (!field) {
+    Refuse("position cursor without a field scene");
     return;
   }
+  const auto tables = LiveCursorTables();
+  if (!tables) return;
   // The registered entry projects through the current frame view and
   // projection; its caller has loaded the same view.
   const math::PerspectiveVertex screen = math::ProjectVertex(
@@ -333,32 +345,13 @@ void LiveDrawSpherePositionCursor(SVECTOR* position, int lock_pitch) {
   const std::optional<SpherePositionCursorFrame> frame =
       DrawSpherePositionCursor(
           static_cast<std::uint32_t>(screen.PackedScreen()), lock_pitch,
-          VS::Battle::positionCursorBlinkFrame, LiveCursorTables());
+          VS::Battle::positionCursorBlinkFrame, *tables);
   if (!frame.has_value()) {
     Refuse("position cursor with an unknown pitch lock");
     return;
   }
   VS::Battle::positionCursorBlinkFrame = frame->blink;
-  // The cursor links in front of the ordering table's first slot.
-  std::uint32_t* ot = std::prev(ordering);
-  if (frame->pitch_quads.has_value()) {
-    for (const SphereCursorQuad& quad : *frame->pitch_quads) {
-      std::uint32_t* packet = ReserveLinkedPacket(kCursorQuadWords);
-      if (packet == nullptr) {
-        Refuse("position cursor with a full primitive buffer");
-        break;
-      }
-      packet[0] = (*ot & kLinkMask) | kCursorQuadTag;
-      std::copy(quad.begin(), quad.end(), std::next(packet));
-      *ot = GpuHandle(packet);
-    }
-  }
-  for (const SphereCursorSprite& sprite : frame->sprites) {
-    std::uint32_t* packet = VS::Render::QueueLiveSpriteWithTexturePage(
-        sprite.brightness, static_cast<int>(sprite.xy),
-        static_cast<int>(sprite.wh), ot);
-    packet[kSpriteTexcoordWord] = sprite.texcoord;
-  }
+  DrawCursor(field->Art(), *frame);
 }
 
 // decomp: BATTLE.PRG func_800C2B0C (src/BATTLE/BATTLE.PRG/58578.c:985).

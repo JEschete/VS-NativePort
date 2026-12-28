@@ -11,6 +11,8 @@
 #include "Battle/TargetingDraw.hpp"
 #include "Content/RoomNavigation.hpp"
 #include "Core/Math/ScalarMath.hpp"
+#include "Render/FieldDraws.hpp"
+#include "Render/InterfaceArt.hpp"
 
 namespace VS::Battle {
 namespace {
@@ -19,14 +21,7 @@ namespace math = Core::Math;
 constexpr unsigned kHalfwordBits = 16;
 constexpr std::uint32_t kHalfwordMask = 0xFFFF;
 
-[[nodiscard]] constexpr std::uint32_t PackXy(std::int32_t x,
-                                             std::int32_t y) noexcept {
-  return (static_cast<std::uint32_t>(x) & kHalfwordMask) |
-         (static_cast<std::uint32_t>(y) << kHalfwordBits);
-}
-
 // ---- Wire line ----
-constexpr std::uint32_t kWireLineMode = 0xE1000200;
 constexpr std::int32_t kOctantRounding = 0x100;
 constexpr unsigned kOctantShift = 8;
 constexpr std::int32_t kOctantMask = 0xE;
@@ -36,7 +31,7 @@ constexpr std::uint32_t kNudgeX = 0x4FC5;
 constexpr std::uint32_t kNudgeY = 0xFC54;
 constexpr std::int32_t kMaxIntensity = 63;
 constexpr std::uint32_t kRgbMask = 0x00FFFFFF;
-constexpr std::uint32_t kCommandMask = 0xFF000000;
+constexpr unsigned kByteShift = 8;
 
 [[nodiscard]] std::int32_t OctantNudge(std::uint32_t pattern,
                                        std::int32_t shift) noexcept {
@@ -90,31 +85,35 @@ void OffsetCentre(SphereDrawVolume& volume, bool halve, SphereDrawPort& port) {
 // ---- Position cursor ----
 constexpr std::uint8_t kBlinkMask = 0xF;
 constexpr std::int32_t kHighlightedPose = 2;
-constexpr std::uint32_t kPitchQuadColor = 0x2C808080;
-constexpr std::size_t kQuadCorners = 4;
 
 struct PitchQuadLayout {
-  std::array<std::uint32_t, kQuadCorners> offsets;
-  std::array<std::uint32_t, kQuadCorners> texcoords;
+  std::array<std::uint32_t, Render::kDrawQuadCorners> offsets;
+  std::array<std::uint16_t, Render::kDrawQuadCorners> texcoords;
 };
 
 // The up and down pitch arrows: corner offsets from the cursor (x | y << 16,
-// wrapping) and their texture words (first with the CLUT, second with the
-// page).
+// wrapping) and their mirrored HUD texels.
 constexpr std::array<PitchQuadLayout, kSphereCursorQuads> kPitchQuads{{
     {.offsets = {0xFFF7FFF3, 0xFFF7FFFD, 0xFFFEFFF3, 0xFFFEFFFD},
-     .texcoords = {0x37FD38F1, 0x000C38E7, 0x00003FF1, 0x00003FE7}},
+     .texcoords = {0x38F1, 0x38E7, 0x3FF1, 0x3FE7}},
     {.offsets = {0x0001FFF3, 0x0001FFFD, 0x0008FFF3, 0x0008FFFD},
-     .texcoords = {0x37FD40F1, 0x000C40E7, 0x000047F1, 0x000047E7}},
+     .texcoords = {0x40F1, 0x40E7, 0x47F1, 0x47E7}},
 }};
 
 [[nodiscard]] SphereCursorQuad BuildPitchQuad(const PitchQuadLayout& layout,
                                               std::uint32_t screen_xy) {
   SphereCursorQuad quad{};
-  quad[0] = kPitchQuadColor;
-  for (std::size_t corner = 0; corner < kQuadCorners; ++corner) {
-    quad[1 + (2 * corner)] = screen_xy + layout.offsets[corner];
-    quad[2 + (2 * corner)] = layout.texcoords[corner];
+  constexpr auto kTint = Render::kInterfaceNeutral;
+  for (std::size_t corner = 0; corner < quad.size(); ++corner) {
+    const auto xy = screen_xy + layout.offsets[corner];
+    const auto uv = layout.texcoords[corner];
+    quad[corner] = {math::WrapSigned16(xy),
+                    math::WrapSigned16(xy >> kHalfwordBits),
+                    kTint,
+                    kTint,
+                    kTint,
+                    static_cast<std::uint8_t>(uv),
+                    static_cast<std::uint8_t>(uv >> kByteShift)};
   }
   return quad;
 }
@@ -218,10 +217,26 @@ struct TerrainHeights {
 }
 }  // namespace
 
+Render::DrawPolygon SphereLine(
+    LabelScreenPoint start, LabelScreenPoint end, std::uint32_t rgb,
+    std::optional<Render::BlendMode> blend) noexcept {
+  const auto corner = [rgb](LabelScreenPoint p) {
+    return Render::DrawCorner{p.x, p.y, static_cast<std::uint8_t>(rgb),
+                              static_cast<std::uint8_t>(rgb >> kByteShift),
+                              static_cast<std::uint8_t>(rgb >> kHalfwordBits)};
+  };
+  return {
+      .material = {.semi_transparent = blend.has_value(),
+                   .solid_blend = blend.value_or(Render::BlendMode::kAverage),
+                   .dither = false},
+      .corner_count = Render::kFieldLineEndpoints,
+      .corners = {corner(start), corner(end)}};
+}
+
 // decomp: BATTLE.PRG func_800C0990 (src/BATTLE/BATTLE.PRG/57B1C.c:204).
-std::optional<SphereWireLinePacket> DrawSphereWireLine(
+std::optional<SphereWireLine> DrawSphereWireLine(
     const TargetWirePoint& start, const TargetWirePoint& end,
-    std::uint32_t color, std::int32_t intensity) noexcept {
+    TargetWireColor color, std::int32_t intensity) noexcept {
   const std::int32_t depth =
       (std::int32_t{start.depth} + std::int32_t{end.depth}) >> 1;
   if (static_cast<std::uint32_t>(depth) >= kSphereWireLineSlots) {
@@ -237,12 +252,16 @@ std::optional<SphereWireLinePacket> DrawSphereWireLine(
   const std::int32_t start_y = start.y + OctantNudge(kNudgeY, shift);
   const auto scale =
       static_cast<std::uint32_t>(std::clamp(intensity, 0, kMaxIntensity));
-  return SphereWireLinePacket{
-      .slot = static_cast<std::uint32_t>(depth),
-      .mode = kWireLineMode,
-      .color = ((color & kRgbMask) * scale) | (color & kCommandMask),
-      .start_xy = PackXy(start_x, start_y),
-      .end_xy = PackXy(end.x, end.y)};
+  const auto rgb = (color.rgb & kRgbMask) * scale;
+  const auto blend = color.translucent
+                         ? std::optional{Render::BlendMode::kAverage}
+                         : std::nullopt;
+  return SphereWireLine{
+      .depth = depth,
+      .geometry =
+          SphereLine({math::WrapSigned16(static_cast<std::uint32_t>(start_x)),
+                      math::WrapSigned16(static_cast<std::uint32_t>(start_y))},
+                     {end.x, end.y}, rgb, blend)};
 }
 
 // decomp: BATTLE.PRG func_800C0D78 (src/BATTLE/BATTLE.PRG/58578.c:104).
@@ -308,7 +327,7 @@ std::optional<SpherePositionCursorFrame> DrawSpherePositionCursor(
                           : kSphereCursorPlainBrightness,
         .xy = screen_xy + static_cast<std::uint32_t>(tables.offsets[index]),
         .wh = static_cast<std::uint32_t>(tables.sizes[index]),
-        .texcoord = static_cast<std::uint32_t>(tables.texcoords[index])};
+        .texcoord = tables.texcoords[index]};
   }
   return frame;
 }

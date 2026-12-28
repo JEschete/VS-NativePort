@@ -90,14 +90,13 @@ battle::SphereDrawVolume Volume(std::uint8_t kind) {
 // ---- Position cursor ----
 
 battle::SphereCursorTables CursorTables() {
-  return {
-      .offsets = {static_cast<std::int32_t>(0xFFF80004U), 0x20004,
-                  static_cast<std::int32_t>(0xFFFCFFFDU),
-                  static_cast<std::int32_t>(0xFFF0FFFCU), 0x4FFFC},
-      .sizes = {0x7000A, 0x7000A, 0x70007, 0xB0009, 0xB0009},
-      .texcoords = {0x37FD38E8, 0x37FD40E8, 0x37FD30E8, 0x37FD30DC, 0x37FD3CDC},
-      .brightness = {128, 184, 240, 232, 224, 216, 208, 200, 192, 184, 176, 168,
-                     160, 152, 144, 136}};
+  return {.offsets = {static_cast<std::int32_t>(0xFFF80004U), 0x20004,
+                      static_cast<std::int32_t>(0xFFFCFFFDU),
+                      static_cast<std::int32_t>(0xFFF0FFFCU), 0x4FFFC},
+          .sizes = {0x7000A, 0x7000A, 0x70007, 0xB0009, 0xB0009},
+          .texcoords = {0x38E8, 0x40E8, 0x30E8, 0x30DC, 0x3CDC},
+          .brightness = {128, 184, 240, 232, 224, 216, 208, 200, 192, 184, 176,
+                         168, 160, 152, 144, 136}};
 }
 
 // ---- Terrain cache ----
@@ -156,53 +155,60 @@ TEST_CASE("Sphere wire line nudges a still point by its octant",
           "[battle][sphere-draw]") {
   const auto line = battle::DrawSphereWireLine({.x = 10, .y = 20, .depth = 100},
                                                {.x = 10, .y = 20, .depth = 100},
-                                               0x30102030U, 2);
+                                               {.rgb = 0x102030U}, 2);
   REQUIRE(line.has_value());
   if (line.has_value()) {
-    CHECK(*line == battle::SphereWireLinePacket{.slot = 100,
-                                                .mode = 0xE1000200U,
-                                                .color = 0x30204060U,
-                                                .start_xy = Pack(11, 20),
-                                                .end_xy = Pack(10, 20)});
+    CHECK(line->depth == 100);
+    CHECK(line->geometry.corner_count == 2);
+    CHECK_FALSE(line->geometry.material.semi_transparent);
+    CHECK(line->geometry.corners[0] ==
+          VS::Render::DrawCorner{11, 20, 96, 64, 32});
+    CHECK(line->geometry.corners[1] ==
+          VS::Render::DrawCorner{10, 20, 96, 64, 32});
   }
 }
 
 TEST_CASE("Sphere wire line nudges a downward line along y",
           "[battle][sphere-draw]") {
   const auto line = battle::DrawSphereWireLine(
-      {.x = -5, .y = 0, .depth = 4}, {.x = -5, .y = 10, .depth = 6}, 0, 1);
+      {.x = -5, .y = 0, .depth = 4}, {.x = -5, .y = 10, .depth = 6}, {}, 1);
   REQUIRE(line.has_value());
   if (line.has_value()) {
-    CHECK(line->slot == 5);
-    CHECK(line->start_xy == Pack(-5, 1));
-    CHECK(line->end_xy == Pack(-5, 10));
+    CHECK(line->depth == 5);
+    CHECK(line->geometry.corners[0] == VS::Render::DrawCorner{-5, 1});
+    CHECK(line->geometry.corners[1] == VS::Render::DrawCorner{-5, 10});
   }
 }
 
 TEST_CASE("Sphere wire line culls midpoints outside the ordering table",
           "[battle][sphere-draw]") {
   CHECK_FALSE(
-      battle::DrawSphereWireLine({.depth = 0x7FF}, {.depth = 0x801}, 0, 0)
+      battle::DrawSphereWireLine({.depth = 0x7FF}, {.depth = 0x801}, {}, 0)
           .has_value());
-  CHECK_FALSE(battle::DrawSphereWireLine({.depth = -2}, {.depth = 0}, 0, 0)
+  CHECK_FALSE(battle::DrawSphereWireLine({.depth = -2}, {.depth = 0}, {}, 0)
                   .has_value());
   const auto deepest =
-      battle::DrawSphereWireLine({.depth = 0x7FF}, {.depth = 0x7FF}, 0, 0);
+      battle::DrawSphereWireLine({.depth = 0x7FF}, {.depth = 0x7FF}, {}, 0);
   REQUIRE(deepest.has_value());
   if (deepest.has_value()) {
-    CHECK(deepest->slot == 0x7FF);
+    CHECK(deepest->depth == 0x7FF);
   }
 }
 
 TEST_CASE("Sphere wire line clamps the intensity to 0 to 63",
           "[battle][sphere-draw]") {
-  const auto dark = battle::DrawSphereWireLine({}, {}, 0x42010101U, -5);
-  const auto bright = battle::DrawSphereWireLine({}, {}, 0x42010101U, 100);
+  const battle::TargetWireColor color{.rgb = 0x010101, .translucent = true};
+  const auto dark = battle::DrawSphereWireLine({}, {}, color, -5);
+  const auto bright = battle::DrawSphereWireLine({}, {}, color, 100);
   REQUIRE(dark.has_value());
   REQUIRE(bright.has_value());
   if (dark.has_value() && bright.has_value()) {
-    CHECK(dark->color == 0x42000000U);
-    CHECK(bright->color == 0x423F3F3FU);
+    CHECK(dark->geometry.corners[1] == VS::Render::DrawCorner{});
+    CHECK(bright->geometry.corners[1] ==
+          VS::Render::DrawCorner{0, 0, 63, 63, 63});
+    CHECK(bright->geometry.material.semi_transparent);
+    CHECK(bright->geometry.material.solid_blend ==
+          VS::Render::BlendMode::kAverage);
   }
 }
 
@@ -303,12 +309,13 @@ TEST_CASE("Sphere position cursor draws pitch arrows while pitch is free",
   if (!frame->pitch_quads.has_value()) return;
   const auto& quads = *frame->pitch_quads;
   // Word adds: a negative x offset carries into y, as in the original.
-  CHECK(quads[0] == battle::SphereCursorQuad{0x2C808080U, Pack(67, 92),
-                                             0x37FD38F1U, Pack(77, 92),
-                                             0x000C38E7U, Pack(67, 99), 0x3FF1U,
-                                             Pack(77, 99), 0x3FE7U});
-  CHECK(quads[1][1] == Pack(67, 102));
-  CHECK(quads[1][8] == 0x47E7U);
+  CHECK(quads[0] ==
+        battle::SphereCursorQuad{{{67, 92, 128, 128, 128, 241, 56},
+                                  {77, 92, 128, 128, 128, 231, 56},
+                                  {67, 99, 128, 128, 128, 241, 63},
+                                  {77, 99, 128, 128, 128, 231, 63}}});
+  CHECK(quads[1][0] == VS::Render::DrawCorner{67, 102, 128, 128, 128, 241, 64});
+  CHECK(quads[1][3] == VS::Render::DrawCorner{77, 109, 128, 128, 128, 231, 71});
 }
 
 TEST_CASE("Sphere position cursor places sprites while pitch is free",
@@ -317,11 +324,10 @@ TEST_CASE("Sphere position cursor places sprites while pitch is free",
       battle::DrawSpherePositionCursor(Pack(80, 100), 0, 1, CursorTables());
   REQUIRE(frame.has_value());
   if (!frame.has_value()) return;
-  CHECK(frame->sprites[0] ==
-        battle::SphereCursorSprite{.brightness = 0x80,
-                                   .xy = Pack(84, 92),
-                                   .wh = 0x7000A,
-                                   .texcoord = 0x37FD38E8});
+  CHECK(frame->sprites[0] == battle::SphereCursorSprite{.brightness = 0x80,
+                                                        .xy = Pack(84, 92),
+                                                        .wh = 0x7000A,
+                                                        .texcoord = 0x38E8});
   CHECK(frame->sprites[1].brightness == 0x80);
   CHECK(frame->sprites[2].brightness == 240);
   CHECK(frame->sprites[2].xy == Pack(77, 97));
@@ -336,7 +342,7 @@ TEST_CASE("Sphere position cursor highlights the locked pitch pose",
   CHECK(frame->blink == 0);
   CHECK_FALSE(frame->pitch_quads.has_value());
   CHECK(frame->sprites[0].brightness == 128);
-  CHECK(frame->sprites[0].texcoord == 0x37FD30E8U);
+  CHECK(frame->sprites[0].texcoord == 0x30E8U);
   CHECK(frame->sprites[1].brightness == 0x80);
   CHECK(frame->sprites[2].xy == Pack(76, 105));
   CHECK(frame->sprites[2].wh == 0xB0009U);

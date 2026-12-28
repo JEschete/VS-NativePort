@@ -19,9 +19,11 @@
 #include "Render/Display.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/EncodedTextLive.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/FieldTextLive.hpp"
 #include "Render/Frame.hpp"
 #include "Render/GameFont.hpp"
+#include "Render/InterfaceArt.hpp"
 #include "Render/Render.hpp"
 #include "Render/ScaledFontLive.hpp"
 #include "Render/Text/VariableFont.hpp"
@@ -128,6 +130,19 @@ std::span<const std::uint16_t> LiveVariableFontGlyphWidths() noexcept {
 FontStyle& LiveFontStyle() noexcept { return fontStyle; }
 
 std::uint64_t RefusedLiveTextCount() noexcept { return refusedText; }
+
+void DrawLiveCompactTextAt(OverlayLayer layer, const char* text,
+                           ScreenVertex position, std::uint32_t color) {
+  const auto* field = LiveFieldText();
+  if (!field || !compactFont) {
+    RefuseText("compact text requires a field scene and bound font");
+    return;
+  }
+  if (!SubmitCompactText(field->Art(), layer, *compactFont, CompactText(text),
+                         PackScreenWord(position.x, position.y), color)) {
+    RefuseText("field scene refused compact text");
+  }
+}
 
 void DrawLiveCompactTextColor(const char* text, int xy, int color,
                               std::uint32_t* chain) {

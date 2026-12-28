@@ -7,7 +7,9 @@
 #include <cstdint>
 #include <cstdlib>
 #include <iterator>
+#include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "Actors/AppearanceLive.hpp"
@@ -15,6 +17,7 @@
 #include "Battle/BattleTypes.hpp"
 #include "Battle/Sphere.hpp"
 #include "Battle/SphereContainmentLive.hpp"
+#include "Battle/SphereDraw.hpp"
 #include "Battle/SphereTargetLabels.hpp"
 #include "Battle/TargetVolume.hpp"
 #include "Battle/Targeting.hpp"
@@ -25,22 +28,19 @@
 #include "Core/Math/ScalarMath.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/Menus.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/Render.hpp"
-#include "Render/SpritesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
 
 namespace VS::Battle {
 namespace {
 namespace math = Core::Math;
 
 constexpr unsigned kCoordinateBits = 16;
-constexpr std::uint32_t kCoordinateMask = 0xFFFF;
 // func_800C4650 tests the sphere's secondary volume.
 constexpr int kSecondaryVolume = 1;
 constexpr int kNoPulseFlags = 0;
-constexpr int kLinkOverlaySlot = 0;
 constexpr std::size_t kPointAxes = 3;
 
 static_assert(std::size(VS::Battle::TargetSphereRecord{}.labels) ==
@@ -68,12 +68,6 @@ LabelScreenPoint UnpackPoint(int packed) noexcept {
           .y = math::WrapSigned16(word >> kCoordinateBits)};
 }
 
-int PackPoint(LabelScreenPoint point) noexcept {
-  return static_cast<int>(
-      (static_cast<std::uint32_t>(point.x) & kCoordinateMask) |
-      (static_cast<std::uint32_t>(point.y) << kCoordinateBits));
-}
-
 SphereTargetLabel ReadLabel(
     const VS::Battle::SphereTargetLabelRecord& label) noexcept {
   return {.state = static_cast<std::uint8_t>(label.state),
@@ -95,24 +89,21 @@ void WriteLabel(const SphereTargetLabel& value,
   label.screen_x = value.screen_x;
 }
 
-// Entry `slot` of the frame's overlay ordering table, or null (reported, at
-// powers of two) when it lies outside the table.
-std::uint32_t* LabelOverlayEntry(int slot) {
-  std::uint32_t* entry =
-      Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kOverlay, slot);
-  if (entry == nullptr && std::has_single_bit(++unorderedLabels)) {
+void DropLabel(int slot) {
+  if (std::has_single_bit(++unorderedLabels)) {
     VS::Core::LogError("battle.sphere",
-                       "target label skipped: overlay entry {} is outside the "
-                       "frame's ordering table ({} skipped)",
-                       slot, unorderedLabels);
+                       "target overlay refused at {} ({} skipped)", slot,
+                       unorderedLabels);
   }
-  return entry;
 }
 
-// The link and draw-mode helpers drop and count a primitive with no chain.
-std::uint32_t* LinkOverlayEntry() {
-  return Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kOverlay,
-                                        kLinkOverlaySlot);
+std::optional<Render::OverlayLayer> LabelLayer(int slot) {
+  constexpr int kLink = std::to_underlying(Render::OverlayLayer::kTargetLink);
+  if (slot < -kLink) {
+    DropLabel(slot);
+    return std::nullopt;
+  }
+  return static_cast<Render::OverlayLayer>(slot + kLink);
 }
 
 class LiveTargetLabelCanvas final : public SphereTargetLabelCanvas {
@@ -120,14 +111,12 @@ class LiveTargetLabelCanvas final : public SphereTargetLabelCanvas {
   explicit LiveTargetLabelCanvas(const char* text = nullptr) : text_(text) {}
 
   void DrawLinkLine(const TargetLabelLinkLine& line) override {
-    Render::InsertLiveThreeWordPrimitive(
-        LinkOverlayEntry(), static_cast<int>(line.command_color),
-        PackPoint(line.start), PackPoint(line.end));
-  }
-
-  void SetLinkDrawMode(std::uint32_t draw_mode) override {
-    Render::InsertLiveDrawModeCommand(static_cast<int>(draw_mode),
-                                      LinkOverlayEntry());
+    const auto draw =
+        SphereLine(line.start, line.end, line.color, Render::BlendMode::kAdd);
+    if (!Render::SubmitFieldOverlay(Render::OverlayLayer::kTargetLink,
+                                    std::span(&draw, 1))) {
+      DropLabel(0);
+    }
   }
 
   std::uint32_t GradientStopColor(int gradient, int color_index,
@@ -138,17 +127,19 @@ class LiveTargetLabelCanvas final : public SphereTargetLabelCanvas {
   }
 
   void DrawText(const TargetLabelTextDraw& text) override {
-    std::uint32_t* chain = LabelOverlayEntry(text.overlay_slot);
-    if (chain == nullptr) return;
-    Render::DrawLiveCompactTextColor(text_, PackPoint(text.position),
-                                     static_cast<int>(text.color), chain);
+    if (!text_) return;
+    if (const auto layer = LabelLayer(text.overlay_slot)) {
+      Render::DrawLiveCompactTextAt(
+          *layer, text_, {text.position.x, text.position.y}, text.color);
+    }
   }
 
   void DrawBox(const TargetLabelBox& box) override {
-    std::uint32_t* chain = LabelOverlayEntry(box.overlay_slot);
-    if (chain == nullptr) return;
-    Render::LivePacketQueue queue(chain);
-    queue.Emit(BuildTargetLabelBoxPacket(box, queue.ChainLink()));
+    const auto layer = LabelLayer(box.overlay_slot);
+    if (layer &&
+        !Render::SubmitFieldOverlay(*layer, TargetLabelBackground(box))) {
+      DropLabel(box.overlay_slot);
+    }
   }
 
   void BeginProjection() override {

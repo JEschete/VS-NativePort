@@ -18,11 +18,8 @@
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/Projection.hpp"
 #include "Core/Math/Records.hpp"
-#include "Legacy/Psx.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
-
-using VS::Core::Math::SVECTOR;
 
 using VS::Battle::ShapeVertex;
 using VS::Battle::TargetVolume;
@@ -58,10 +55,8 @@ class LiveWireCanvas final : public TargetWireCanvas {
   }
 
   void DrawLine(const TargetWirePoint& start, const TargetWirePoint& end,
-                std::uint32_t command_color, int intensity) override {
-    SVECTOR from = {start.x, start.y, start.depth, 0};
-    SVECTOR to = {end.x, end.y, end.depth, 0};
-    LiveDrawSphereWireLine(&from, &to, command_color, intensity);
+                TargetWireColor color, int intensity) override {
+    SubmitSphereWireLine(start, end, color, intensity);
   }
 
  private:

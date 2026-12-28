@@ -3,6 +3,7 @@
 #include <utility>
 
 #include "Core/Math/ScalarMath.hpp"
+#include "Render/InterfaceArt.hpp"
 
 namespace VS::Battle {
 namespace {
@@ -51,27 +52,9 @@ constexpr int kVisibleRightX = 320;
 constexpr int kFirstPositionTargetShift = 4;
 static_assert(kFirstPositionTargetId == 1 << kFirstPositionTargetShift);
 
-constexpr std::uint32_t kPacketLinkMask = 0xFFFFFF;
-constexpr int kPacketLengthShift = 24;
-constexpr std::uint32_t kShadowTileCommand = 0x60000000;
-constexpr std::uint32_t kDitherDrawMode = 0xE1000200;
-constexpr std::uint32_t kGouraudQuadCommand = 0x38000000;
-constexpr std::uint32_t kClearDrawMode = 0xE1000000;
-constexpr int kCoordinateBits = 16;
-constexpr std::uint32_t kCoordinateMask = 0xFFFFU;
-
 LabelScreenPoint ScreenPoint(std::int32_t x, std::int32_t y) noexcept {
   return {.x = math::WrapSigned16(static_cast<std::uint32_t>(x)),
           .y = math::WrapSigned16(static_cast<std::uint32_t>(y))};
-}
-
-std::uint32_t PackedPoint(std::int32_t x, std::int32_t y) noexcept {
-  return (static_cast<std::uint32_t>(x) & kCoordinateMask) |
-         (static_cast<std::uint32_t>(y) << kCoordinateBits);
-}
-
-std::uint32_t PackedPoint(LabelScreenPoint point) noexcept {
-  return PackedPoint(point.x, point.y);
 }
 
 // Gray rising to 192 and blue from 32 to 255 as the segment nears the head.
@@ -127,27 +110,26 @@ void DrawTargetLabelLink(LabelScreenPoint anchor, LabelScreenPoint ring,
     if (pulse_head < segment) continue;
     const int level = segment - pulse_head + kLinkSegments;
     if (level < 0) continue;
-    const std::uint32_t command_color =
-        kTargetLabelLinkCommand | LinkSegmentColor(level);
+    const auto color = LinkSegmentColor(level);
 
     const std::int32_t start = segment_start >> kLinkFractionBits;
     if (start < run) {
       const std::int32_t end = segment_end >> kLinkFractionBits;
       if (end < run) {
         canvas.DrawLinkLine(
-            {.command_color = command_color,
+            {.color = color,
              .start = ScreenPoint(horizontal_x(start), ring_y),
              .end = ScreenPoint(horizontal_x(end - 1), ring_y)});
         continue;
       }
       canvas.DrawLinkLine(
-          {.command_color = command_color,
+          {.color = color,
            .start = ScreenPoint(horizontal_x(start), ring_y),
            .end = ScreenPoint(elbow_x + direction * sign_x, ring_y)});
       const std::int32_t remaining = length * (kLinkSegments - 1 - segment);
       if (ring_y != anchor_y - (remaining >> kLinkFractionBits) * sign_y) {
         canvas.DrawLinkLine(
-            {.command_color = command_color,
+            {.color = color,
              .start = ScreenPoint(elbow_x, ring_y),
              .end = ScreenPoint(
                  diagonal_x(remaining),
@@ -159,14 +141,13 @@ void DrawTargetLabelLink(LabelScreenPoint anchor, LabelScreenPoint ring,
     const std::int32_t far = length * (kLinkSegments - segment);
     const std::int32_t near = length * (kLinkSegments - 1 - segment);
     canvas.DrawLinkLine(
-        {.command_color = command_color,
+        {.color = color,
          .start = ScreenPoint(diagonal_x(far),
                               anchor_y - (far >> kLinkFractionBits) * sign_y),
          .end = ScreenPoint(
              diagonal_x(near),
              anchor_y - ((near + kLinkRound) >> kLinkFractionBits) * sign_y)});
   }
-  canvas.SetLinkDrawMode(kTargetLabelLinkDrawMode);
 }
 
 void SlideLeft(SphereTargetLabel& label,
@@ -214,28 +195,24 @@ void SlideRight(SphereTargetLabel& label,
 }
 }  // namespace
 
-LabelBoxPacket BuildTargetLabelBoxPacket(const TargetLabelBox& box,
-                                         std::uint32_t next_link) noexcept {
-  constexpr auto kBodyWords =
-      static_cast<std::uint32_t>(kTargetLabelBoxPacketWords - 1);
-  const std::int32_t left = box.position.x;
-  const std::int32_t right = left + kTargetLabelWidth;
-  const std::int32_t top = box.position.y;
-  const std::int32_t bottom = top + kTargetLabelHeight;
-  return {(next_link & kPacketLinkMask) | (kBodyWords << kPacketLengthShift),
-          kShadowTileCommand,
-          PackedPoint(box.shadow_position),
-          PackedPoint(box.shadow_width, kTargetLabelHeight),
-          kDitherDrawMode,
-          kGouraudQuadCommand | box.left_color,
-          PackedPoint(left, top),
-          box.right_color,
-          PackedPoint(right, top),
-          box.left_color,
-          PackedPoint(left, bottom),
-          box.right_color,
-          PackedPoint(right, bottom),
-          kClearDrawMode};
+std::array<Render::DrawPolygon, 2> TargetLabelBackground(
+    const TargetLabelBox& box) {
+  auto gradient = Render::SolidRectangle(
+      {box.position.x, box.position.y, kTargetLabelWidth, kTargetLabelHeight},
+      box.left_color);
+  gradient.material.gouraud = true;
+  gradient.material.dither = true;
+  for (auto& corner : gradient.corners) {
+    if (corner.x == box.position.x) continue;
+    corner.red = static_cast<std::uint8_t>(box.right_color);
+    corner.green = static_cast<std::uint8_t>(box.right_color >> kGreenShift);
+    corner.blue = static_cast<std::uint8_t>(box.right_color >> kBlueShift);
+  }
+  // At equal depth the last submitted quad is drawn first.
+  return {gradient,
+          Render::SolidRectangle({box.shadow_position.x, box.shadow_position.y,
+                                  box.shadow_width, kTargetLabelHeight},
+                                 0)};
 }
 
 // decomp: BATTLE.PRG func_800C16FC (src/BATTLE/BATTLE.PRG/58578.c:477),

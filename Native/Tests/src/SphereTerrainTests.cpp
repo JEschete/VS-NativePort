@@ -15,6 +15,7 @@
 #include "Battle/ActionPreviewLive.hpp"
 #include "Battle/ActionResolution.hpp"
 #include "Battle/Ai/PlanningWorkspaceLive.hpp"
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Battle/Sphere.hpp"
 #include "Battle/SphereDraw.hpp"
 #include "Battle/SphereDrawLive.hpp"
@@ -29,13 +30,12 @@
 #include "Core/Math/Records.hpp"
 #include "Field/Interactions.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/Framework/Menus.hpp"
 #include "Render/Display.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
-#include "Render/Sprites.hpp"
-#include "Render/UiPrimitives.hpp"
+#include "Render/UiPackets.hpp"
 #include "TestSupport/ActionCategoryRoot.hpp"
 #include "TestSupport/CompactFontFixture.hpp"
 #include "TestSupport/LiveProjection.hpp"
@@ -47,14 +47,13 @@ using VS::test_support::SetScreenOffset;
 
 using VS::Battle::ActionRequestRecord;
 using VS::Battle::ActionState;
-using VS::Legacy::ClearOTagR;
-using VS::Legacy::GpuPointer;
-using VS::Legacy::nextPrim;
 
 namespace {
+namespace r = VS::Render;
 constexpr std::uint32_t kGuard = 0xA1B2C3D4;
 
 struct SliceFixture {
+  hud_rendering_fixture::InterfaceScene scene;
   VS::Battle::TargetSphereSetupView storage{};
   VS::Battle::TargetSphereSetupView* saved_sphere = VS::Battle::targetSphere;
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
@@ -115,52 +114,38 @@ struct SliceFixture {
     std::fill(packets.begin(), packets.end(), kGuard);
     VS::Render::FrameScratchpad().ordering_table = ordering.data() + 1;
     VS::Render::FrameScratchpad().primitive_cursor = packets.data() + 1;
+    scene.Open(ordering);
     VS::Battle::DrawLiveSphereTerrainIntersection(center, shape, scale);
     REQUIRE(ordering.front() == kGuard);
     REQUIRE(ordering.back() == kGuard);
     REQUIRE(packets.front() == kGuard);
     REQUIRE(packets.back() == kGuard);
-    auto* cursor = static_cast<std::uint32_t*>(
-        VS::Render::FrameScratchpad().primitive_cursor);
-    const auto count = cursor - packets.data() - 1;
-    REQUIRE(count >= 0);
-    REQUIRE(count < 65536);
-    REQUIRE(count % 5 == 0);
-    CheckLinks(cursor, count);
+    REQUIRE(r::FrameScratchpad().primitive_cursor == packets.data() + 1);
     std::vector<std::uint32_t> geometry;
-    for (std::ptrdiff_t index = 1; index <= count; index += 5) {
-      geometry.push_back(packets[index + 3]);
-      geometry.push_back(packets[index + 4]);
+    for (const auto& item : render_tests::ListedItems()) {
+      CheckScanline(item);
+      for (const auto& corner : std::span(item.polygon.corners).first<2>()) {
+        geometry.push_back(
+            static_cast<std::uint32_t>(r::PackScreenWord(corner.x, corner.y)));
+      }
     }
     return geometry;
   }
 
-  void CheckLinks(const std::uint32_t* cursor, std::ptrdiff_t count) {
-    std::size_t linked = 0;
-    for (std::size_t depth = 1; depth + 1 < ordering.size(); ++depth) {
-      auto* link = &ordering[depth];
-      while ((*link & 0xFFFFFF) != 0xFFFFFF) {
-        link = static_cast<std::uint32_t*>(nextPrim(link));
-        REQUIRE(link >= packets.data() + 1);
-        REQUIRE(link + 5 <= cursor);
-        CheckScanline(link);
-        ++linked;
-        REQUIRE(linked <= static_cast<std::size_t>(count / 5));
-      }
-    }
-    REQUIRE(linked == static_cast<std::size_t>(count / 5));
-  }
-
-  static void CheckScanline(const std::uint32_t* link) {
-    REQUIRE(link[0] >> 24 == 4);
-    REQUIRE(link[1] == 0xE1000220);
-    const int y = static_cast<std::int16_t>(link[3] >> 16);
-    REQUIRE(y >= 0);
-    REQUIRE(y < 224);
-    REQUIRE(link[2] == (0x42000000U | static_cast<unsigned>(y / 2) << 8));
-    REQUIRE(link[3] >> 16 == link[4] >> 16);
-    REQUIRE(static_cast<std::int16_t>(link[3]) <
-            static_cast<std::int16_t>(link[4]));
+  static void CheckScanline(const render_tests::ListedItem& item) {
+    const auto& draw = item.polygon;
+    REQUIRE(r::IsFieldLine(draw));
+    REQUIRE(draw.material.semi_transparent);
+    REQUIRE(draw.material.solid_blend == r::BlendMode::kAdd);
+    const auto& a = draw.corners[0];
+    const auto& b = draw.corners[1];
+    REQUIRE(a.y >= 0);
+    REQUIRE(a.y < 224);
+    REQUIRE(a.x < b.x);
+    REQUIRE(a ==
+            r::DrawCorner{a.x, a.y, 0, static_cast<std::uint8_t>(a.y / 2), 0});
+    REQUIRE(b == r::DrawCorner{b.x, a.y, 0, a.green, 0});
+    REQUIRE(static_cast<std::size_t>(item.slot - 1) < 2048);
   }
 };
 
@@ -172,8 +157,6 @@ struct SphereLabelFixture {
       VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1];
 
   SphereLabelFixture() {
-    // The typed HUD packets reserve their words in the current frame's
-    // primitive buffer.
     VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] =
         slice.packets.data() + 1;
     font.metrics.glyphs.fill({0, 76, 6, 10, 6, true});
@@ -185,7 +168,7 @@ struct SphereLabelFixture {
     VS::Render::FrameScratchpad().ordering_table = ordering.data() + 64;
     VS::Render::FrameScratchpad().overlay_ordering_table = ordering.data() + 32;
     VS::Render::FrameScratchpad().primitive_cursor = slice.packets.data() + 1;
-    ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
+    slice.scene.Open(ordering);
   }
 
   ~SphereLabelFixture() {
@@ -213,7 +196,7 @@ struct ExtendedPageFixture : SliceFixture {
   ExtendedPageFixture() {
     for (std::size_t index = 0; index < entries.size(); ++index) {
       entries[index].actor_id = static_cast<char>(2 + index / 5);
-      entries[index].limb = static_cast<char>(index % 5);
+      entries[index].limb = static_cast<std::int32_t>(index % 5);
     }
     VS::Battle::SetLiveSphereTargets(entries, 0);
   }
@@ -277,28 +260,22 @@ std::vector<SliceLine> ReferenceSlice(SliceFixture& fixture, int scale) {
   return canvas.lines;
 }
 
-void CheckSlicePackets(const SliceFixture& fixture,
-                       const std::vector<SliceLine>& lines) {
-  constexpr std::size_t kLineWords = 5;
+void CheckSliceLines(const SliceFixture& fixture,
+                     const std::vector<SliceLine>& lines) {
   std::array<std::uint32_t, 2050> expected_ordering{};
   expected_ordering.fill(0xFFFFFF);
   expected_ordering.front() = expected_ordering.back() = kGuard;
-  const std::uint32_t* packet = fixture.packets.data() + 1;
-  for (const SliceLine& line : lines) {
-    std::uint32_t& link =
-        expected_ordering.at(static_cast<std::size_t>(line.depth) + 1);
-    const std::array<std::uint32_t, kLineWords> expected{
-        (link & 0xFFFFFF) | 0x04000000U, 0xE1000220U,
-        0x42000000U | (static_cast<unsigned>(line.y / 2) << 8),
-        static_cast<std::uint16_t>(line.begin) |
-            (static_cast<std::uint32_t>(line.y) << 16),
-        static_cast<std::uint16_t>(line.end) |
-            (static_cast<std::uint32_t>(line.y) << 16)};
-    CHECK(std::equal(expected.begin(), expected.end(), packet));
-    link = VS::Legacy::GpuHandle(packet);
-    packet += kLineWords;
+  const auto draws = render_tests::ListedItems();
+  REQUIRE(draws.size() == lines.size());
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    const auto& line = lines.at(i);
+    const auto& item = draws.at(i);
+    CHECK(item.slot == static_cast<std::size_t>(line.depth) + 1);
+    CHECK(item.polygon.corners[0].x == line.begin);
+    CHECK(item.polygon.corners[1].x == line.end);
+    CHECK(item.polygon.corners[0].y == line.y);
   }
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == packet);
+  CHECK(r::FrameScratchpad().primitive_cursor == fixture.packets.data() + 1);
   CHECK(fixture.ordering == expected_ordering);
 }
 
@@ -330,10 +307,11 @@ struct CursorTableSeed {
       const auto step = static_cast<std::int32_t>(pose);
       tables.offsets[pose] = ((-6 - step) * 0x10000) + ((3 * step) - 7);
       tables.sizes[pose] = ((16 + step) * 0x10000) + 8 + (2 * step);
-      tables.texcoords[pose] = 0x3C000000 + (step * 0x1010);
+      tables.texcoords[pose] = static_cast<std::uint16_t>(step * 0x1010);
       VS::Battle::positionCursorSpriteOffsets[pose] = tables.offsets[pose];
       VS::Battle::positionCursorSpriteSizes[pose] = tables.sizes[pose];
-      VS::Battle::positionCursorSpriteTexCoords[pose] = tables.texcoords[pose];
+      VS::Battle::positionCursorSpriteTexCoords[pose] =
+          0x37FD0000 | tables.texcoords[pose];
     }
     for (std::size_t frame = 0; frame < tables.brightness.size(); ++frame) {
       tables.brightness[frame] = static_cast<std::uint8_t>(0x90 + (frame * 7));
@@ -355,33 +333,40 @@ struct CursorTableSeed {
   CursorTableSeed& operator=(const CursorTableSeed&) = delete;
 };
 
-// The cursor packets from `start` as the live entry links them in front of the
-// ordering slot holding `link`: the pitch quads, then the three sprites.
-std::vector<std::uint32_t> CursorPackets(
-    const VS::Battle::SpherePositionCursorFrame& frame,
-    const std::uint32_t* start, std::uint32_t& link) {
-  std::vector<std::uint32_t> words;
+void CheckCursorSprite(const r::DrawPolygon& draw,
+                       const VS::Battle::SphereCursorSprite& sprite) {
+  const auto& a = draw.corners.front();
+  const auto& b = draw.corners.back();
+  CHECK(a.x == r::ScreenCoordinate(static_cast<std::int16_t>(sprite.xy)));
+  CHECK(a.y == r::ScreenCoordinate(static_cast<std::int16_t>(sprite.xy >> 16)));
+  CHECK(a.red == sprite.brightness);
+  CHECK((a.u | (a.v << 8)) == sprite.texcoord);
+  CHECK(static_cast<std::uint32_t>(r::PackScreenWord(b.x - a.x, b.y - a.y)) ==
+        sprite.wh);
+}
+
+void CheckCursorDraws(const VS::Battle::SpherePositionCursorFrame& frame,
+                      const r::InterfaceArt& art) {
+  const auto draws = render_tests::ListedItems();
+  REQUIRE(draws.size() == (frame.pitch_quads ? 5 : 3));
+  const auto material =
+      art.Material(r::InterfaceSheet::kHud, r::InterfacePalette::kPointer);
+  for (const auto& draw : draws) {
+    CHECK(draw.slot == 63);
+    CHECK(draw.polygon.material.native_texture == material);
+    CHECK(draw.polygon.material.dither == false);
+  }
+  std::size_t index = 0;
   if (frame.pitch_quads.has_value()) {
     for (const VS::Battle::SphereCursorQuad& quad : *frame.pitch_quads) {
-      const std::size_t at = words.size();
-      words.push_back((link & 0xFFFFFF) | 0x09000000U);
-      words.insert(words.end(), quad.begin(), quad.end());
-      link = VS::Legacy::GpuHandle(start + at);
+      CHECK(draws.at(index).polygon.corners == quad);
+      ++index;
     }
   }
   for (const VS::Battle::SphereCursorSprite& sprite : frame.sprites) {
-    VS::Render::SpritePacket packet = VS::Render::BuildSpritePacket(
-        {.draw_mode = VS::Render::kDefaultSpriteDrawMode,
-         .brightness_transparency = sprite.brightness,
-         .packed_position = static_cast<int>(sprite.xy),
-         .packed_size = static_cast<int>(sprite.wh)},
-        link);
-    packet[VS::Render::kSpriteTextureWord] = sprite.texcoord;
-    const std::size_t at = words.size();
-    words.insert(words.end(), packet.begin(), packet.end());
-    link = VS::Legacy::GpuHandle(start + at);
+    CheckCursorSprite(draws.at(index).polygon, sprite);
+    ++index;
   }
-  return words;
 }
 
 using SpherePosition = std::array<std::int16_t, 3>;
@@ -403,23 +388,18 @@ std::uint8_t CheckLiveCursor(SphereLabelFixture& fixture,
     FAIL("the typed cursor refused the pitch lock");
     return blink;
   }
-  ClearOTagR(fixture.ordering.data(),
-             static_cast<int>(fixture.ordering.size()));
+  fixture.slice.scene.Open(fixture.ordering);
   std::fill(fixture.slice.packets.begin(), fixture.slice.packets.end(), kGuard);
   std::uint32_t* const start = fixture.slice.packets.data() + 1;
   VS::Render::FrameScratchpad().primitive_cursor = start;
-  std::uint32_t link = fixture.ordering[63];
-  const std::vector<std::uint32_t> expected =
-      CursorPackets(*frame, start, link);
   VS::Battle::positionCursorBlinkFrame = blink;
   const VS::test_support::FrameProjectionProbe independent;
   VS::Battle::LiveDrawSpherePositionCursor(&position, lock_pitch);
   independent.Check();
-  CHECK(std::equal(expected.begin(), expected.end(), start));
-  CHECK(start[expected.size()] == kGuard);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        start + expected.size());
-  CHECK(fixture.ordering[63] == link);
+  CheckCursorDraws(*frame, fixture.slice.scene.field.Art());
+  CHECK(*start == kGuard);
+  CHECK(r::FrameScratchpad().primitive_cursor == start);
+  CHECK(fixture.ordering[63] == 0);
   CHECK(VS::Battle::positionCursorBlinkFrame == frame->blink);
   return frame->blink;
 }
@@ -434,8 +414,7 @@ void CheckLiveCenterDepth(SphereLabelFixture& fixture,
   std::copy(second.begin(), second.end(), sphere.volumes[1].position.begin());
   const SVECTOR last{second[0], second[1], second[2], 0};
   const std::int32_t depth = ReferenceProject(last).QuarterDepth();
-  ClearOTagR(fixture.ordering.data(),
-             static_cast<int>(fixture.ordering.size()));
+  fixture.slice.scene.Open(fixture.ordering);
   VS::Render::FrameScratchpad().primitive_cursor =
       fixture.slice.packets.data() + 1;
   const VS::test_support::FrameProjectionProbe independent;
@@ -497,7 +476,7 @@ TEST_CASE("Six-part target groups retain every candidate beyond one page",
   std::array<VS::Battle::TargetPreview, 36> entries{};
   for (std::size_t index = 0; index < entries.size(); ++index) {
     entries[index].actor_id = static_cast<char>(2 + index / 6);
-    entries[index].limb = static_cast<char>(index % 6);
+    entries[index].limb = static_cast<std::int32_t>(index % 6);
   }
   VS::Battle::SetLiveSphereTargets(entries, 0);
   CHECK(VS::Battle::GetTargetPageInfo().total == 36);
@@ -597,6 +576,28 @@ TEST_CASE("Paged target lists own shoulders only during target selection",
   CHECK(VS::Battle::TargetPagesUseShoulders() == 0);
 }
 
+TEST_CASE("Target page hints change inline at the link layer",
+          "[sphere][targeting][pages]") {
+  ExtendedPageFixture fixture;
+  VS::test_support::CompactFontFixture font;
+  font.metrics.glyphs.fill({0, 76, 6, 10, 6, true});
+  font.metrics.glyphs.at('2' - ' ').x = 12;
+  fixture.scene.Open(fixture.ordering);
+  VS::Battle::DrawTargetPageHint();
+  const auto first = render_tests::ListedItems();
+  REQUIRE_FALSE(first.empty());
+  CHECK(first.front().slot == 2);
+  CHECK(first.back().polygon.corners[0].x == 112);
+  REQUIRE(VS::Battle::AdvanceTargetPage(1) == 1);
+  fixture.scene.Open(fixture.ordering);
+  VS::Battle::DrawTargetPageHint();
+  const auto second = render_tests::ListedItems();
+  REQUIRE(second.size() == first.size());
+  CHECK_FALSE(std::ranges::equal(first, second, {},
+                                 &render_tests::ListedItem::polygon,
+                                 &render_tests::ListedItem::polygon));
+}
+
 TEST_CASE("Sphere labels and wireframes preserve the native frame cursor",
           "[render][sphere][labels]") {
   const int labels = GENERATE(0, 1, 8, 24);
@@ -611,8 +612,16 @@ TEST_CASE("Sphere labels and wireframes preserve the native frame cursor",
   VS::Battle::LiveDrawSphere();
   auto* cursor = static_cast<std::uint32_t*>(
       VS::Render::FrameScratchpad().primitive_cursor);
-  REQUIRE(cursor >= fixture.slice.packets.data() + 1);
-  REQUIRE(cursor < fixture.slice.packets.data() + fixture.slice.packets.size());
+  REQUIRE(cursor == fixture.slice.packets.data() + 1);
+  const auto items = render_tests::ListedItems();
+  const auto boxes = std::ranges::count_if(items, [](const auto& item) {
+    return item.slot == 3 && item.polygon.material.gouraud;
+  });
+  CHECK(boxes == labels);
+  const auto glyphs = std::ranges::count_if(items, [](const auto& item) {
+    return item.slot == 3 && item.polygon.material.textured;
+  });
+  CHECK(glyphs == static_cast<std::ptrdiff_t>(labels) * 6);
   CHECK(VS::Render::FrameScratchpad().ordering_table ==
         fixture.ordering.data() + 64);
   CHECK(VS::Render::FrameScratchpad().overlay_ordering_table ==
@@ -621,37 +630,24 @@ TEST_CASE("Sphere labels and wireframes preserve the native frame cursor",
   CHECK(fixture.slice.packets.back() == kGuard);
 }
 
-// #401: the cursor quads link in front of the first ordering-table slot
-// through packet handles, so the walk reaches both quads and the table after.
-TEST_CASE("Live sphere position cursor links both pitch quads",
-          "[render][sphere][sphere-draw]") {
+TEST_CASE(
+    "Live sphere position cursor places both pitch quads ahead of the scene",
+    "[render][sphere][sphere-draw]") {
   SphereLabelFixture fixture;
-  const std::uint8_t saved_blink = VS::Battle::positionCursorBlinkFrame;
+  const CursorTableSeed seed;
   VS::Battle::positionCursorBlinkFrame = 0;
   SVECTOR position = fixture.slice.center;
   VS::Battle::LiveDrawSpherePositionCursor(&position, 0);
-  VS::Battle::positionCursorBlinkFrame = saved_blink;
-  const auto* cursor = static_cast<const std::uint32_t*>(
-      VS::Render::FrameScratchpad().primitive_cursor);
-  const std::uint32_t* const next_slot = &fixture.ordering[62];
-  const std::uint32_t* link = &fixture.ordering[63];
-  int quads = 0;
-  int sprites = 0;
-  for (int steps = 0; link != next_slot; ++steps) {
-    REQUIRE(steps < 16);
-    link = static_cast<const std::uint32_t*>(GpuPointer(*link));
-    REQUIRE(link != nullptr);
-    if (link == next_slot) break;
-    REQUIRE(link >= fixture.slice.packets.data() + 1);
-    REQUIRE(link < cursor);
-    if (*link >> 24 == 9 && link[1] == 0x2C808080) {
-      ++quads;
-    } else {
-      ++sprites;
-    }
-  }
-  CHECK(quads == 2);
-  CHECK(sprites == 3);
+  const auto items = render_tests::ListedItems();
+  REQUIRE(items.size() == 5);
+  CHECK(items[0].slot == 63);
+  CHECK(items[1].slot == 63);
+  CHECK(items[0].polygon.corners.front().u > items[0].polygon.corners.back().u);
+  CHECK(items[1].polygon.corners.front().v == 64);
+  VS::Battle::positionCursorSpriteTexCoords[0] = 0x3C000000;
+  VS::Battle::LiveDrawSpherePositionCursor(&position, 0);
+  CHECK(r::FieldDrawCount() == 5);
+  CHECK(VS::Battle::positionCursorBlinkFrame == 1);
   CHECK(fixture.slice.packets.front() == kGuard);
 }
 
@@ -712,6 +708,7 @@ TEST_CASE("Sphere center depth captures the frame view and projection",
 TEST_CASE("Live sphere cursor update leaves the registers alone",
           "[render][sphere][sphere-draw][sphere-draw-explicit]") {
   SphereLabelFixture fixture;
+  const CursorTableSeed seed;
   auto& volume = fixture.slice.Sphere().volumes[0];
   volume.scale.extents[0] = volume.scale.extents[2] = 16;
   volume.scale.extents[1] = 24;
@@ -723,35 +720,38 @@ TEST_CASE("Live sphere cursor update leaves the registers alone",
   const VS::test_support::FrameProjectionProbe independent;
   CHECK(VS::Battle::LiveUpdateSphereTargetPosition(&position) == 0);
   // The cursor quads are drawn after the volume transform.
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor != start);
+  CHECK(r::FrameScratchpad().primitive_cursor == start);
+  CHECK(r::FieldDrawCount() >= 3);
   CHECK(VS::Core::Math::TransformOf(
             VS::Render::FrameScratchpad().view_matrix) == view);
   independent.Check();
 }
 
-TEST_CASE("Spell elevation scanlines stop at the frame packet limit",
+TEST_CASE("Spell elevation scanlines stop at native field capacity",
           "[render][sphere][terrain][sphere-terrain-capacity]") {
-  constexpr std::ptrdiff_t kLineWords = 5;
-  constexpr std::ptrdiff_t kFrameBufferWords = 0x8000;
-  const std::ptrdiff_t remaining = GENERATE(0, 4, 5);
+  const std::size_t remaining = GENERATE(0U, 1U, 5U);
   SliceFixture fixture;
   REQUIRE(Coverage(fixture.Draw()) > 300);
   std::fill(fixture.packets.begin(), fixture.packets.end(), kGuard);
   fixture.ordering.fill(0xFFFFFF);
   fixture.ordering.front() = fixture.ordering.back() = kGuard;
   const auto original_ordering = fixture.ordering;
-  auto* const limit = fixture.packets.data() + 1 + kFrameBufferWords;
-  auto* const start = limit - remaining;
-  VS::Render::FrameScratchpad().primitive_cursor = start;
+  fixture.scene.Open(fixture.ordering);
+  const auto capacity = r::FrameDrawList::kCapacity;
+  const auto quad = r::SolidRectangle({0, 0, 1, 1}, 0);
+  REQUIRE(r::SubmitSceneOverlay(
+      1, std::vector<r::DrawPolygon>(capacity - remaining, quad)));
   VS::Battle::DrawLiveSphereTerrainIntersection(fixture.center, fixture.shape,
                                                 4096);
-  const auto* cursor = static_cast<const std::uint32_t*>(
-      VS::Render::FrameScratchpad().primitive_cursor);
   CAPTURE(remaining);
-  CHECK(cursor - start == (remaining / kLineWords) * kLineWords);
-  CHECK(std::all_of(limit, fixture.packets.data() + fixture.packets.size(),
-                    [](std::uint32_t word) { return word == kGuard; }));
-  if (remaining < kLineWords) CHECK(fixture.ordering == original_ordering);
+  const auto items = render_tests::ListedItems();
+  REQUIRE(items.size() == capacity);
+  CHECK(std::ranges::count_if(items, [](const auto& item) {
+          return r::IsFieldLine(item.polygon);
+        }) == static_cast<std::ptrdiff_t>(remaining));
+  CHECK(std::ranges::all_of(fixture.packets,
+                            [](auto word) { return word == kGuard; }));
+  CHECK(fixture.ordering == original_ordering);
 }
 
 TEST_CASE("Spell elevation slice captures the frame view and projection",
@@ -773,13 +773,13 @@ TEST_CASE("Spell elevation slice captures the frame view and projection",
       const VS::test_support::FrameProjectionProbe independent;
       fixture.Draw(scale);
       independent.Check();
-      CheckSlicePackets(fixture, expected);
+      CheckSliceLines(fixture, expected);
     }
   }
   if (distance == 2048 && offset_y == 112) CHECK(drew_lines);
 }
 
-TEST_CASE("Spell elevation slice uses visible native-linked scanlines",
+TEST_CASE("Spell elevation slice uses visible additive scanlines",
           "[render][sphere][terrain]") {
   SliceFixture fixture;
   for (int yaw : {0, 1024, 2048, 3072}) {

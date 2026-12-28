@@ -8,6 +8,7 @@
 #include "Battle/LabelScreenPoint.hpp"
 #include "Battle/Targeting.hpp"
 #include "Battle/TargetingDraw.hpp"
+#include "Render/DrawPolygon.hpp"
 
 // The sphere's target labels: the two columns of limb names that slide in
 // beside the target sphere, the selected label's animated link to its target
@@ -34,11 +35,6 @@ inline constexpr std::int16_t kTargetLabelColumnSplitX = 160;
 inline constexpr std::int16_t kTargetLabelWidth = 0x48;
 inline constexpr std::int16_t kTargetLabelHeight = 8;
 
-// The semi-transparent flat line command of each link segment and the draw
-// mode inserted after them (getTPage(0, 1, 0, 0): additive blending).
-inline constexpr std::uint32_t kTargetLabelLinkCommand = 0x42000000;
-inline constexpr std::uint32_t kTargetLabelLinkDrawMode = 0xE1000020;
-
 // One label of VS::Battle::SphereTargetLabelRecord without its text pointer.
 struct SphereTargetLabel {
   std::uint8_t state = kTargetLabelHidden;
@@ -64,9 +60,9 @@ struct SphereTargetLabel {
 // is from its rest position on each of its final slide steps.
 using LabelSlideSteps = std::array<std::uint8_t, kTargetLabelSlideStepCount>;
 
-// One link segment: the line command and colour word and its two ends.
+// Link segments are additive.
 struct TargetLabelLinkLine {
-  std::uint32_t command_color = 0;
+  std::uint32_t color = 0;
   LabelScreenPoint start{};
   LabelScreenPoint end{};
 
@@ -83,16 +79,10 @@ class TargetLabelLinkCanvas {
   TargetLabelLinkCanvas& operator=(TargetLabelLinkCanvas&&) = delete;
   virtual ~TargetLabelLinkCanvas() = default;
 
-  // Inserts a line in front of the overlay ordering table's first entry
-  // (vs_battle_addTile).
   virtual void DrawLinkLine(const TargetLabelLinkLine& line) = 0;
-  // Inserts a draw-mode command in front of the same entry
-  // (vs_battle_insertTpage).
-  virtual void SetLinkDrawMode(std::uint32_t draw_mode) = 0;
 };
 
-// The label's text request: its packed position, colour and the overlay
-// ordering entry it goes in front of.
+// The text and box share a layer relative to the target link.
 struct TargetLabelTextDraw {
   LabelScreenPoint position{};
   std::uint32_t color = 0;
@@ -102,9 +92,7 @@ struct TargetLabelTextDraw {
                          const TargetLabelTextDraw&) = default;
 };
 
-// The label box: a black shadow tile under a horizontal gradient quad. The
-// colour words are the GradientStop results, ORed into the quad's command
-// word unmasked as the original does.
+// A black shadow under a horizontal gradient.
 struct TargetLabelBox {
   LabelScreenPoint shadow_position{};
   std::int16_t shadow_width = 0;
@@ -117,13 +105,8 @@ struct TargetLabelBox {
                          const TargetLabelBox&) = default;
 };
 
-// Tag, shadow tile (3), draw mode, gouraud quad (8) and closing draw mode.
-inline constexpr std::size_t kTargetLabelBoxPacketWords = 14;
-using LabelBoxPacket = std::array<std::uint32_t, kTargetLabelBoxPacketWords>;
-
-// The box's packet linked in front of `next_link` (labelBoxPrim_t).
-[[nodiscard]] LabelBoxPacket BuildTargetLabelBoxPacket(
-    const TargetLabelBox& box, std::uint32_t next_link) noexcept;
+[[nodiscard]] std::array<Render::DrawPolygon, 2> TargetLabelBackground(
+    const TargetLabelBox& box);
 
 class SphereTargetLabelCanvas : public TargetLabelLinkCanvas {
  public:

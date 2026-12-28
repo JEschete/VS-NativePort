@@ -23,8 +23,7 @@ using TargetVolumeExtents = std::array<std::uint8_t, kTargetVolumeExtents>;
 
 struct TargetWireVertex {
   TargetWorldPoint position{};
-  // Nonzero when a segment joins the previous vertex; also lowers the line
-  // command's code by that many steps of 0x02000000.
+  // Zero starts a strip; odd segments blend, even ones are opaque.
   std::int16_t segment = 0;
 };
 
@@ -51,6 +50,11 @@ struct TargetWirePoint {
   std::int16_t depth = 0;
 };
 
+struct TargetWireColor {
+  std::uint32_t rgb = 0;
+  bool translucent = false;
+};
+
 class TargetWireCanvas {
  public:
   TargetWireCanvas() = default;
@@ -70,7 +74,7 @@ class TargetWireCanvas {
       const TargetWorldPoint& world) = 0;
   // Draws one faded segment (func_800C0990).
   virtual void DrawLine(const TargetWirePoint& start,
-                        const TargetWirePoint& end, std::uint32_t command_color,
+                        const TargetWirePoint& end, TargetWireColor color,
                         int intensity) = 0;
 };
 

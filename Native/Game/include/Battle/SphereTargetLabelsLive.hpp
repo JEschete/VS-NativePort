@@ -9,7 +9,7 @@ struct TargetPreview;
 
 // The ABI-compatible entries of the sphere's target labels
 // (SphereTargetLabels.hpp) over the live target sphere, its label text, the
-// frame's overlay ordering table, the GTE and the actors' palette pulses.
+// native field layers, the view projection and the actors' palette pulses.
 namespace VS::Battle {
 // Points are packed x | y << 16 halfwords, as the original passes them.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.

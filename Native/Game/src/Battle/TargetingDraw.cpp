@@ -18,8 +18,6 @@ constexpr unsigned kFixedFractionBits = 12;
 constexpr std::int64_t kFixedOne = std::int64_t{1} << kFixedFractionBits;
 constexpr int kPulseAngleStep = 64;
 constexpr int kIntensityMaximum = 32;
-constexpr std::uint32_t kWireCommand = 0x44000000;
-constexpr unsigned kSegmentFlagShift = 25;
 
 std::array<std::int16_t, kSpatialDimensions> WorldPoint(
     const TargetWireVolume& volume, const math::Mat3& rotation,
@@ -65,10 +63,9 @@ void DrawSphereVolumeWireframe(const TargetWireState& wire,
       const int intensity =
           kIntensityMaximum -
           ((projected.depth + previous.depth - wire.depth * 2) / extent);
-      const std::uint32_t command_color =
-          (kWireCommand | color) -
-          (static_cast<std::uint32_t>(vertex.segment) << kSegmentFlagShift);
-      canvas.DrawLine(projected, previous, command_color, intensity);
+      canvas.DrawLine(projected, previous,
+                      {.rgb = color, .translucent = (vertex.segment & 1) != 0},
+                      intensity);
     }
     previous = projected;
   }

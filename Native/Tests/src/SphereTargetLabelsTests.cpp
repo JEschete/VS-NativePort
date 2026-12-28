@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Battle/Sphere.hpp"
 #include "Battle/SphereTargetLabels.hpp"
 #include "Battle/SphereTargetLabelsLive.hpp"
@@ -17,9 +18,9 @@
 #include "Core/Math/ScalarMath.hpp"
 #include "Menu/Framework/Menus.hpp"
 #include "Render/Display.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
-#include "Render/UiPackets.hpp"
 #include "TestSupport/LiveProjection.hpp"
 
 namespace {
@@ -31,7 +32,6 @@ using battle::TargetLabelLinkLine;
 
 enum class CanvasCall : std::uint8_t {
   kLine,
-  kDrawMode,
   kGradient,
   kText,
   kBox,
@@ -53,10 +53,6 @@ class RecordingLabelCanvas final : public battle::SphereTargetLabelCanvas {
   void DrawLinkLine(const TargetLabelLinkLine& line) override {
     calls.push_back(CanvasCall::kLine);
     lines.push_back(line);
-  }
-  void SetLinkDrawMode(std::uint32_t draw_mode) override {
-    calls.push_back(CanvasCall::kDrawMode);
-    draw_modes.push_back(draw_mode);
   }
   std::uint32_t GradientStopColor(int gradient, int color_index,
                                   int brightness) override {
@@ -91,19 +87,18 @@ class RecordingLabelCanvas final : public battle::SphereTargetLabelCanvas {
   LabelScreenPoint projection{};
   std::vector<CanvasCall> calls;
   std::vector<TargetLabelLinkLine> lines;
-  std::vector<std::uint32_t> draw_modes;
   std::vector<GradientRequest> gradients;
   std::vector<battle::TargetLabelTextDraw> texts;
   std::vector<battle::TargetLabelBox> boxes;
   std::vector<battle::TargetWorldPoint> projected;
 };
 
-constexpr std::uint32_t kHeadColor = 0x42FFC0C0;
-constexpr std::uint32_t kTailColor = 0x422D0C0C;
+constexpr std::uint32_t kHeadColor = 0xFFC0C0;
+constexpr std::uint32_t kTailColor = 0x2D0C0C;
 
 TargetLabelLinkLine Line(std::uint32_t color, LabelScreenPoint start,
                          LabelScreenPoint end) {
-  return {.command_color = color, .start = start, .end = end};
+  return {.color = color, .start = start, .end = end};
 }
 
 std::vector<TargetLabelLinkLine> RightLink(LabelScreenPoint anchor,
@@ -209,6 +204,7 @@ struct SpherePointerRestorer {
 };
 
 struct LiveLabelFrame {
+  hud_rendering_fixture::InterfaceScene scene;
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
   void* saved_ordering = VS::Render::legacyOrderingTables[0];
@@ -242,22 +238,23 @@ struct LiveLabelFrame {
 
   void BeginDraw() {
     ordering.fill(0xFFFFFF);
+    scene.Open(ordering);
     VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
   }
 
-  [[nodiscard]] std::vector<std::array<std::uint32_t, 3>> Lines() const {
-    const auto* cursor = static_cast<const std::uint32_t*>(
-        VS::Render::FrameScratchpad().primitive_cursor);
-    std::vector<std::array<std::uint32_t, 3>> result;
-    for (const auto* packet = storage.data() + 1; packet < cursor;) {
-      const auto words = (packet[0] >> 24) + 1;
-      REQUIRE(words >= 2);
-      REQUIRE(words <= static_cast<std::size_t>(cursor - packet));
-      if (words == 4 &&
-          (packet[1] & 0xFF000000U) == battle::kTargetLabelLinkCommand) {
-        result.push_back({packet[1], packet[2], packet[3]});
-      }
-      packet += words;
+  [[nodiscard]] std::vector<TargetLabelLinkLine> Lines() const {
+    std::vector<TargetLabelLinkLine> result;
+    for (const auto& item : render_tests::ListedItems()) {
+      const auto& draw = item.polygon;
+      if (!VS::Render::IsFieldLine(draw)) continue;
+      CHECK(item.slot == 2);
+      CHECK(draw.material.solid_blend == VS::Render::BlendMode::kAdd);
+      CHECK(draw.material.semi_transparent);
+      const auto& a = draw.corners[0];
+      const auto& b = draw.corners[1];
+      result.push_back(Line(
+          a.red | (std::uint32_t{a.green} << 8) | (std::uint32_t{a.blue} << 16),
+          {a.x, a.y}, {b.x, b.y}));
     }
     return result;
   }
@@ -317,23 +314,15 @@ void CheckLiveLabel(LiveLabelFrame& frame, SphereTargetLabel label, bool batch,
   CHECK(static_cast<std::uint8_t>(live.gradient) == label.gradient);
   CHECK(live.screen_x == label.screen_x);
   CHECK(static_cast<std::uint8_t>(live.state) == label.state);
+  CHECK(VS::Render::FrameScratchpad().primitive_cursor == cursor);
   if (exhausted) {
-    CHECK(VS::Render::FrameScratchpad().primitive_cursor == cursor);
     CHECK(std::ranges::all_of(
         frame.storage, [](std::uint32_t word) { return word == 0xDEADBEEF; }));
     CHECK(std::ranges::all_of(
         frame.ordering, [](std::uint32_t word) { return word == 0xFFFFFF; }));
-  } else {
-    std::vector<std::array<std::uint32_t, 3>> lines;
-    for (const auto& line : expected.lines) {
-      lines.push_back({line.command_color,
-                       static_cast<std::uint32_t>(VS::Render::PackScreenWord(
-                           line.start.x, line.start.y)),
-                       static_cast<std::uint32_t>(VS::Render::PackScreenWord(
-                           line.end.x, line.end.y))});
-    }
-    CHECK(frame.Lines() == lines);
   }
+  CHECK(frame.Lines() == expected.lines);
+  CHECK(render_tests::ListedItemAt(0).slot == 4U - label.depth);
   frame.CheckGuards();
 }
 }  // namespace
@@ -370,9 +359,7 @@ TEST_CASE("Right target label link draws only the head segment at pulse zero",
   const std::vector<TargetLabelLinkLine> expected = {
       Line(kHeadColor, {200, 50}, {195, 50})};
   CHECK(canvas.lines == expected);
-  CHECK(canvas.draw_modes ==
-        std::vector<std::uint32_t>{battle::kTargetLabelLinkDrawMode});
-  CHECK(canvas.calls.back() == CanvasCall::kDrawMode);
+  CHECK(canvas.calls == std::vector<CanvasCall>{CanvasCall::kLine});
 }
 
 TEST_CASE("Right target label link runs horizontally from the ring",
@@ -438,14 +425,14 @@ TEST_CASE("Target label link pulse heads past the link fade out",
   CHECK(RightLink(anchor, ring, 20).size() == 13);
   const std::vector<TargetLabelLinkLine> last = RightLink(anchor, ring, 31);
   REQUIRE(last.size() == 1);
-  CHECK(last[0].command_color == 0x42200000);
+  CHECK(last[0].color == 0x200000);
   CHECK(last[0].end == LabelScreenPoint{100, 99});
 
   for (const int pulse_head : {32, -1}) {
     RecordingLabelCanvas canvas;
     battle::DrawRightTargetLabelLink(anchor, ring, pulse_head, canvas);
     CHECK(canvas.lines.empty());
-    CHECK(canvas.calls == std::vector<CanvasCall>{CanvasCall::kDrawMode});
+    CHECK(canvas.calls.empty());
   }
 }
 
@@ -456,8 +443,7 @@ TEST_CASE("Left target label link mirrors the right link",
   const std::vector<TargetLabelLinkLine> expected = {
       Line(kHeadColor, {100, 50}, {105, 50})};
   CHECK(canvas.lines == expected);
-  CHECK(canvas.draw_modes ==
-        std::vector<std::uint32_t>{battle::kTargetLabelLinkDrawMode});
+  CHECK(canvas.calls == std::vector<CanvasCall>{CanvasCall::kLine});
 
   const std::vector<TargetLabelLinkLine> lines =
       LeftLink({200, 100}, {150, 60}, 15);
@@ -481,24 +467,29 @@ TEST_CASE("Target labels are settled only when none is sliding",
   CHECK_FALSE(battle::AreTargetLabelsSettled(labels));
 }
 
-TEST_CASE("Target label box packet links a shadow and a gradient quad",
+TEST_CASE("Target label box draws a shadow under a dithered gradient",
           "[battle][sphere][labels]") {
   const battle::TargetLabelBox box{.shadow_position = {250, 52},
                                    .shadow_width = 0x48,
                                    .position = {248, 50},
                                    .left_color = 0x00123456,
                                    .right_color = 0x00654321};
-  const battle::LabelBoxPacket expected = {
-      0x0D123456, 0x60000000, 0x003400FA, 0x00080048, 0xE1000200,
-      0x38123456, 0x003200F8, 0x00654321, 0x00320140, 0x00123456,
-      0x003A00F8, 0x00654321, 0x003A0140, 0xE1000000};
-  CHECK(battle::BuildTargetLabelBoxPacket(box, 0xAB123456) == expected);
+  const auto [gradient, shadow] = battle::TargetLabelBackground(box);
+  CHECK(gradient.material.gouraud);
+  CHECK(gradient.material.dither == true);
+  CHECK(gradient.corners ==
+        std::array<VS::Render::DrawCorner, 4>{{{248, 50, 0x56, 0x34, 0x12},
+                                               {320, 50, 0x21, 0x43, 0x65},
+                                               {248, 58, 0x56, 0x34, 0x12},
+                                               {320, 58, 0x21, 0x43, 0x65}}});
+  CHECK(shadow.corners.front() == VS::Render::DrawCorner{250, 52});
+  CHECK(shadow.corners.back() == VS::Render::DrawCorner{322, 60});
+  CHECK_FALSE(shadow.material.semi_transparent);
 
   const battle::TargetLabelBox left{.position = {-4, 40}};
-  const battle::LabelBoxPacket packet =
-      battle::BuildTargetLabelBoxPacket(left, 0);
-  CHECK(packet[6] == 0x0028FFFC);
-  CHECK(packet[8] == 0x00280044);
+  const auto left_draws = battle::TargetLabelBackground(left);
+  CHECK(left_draws.front().corners[0] == VS::Render::DrawCorner{-4, 40});
+  CHECK(left_draws.front().corners[1] == VS::Render::DrawCorner{68, 40});
 }
 
 TEST_CASE("Unselected right target label draws its text and box",
@@ -576,7 +567,6 @@ TEST_CASE("Selected left target label draws two pulses after its box",
   battle::DrawSphereTargetLabel(label, 30, canvas);
 
   CHECK(canvas.projected == std::vector<battle::TargetWorldPoint>{{1, 2, 3}});
-  CHECK(canvas.draw_modes.size() == 2);
   std::vector<TargetLabelLinkLine> expected =
       LeftLink({160, 120}, {67, 44}, 18);
   const std::vector<TargetLabelLinkLine> second =
@@ -600,7 +590,6 @@ TEST_CASE("Selected right target label links once before its second pulse",
   RecordingLabelCanvas canvas;
   canvas.projection = {100, 150};
   battle::DrawSphereTargetLabel(label, 0, canvas);
-  CHECK(canvas.draw_modes.size() == 1);
   CHECK(canvas.lines == RightLink({100, 150}, {0xF8, 8}, 15));
   CHECK(canvas.texts.at(0).position == LabelScreenPoint{0xFE, 3});
 }

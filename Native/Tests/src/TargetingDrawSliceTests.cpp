@@ -10,6 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Battle/Sphere.hpp"
 #include "Battle/SphereDraw.hpp"
 #include "Battle/SphereGeometryLive.hpp"
@@ -28,8 +29,6 @@ namespace math = VS::Core::Math;
 
 constexpr std::int16_t kUnit = 4096;
 constexpr std::uint32_t kColor = 0x010401;
-constexpr std::uint32_t kWireCommand = 0x44000000;
-constexpr std::uint32_t kSegmentStep = 0x02000000;
 
 math::Mat3 Identity() {
   math::Mat3 matrix;
@@ -42,7 +41,7 @@ math::Mat3 Identity() {
 struct DrawnLine {
   battle::TargetWirePoint start;
   battle::TargetWirePoint end;
-  std::uint32_t command_color = 0;
+  battle::TargetWireColor color;
   int intensity = 0;
 };
 
@@ -70,10 +69,10 @@ class RecordingCanvas : public battle::TargetWireCanvas {
     return {.x = world[0], .y = world[1], .depth = world[2]};
   }
   void DrawLine(const battle::TargetWirePoint& start,
-                const battle::TargetWirePoint& end, std::uint32_t command_color,
-                int intensity) override {
+                const battle::TargetWirePoint& end,
+                battle::TargetWireColor color, int intensity) override {
     calls.emplace_back("line");
-    lines.push_back({start, end, command_color, intensity});
+    lines.push_back({start, end, color, intensity});
   }
 };
 
@@ -104,6 +103,7 @@ class ReferenceWireCanvas final : public RecordingCanvas {
 };
 
 struct LiveWireFrame {
+  hud_rendering_fixture::InterfaceScene scene;
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
   int saved_framebuffer = VS::Render::frameBuf;
@@ -138,35 +138,28 @@ struct LiveWireFrame {
   void BeginDraw(int draw, int depth, bool exhausted) {
     VS::test_support::BeginPacketDraw(storage, ordering, draw, depth,
                                       exhausted);
+    scene.Open(ordering);
   }
 
-  void CheckPackets(const std::vector<DrawnLine>& lines, bool exhausted) {
-    std::array<std::uint32_t, 2064> expected_ordering{};
-    expected_ordering.fill(0xFFFFFF);
-    auto* const begin = storage.data() + 1;
-    auto* packet = begin;
+  void CheckLines(const std::vector<DrawnLine>& lines, bool exhausted) {
+    const auto draws = render_tests::ListedItems();
+    std::size_t index = 0;
     for (const auto& source : lines) {
       const auto line = battle::DrawSphereWireLine(
-          source.start, source.end, source.command_color, source.intensity);
-      if (!line.has_value() || exhausted) continue;
-      auto& link = expected_ordering.at(line->slot + 16);
-      const std::array<std::uint32_t, 5> expected{
-          (link & 0xFFFFFF) | 0x04000000, line->mode, line->color,
-          line->start_xy, line->end_xy};
-      CHECK(std::equal(expected.begin(), expected.end(), packet));
-      link = VS::Legacy::GpuHandle(packet);
-      packet += expected.size();
+          source.start, source.end, source.color, source.intensity);
+      if (!line) continue;
+      REQUIRE(index < draws.size());
+      CHECK(draws.at(index).slot == static_cast<std::size_t>(line->depth) + 16);
+      CHECK(draws.at(index).polygon == line->geometry);
+      ++index;
     }
-    if (exhausted) {
-      CHECK(VS::Render::FrameScratchpad().primitive_cursor == begin + 0x8000);
-      CHECK(std::ranges::all_of(
-          storage, [](std::uint32_t word) { return word == 0xDEADBEEF; }));
-    } else {
-      CHECK(VS::Render::FrameScratchpad().primitive_cursor == packet);
-    }
-    CHECK(ordering == expected_ordering);
-    CHECK(storage.front() == 0xDEADBEEF);
-    CHECK(storage.back() == 0xDEADBEEF);
+    CHECK(index == draws.size());
+    CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+          storage.data() + 1 + (exhausted ? 0x8000 : 0));
+    CHECK(std::ranges::all_of(storage,
+                              [](auto word) { return word == 0xDEADBEEF; }));
+    CHECK(std::ranges::all_of(ordering,
+                              [](auto word) { return word == 0xFFFFFF; }));
   }
 };
 
@@ -212,7 +205,7 @@ std::vector<DrawnLine> PrepareWire(LiveWireFrame& frame, int skip, int draw) {
 }
 }  // namespace
 
-TEST_CASE("Live target wires preserve packets and independent projection",
+TEST_CASE("Live target wires preserve line geometry and independent projection",
           "[battle][targeting][target-wire-explicit]") {
   const bool exhausted = GENERATE(false, true);
   const int skip = GENERATE(0, 1, 2);
@@ -225,7 +218,7 @@ TEST_CASE("Live target wires preserve packets and independent projection",
     battle::DrawLiveSphereVolumeWireframe(&frame.shape,
                                           static_cast<int>(kColor));
     independent.Check();
-    frame.CheckPackets(expected, exhausted);
+    frame.CheckLines(expected, exhausted);
   }
 }
 
@@ -290,11 +283,12 @@ TEST_CASE("Typed sphere wireframe fades and colours the first segment",
   CHECK(first.start.depth == 31);
   CHECK(first.end.x == 10);
   CHECK(first.end.depth == 30);
-  CHECK(first.command_color == (kWireCommand | kColor) - kSegmentStep);
+  CHECK(first.color.rgb == kColor);
+  CHECK(first.color.translucent);
   CHECK(first.intensity == 32 - ((31 + 30 - 16) / 5));
 }
 
-TEST_CASE("Typed sphere wireframe lowers the command by each segment step",
+TEST_CASE("Typed sphere wireframe uses opaque even segments",
           "[battle][targeting][typed]") {
   RecordingCanvas canvas;
   DrawJoinScene(canvas);
@@ -302,7 +296,8 @@ TEST_CASE("Typed sphere wireframe lowers the command by each segment step",
   const auto& second = canvas.lines[1];
   CHECK(second.start.depth == 32);
   CHECK(second.end.y == 21);
-  CHECK(second.command_color == (kWireCommand | kColor) - 2 * kSegmentStep);
+  CHECK(second.color.rgb == kColor);
+  CHECK_FALSE(second.color.translucent);
   CHECK(second.intensity == 32 - ((32 + 30 - 16) / 5));
 }
 

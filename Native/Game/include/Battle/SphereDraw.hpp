@@ -7,9 +7,11 @@
 #include <optional>
 #include <span>
 
+#include "Battle/LabelScreenPoint.hpp"
 #include "Battle/TargetingDraw.hpp"
 #include "Content/RoomNavigation.hpp"
 #include "Core/Math/ScalarMath.hpp"
+#include "Render/DrawPolygon.hpp"
 
 // The battle target sphere's per-frame drawing: the wire line primitive, the
 // traversal over its two volumes, the camera yaw basis, the position cursor and
@@ -19,28 +21,22 @@
 namespace VS::Battle {
 // ---- Wire line (func_800C0990) --------------------------------------------
 
-// Ordering-table slots the wire line may use; a deeper midpoint is culled.
+// A deeper midpoint is culled.
 inline constexpr std::uint32_t kSphereWireLineSlots = 0x800;
 
-// One textured-mode line packet's body after its tag word. `slot` is the
-// ordering-table entry the packet links into.
-struct SphereWireLinePacket {
-  std::uint32_t slot = 0;
-  std::uint32_t mode = 0;
-  std::uint32_t color = 0;
-  std::uint32_t start_xy = 0;
-  std::uint32_t end_xy = 0;
-  friend bool operator==(const SphereWireLinePacket&,
-                         const SphereWireLinePacket&) = default;
+struct SphereWireLine {
+  std::int32_t depth = 0;
+  Render::DrawPolygon geometry;
 };
 
-// The line from `start` to `end` (screen x, y and ordering depth), its start
-// nudged half a pixel along the line's octant. `color` keeps its command byte
-// and its RGB is scaled by `intensity` clamped to 0..63. Nothing is drawn
-// when the midpoint depth is outside the ordering table.
-[[nodiscard]] std::optional<SphereWireLinePacket> DrawSphereWireLine(
+[[nodiscard]] Render::DrawPolygon SphereLine(
+    LabelScreenPoint start, LabelScreenPoint end, std::uint32_t rgb,
+    std::optional<Render::BlendMode> blend) noexcept;
+
+// Nudge the start by the line's octant and scale RGB by intensity (0..63).
+[[nodiscard]] std::optional<SphereWireLine> DrawSphereWireLine(
     const TargetWirePoint& start, const TargetWirePoint& end,
-    std::uint32_t color, std::int32_t intensity) noexcept;
+    TargetWireColor color, std::int32_t intensity) noexcept;
 
 // ---- Sphere traversal (func_800C0D78) -------------------------------------
 
@@ -129,14 +125,12 @@ inline constexpr std::size_t kSphereCursorPoses = 5;
 inline constexpr std::size_t kSphereCursorSprites = 3;
 inline constexpr std::size_t kSphereCursorBlinkFrames = 16;
 inline constexpr std::size_t kSphereCursorQuads = 2;
-// A textured quad's words after its tag.
-inline constexpr std::size_t kSphereCursorQuadWords = 9;
 inline constexpr std::int32_t kSphereCursorPlainBrightness = 0x80;
 
 struct SphereCursorTables {
   std::array<std::int32_t, kSphereCursorPoses> offsets{};
   std::array<std::int32_t, kSphereCursorPoses> sizes{};
-  std::array<std::int32_t, kSphereCursorPoses> texcoords{};
+  std::array<std::uint16_t, kSphereCursorPoses> texcoords{};
   std::array<std::uint8_t, kSphereCursorBlinkFrames> brightness{};
 };
 
@@ -144,12 +138,12 @@ struct SphereCursorSprite {
   std::int32_t brightness = 0;
   std::uint32_t xy = 0;
   std::uint32_t wh = 0;
-  std::uint32_t texcoord = 0;
+  std::uint16_t texcoord = 0;
   friend bool operator==(const SphereCursorSprite&,
                          const SphereCursorSprite&) = default;
 };
 
-using SphereCursorQuad = std::array<std::uint32_t, kSphereCursorQuadWords>;
+using SphereCursorQuad = decltype(Render::DrawPolygon::corners);
 
 struct SpherePositionCursorFrame {
   std::uint8_t blink = 0;

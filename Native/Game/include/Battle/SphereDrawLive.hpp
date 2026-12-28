@@ -1,17 +1,18 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 
-#include "Legacy/Psx.hpp"
+#include <cstdint>
+
+#include "Battle/TargetingDraw.hpp"
+#include "Core/Math/Records.hpp"
 
 // The ABI-compatible entries of the target sphere's drawing (SphereDraw.hpp)
 // over the live target sphere, its working copies (SphereWorkspace), the
-// frame view and projection, the frame's primitive buffer and ordering table
-// and the room's collision map. The center depth and the position cursor
-// project from explicit copies of the view and projection; the sphere draw
-// still loads the view into the GTE for the rest of the frame. Null or
-// out-of-range inputs and a missing frame buffer are refused with a throttled
-// diagnostic instead of being dereferenced.
+// field scene and the room's collision map.
 namespace VS::Battle {
+void SubmitSphereWireLine(const TargetWirePoint& start,
+                          const TargetWirePoint& end, TargetWireColor color,
+                          int intensity);
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
 void LiveDrawSphereWireLine(VS::Core::Math::SVECTOR* start,
                             VS::Core::Math::SVECTOR* end, std::uint32_t color,

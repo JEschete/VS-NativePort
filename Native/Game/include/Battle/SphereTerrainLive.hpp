@@ -5,8 +5,8 @@
 namespace VS::Battle {
 // Applies DrawSphereTerrainIntersection to the active target sphere, projecting
 // through the frame view matrix and the shared projection captured on entry and
-// linking translucent line packets into the frame ordering table. Throws
-// std::runtime_error without an active sphere or frame buffers.
+// submitting additive field lines. Throws std::runtime_error without an
+// active sphere or field session.
 void DrawLiveSphereTerrainIntersection(const VS::Core::Math::SVECTOR& position,
                                        const VS::Core::Math::MATRIX& shape,
                                        int scale);

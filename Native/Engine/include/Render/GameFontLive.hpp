@@ -29,6 +29,8 @@ class ScopedLiveCompactFont {
 };
 
 [[nodiscard]] const Content::CompactFont* LiveCompactFont() noexcept;
+void DrawLiveCompactTextAt(OverlayLayer layer, const char* text,
+                           ScreenVertex position, std::uint32_t color);
 
 class ScopedLiveVariableFont {
  public:

@@ -20,10 +20,9 @@
 #include "Field/Interactions.hpp"
 #include "Input/Actions.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/Sounds.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/GameFontLive.hpp"
-#include "Render/UiPackets.hpp"
 
 using VS::Battle::ActionRequestRecord;
 using VS::Battle::ActionState;
@@ -204,7 +203,6 @@ void VS::Battle::DrawTargetPageHint(void) {
   std::array<char, kHintBufferSize> text{};
   std::snprintf(text.data(), text.size(), "L1  %d/%d  R1", info.page,
                 info.pages);
-  VS::Render::DrawLiveCompactTextColor(
-      text.data(), VS::Render::PackScreenWord(kHintX, kHintY), kHintColor,
-      nullptr);
+  VS::Render::DrawLiveCompactTextAt(VS::Render::OverlayLayer::kTargetLink,
+                                    text.data(), {kHintX, kHintY}, kHintColor);
 }
