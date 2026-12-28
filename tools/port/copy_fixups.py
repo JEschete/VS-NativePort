@@ -512,7 +512,7 @@ NATIVE_HELPER_HEADERS = {
     **{f"VS::Render::{name}": r"Native\Engine\include\Render\ModelGeometryLive.hpp"
        for name in ("ProjectLiveGimmickModel", "DrawLiveGimmickGouraudPolygons",
                     "DrawLiveGimmickGouraudPolygonsWithOverrides", "ProjectLiveWeaponModel",
-                    "DrawLiveWeaponFlatPolygons", "DrawLiveWeaponFlatPolygonsWithOverrides", "RecordLiveModelExtent",
+                    "DrawLiveWeaponFlatPolygons", "WeaponOverrides", "RecordLiveModelExtent",
                     "RecordLiveModelCopy", "ForgetLiveModelExtent")},
     **{f"VS::Render::{name}": r"Native\Engine\include\Render\RoomDrawLive.hpp"
        for name in ("LiveRoomClipState", "DrawLiveRoomGeometry", "BuildLiveRoomGeometryViewMatrix",
