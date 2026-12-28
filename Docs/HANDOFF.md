@@ -2,42 +2,39 @@
 
 ## Current work
 
-`main` code revision `22c4af91e`: [#502](https://github.com/JEschete/VS-NativePort/issues/502)
-replaces the startup copies for effect plugins and shared battle styles with
-native definitions. See [state and slot timing](https://github.com/JEschete/VS-NativePort/issues/502#issuecomment-8138438985),
-[renderer templates](https://github.com/JEschete/VS-NativePort/issues/502#issuecomment-8139024826),
-[engine rules](https://github.com/JEschete/VS-NativePort/issues/502#issuecomment-8139579494)
-[battle styles and controller comparisons](https://github.com/JEschete/VS-NativePort/issues/502#issuecomment-8139956764)
-and [integrated replays](https://github.com/JEschete/VS-NativePort/issues/502#issuecomment-8140072998).
-No plugin address remains in the module snapshot registry. PLG074 keeps its
-own native cursor, separate from PLG073.
+`main` code revision `a4af0ce30`: [#498](https://github.com/JEschete/VS-NativePort/issues/498)
+binds title, menu, save, credits and system artwork by role. The file-list
+atlas, preview palettes and credits timing keys use the same image identities
+as the native readers. See [ownership and preservation](https://github.com/JEschete/VS-NativePort/issues/498#issuecomment-8142200882),
+[authored edits and controller comparisons](https://github.com/JEschete/VS-NativePort/issues/498#issuecomment-8142201678)
+and [grouped reimport protection](https://github.com/JEschete/VS-NativePort/issues/676#issuecomment-8142200859).
 No other workstream is active.
 
 ## Next step
 
-On a root current through [#501](https://github.com/JEschete/VS-NativePort/issues/501),
-run `VS.Extract effect-templates <datadir>` once, including on roots with only
-the plugin library. Earlier roots need the [sequence upgrades](pipeline/AUDIO_SEQUENCE_CONTROL.md#upgrading-embedded-banks)
-first. Fresh extraction includes both [effect documents](pipeline/EFFECTS.md#renderer-templates).
-Run without `--force` to preserve edits. Missing schemas are
-[repaired independently](https://github.com/JEschete/VS-NativePort/issues/675#issuecomment-8139956725);
-resolve ownership or validation errors before continuing.
+On a root current through [#502](https://github.com/JEschete/VS-NativePort/issues/502),
+run `VS.Extract ui-authoring <datadir>` once. The [scoped upgrade](pipeline/TITLE_ART.md#upgrading-interface-artwork)
+does not relabel unrelated audio or room assets. For older roots, first follow
+the [sequence upgrades](pipeline/AUDIO_SEQUENCE_CONTROL.md#upgrading-embedded-banks)
+and run `VS.Extract effect-templates <datadir>`. Fresh extraction includes
+these steps. Preserve edits and resolve missing or conflicting files before
+reimporting; `--force` replaces owned content.
 
-When another work item is requested, [the approved order](https://github.com/JEschete/VS-NativePort/issues/217#issuecomment-7878235171)
-puts [#498 (UI and embedded images)](https://github.com/JEschete/VS-NativePort/issues/498) next, with
-[#520](https://github.com/JEschete/VS-NativePort/issues/520) applied throughout.
+This is the last item in the [approved post-catalog sequence](https://github.com/JEschete/VS-NativePort/issues/217#issuecomment-7878235171).
+Consult [#4](https://github.com/JEschete/VS-NativePort/issues/4) and
+[#217](https://github.com/JEschete/VS-NativePort/issues/217) before starting
+another workstream. [#520](https://github.com/JEschete/VS-NativePort/issues/520)
+still applies across all asset families.
 
 ## Open limits
 
-- Filter [the module inventory](ledgers/MODULE_DATA.csv) by `load=module-copy`
-  for remaining BATTLE and SLUS reads. The pointer tables are separate.
-  Neither this work nor the earlier slot-3 change retires all of
-  [EC-04](plan/EC_REGISTER_2.md): the asset catalog still checks PLG file
-  metadata, and other catalogs still check BATTLE source hashes.
-- Plugin and BATTLE effect tables reconstruct offline only. Do not gate
-  native editing on byte-sized definition indices or a sixteen-face mesh.
-  The procedural vertex roles, UV anchors and script register roles remain
-  renderer and gameplay rules.
+- The [module inventory](ledgers/MODULE_DATA.csv) still lists non-image
+  BATTLE and SLUS copies; other source hash and catalog checks remain
+  [EC-04](plan/EC_REGISTER_2.md) dependencies. Checkpoint icon coverage is
+  not whole-save conversion.
+- The [staff roll](pipeline/ENDING_ART.md) uses fixed upload rectangles
+  and reuses five illustration slots. Its test route enters the ending
+  events through the documented zone jump, not a full story playthrough.
 - Keep [ordered field layers](https://github.com/JEschete/VS-NativePort/issues/667#issuecomment-8118465794)
   live through the display swap. Software inputs still belong to
   [EC-01](plan/EC_REGISTER.md#ec-01-gpu-packet-interpreter-and-page-image-renderer).
