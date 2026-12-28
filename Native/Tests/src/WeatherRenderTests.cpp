@@ -124,6 +124,10 @@ class FakeRenderHost : public fx::WeatherRenderHost {
     calls_.push_back(std::format("Floor {} {}", x, z));
     return floor;
   }
+  void SubmitSplash(std::uint32_t depth,
+                    VS::Render::DrawPolygon splash) override {
+    splashes.emplace_back(depth, splash);
+  }
   void Submit(std::int32_t slot, const fx::WeatherPacket& packet) override {
     calls_.push_back(std::format("Submit {}", slot));
     submitted.push_back({.slot = slot,
@@ -137,6 +141,7 @@ class FakeRenderHost : public fx::WeatherRenderHost {
   std::optional<std::uint8_t> surface;
   std::int32_t floor = 0;
   std::vector<Submitted> submitted;
+  std::vector<std::pair<std::uint32_t, VS::Render::DrawPolygon>> splashes;
 
  private:
   Calls& calls_;
@@ -526,12 +531,17 @@ TEST_CASE("Rain splash frames advance by half the tick speed",
   const RainSplashRun run(Running(4), 5, 100);
   CHECK(run.fitted);
   CHECK(run.hosts.calls[1] == "Quad -24 10 -24 24 10 -24 -24 10 24 24 10 24");
-  REQUIRE(run.hosts.render.submitted.size() == 1);
-  CHECK(run.hosts.render.submitted[0] ==
-        Submitted{.slot = 36,
-                  .words = {0x2E808080, 0x00020001, 0x38BFC020, 0x00040003,
-                            0x0071C030, 0x00060005, 0x0000D020, 0x00080007,
-                            0x0000D030}});
+  REQUIRE(run.hosts.render.splashes.size() == 1);
+  const auto& [depth, splash] = run.hosts.render.splashes.front();
+  CHECK(depth == 36);
+  CHECK(splash == VS::Render::DrawPolygon{
+                      .material = {.textured = true, .semi_transparent = true},
+                      .corner_count = 4,
+                      .corners = {{{1, 2, 128, 128, 128, 32, 192},
+                                   {3, 4, 128, 128, 128, 48, 192},
+                                   {5, 6, 128, 128, 128, 32, 208},
+                                   {7, 8, 128, 128, 128, 48, 208}}}});
+  CHECK(run.hosts.render.submitted.empty());
   CHECK(run.particles[0].sway_phase == 7);
   CHECK(run.particles[0].has_landed == 1);
 }
@@ -539,7 +549,7 @@ TEST_CASE("Rain splash frames advance by half the tick speed",
 TEST_CASE("Rain splash past its frames respawns after drawing",
           "[weather-render]") {
   const RainSplashRun run(kPaused, 9, 100);
-  CHECK(run.hosts.render.submitted.size() == 1);
+  CHECK(run.hosts.render.splashes.size() == 1);
   CHECK(run.particles[0].has_landed == 0);
   CHECK(run.particles[0].sway_phase == 0);
 }
@@ -547,6 +557,7 @@ TEST_CASE("Rain splash past its frames respawns after drawing",
 TEST_CASE("Rain splash at the near plane respawns undrawn",
           "[weather-render]") {
   const RainSplashRun run(kPaused, 5, 64);
+  CHECK(run.hosts.render.splashes.empty());
   CHECK(run.hosts.render.submitted.empty());
   CHECK(run.particles[0].has_landed == 0);
 }

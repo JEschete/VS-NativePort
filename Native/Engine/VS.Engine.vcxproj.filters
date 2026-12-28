@@ -1152,6 +1152,9 @@
     <ClInclude Include="include\Render\EncodedTextLive.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
+    <ClInclude Include="include\Render\FieldDraws.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
     <ClInclude Include="include\Render\FieldText.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>

@@ -9,7 +9,7 @@
 
 #include <cstdint>
 
-#include "Legacy/Psx.hpp"
+#include "Core/Math/Records.hpp"
 
 namespace VS::Field {
 // decomp: D_800F1CE0 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/146C.h:55): zero
@@ -31,13 +31,11 @@ extern int16_t backgroundParallaxScaleXFixed12;
 extern int16_t backgroundParallaxScaleYFixed12;
 // decomp: D_800F1DBE (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/146C.c:376): how
 // many texture pages the tiled background holds.
-extern int16_t legacyBackgroundTextureReservationId;
 // decomp: D_800F1DC6 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/146C.c:377): 1
 // when the room's five colours match and a solid backdrop replaces the dome.
 extern char isSolidBackground;
 // decomp: D_800F1DC8 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/146C.c:378): the
 // tiled background's first texture page.
-extern char legacyBackgroundTexturePage;
 // decomp: D_800F1DC9 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/146C.c:379): 1
 // while the tiled background is drawn.
 extern std::uint8_t isTiledBackgroundEnabled;

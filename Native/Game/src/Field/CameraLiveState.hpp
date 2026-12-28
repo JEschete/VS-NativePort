@@ -7,7 +7,6 @@
 #include <cstdint>
 
 #include "Field/Camera.hpp"
-#include "Legacy/Psx.hpp"
 #include "Render/Render.hpp"
 
 namespace VS::Field {

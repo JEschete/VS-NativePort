@@ -26,7 +26,7 @@ namespace VS::Render {
 inline constexpr std::size_t kRoomTrianglePacketWords = 10;
 inline constexpr std::size_t kRoomQuadPacketWords = 13;
 inline constexpr int kRoomMaximumSubdivisionLevels = 3;
-inline constexpr std::uint32_t kRoomLastOrderingSlot = 2047;
+inline constexpr std::uint32_t kRoomFarDepth = 2047;
 inline constexpr std::size_t kSkyDomeVertexCount = 34;
 inline constexpr std::size_t kSkyDomeFaceCount = 64;
 inline constexpr std::size_t kSkyDomeVertexBytes = 12;
@@ -87,7 +87,7 @@ struct RoomPolygonMaterial {
 // The clip and texture level-of-detail settings room polygons draw with.
 struct RoomClipState {
   std::int32_t near_depth = kRoomDefaultNearDepth;
-  std::int32_t far_depth = static_cast<std::int32_t>(kRoomLastOrderingSlot);
+  std::int32_t far_depth = static_cast<std::int32_t>(kRoomFarDepth);
   std::uint32_t lod_depth = kRoomDefaultLodDepth;
   RoomScreenBounds screen{0, 0, kRoomViewportWidth, kRoomViewportHeight};
 };
@@ -175,9 +175,9 @@ class PerspectiveRoomTransformer final : public RoomTransformer {
 class RoomDrawQueue {
  public:
   virtual ~RoomDrawQueue() = default;
-  // Adds `polygon` at ordering slot `slot` (0 nearest to the viewer is drawn
+  // Adds `polygon` at scene depth `depth` (0 nearest to the viewer is drawn
   // last). False when it does not fit in the space the queue was given.
-  virtual bool Submit(const DrawPolygon& polygon, std::uint32_t slot) = 0;
+  virtual bool Submit(const DrawPolygon& polygon, std::uint32_t depth) = 0;
 };
 
 enum class RoomDrawStatus : std::uint8_t {
@@ -279,8 +279,7 @@ struct RoomTriangleProjection {
 // never on screen.
 [[nodiscard]] bool IsRoomPolygonOnScreen(const RoomScreenBounds& projected,
                                          const RoomScreenBounds& clip);
-// The ordering entry a projected depth plus the group's signed depth bias
-// links at, or nothing when it is clipped.
+// The projected depth adjusted by the group's bias, or nothing when clipped.
 [[nodiscard]] std::optional<std::uint32_t> ResolveRoomPolygonDepth(
     std::int32_t projected_depth, std::int16_t depth_bias,
     const RoomClipState& clip);

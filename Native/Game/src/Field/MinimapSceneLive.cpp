@@ -6,34 +6,54 @@
 #include <cstring>
 #include <optional>
 #include <stdexcept>
+#include <string_view>
 
 #include "Core/Log.hpp"
 #include "Field/Doors.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/LoadedRoom.hpp"
+#include "Field/Map.hpp"
 #include "Field/MinimapScene.hpp"
+#include "Field/RoomRendering.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
+#include "Render/SpritesLive.hpp"
+#include "Render/UiPacketsLive.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "State/StateFlags.hpp"
 
 using VS::Legacy::AddPrim;
+using VS::Legacy::DR_AREA;
 using VS::Legacy::DR_MODE;
+using VS::Legacy::DRAWENV;
 using VS::Legacy::getTPage;
 using VS::Legacy::LINE_F2;
+using VS::Legacy::LINE_G2;
+using VS::Legacy::LINE_G4;
 using VS::Legacy::POLY_F3;
 using VS::Legacy::POLY_F4;
+using VS::Legacy::RECT;
+using VS::Legacy::SetDrawArea;
 using VS::Legacy::SetDrawMode;
+using VS::Legacy::setlen;
 using VS::Legacy::setLineF2;
+using VS::Legacy::setLineG2;
+using VS::Legacy::setLineG4;
 using VS::Legacy::setPolyF3;
 using VS::Legacy::setPolyF4;
 using VS::Legacy::setRGB0;
+using VS::Legacy::setRGB1;
+using VS::Legacy::setRGB2;
+using VS::Legacy::setRGB3;
 using VS::Legacy::setSemiTrans;
 using VS::Legacy::setSprt8;
 using VS::Legacy::setTile;
 using VS::Legacy::setUV0;
 using VS::Legacy::setWH;
+using VS::Legacy::setXY2;
+using VS::Legacy::setXY4;
 using VS::Legacy::SPRT_8;
 using VS::Legacy::TILE;
 
@@ -205,7 +225,119 @@ class LiveMinimapRenderer final : public MinimapRenderer {
   std::optional<Packets> packets_;
 };
 
+// The minimap, its frame and their draw areas link at scene entry 5
+// (146C.c:15791 orderingTable + 5).
+constexpr int kMinimapDepth = 256;
+// The frame's corners and left edge on the near display buffer.
+constexpr int kFrameLeft = 215;
+constexpr int kFrameTop = 155;
+constexpr int kFrameRight = 313;
+constexpr int kFrameBottom = 220;
+// _insertTPage(5, getTPage(0, 3, 0, 0)) after the frame: dithered drawing,
+// additive-quarter blending from page 0 (insertTPage.h:3).
+constexpr std::uint32_t kFrameDrawModeWord = 0xE1000200U | 0x60U;
+constexpr std::uint8_t kFrameDrawModeLength = 2;
+// Both display buffers' drawing environments; the one drawn next is
+// (VS::Render::frameBuf + 1) & 1.
+constexpr int kDisplayBufferMask = 1;
+std::uint64_t droppedPackets = 0;
+
+[[nodiscard]] DRAWENV& DrawnEnvironment() {
+  return VS::Render::legacyDrawEnvironments[(VS::Render::frameBuf + 1) &
+                                            kDisplayBufferMask];
+}
+
+// Writes a packet into the frame's primitive buffer and links it at the
+// minimap's entry, as the original's AddPrim(orderingTable + 5) did.
+template <typename Packet>
+void LinkPacket(const Packet& packet, std::string_view kind) {
+  constexpr std::size_t kWords = sizeof(Packet) / sizeof(std::uint32_t);
+  static_assert(sizeof(Packet) % sizeof(std::uint32_t) == 0);
+  std::uint32_t* const entry = Render::LiveFrameOrderingEntry(
+      Render::LiveOrderingBase::kScene, kGeometrySlot);
+  std::uint32_t* const slot =
+      entry != nullptr ? Render::ReserveLivePrimitiveWords(kWords) : nullptr;
+  if (slot == nullptr) {
+    if (std::has_single_bit(++droppedPackets)) {
+      VS::Core::LogWarn(
+          "field",
+          "minimap {} has no ordering entry or buffer room; dropped "
+          "({} drops)",
+          kind, droppedPackets);
+    }
+    return;
+  }
+  std::memcpy(slot, &packet, sizeof(Packet));
+  AddPrim(entry, slot);
+  Render::FrameScratchpad().primitive_cursor = slot + kWords;
+}
+
+void LinkDrawArea(RECT area, std::string_view kind) {
+  DR_AREA packet{};
+  SetDrawArea(&packet, &area);
+  LinkPacket(packet, kind);
+}
+
+[[nodiscard]] LINE_G4 FrameBorder(const MinimapFrameColors& colors) {
+  LINE_G4 border{};
+  setLineG4(&border);
+  setXY4(&border, kFrameLeft, kFrameTop, kFrameRight, kFrameTop, kFrameRight,
+         kFrameBottom, kFrameLeft, kFrameBottom);
+  setSemiTrans(&border, 1);
+  const auto& corners = colors.border;
+  setRGB0(&border, corners[0].red, corners[0].green, corners[0].blue);
+  setRGB1(&border, corners[1].red, corners[1].green, corners[1].blue);
+  setRGB2(&border, corners[2].red, corners[2].green, corners[2].blue);
+  setRGB3(&border, corners.back().red, corners.back().green,
+          corners.back().blue);
+  return border;
+}
+
+[[nodiscard]] LINE_G2 FrameEdge(const MinimapFrameColors& colors) {
+  LINE_G2 edge{};
+  setLineG2(&edge);
+  setSemiTrans(&edge, 1);
+  setXY2(&edge, kFrameLeft, kFrameBottom, kFrameLeft, kFrameTop);
+  const auto& ends = colors.edge;
+  setRGB0(&edge, ends[0].red, ends[0].green, ends[0].blue);
+  setRGB1(&edge, ends[1].red, ends[1].green, ends[1].blue);
+  return edge;
+}
+
+// The three-word texture page packet _insertTPage writes: a two-word length,
+// the draw mode word and a zero word.
+[[nodiscard]] DR_MODE FrameDrawMode() {
+  DR_MODE mode{};
+  setlen(&mode, kFrameDrawModeLength);
+  mode.code[0] = kFrameDrawModeWord;
+  return mode;
+}
+
 }  // namespace
+
+int LiveMinimapClipX() { return DrawnEnvironment().clip.x; }
+
+void DrawLiveMinimap(const MinimapLayout& layout) {
+  const Core::Math::Transform3 view{
+      .rotation = {.m = BuildMinimapRotation(layout.map_yaw)},
+      .translation = {.z = kMinimapDepth}};
+  auto projection = VS::Render::LiveFrameProjection();
+  projection.offset_x = Core::Math::ScreenOffsetFixed(layout.offset_x);
+  projection.offset_y = Core::Math::ScreenOffsetFixed(layout.offset_y);
+  LinkDrawArea(DrawnEnvironment().clip, "display draw area");
+  DrawLiveMinimapScene(view, projection);
+  LinkDrawArea(RECT{.x = layout.area.x,
+                    .y = layout.area.y,
+                    .w = layout.area.width,
+                    .h = layout.area.height},
+               "map draw area");
+}
+
+void DrawLiveMinimapFrame(const MinimapFrameColors& colors) {
+  LinkPacket(FrameBorder(colors), "frame border");
+  LinkPacket(FrameEdge(colors), "frame edge");
+  LinkPacket(FrameDrawMode(), "frame texture page");
+}
 
 void DrawLiveMinimapScene(const Core::Math::Transform3& view,
                           const Core::Math::PerspectiveProjection& projection) {

@@ -178,17 +178,14 @@ class ZoneTextureHost : public virtual RoomLoadReporter {
  public:
   virtual void CopyPaletteRow(std::span<const std::byte> colors,
                               const ZonePaletteRow& row) = 0;
-  virtual void UploadImage(const Render::ScreenRect& area,
-                           std::span<const std::byte> pixels) = 0;
+  virtual bool BindZoneTextures(std::span<const Content::TimBlock> images) = 0;
 };
 
 // decomp: BATTLE.PRG loadZndTims (src/BATTLE/BATTLE.PRG/146C.c:15478; was
-// _loadZndTims) Each zone texture's image block, in the zone's order: palette
-// blocks fill the room palette rows they cover; the others are uploaded 320
-// columns left and 256 lines down. Native (#199): the blocks are the zone's
-// converted textures; the original parsed the zone file's first TIM table.
-void UploadZoneTextures(ZoneTextureHost& host,
-                        std::span<const Content::TimBlock> images);
+// _loadZndTims) Validate the converted set before installing its images and
+// copying the covered palette rows into the room's animation state.
+[[nodiscard]] bool UploadZoneTextures(
+    ZoneTextureHost& host, std::span<const Content::TimBlock> images);
 
 // The music slots a zone change frees (1-4) and the slot the zone's music
 // loads into (146C.c:14862-14873).
@@ -199,7 +196,6 @@ class ZoneLoadHost : public RoomFileReadHost,
                      public ZoneTableHost,
                      public ZoneTextureHost {
  public:
-  virtual bool BindZoneTextures(std::span<const Content::TimBlock> images) = 0;
   // The records the zone read loaded; null when none are held.
   [[nodiscard]] virtual const Content::LiveZone* ReadZone() const = 0;
   [[nodiscard]] virtual Content::DiscFileExtent ZoneFile(int zone_id) const = 0;

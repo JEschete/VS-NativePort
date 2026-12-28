@@ -11,6 +11,7 @@
 #include <cstdint>
 
 #include "Core/Diagnostics.hpp"
+#include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"

@@ -4,14 +4,12 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <span>
 #include <string_view>
 
 #include "Battle/AbilityState.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/ActorMarkersLive.hpp"
-#include "Battle/Feedback.hpp"
 #include "Content/RoomNavigation.hpp"
 #include "Core/Log.hpp"
 #include "Field/CameraLiveState.hpp"
@@ -20,7 +18,6 @@
 #include "Field/GimmickResourcesLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/LoadedRoom.hpp"
-#include "Field/Map.hpp"
 #include "Field/Minimap.hpp"
 #include "Field/MinimapSceneLive.hpp"
 #include "Field/Mpd.hpp"
@@ -32,36 +29,12 @@
 #include "Field/RoomStateLive.hpp"
 #include "Field/RoomTriggerMarkersLive.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Legacy/Psx.hpp"
-#include "Render/Display.hpp"
-#include "Render/DrawList.hpp"
-#include "Render/FrameProjection.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/Palette.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomDrawLive.hpp"
-#include "Render/SpritesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
 #include "State/Timers.hpp"
-
-using VS::Legacy::AddPrim;
-using VS::Legacy::DR_AREA;
-using VS::Legacy::DR_MODE;
-using VS::Legacy::DRAWENV;
-using VS::Legacy::LINE_G2;
-using VS::Legacy::LINE_G4;
-using VS::Legacy::RECT;
-using VS::Legacy::SetDrawArea;
-using VS::Legacy::setlen;
-using VS::Legacy::setLineG2;
-using VS::Legacy::setLineG4;
-using VS::Legacy::setRGB0;
-using VS::Legacy::setRGB1;
-using VS::Legacy::setRGB2;
-using VS::Legacy::setRGB3;
-using VS::Legacy::setSemiTrans;
-using VS::Legacy::setXY2;
-using VS::Legacy::setXY4;
 
 // decomp: D_800F190C (D_800F190C@BATTLE/BATTLE.PRG)
 int VS::Field::isFieldRenderingEnabled;
@@ -82,25 +55,8 @@ static_assert(sizeof(VS::Field::RoomTintRecord) == kRoomTintBytes);
 namespace VS::Field {
 namespace {
 constexpr const char* kChannel = "field";
-// The minimap, its frame and their draw areas link at scene entry 5
-// (146C.c:15791 orderingTable + 5).
-constexpr int kMinimapOrderingSlot = 5;
-constexpr int kMinimapDepth = 256;
-// The frame's corners and left edge on the near display buffer.
-constexpr int kFrameLeft = 215;
-constexpr int kFrameTop = 155;
-constexpr int kFrameRight = 313;
-constexpr int kFrameBottom = 220;
-// _insertTPage(5, getTPage(0, 3, 0, 0)) after the frame: dithered drawing,
-// additive-quarter blending from page 0 (insertTPage.h:3).
-constexpr std::uint32_t kFrameDrawModeWord = 0xE1000200U | 0x60U;
-constexpr std::uint8_t kFrameDrawModeLength = 2;
-// Both display buffers' drawing environments; the one drawn next is
-// (VS::Render::frameBuf + 1) & 1.
-constexpr int kDisplayBufferMask = 1;
 constexpr std::uint32_t kViewFacingMask = 0xFF;
 
-std::uint64_t droppedPackets = 0;
 std::uint64_t refusedCalls = 0;
 
 // True on the 1st, 2nd, 4th, 8th... occurrence, to keep repeated
@@ -159,77 +115,6 @@ void StoreTint(const RoomTintState& tint) {
   roomTint.is_active = static_cast<std::int16_t>(tint.active ? 1 : 0);
 }
 
-[[nodiscard]] DRAWENV& DrawnEnvironment() {
-  return VS::Render::legacyDrawEnvironments[(VS::Render::frameBuf + 1) &
-                                            kDisplayBufferMask];
-}
-
-// Writes a packet into the frame's primitive buffer and links it at the
-// minimap's entry, as the original's AddPrim(orderingTable + 5) did.
-template <typename Packet>
-void LinkPacket(const Packet& packet, std::string_view kind) {
-  constexpr std::size_t kWords = sizeof(Packet) / sizeof(std::uint32_t);
-  static_assert(sizeof(Packet) % sizeof(std::uint32_t) == 0);
-  std::uint32_t* const entry = Render::LiveFrameOrderingEntry(
-      Render::LiveOrderingBase::kScene, kMinimapOrderingSlot);
-  std::uint32_t* const slot =
-      entry != nullptr ? Render::ReserveLivePrimitiveWords(kWords) : nullptr;
-  if (slot == nullptr) {
-    if (ShouldReport(droppedPackets)) {
-      VS::Core::LogWarn(
-          kChannel,
-          "minimap {} has no ordering entry or buffer room; dropped "
-          "({} drops)",
-          kind, droppedPackets);
-    }
-    return;
-  }
-  std::memcpy(slot, &packet, sizeof(Packet));
-  AddPrim(entry, slot);
-  Scratch().primitive_cursor = slot + kWords;
-}
-
-void LinkDrawArea(RECT area, std::string_view kind) {
-  DR_AREA packet{};
-  SetDrawArea(&packet, &area);
-  LinkPacket(packet, kind);
-}
-
-[[nodiscard]] LINE_G4 FrameBorder(const MinimapFrameColors& colors) {
-  LINE_G4 border{};
-  setLineG4(&border);
-  setXY4(&border, kFrameLeft, kFrameTop, kFrameRight, kFrameTop, kFrameRight,
-         kFrameBottom, kFrameLeft, kFrameBottom);
-  setSemiTrans(&border, 1);
-  const auto& corners = colors.border;
-  setRGB0(&border, corners[0].red, corners[0].green, corners[0].blue);
-  setRGB1(&border, corners[1].red, corners[1].green, corners[1].blue);
-  setRGB2(&border, corners[2].red, corners[2].green, corners[2].blue);
-  setRGB3(&border, corners.back().red, corners.back().green,
-          corners.back().blue);
-  return border;
-}
-
-[[nodiscard]] LINE_G2 FrameEdge(const MinimapFrameColors& colors) {
-  LINE_G2 edge{};
-  setLineG2(&edge);
-  setSemiTrans(&edge, 1);
-  setXY2(&edge, kFrameLeft, kFrameBottom, kFrameLeft, kFrameTop);
-  const auto& ends = colors.edge;
-  setRGB0(&edge, ends[0].red, ends[0].green, ends[0].blue);
-  setRGB1(&edge, ends[1].red, ends[1].green, ends[1].blue);
-  return edge;
-}
-
-// The three-word texture page packet _insertTPage writes: a two-word length,
-// the draw mode word and a zero word.
-[[nodiscard]] DR_MODE FrameDrawMode() {
-  DR_MODE mode{};
-  setlen(&mode, kFrameDrawModeLength);
-  mode.code[0] = kFrameDrawModeWord;
-  return mode;
-}
-
 class LiveGeometryHost final : public RoomGeometryHost {
  public:
   explicit LiveGeometryHost(const RoomInstance* instance)
@@ -241,16 +126,13 @@ class LiveGeometryHost final : public RoomGeometryHost {
   }
   void DrawGroups() override {
     if (instance_ == nullptr) return;
-    const auto* textures = instance_->definition ? LiveRoomTextures() : nullptr;
-    if (instance_->definition && !textures) {
-      Core::LogError(kChannel, "Room geometry refused without zone textures");
-      return;
-    }
-    first_draw_ = Render::GameFrameDrawList().ItemCount();
+    const auto* textures =
+        instance_->definition ? &LiveRoomTextures() : nullptr;
+    first_draw_ = Render::FieldDrawCount();
     Render::DrawLiveRoomGeometry(instance_->room.geometry.groups,
                                  instance_->group_states, roomGeometryDrawMode,
                                  textures);
-    end_draw_ = Render::GameFrameDrawList().ItemCount();
+    end_draw_ = Render::FieldDrawCount();
   }
   // decomp: BATTLE.PRG func_8008B1FC (src/BATTLE/BATTLE.PRG/146C.c:15801)
   // bracketed the room's packets with the primitive cursor (D_800F1CC0,
@@ -309,8 +191,10 @@ class LiveSceneHost final : public RoomSceneHost {
   void SetMinimapSlideFrame(std::int16_t frame) override {
     minimapSlideFrame = frame;
   }
-  int DisplayClipX() override { return DrawnEnvironment().clip.x; }
-  void DrawMinimap(const MinimapLayout& layout) override;
+  int DisplayClipX() override { return LiveMinimapClipX(); }
+  void DrawMinimap(const MinimapLayout& layout) override {
+    DrawLiveMinimap(layout);
+  }
   bool WeaponDrawn() override {
     return VS::Battle::characterState != nullptr &&
            VS::Battle::characterState->weapon_drawn == 1;
@@ -320,27 +204,9 @@ class LiveSceneHost final : public RoomSceneHost {
     minimapBorderPulsePhase = phase;
   }
   void DrawMinimapFrame(const MinimapFrameColors& colors) override {
-    LinkPacket(FrameBorder(colors), "frame border");
-    LinkPacket(FrameEdge(colors), "frame edge");
-    LinkPacket(FrameDrawMode(), "frame texture page");
+    DrawLiveMinimapFrame(colors);
   }
 };
-
-void LiveSceneHost::DrawMinimap(const MinimapLayout& layout) {
-  const Core::Math::Transform3 view{
-      .rotation = {.m = BuildMinimapRotation(layout.map_yaw)},
-      .translation = {.z = kMinimapDepth}};
-  auto projection = VS::Render::LiveFrameProjection();
-  projection.offset_x = Core::Math::ScreenOffsetFixed(layout.offset_x);
-  projection.offset_y = Core::Math::ScreenOffsetFixed(layout.offset_y);
-  LinkDrawArea(DrawnEnvironment().clip, "display draw area");
-  DrawLiveMinimapScene(view, projection);
-  LinkDrawArea(RECT{.x = layout.area.x,
-                    .y = layout.area.y,
-                    .w = layout.area.width,
-                    .h = layout.area.height},
-               "map draw area");
-}
 
 class LivePaletteHost final : public RoomPaletteHost {
  public:

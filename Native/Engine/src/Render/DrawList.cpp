@@ -6,6 +6,10 @@
 #include <unordered_set>
 
 #include "Core/Log.hpp"
+#include "Render/FieldDraws.hpp"
+#include "Render/Render.hpp"
+#include "Render/RoomDraw.hpp"
+#include "Render/SpritesLive.hpp"
 
 namespace VS::Render {
 
@@ -162,6 +166,44 @@ std::size_t FrameDrawList::DiscardEntries(const std::uint32_t* first,
 FrameDrawList& GameFrameDrawList() {
   static FrameDrawList list;
   return list;
+}
+
+namespace {
+// Only the mixed scheduler knows where a native draw meets an unmigrated
+// layer. Account for its former capacity until every producer has moved.
+std::optional<std::size_t> SceneOrigin() {
+  return GameFrameDrawList().SlotOf(
+      static_cast<const std::uint32_t*>(FrameScratchpad().ordering_table));
+}
+}  // namespace
+
+bool FieldDrawsReady() {
+  return SceneOrigin().has_value() && ReserveLivePrimitiveWords(0) != nullptr;
+}
+
+std::size_t FieldDrawCount() { return GameFrameDrawList().ItemCount(); }
+
+bool SubmitFieldDraw(const DrawPolygon& polygon, std::uint32_t depth) {
+  const auto origin = SceneOrigin();
+  const auto words = RoomPacketEquivalentWords(polygon);
+  auto* storage = ReserveLivePrimitiveWords(words);
+  if (!origin || !storage ||
+      !GameFrameDrawList().SubmitField(polygon, *origin + depth)) {
+    return false;
+  }
+  FrameScratchpad().primitive_cursor = storage + words;
+  return true;
+}
+
+bool ModifyFieldDraws(std::size_t first, std::size_t end,
+                      const std::function<void(DrawPolygon&)>& modify) {
+  auto& list = GameFrameDrawList();
+  if (first == end) return true;
+  if (!list.IsOpen() || first > end || end > list.ItemCount()) return false;
+  list.ForEachItem(first, end, [&modify](DrawPolygon& polygon, std::size_t) {
+    modify(polygon);
+  });
+  return true;
 }
 
 namespace {

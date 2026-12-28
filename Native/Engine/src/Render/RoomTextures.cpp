@@ -115,6 +115,27 @@ std::expected<void, std::string> RoomTextures::Refresh(
   return {};
 }
 
+std::expected<void, std::string> RoomTextures::BindSurface(
+    DrawPolygon& polygon, Surface surface) const {
+  // Both swatches are in the same zone image. The third animated row
+  // supplies its second palette to the backdrop and its last to rain.
+  constexpr std::uint16_t kSwatchColumn = 384;
+  constexpr std::uint16_t kBackdropPalette = 0x38B1;
+  constexpr std::uint16_t kSplashPalette = 0x38BF;
+  const bool splash = surface == Surface::kRainSplash;
+  auto draw = polygon;
+  draw.material.page.word = kSwatchColumn / kWordColumns;
+  draw.material.palette.word = splash ? kSplashPalette : kBackdropPalette;
+  if (auto bound = Bind(draw); !bound) {
+    return bound;
+  }
+  if (splash && draw.material.native_texture) {
+    draw.material.native_texture->blend = BlendMode::kAddQuarter;
+  }
+  polygon = std::move(draw);
+  return {};
+}
+
 std::expected<void, std::string> RoomTextures::Bind(
     DrawPolygon& polygon) const {
   if (!polygon.HasValidCornerCount() || !polygon.material.textured ||

@@ -122,17 +122,11 @@ class DrawRecorder final : public fx::BackgroundHost {
       override {
     return std::nullopt;
   }
-  [[nodiscard]] bool ReserveTexturePages(std::uint8_t& /*first_page*/,
-                                         int /*page_count*/,
-                                         int /*owner*/) override {
-    return false;
+  std::expected<void, std::string> BindBackgroundImage(
+      std::shared_ptr<const content::NativeImage> /*image*/) override {
+    return std::unexpected("the recorder only draws");
   }
-  void RetireTexturePages(int /*first_page*/, int /*page_count*/,
-                          int /*owner*/) override {}
-  void UploadBackgroundPixels(std::span<const std::uint16_t> /*words*/,
-                              const fx::TextureRect& /*rect*/) override {}
-  void UploadBackgroundPalette(std::span<const std::uint16_t> /*words*/,
-                               int /*row*/) override {}
+  void ReleaseBackgroundImage() override {}
 
   std::vector<fx::TexturedQuad> quads;
 };
@@ -156,7 +150,7 @@ Frames Draw(const fx::OwnedBackgroundLayout& loaded) {
     for (std::int32_t horizontal = 0; horizontal < kPictureWidth;
          horizontal += kScrollStep) {
       DrawRecorder host;
-      fx::DrawRoomBackgroundTiles(host, layout, horizontal, vertical, 0);
+      fx::DrawRoomBackgroundTiles(host, layout, horizontal, vertical);
       frames.push_back(std::move(host.quads));
     }
   }
@@ -348,10 +342,10 @@ void CheckEditedDraw(const std::string& id,
   CheckDrawsDocument(edited, frames);
   if (edited.image_id != unedited.document.image_id) {
     CHECK(frames == unedited.frames);
-    CHECK(after->image.pixel_words != unedited.loaded->image.pixel_words);
+    CHECK(after->image.indices != unedited.loaded->image.indices);
   } else {
     CHECK(frames != unedited.frames);
-    CHECK(after->image.pixel_words == unedited.loaded->image.pixel_words);
+    CHECK(after->image.indices == unedited.loaded->image.indices);
   }
 }
 }  // namespace

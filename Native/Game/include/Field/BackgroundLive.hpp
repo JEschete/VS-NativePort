@@ -1,17 +1,18 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include "Core/Math/Records.hpp"
 #include "Field/Background.hpp"
-#include "Legacy/Psx.hpp"
 
 // Live binding for the room background (Background.hpp) over the copied
 // background globals (BackgroundLiveState.hpp), the room's records, the frame
-// scratch camera, typed native layouts, converted images and the frame's
-// primitive buffer. Each entry loads the globals into a RoomBackgroundState,
+// camera, typed native layouts, converted images and ordered field draws.
+// Each entry loads the globals into a RoomBackgroundState,
 // runs the typed core and stores them back. The entries keep the original
 // call shapes (BATTLE.PRG 146C.c:17431-17723) for the generated room,
 // script and weather callers; a null record is refused with a diagnostic.
@@ -27,9 +28,7 @@ void StoreLiveRoomBackgroundState(const RoomBackgroundState& state);
 // record's cells before it has.
 [[nodiscard]] std::optional<WeatherArea> LiveRoomWeatherArea();
 
-// The host over the live systems. A packet the frame's primitive buffer or
-// ordering table cannot take is dropped with a diagnostic; the original
-// wrote past the buffer.
+// The host over the live systems.
 class LiveBackgroundHost final : public BackgroundHost {
  public:
   [[nodiscard]] std::optional<RoomEnvironment> Environment() override;
@@ -49,13 +48,9 @@ class LiveBackgroundHost final : public BackgroundHost {
   LoadBackgroundLayout(const Content::RoomTiledBackground& background) override;
   [[nodiscard]] std::optional<Content::RoomTiledBackground> TiledBackground()
       override;
-  [[nodiscard]] bool ReserveTexturePages(std::uint8_t& first_page,
-                                         int page_count, int owner) override;
-  void RetireTexturePages(int first_page, int page_count, int owner) override;
-  void UploadBackgroundPixels(std::span<const std::uint16_t> words,
-                              const TextureRect& rect) override;
-  void UploadBackgroundPalette(std::span<const std::uint16_t> words,
-                               int row) override;
+  [[nodiscard]] std::expected<void, std::string> BindBackgroundImage(
+      std::shared_ptr<const Content::NativeImage> image) override;
+  void ReleaseBackgroundImage() override;
 };
 
 // func_8008E88C (146C.c:17431).

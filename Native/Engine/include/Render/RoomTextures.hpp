@@ -21,6 +21,9 @@ class RoomTextures {
       std::span<const Content::TimBlock> images);
   [[nodiscard]] std::expected<void, std::string> Bind(
       DrawPolygon& polygon) const;
+  enum class Surface { kBackdrop, kRainSplash };
+  [[nodiscard]] std::expected<void, std::string> BindSurface(
+      DrawPolygon& polygon, Surface surface) const;
   [[nodiscard]] std::expected<void, std::string> Refresh(
       std::span<const ClutRowColors, kRoomClutRowCount> colors);
   // Source coordinates are relative to the converted zone, in packed words.

@@ -41,27 +41,13 @@ constexpr std::int16_t kDefaultWeatherCells = 0x20;
 
 // A bounded native grid; legacy import keeps its original 1..31 limit.
 constexpr std::uint32_t kLayoutSideLimit = Content::kBackgroundGridSideBudget;
-// The solid backdrop: a full-screen quad over texels 248..249 of texture page
-// 0x11 with CLUT 0x38B1, grey or tinted by the room tint.
+// The solid backdrop uses the zone's two-by-two swatch, grey or tinted.
 constexpr std::int16_t kScreenWidth = 320;
 constexpr std::int16_t kScreenHeight = 240;
 constexpr std::uint8_t kBackdropTexel = 248;
 constexpr std::int32_t kNeutralTint = 128;
 constexpr std::int32_t kTintScale = 4;
 constexpr std::int32_t kMaxChannel = 255;
-constexpr std::uint16_t kBackdropTexturePage = 0x11;
-constexpr std::uint16_t kBackdropClut = 0x38B1;
-
-// func_8008F0FC: where the image pixels go: the low 64 columns of the
-// reserved page, in the page's row of the texture area, and its CLUT in row
-// 14 of the CLUT strip.
-constexpr std::int32_t kPageColumnMask = 0x3F;
-constexpr std::int32_t kPageXMask = 0xF;
-constexpr std::int32_t kPageWidthShift = 6;
-constexpr std::int32_t kPageRowBit = 0x10;
-constexpr std::int32_t kPageRowShift = 4;
-constexpr int kBackgroundClutRow = 0xE;
-constexpr int kBackgroundClutColors = 0x100;
 
 [[nodiscard]] std::uint32_t SkyDomeColor(std::int32_t color) {
   return (static_cast<std::uint32_t>(color) & kColorMask) | kSkyDomeColorCode;
@@ -93,13 +79,10 @@ constexpr int kBackgroundClutColors = 0x100;
   return Math::WrappingMultiply(position / kFixedOne, far_clip) / kFixedOne;
 }
 
-[[nodiscard]] bool IsValidBackgroundTexture(
-    const BackgroundTextureUpload& image) {
-  const TextureRect& rect = image.source_rect;
-  return rect.width > 0 && rect.height > 0 &&
-         image.pixel_words.size() == (static_cast<std::size_t>(rect.width) *
-                                      static_cast<std::size_t>(rect.height)) &&
-         image.palette_words.size() == kBackgroundClutColors;
+[[nodiscard]] bool IsValidBackgroundTexture(const Content::NativeImage& image) {
+  return image.depth == Content::ImageDepth::kIndexed8 &&
+         image.PaletteEntries() == Content::PaletteCapacity(image.depth) &&
+         Content::ValidateImage(image).has_value();
 }
 
 void DrawSolidBackdrop(BackgroundHost& host) {
@@ -121,9 +104,7 @@ void DrawSolidBackdrop(BackgroundHost& host) {
                                 {.u = kFarTexel, .v = kBackdropTexel},
                                 {.u = kBackdropTexel, .v = kFarTexel},
                                 {.u = kFarTexel, .v = kFarTexel}}},
-                    .colors = {},
-                    .texture_page = kBackdropTexturePage,
-                    .clut = kBackdropClut};
+                    .colors = {}};
   quad.colors.front() = color;
   host.AddFlatTexturedQuad(quad);
 }
@@ -267,7 +248,7 @@ void DrawRoomBackground(BackgroundHost& host, const RoomBackgroundState& state,
                                .height = layout->height,
                                .tiles = layout->tiles,
                                .cell_size_units = layout->cell_size_units},
-                              horizontal, vertical, state.texture_page);
+                              horizontal, vertical);
     }
     return;
   }
@@ -281,10 +262,9 @@ void DrawRoomBackground(BackgroundHost& host, const RoomBackgroundState& state,
 // decomp: BATTLE.PRG func_8008EFCC (src/BATTLE/BATTLE.PRG/146C.c:17515)
 std::int32_t QueueTiledBackgroundLoad(BackgroundHost& host,
                                       RoomBackgroundState& state,
-                                      std::int32_t texture_page) {
+                                      std::int32_t /*placement_hint*/) {
   const std::uint8_t was_enabled = state.tiled_enabled;
   ReleaseTiledBackground(host, state);
-  state.texture_page = static_cast<std::uint8_t>(texture_page);
   state.texture_uploaded = 0;
   if (const std::optional<Content::RoomTiledBackground> background =
           host.TiledBackground()) {
@@ -299,16 +279,9 @@ std::int32_t QueueTiledBackgroundLoad(BackgroundHost& host,
           kChannel, "QueueTiledBackgroundLoad: invalid native image upload");
       return 0;
     }
-    const auto& image_rect = (*layout)->image.source_rect;
-    const auto word_width = image_rect.width + (image_rect.x & kPageColumnMask);
-    state.texture_page_count = static_cast<std::int16_t>(
-        (word_width + kPageColumnMask) / (kPageColumnMask + 1));
-    if (host.ReserveTexturePages(state.texture_page, state.texture_page_count,
-                                 kBackgroundPageOwner)) {
-      state.layout = std::move(*layout);
-      state.tiled_enabled = was_enabled;
-      return 1;
-    }
+    state.layout = std::move(*layout);
+    state.tiled_enabled = was_enabled;
+    return 1;
   }
   return 0;
 }
@@ -327,17 +300,12 @@ std::int32_t FinishTiledBackgroundLoad(BackgroundHost& host,
           "invalid pixel dimensions or palette size");
       ReleaseTiledBackground(host, state);
       return 1;
-    } else {
-      const std::int32_t page = state.texture_page;
-      TextureRect rect = image.source_rect;
-      rect.x =
-          static_cast<std::int16_t>((rect.x & kPageColumnMask) +
-                                    ((page & kPageXMask) << kPageWidthShift));
-      rect.y =
-          static_cast<std::int16_t>(static_cast<std::uint8_t>(rect.y) +
-                                    ((page & kPageRowBit) << kPageRowShift));
-      host.UploadBackgroundPixels(image.pixel_words, rect);
-      host.UploadBackgroundPalette(image.palette_words, kBackgroundClutRow);
+    }
+    if (auto bound = host.BindBackgroundImage({state.layout, &image}); !bound) {
+      VS::Core::LogError(kChannel, "Background image {} refused: {}",
+                         state.layout->image_id, bound.error());
+      ReleaseTiledBackground(host, state);
+      return 1;
     }
     return 0;
   }
@@ -353,8 +321,7 @@ std::int32_t ReleaseTiledBackground(BackgroundHost& host,
                                     RoomBackgroundState& state) {
   state.tiled_enabled = 0;
   if (!state.layout) return 0;
-  host.RetireTexturePages(state.texture_page, state.texture_page_count,
-                          kBackgroundPageOwner);
+  host.ReleaseBackgroundImage();
   state.layout.reset();
   state.texture_uploaded = 0;
   return 1;

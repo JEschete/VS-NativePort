@@ -253,7 +253,6 @@ void CheckLoadedCells(const Content::BackgroundLayoutDocument& document,
       CHECK(std::array<std::uint32_t, 3>{drawn.red, drawn.green, drawn.blue} ==
             std::array<std::uint32_t, 3>{color.red, color.green, color.blue});
     }
-    CHECK(actual.corners[1].code == 1);
   }
 }
 
@@ -403,8 +402,8 @@ TEST_CASE("Authored FAR image IDs select a second image without an MPD veto",
   const auto loaded = Required(LoadFixtureBackground(data));
   REQUIRE(loaded);
   CHECK(loaded->image_id == "image.bg.002op01a");
-  CHECK(loaded->image.pixel_words.front() == 257);
-  CHECK(loaded->image.palette_words[1] == 31);
+  CHECK(Content::PackedWords(loaded->image).front() == 257);
+  CHECK(loaded->image.palettes.front().at(1) == 31);
   const auto document =
       Required(Content::ReadBackgroundLayout(authored, kLayoutFile));
   CHECK(document.image_source == "BG/001OP01A.TIM");
@@ -437,15 +436,15 @@ TEST_CASE(
   const auto second = Required(LoadFixtureBackground(data));
   REQUIRE(first);
   REQUIRE(second);
-  CHECK(first->image.pixel_words.front() == 0);
-  CHECK(second->image.pixel_words.front() == 257);
+  CHECK(Content::PackedWords(first->image).front() == 0);
+  CHECK(Content::PackedWords(second->image).front() == 257);
   auto image = Required(
       Content::LoadImageFiles(data.root / "textures" / "bg", "dark-clouds"));
   image.material.reset();
   const auto files = Required(Extract::EncodeImageFiles(image, "dark-clouds"));
   REQUIRE(Extract::WriteImageFiles(data.root / "textures" / "bg", files));
   CHECK_FALSE(LoadFixtureBackground(data));
-  CHECK(second->image.palette_words[1] == 31);
+  CHECK(second->image.palettes.front().at(1) == 31);
 }
 
 TEST_CASE("FAR explicit image aliases can select unreferenced native artwork",
@@ -474,7 +473,7 @@ TEST_CASE("FAR explicit image aliases can select unreferenced native artwork",
   const auto loaded = Required(LoadFixtureBackground(data));
   REQUIRE(loaded);
   CHECK(loaded->image_id == alias.id);
-  CHECK(loaded->image.palette_words == image.image.palettes.front());
+  CHECK(loaded->image.palettes == image.image.palettes);
   fs::remove(data.root / "disc" / "BG" / "002OP01A.FAR");
   CHECK_FALSE(LoadFixtureBackground(data));
 }

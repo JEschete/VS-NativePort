@@ -5,7 +5,6 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <format>
 #include <memory>
 #include <optional>
@@ -31,34 +30,17 @@
 #include "Field/EnvironmentLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/LoadedRoom.hpp"
+#include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomRenderingLive.hpp"
-#include "Render/PaletteAnimationLive.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomDraw.hpp"
 #include "Render/RoomDrawLive.hpp"
-#include "Render/SpritesLive.hpp"
-#include "Render/TexturePagesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
+#include "Render/RoomTextures.hpp"
+#include "Render/TextureInstance.hpp"
 
 using VS::Core::Math::MATRIX;
 using VS::Core::Math::VECTOR;
-
-using VS::Legacy::AddPrim;
-using VS::Legacy::POLY_FT4;
-using VS::Legacy::POLY_GT4;
-using VS::Legacy::RECT;
-using VS::Legacy::setPolyFT4;
-using VS::Legacy::setPolyGT4;
-using VS::Legacy::setRGB0;
-using VS::Legacy::setRGB1;
-using VS::Legacy::setRGB2;
-using VS::Legacy::setRGB3;
-using VS::Legacy::setTile;
-using VS::Legacy::setUV4;
-using VS::Legacy::setWH;
-using VS::Legacy::setXY0;
-using VS::Legacy::setXY4;
-using VS::Legacy::TILE;
 
 // decomp: D_800F1CE0 (D_800F1CE0@BATTLE/BATTLE.PRG)
 VECTOR VS::Field::backgroundReferenceVectors[2];
@@ -73,12 +55,8 @@ int16_t VS::Field::backgroundOffsetY;
 int16_t VS::Field::backgroundParallaxScaleXFixed12;
 // decomp: D_800F1DBA (D_800F1DBA@BATTLE/BATTLE.PRG)
 int16_t VS::Field::backgroundParallaxScaleYFixed12;
-// decomp: D_800F1DBE (D_800F1DBE@BATTLE/BATTLE.PRG)
-int16_t VS::Field::legacyBackgroundTextureReservationId;
 // decomp: D_800F1DC6 (D_800F1DC6@BATTLE/BATTLE.PRG)
 char VS::Field::isSolidBackground;
-// decomp: D_800F1DC8 (D_800F1DC8@BATTLE/BATTLE.PRG)
-char VS::Field::legacyBackgroundTexturePage;
 // decomp: D_800F1DC9 (D_800F1DC9@BATTLE/BATTLE.PRG)
 std::uint8_t VS::Field::isTiledBackgroundEnabled;
 namespace {
@@ -101,9 +79,6 @@ static_assert(VS::Render::kSkyDomeVertexBytes ==
               kSkyDomeVertexWords * sizeof(unsigned int));
 static_assert(VS::Field::kSkyDomeVertexCount ==
               VS::Render::kSkyDomeVertexCount);
-static_assert(sizeof(POLY_FT4) % sizeof(std::uint32_t) == 0);
-static_assert(sizeof(POLY_GT4) % sizeof(std::uint32_t) == 0);
-static_assert(sizeof(TILE) % sizeof(std::uint32_t) == 0);
 
 namespace VS::Field {
 namespace {
@@ -111,13 +86,13 @@ namespace Math = Core::Math;
 namespace Content = VS::Content;
 
 constexpr std::string_view kChannel = "field.background";
-// The farthest scene ordering entry (orderingTable + 0x1FFC).
-constexpr int kFarthestOrderingSlot = 0x7FF;
-
 std::uint64_t refusedCalls = 0;
-std::uint64_t droppedPackets = 0;
+std::uint64_t droppedDraws = 0;
 std::uint8_t backgroundTextureUploaded;
+// decomp: D_800F1DBE (D_800F1DBE@BATTLE/BATTLE.PRG)
+// decomp: D_800F1DC8 (D_800F1DC8@BATTLE/BATTLE.PRG)
 std::shared_ptr<const OwnedBackgroundLayout> nativeBackgroundLayout;
+std::shared_ptr<const Render::TextureInstance> backgroundTexture;
 
 // True on the 1st, 2nd, 4th, 8th... occurrence, to keep repeated
 // diagnostics readable.
@@ -147,45 +122,30 @@ std::shared_ptr<const OwnedBackgroundLayout> nativeBackgroundLayout;
     result.corners.at(corner) = {
         .red = static_cast<std::uint8_t>(color.red),
         .green = static_cast<std::uint8_t>(color.green),
-        .blue = static_cast<std::uint8_t>(color.blue),
-        .code = static_cast<std::uint8_t>(corner == 1 ? 1 : 0)};
+        .blue = static_cast<std::uint8_t>(color.blue)};
   }
   return result;
 }
 
-// Writes a packet into the frame's primitive buffer and links it at the
-// farthest entry, as the original's addPrim(ot + 0x1FFC) did.
-template <typename Packet>
-void LinkPacket(const Packet& packet, std::string_view kind) {
-  constexpr std::size_t kWords = sizeof(Packet) / sizeof(std::uint32_t);
-  std::uint32_t* const entry = Render::LiveFrameOrderingEntry(
-      Render::LiveOrderingBase::kScene, kFarthestOrderingSlot);
-  std::uint32_t* const slot =
-      entry != nullptr ? Render::ReserveLivePrimitiveWords(kWords) : nullptr;
-  if (slot == nullptr) {
-    if (ShouldReport(droppedPackets)) {
-      VS::Core::LogWarn(kChannel,
-                        "background {} has no ordering entry or buffer room; "
-                        "dropped ({} drops)",
-                        kind, droppedPackets);
-    }
-    return;
+void SubmitBackground(const Render::DrawPolygon& polygon) {
+  if (!Render::SubmitFieldDraw(polygon, Render::kRoomFarDepth) &&
+      ShouldReport(droppedDraws)) {
+    Core::LogWarn(kChannel, "Background submission refused ({} drops)",
+                  droppedDraws);
   }
-  std::memcpy(slot, &packet, sizeof(Packet));
-  AddPrim(entry, slot);
-  Scratch().primitive_cursor = slot + kWords;
 }
 
-template <typename Primitive>
-void SetCorners(Primitive& primitive, const TexturedQuad& quad) {
-  const auto& xy = quad.corners;
-  const auto& uv = quad.texels;
-  setXY4(&primitive, xy[0].x, xy[0].y, xy[1].x, xy[1].y, xy[2].x, xy[2].y,
-         xy.back().x, xy.back().y);
-  setUV4(&primitive, uv[0].u, uv[0].v, uv[1].u, uv[1].v, uv[2].u, uv[2].v,
-         uv.back().u, uv.back().v);
-  primitive.tpage = quad.texture_page;
-  primitive.clut = quad.clut;
+Render::DrawPolygon BackgroundQuad(const TexturedQuad& quad, bool shaded) {
+  Render::DrawPolygon draw{.material = {.gouraud = shaded, .textured = true},
+                           .corner_count = Render::kDrawQuadCorners};
+  for (std::size_t i = 0; i < draw.corners.size(); ++i) {
+    const auto point = quad.corners.at(i);
+    const auto uv = quad.texels.at(i);
+    const auto color = quad.colors.at(i);
+    draw.corners.at(i) = {point.x,    point.y, color.red, color.green,
+                          color.blue, uv.u,    uv.v};
+  }
+  return draw;
 }
 
 void RefuseNull(std::string_view entry) {
@@ -219,9 +179,7 @@ RoomBackgroundState LoadLiveRoomBackgroundState() {
       .offset_y = backgroundOffsetY,
       .parallax_x = backgroundParallaxScaleXFixed12,
       .parallax_y = backgroundParallaxScaleYFixed12,
-      .texture_page_count = legacyBackgroundTextureReservationId,
       .solid = static_cast<std::uint8_t>(isSolidBackground),
-      .texture_page = static_cast<std::uint8_t>(legacyBackgroundTexturePage),
       .tiled_enabled = isTiledBackgroundEnabled,
       .texture_uploaded = backgroundTextureUploaded,
       .layout = nativeBackgroundLayout};
@@ -235,9 +193,7 @@ void StoreLiveRoomBackgroundState(const RoomBackgroundState& state) {
   backgroundOffsetY = state.offset_y;
   backgroundParallaxScaleXFixed12 = state.parallax_x;
   backgroundParallaxScaleYFixed12 = state.parallax_y;
-  legacyBackgroundTextureReservationId = state.texture_page_count;
   isSolidBackground = static_cast<char>(state.solid);
-  legacyBackgroundTexturePage = static_cast<char>(state.texture_page);
   isTiledBackgroundEnabled = state.tiled_enabled;
   backgroundTextureUploaded = state.texture_uploaded;
   nativeBackgroundLayout = state.layout;
@@ -341,34 +297,35 @@ RoomTint LiveBackgroundHost::ActiveRoomTint() {
 }
 
 void LiveBackgroundHost::AddFlatTexturedQuad(const TexturedQuad& quad) {
-  POLY_FT4 primitive{};
-  setPolyFT4(&primitive);
-  const PrimitiveColor& color = quad.colors.front();
-  setRGB0(&primitive, color.red, color.green, color.blue);
-  SetCorners(primitive, quad);
-  LinkPacket(primitive, "quad");
+  auto draw = BackgroundQuad(quad, false);
+  if (auto bound = LiveRoomTextures().BindSurface(
+          draw, Render::RoomTextures::Surface::kBackdrop);
+      !bound) {
+    Core::LogWarn(kChannel, "Solid background refused: {}", bound.error());
+    return;
+  }
+  SubmitBackground(draw);
 }
 
 void LiveBackgroundHost::AddShadedTexturedQuad(const TexturedQuad& quad) {
-  POLY_GT4 primitive{};
-  setPolyGT4(&primitive);
-  const auto& colors = quad.colors;
-  setRGB0(&primitive, colors[0].red, colors[0].green, colors[0].blue);
-  setRGB1(&primitive, colors[1].red, colors[1].green, colors[1].blue);
-  setRGB2(&primitive, colors[2].red, colors[2].green, colors[2].blue);
-  setRGB3(&primitive, colors.back().red, colors.back().green,
-          colors.back().blue);
-  SetCorners(primitive, quad);
-  LinkPacket(primitive, "tile");
+  auto draw = BackgroundQuad(quad, true);
+  draw.material.native_texture =
+      Render::NativeTextureMaterial{backgroundTexture};
+  SubmitBackground(draw);
 }
 
 void LiveBackgroundHost::AddFill(const FillRect& fill) {
-  TILE primitive{};
-  setTile(&primitive);
-  setRGB0(&primitive, fill.color.red, fill.color.green, fill.color.blue);
-  setXY0(&primitive, fill.position.x, fill.position.y);
-  setWH(&primitive, fill.width, fill.height);
-  LinkPacket(primitive, "fill");
+  const auto left = fill.position.x;
+  const auto top = fill.position.y;
+  const auto right = static_cast<std::int16_t>(left + fill.width);
+  const auto bottom = static_cast<std::int16_t>(top + fill.height);
+  Render::DrawPolygon draw{.corner_count = Render::kDrawQuadCorners};
+  draw.corners = {
+      {{left, top, fill.color.red, fill.color.green, fill.color.blue},
+       {right, top},
+       {left, bottom},
+       {right, bottom}}};
+  SubmitBackground(draw);
 }
 
 void LiveBackgroundHost::DrawSkyDome(const CameraVector& position,
@@ -419,14 +376,7 @@ LiveBackgroundHost::LoadBackgroundLayout(
   layout->cell_size_units =
       static_cast<std::int32_t>(document->cell_size_units);
   layout->image_id = document->image_id;
-  layout->image = {
-      .source_rect = {.x = 0,
-                      .y = 0,
-                      .width =
-                          static_cast<std::int16_t>(image->image.width / 2),
-                      .height = static_cast<std::int16_t>(image->image.height)},
-      .pixel_words = Content::PackedWords(image->image),
-      .palette_words = image->image.palettes.front()};
+  layout->image = std::move(image->image);
   for (const auto& cell : document->cells) {
     layout->tiles.push_back(TileOf(cell));
   }
@@ -444,40 +394,16 @@ LiveBackgroundHost::TiledBackground() {
   return instance->room.gameplay.tiled_background;
 }
 
-bool LiveBackgroundHost::ReserveTexturePages(std::uint8_t& first_page,
-                                             int page_count, int owner) {
-  auto range = Render::ReserveLiveImageTexturePages(
-      {.first = first_page, .count = static_cast<std::uint32_t>(page_count)},
-      owner);
-  if (!range) return false;
-  first_page = static_cast<std::uint8_t>(range->first);
-  return true;
+std::expected<void, std::string> LiveBackgroundHost::BindBackgroundImage(
+    std::shared_ptr<const Content::NativeImage> image) {
+  auto texture = Render::TextureInstance::Create(std::move(image));
+  if (!texture) return std::unexpected(texture.error());
+  backgroundTexture =
+      std::make_shared<Render::TextureInstance>(std::move(*texture));
+  return {};
 }
 
-void LiveBackgroundHost::RetireTexturePages(int first_page, int page_count,
-                                            int owner) {
-  Render::RetireLiveTexturePageRange(static_cast<std::uint32_t>(first_page),
-                                     static_cast<std::uint32_t>(page_count),
-                                     owner);
-}
-
-void LiveBackgroundHost::UploadBackgroundPixels(
-    std::span<const std::uint16_t> words, const TextureRect& rect) {
-  std::vector<std::uint32_t> packed((words.size() + 1) / 2);
-  for (std::size_t i = 0; i < words.size(); i += 2) {
-    const std::uint32_t high =
-        i + 1 < words.size() ? std::uint32_t{words[i + 1]} << 16 : 0;
-    packed[i / 2] = std::uint32_t{words[i]} | high;
-  }
-  RECT target{.x = rect.x, .y = rect.y, .w = rect.width, .h = rect.height};
-  LoadImage(&target, packed.data());
-}
-
-void LiveBackgroundHost::UploadBackgroundPalette(
-    std::span<const std::uint16_t> words, int row) {
-  Render::LoadLiveClutColors(words.data(), static_cast<std::uint32_t>(row), 0,
-                             static_cast<std::uint32_t>(words.size()));
-}
+void LiveBackgroundHost::ReleaseBackgroundImage() { backgroundTexture.reset(); }
 
 // decomp: BATTLE.PRG func_8008E88C (src/BATTLE/BATTLE.PRG/146C.c:17310)
 void LiveInitializeRoomBackground() {

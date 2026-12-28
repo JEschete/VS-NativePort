@@ -8,6 +8,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -35,10 +36,12 @@ std::shared_ptr<fx::OwnedBackgroundLayout> Layout() {
       .height = 1,
       .tiles = std::vector<fx::BackgroundTile>(1),
       .image_id = "image.test.background",
-      .image = {
-          .source_rect = {.x = 0x47, .y = 0x1C3, .width = 16, .height = 32},
-          .pixel_words = std::vector<std::uint16_t>(std::size_t{16} * 32, 17),
-          .palette_words = std::vector<std::uint16_t>(256, 31)}});
+      .image = {.depth = VS::Content::ImageDepth::kIndexed8,
+                .width = 32,
+                .height = 32,
+                .indices = std::vector<std::uint8_t>(std::size_t{32} * 32, 17),
+                .texels = {},
+                .palettes = {std::vector<std::uint16_t>(256, 31)}}});
 }
 
 constexpr fx::WeatherParticlesId ParticlesId(std::uintptr_t id) {
@@ -110,30 +113,16 @@ class FakeBackgroundHost final : public fx::BackgroundHost {
   TiledBackground() override {
     return background;
   }
-  [[nodiscard]] bool ReserveTexturePages(std::uint8_t& first_page,
-                                         int page_count, int owner) override {
-    calls.push_back(std::format("ReserveTexturePages {} {} {}", first_page,
-                                page_count, owner));
-    if (!reserve_ok) return false;
-    if (relocated_page) first_page = *relocated_page;
-    return true;
+  std::expected<void, std::string> BindBackgroundImage(
+      std::shared_ptr<const VS::Content::NativeImage> image) override {
+    calls.push_back("BindBackgroundImage");
+    if (!bind_ok) return std::unexpected("texture refused");
+    bound = std::move(image);
+    return {};
   }
-  void RetireTexturePages(int first_page, int page_count, int owner) override {
-    calls.push_back(std::format("RetireTexturePages {} {} {}", first_page,
-                                page_count, owner));
-  }
-  void UploadBackgroundPixels(std::span<const std::uint16_t> words,
-                              const fx::TextureRect& rect) override {
-    uploaded_pixels.assign(words.begin(), words.end());
-    calls.push_back(std::format("UploadBackgroundPixels {} {} {} {} {}", rect.x,
-                                rect.y, rect.width, rect.height,
-                                rect.width * rect.height));
-  }
-  void UploadBackgroundPalette(std::span<const std::uint16_t> words,
-                               int row) override {
-    uploaded_palette.assign(words.begin(), words.end());
-    calls.push_back(
-        std::format("UploadBackgroundPalette {} {}", row, words.size()));
+  void ReleaseBackgroundImage() override {
+    calls.push_back("ReleaseBackgroundImage");
+    bound.reset();
   }
 
   std::optional<fx::RoomEnvironment> environment = fx::RoomEnvironment{};
@@ -151,10 +140,8 @@ class FakeBackgroundHost final : public fx::BackgroundHost {
   std::expected<std::shared_ptr<const fx::OwnedBackgroundLayout>, std::string>
       layout{Layout()};
   std::optional<VS::Content::RoomTiledBackground> background;
-  bool reserve_ok = true;
-  std::optional<std::uint8_t> relocated_page;
-  std::vector<std::uint16_t> uploaded_pixels;
-  std::vector<std::uint16_t> uploaded_palette;
+  bool bind_ok = true;
+  std::shared_ptr<const VS::Content::NativeImage> bound;
   Calls calls;
 };
 
@@ -164,10 +151,10 @@ VS::Content::RoomTiledBackground RoomBackground() {
 
 fx::BackgroundTile Tile(fx::TextureRect texture) {
   fx::BackgroundTile tile{.texture = texture};
-  tile.corners[0] = {.red = 1, .green = 2, .blue = 3, .code = 0};
-  tile.corners[1] = {.red = 4, .green = 5, .blue = 6, .code = 1};
-  tile.corners[2] = {.red = 7, .green = 8, .blue = 9, .code = 0};
-  tile.corners[3] = {.red = 10, .green = 11, .blue = 12, .code = 0};
+  tile.corners[0] = {.red = 1, .green = 2, .blue = 3};
+  tile.corners[1] = {.red = 4, .green = 5, .blue = 6};
+  tile.corners[2] = {.red = 7, .green = 8, .blue = 9};
+  tile.corners[3] = {.red = 10, .green = 11, .blue = 12};
   return tile;
 }
 
@@ -193,7 +180,7 @@ struct InitializedRoom {
 // A tiled background with its layout read queued.
 struct TiledLoad {
   FakeBackgroundHost host;
-  fx::RoomBackgroundState state{.texture_page = 0x15, .layout = Layout()};
+  fx::RoomBackgroundState state{.layout = Layout()};
 };
 }  // namespace
 
@@ -287,7 +274,7 @@ TEST_CASE("Room background initialization clears the loads",
   CHECK(room.state.texture_uploaded == 0);
   CHECK(room.state.tiled_enabled == 0);
   CHECK(room.host.stored_area.has_value());
-  CHECK(room.host.calls == Calls{"RetireTexturePages 0 0 5"});
+  CHECK(room.host.calls == Calls{"ReleaseBackgroundImage"});
 }
 
 TEST_CASE("Room background initialization resets the weather",
@@ -310,8 +297,6 @@ TEST_CASE("Solid backdrop covers the screen in grey or the room tint",
                             {{0, 0}, {320, 0}, {0, 240}, {320, 240}}});
   CHECK(quad.texels == std::array<fx::TexelPoint, 4>{
                            {{248, 248}, {249, 248}, {248, 249}, {249, 249}}});
-  CHECK(quad.texture_page == 0x11);
-  CHECK(quad.clut == 0x38B1);
   CHECK(quad.colors[0] == fx::PrimitiveColor{128, 128, 128});
   CHECK(host.dome_draws.empty());
   host.tint = {.red = 10, .green = -40, .blue = 127, .is_active = 1};
@@ -376,7 +361,7 @@ TEST_CASE("Background cells draw across the visible strip",
   const std::array<fx::BackgroundTile, 1> tiles{
       Tile({.x = 8, .y = 16, .width = 32, .height = 32})};
   fx::DrawRoomBackgroundTiles(host, {.width = 1, .height = 1, .tiles = tiles},
-                              0, 0, 0x10);
+                              0, 0);
   REQUIRE(host.shaded_quads.size() == 15);
   const fx::TexturedQuad& first = host.shaded_quads[0];
   CHECK(first.corners == std::array<fx::ScreenPoint, 4>{
@@ -385,8 +370,6 @@ TEST_CASE("Background cells draw across the visible strip",
         std::array<fx::TexelPoint, 4>{{{8, 16}, {40, 16}, {8, 48}, {40, 48}}});
   CHECK(first.colors == std::array<fx::PrimitiveColor, 4>{
                             {{1, 2, 3}, {4, 5, 6}, {7, 8, 9}, {10, 11, 12}}});
-  CHECK(first.texture_page == 0x90);
-  CHECK(first.clut == 0x3BB0);
   CHECK(host.shaded_quads[14].corners[0] == fx::ScreenPoint{384, 0});
   CHECK(host.fills == std::vector<fx::FillRect>{kBackdropFill});
 }
@@ -396,7 +379,7 @@ TEST_CASE("Background cells without a texture are skipped",
   FakeBackgroundHost host;
   const std::array<fx::BackgroundTile, 1> empty{};
   fx::DrawRoomBackgroundTiles(host, {.width = 1, .height = 1, .tiles = empty},
-                              0, 0, 0x10);
+                              0, 0);
   CHECK(host.shaded_quads.empty());
   CHECK(host.fills.size() == 1);
 }
@@ -408,7 +391,7 @@ TEST_CASE("Native background cell size controls actual submitted geometry",
       Tile({.x = 0, .y = 0, .width = 7, .height = 7})};
   fx::DrawRoomBackgroundTiles(
       host, {.width = 1, .height = 1, .tiles = tiles, .cell_size_units = 16}, 0,
-      0, 27);
+      0);
   REQUIRE_FALSE(host.shaded_quads.empty());
   CHECK(host.shaded_quads.front().corners[1].x -
             host.shaded_quads.front().corners[0].x ==
@@ -417,7 +400,7 @@ TEST_CASE("Native background cell size controls actual submitted geometry",
   host.shaded_quads.clear();
   fx::DrawRoomBackgroundTiles(
       host, {.width = 1, .height = 1, .tiles = tiles, .cell_size_units = 0}, 0,
-      0, 27);
+      0);
   CHECK(host.shaded_quads.empty());
 }
 
@@ -431,7 +414,7 @@ TEST_CASE("Background cells refuse a layout missing cells",
       Tile({.x = 0, .y = 0, .width = 32, .height = 32}),
       Tile({.x = 0, .y = 0, .width = 32, .height = 32})};
   fx::DrawRoomBackgroundTiles(host, {.width = 2, .height = 2, .tiles = tiles},
-                              0, 0, 0);
+                              0, 0);
   CHECK(host.shaded_quads.empty());
   CHECK(host.fills == std::vector<fx::FillRect>{kBackdropFill});
   CHECK(warnings.messages.empty());
@@ -448,14 +431,12 @@ TEST_CASE(
   host.background = RoomBackground();
   fx::RoomBackgroundState state;
   CHECK(fx::QueueTiledBackgroundLoad(host, state, 0x15) == 1);
-  CHECK(state.texture_page == 0x15);
-  CHECK(state.texture_page_count == 1);
+  CHECK_FALSE(host.bound);
   CHECK(state.texture_uploaded == 0);
   REQUIRE(state.layout);
   CHECK(state.layout->image_id == "image.test.background");
   CHECK(state.layout->width == 1);
-  CHECK(host.calls == Calls{"LoadBackgroundLayout background.test.layout",
-                            "ReserveTexturePages 21 1 5"});
+  CHECK(host.calls == Calls{"LoadBackgroundLayout background.test.layout"});
 }
 
 TEST_CASE("Tiled background rejects invalid native data before reserving pages",
@@ -478,10 +459,13 @@ TEST_CASE("Tiled background load refusals leave no native layout",
   CHECK(host.calls.empty());
 
   host.background = RoomBackground();
-  host.reserve_ok = false;
-  CHECK(fx::QueueTiledBackgroundLoad(host, state, 0x15) == 0);
+  host.bind_ok = false;
+  REQUIRE(fx::QueueTiledBackgroundLoad(host, state, 0x15) == 1);
+  CHECK(fx::FinishTiledBackgroundLoad(host, state) == 1);
+  CHECK_FALSE(state.layout);
+  CHECK_FALSE(host.bound);
   CHECK(host.calls == Calls{"LoadBackgroundLayout background.test.layout",
-                            "ReserveTexturePages 21 1 5"});
+                            "BindBackgroundImage", "ReleaseBackgroundImage"});
 }
 
 TEST_CASE("Tiled background uploads its converted image once",
@@ -490,9 +474,9 @@ TEST_CASE("Tiled background uploads its converted image once",
   TiledLoad load;
   CHECK(fx::FinishTiledBackgroundLoad(load.host, load.state) == 0);
   CHECK(load.state.texture_uploaded == 1);
-  CHECK(load.host.calls == Calls{"UploadBackgroundPixels 327 451 "
-                                 "16 32 512",
-                                 "UploadBackgroundPalette 14 256"});
+  CHECK(load.host.calls == Calls{"BindBackgroundImage"});
+  REQUIRE(load.state.layout);
+  CHECK(load.host.bound.get() == &load.state.layout->image);
   CHECK(warnings.messages.empty());
 
   load.host.calls.clear();
@@ -504,7 +488,7 @@ TEST_CASE("Tiled background keeps native cells after upload completion",
           "[field-camera][field-background]") {
   TiledLoad load;
   CHECK(fx::FinishTiledBackgroundLoad(load.host, load.state) == 0);
-  CHECK(load.host.calls.size() == 2);
+  CHECK(load.host.calls == Calls{"BindBackgroundImage"});
   load.host.calls.clear();
   CHECK(fx::FinishTiledBackgroundLoad(load.host, load.state) == 1);
   CHECK(load.host.calls.empty());
@@ -519,27 +503,24 @@ TEST_CASE("Tiled background refuses a malformed staged image without rereading",
           "[field-camera][field-background]") {
   FakeBackgroundHost host;
   auto layout = Layout();
-  layout->image.palette_words.clear();
+  layout->image.palettes.clear();
   fx::RoomBackgroundState state{.layout = layout};
   CHECK(fx::FinishTiledBackgroundLoad(host, state) == 1);
-  CHECK(host.calls == Calls{"RetireTexturePages 0 0 5"});
+  CHECK(host.calls == Calls{"ReleaseBackgroundImage"});
   CHECK_FALSE(state.layout);
   CHECK(fx::FinishTiledBackgroundLoad(host, state) == 0);
-  CHECK(host.calls == Calls{"RetireTexturePages 0 0 5"});
+  CHECK(host.calls == Calls{"ReleaseBackgroundImage"});
 }
 
 TEST_CASE("Tiled background release returns its pages once",
           "[field-camera][field-background]") {
   FakeBackgroundHost host;
-  fx::RoomBackgroundState state{.texture_page_count = 3,
-                                .texture_page = 0x15,
-                                .tiled_enabled = 1,
-                                .layout = Layout()};
+  fx::RoomBackgroundState state{.tiled_enabled = 1, .layout = Layout()};
   CHECK(fx::ReleaseTiledBackground(host, state) == 1);
   CHECK(state.tiled_enabled == 0);
   CHECK_FALSE(state.layout);
   CHECK(state.texture_uploaded == 0);
-  CHECK(host.calls == Calls{"RetireTexturePages 21 3 5"});
+  CHECK(host.calls == Calls{"ReleaseBackgroundImage"});
   host.calls.clear();
   CHECK(fx::ReleaseTiledBackground(host, state) == 0);
   CHECK(host.calls.empty());
@@ -556,13 +537,12 @@ TEST_CASE("Tiled background repeat entry retires the previous layout",
   host.calls.clear();
   REQUIRE(fx::QueueTiledBackgroundLoad(host, state, 0x16) == 1);
   CHECK(previous.expired());
-  CHECK(host.calls == Calls{"RetireTexturePages 21 1 5",
-                            "LoadBackgroundLayout background.test.layout",
-                            "ReserveTexturePages 22 1 5"});
+  CHECK(host.calls == Calls{"ReleaseBackgroundImage",
+                            "LoadBackgroundLayout background.test.layout"});
   fx::RoomWeatherState weather;
   fx::InitializeRoomBackground(host, state, weather);
   CHECK_FALSE(state.layout);
-  CHECK(host.calls.back() == "RetireTexturePages 22 1 5");
+  CHECK(host.calls.back() == "ReleaseBackgroundImage");
 }
 
 TEST_CASE("Tiled background reserves and uploads the selected owned image",
@@ -570,22 +550,20 @@ TEST_CASE("Tiled background reserves and uploads the selected owned image",
   FakeBackgroundHost host;
   host.background = RoomBackground();
   auto selected = Layout();
-  selected->image.source_rect.x = 0;
-  selected->image.source_rect.y = 0;
-  selected->image.source_rect.width = 128;
-  selected->image.pixel_words.resize(std::size_t{128} * 32, 17);
+  selected->image.width = 256;
+  selected->image.indices.resize(std::size_t{256} * 32, 17);
+  selected->image.palettes.front().at(17) = 0x801F;
   host.layout = selected;
-  host.relocated_page = 30;
   fx::RoomBackgroundState state;
   REQUIRE(fx::QueueTiledBackgroundLoad(host, state, 0x15) == 1);
-  CHECK(state.texture_page_count == 2);
-  CHECK(state.texture_page == 30);
+  CHECK(state.layout == selected);
   host.layout = Layout();
   REQUIRE(fx::FinishTiledBackgroundLoad(host, state) == 0);
-  CHECK(host.uploaded_pixels == selected->image.pixel_words);
-  CHECK(host.uploaded_palette == selected->image.palette_words);
+  REQUIRE(host.bound);
+  CHECK(*host.bound == selected->image);
   CHECK(fx::ReleaseTiledBackground(host, state) == 1);
-  CHECK(host.calls.back() == "RetireTexturePages 30 2 5");
+  CHECK_FALSE(host.bound);
+  CHECK(host.calls.back() == "ReleaseBackgroundImage");
 }
 
 TEST_CASE("The live tiled background is the room instance's record",

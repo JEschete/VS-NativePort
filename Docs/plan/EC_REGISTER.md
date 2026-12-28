@@ -92,8 +92,10 @@ renderer, not just a texture lookup table and not a complete cycle-accurate GPU 
 **Issue:** native geometry submission is still packet-shaped; x64-safe ordering-table handles fix pointer truncation
 but do not replace ordering tables. Host GPU presentation alone does not satisfy the target rendering architecture.
 
-**Progress (#50):** room geometry and the sky background submit typed `Render::DrawPolygon` items through
-`Render::FrameDrawList` and `PageSpace::Draw`, with no GP0 packets or ordering-table links. Links into the frame
+**Rooms and sky ([#635](https://github.com/JEschete/VS-NativePort/issues/635)):** the typed polygons from
+#50, solid and tiled backgrounds, trigger markers and rain splashes use native field targets, owned zone
+or FAR images and explicit scene depth. The mixed scheduler still interleaves the other families' software
+draws until #637. The minimap belongs to #636. Links into the remaining frame
 buffers' primitive and ordering-table memory are frame-relative and generation-checked, so `GpuWalkList` refuses a
 stale link instead of following it. Static and heap packets outside those regions keep run-lifetime handles until
 their callers migrate.
@@ -116,7 +118,6 @@ the remaining software layers at their existing draw boundaries; #636 and #637 o
 
 | Family | Remaining boundary | Owner |
 |---|---|---|
-| Room, sky and far backgrounds | `RoomDrawLive`, room/sky `FrameDrawList` submissions, `GameplayLoopLive`'s PageSpace target | [#635](https://github.com/JEschete/VS-NativePort/issues/635); reuse #50/#210 content work |
 | Actors, attachments, equipment, gimmicks, shadows and model previews | `ModelGeometryLive` packet and frame-list queues, model/shadow live bindings | [#638](https://github.com/JEschete/VS-NativePort/issues/638); not another #203 conversion |
 | Effects, particles, trails/rings/surfaces and weather | Effect live queues and `WeatherRenderLive` packet links | [#639](https://github.com/JEschete/VS-NativePort/issues/639) |
 | Framebuffer-dependent effects and transitions | `ScreenOverlaysLive`, `FrameCaptureLive`, screen-transition packets and capture lifetimes | #639 with the shared integration gate #637 |

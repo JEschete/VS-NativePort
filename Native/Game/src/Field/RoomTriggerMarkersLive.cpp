@@ -10,31 +10,43 @@
 
 #include "Content/ModuleData.hpp"
 #include "Content/RoomGeometry.hpp"
+#include "Core/Log.hpp"
 #include "Field/CameraLiveState.hpp"
 #include "Field/CollisionMapLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/LoadedRoom.hpp"
+#include "Field/RoomLoading.hpp"
+#include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomTriggerMarkers.hpp"
 #include "Field/TriggerMarkers.hpp"
 #include "Render/RoomDrawLive.hpp"
-#include "Render/UiPrimitives.hpp"
+#include "Render/RoomTextures.hpp"
 #include "State/StateFlags.hpp"
 #include "State/Timers.hpp"
 
-using VS::Legacy::MoveImage;
-using VS::Legacy::RECT;
-using VS::Legacy::setRECT;
-
 namespace {
 constexpr std::size_t kMarkerRecordBytes = 116;
-constexpr int kMarkerTextureTargetX = 64;
-constexpr int kMarkerTextureTargetY = 384;
-constexpr int kMarkerPaletteTargetY = 320;
+constexpr int kTextureLeft = 384;
+constexpr int kTextureTop = 128;
+constexpr int kReducedLeft = 320;
+constexpr int kReducedTop = 64;
+constexpr int kResidentMaterialOffset = 11;
 
-RECT ToRect(const VS::Render::ScreenRect& area) {
-  RECT rect{};
-  setRECT(&rect, area.x, area.y, area.width, area.height);
-  return rect;
+void CopyFrame(const VS::Render::ScreenRect& area, int left, int top) {
+  if (area.width <= 0 || area.height <= 0) {
+    VS::Core::LogWarn("field", "Empty trigger-marker frame");
+    return;
+  }
+  const auto copied = VS::Field::LiveRoomTextures().Copy(
+      {static_cast<std::int16_t>(area.x + VS::Field::kZoneTextureColumnShift),
+       static_cast<std::int16_t>(area.y - VS::Field::kZoneTextureLineShift),
+       static_cast<std::uint16_t>(area.width),
+       static_cast<std::uint16_t>(area.height)},
+      left, top);
+  if (!copied) {
+    VS::Core::LogError("field", "Trigger-marker frame refused: {}",
+                       copied.error());
+  }
 }
 }  // namespace
 
@@ -70,10 +82,9 @@ class LiveTriggerMarkerRenderer final
       const VS::Field::TriggerMarkerAnimationFrame& frame) override {
     VS::Field::triggerMarkerTextureSource.x = frame.texture_x;
     VS::Field::triggerMarkerPaletteSource.x = frame.palette_x;
-    RECT texture = ToRect(VS::Field::triggerMarkerTextureSource);
-    RECT palette = ToRect(VS::Field::triggerMarkerPaletteSource);
-    MoveImage(&texture, kMarkerTextureTargetX, kMarkerTextureTargetY);
-    MoveImage(&palette, 0, kMarkerPaletteTargetY);
+    CopyFrame(VS::Field::triggerMarkerTextureSource, kTextureLeft, kTextureTop);
+    // The historical "palette" strip is the half-resolution image.
+    CopyFrame(VS::Field::triggerMarkerPaletteSource, kReducedLeft, kReducedTop);
   }
 
   // The quad moves so its first corner sits on the placement, keeps its
@@ -83,6 +94,9 @@ class LiveTriggerMarkerRenderer final
     std::optional<VS::Content::RoomGeometryGroup> group = MarkerGroup();
     if (!group) return;
     VS::Content::RoomPolygon& quad = group->quads.front();
+    // Unlike converted room geometry, the resident definition is relocated.
+    quad.texture_page =
+        static_cast<std::uint16_t>(quad.texture_page - kResidentMaterialOffset);
     const VS::Content::RoomVector base = quad.corners.front();
     const VS::Content::RoomVector target{placement.corner_x, placement.corner_y,
                                          placement.corner_z};
@@ -95,7 +109,8 @@ class LiveTriggerMarkerRenderer final
         .r = placement.shade, .g = placement.shade, .b = placement.shade});
     static_cast<void>(VS::Render::DrawLiveRoomGroup(
         *group, VS::Render::InitialRoomGroupState(*group),
-        VS::Render::LiveRoomCamera().view, VS::Field::roomGeometryDrawMode));
+        VS::Render::LiveRoomCamera().view, VS::Field::roomGeometryDrawMode,
+        &VS::Field::LiveRoomTextures()));
   }
 };
 }  // namespace

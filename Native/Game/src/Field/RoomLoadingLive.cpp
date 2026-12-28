@@ -114,7 +114,6 @@ using VS::Core::Math::VECTOR;
 
 using VS::Core::Math::kQ12Unit;
 using VS::Legacy::ClearOTagR;
-using VS::Legacy::RECT;
 
 // decomp: zoneContext (_zoneContext@BATTLE/BATTLE.PRG)
 VS::Field::ZoneContext VS::Field::zoneContext;
@@ -210,10 +209,6 @@ void RefuseCall(std::string_view entry, std::string_view reason) {
   return VS::Render::FrameScratchpad();
 }
 
-[[nodiscard]] RECT ToRect(const Render::ScreenRect& area) {
-  return {area.x, area.y, area.width, area.height};
-}
-
 [[nodiscard]] VS::Content::DiscFile ToDiscFile(Content::DiscFileExtent extent) {
   return {.lba = extent.sector, .size = extent.bytes};
 }
@@ -241,7 +236,7 @@ std::array<std::optional<DiscReadState>, 2> convertedReads{};
 // Native (#199): the records of the zone read, until the zone load frees
 // them.
 Content::SharedLiveZone readZone;
-std::optional<Render::RoomTextures> zoneTextures;
+Render::RoomTextures zoneTextures;
 
 // Native (#199): a zone loads from its converted records in place of the
 // disc read; no block holds a zone file. A read that starts no extracted
@@ -610,7 +605,6 @@ class LiveZoneLoadHost final
       return false;
     }
     zoneTextures = std::move(*loaded);
-    UploadZoneTextures(*this, images);
     return true;
   }
   // decomp: BATTLE.PRG loadMpdLbas (src/BATTLE/BATTLE.PRG/146C.c:14645; was
@@ -646,23 +640,6 @@ class LiveZoneLoadHost final
       return;
     }
     LiveCopyZonePaletteRow(colors.data(), row.row, row.first_color, row.colors);
-  }
-
-  void UploadImage(const Render::ScreenRect& area,
-                   std::span<const std::byte> pixels) override {
-    const std::size_t bytes = area.width < 0 || area.height < 0
-                                  ? 0
-                                  : static_cast<std::size_t>(area.width) *
-                                        static_cast<std::size_t>(area.height) *
-                                        kColorBytes;
-    if (area.width < 0 || area.height < 0 || pixels.size() < bytes) {
-      Refuse(RoomLoadRefusal::kMalformedZoneTextures, area.x);
-      return;
-    }
-    RECT rect = ToRect(area);
-    // libgpu's LoadImage only reads the pixels.
-    VS::Legacy::LoadImage(&rect, reinterpret_cast<std::uint32_t*>(
-                                     const_cast<std::byte*>(pixels.data())));
   }
 
   [[nodiscard]] Content::DiscFileExtent ZoneFile(int zone_id) const override {
@@ -745,7 +722,7 @@ class LiveZoneReleaseHost final : public ZoneReleaseHost {
   // (src/BATTLE/BATTLE.PRG/146C.c:14757-14768); the original left the freed
   // tables set.
   void FreeZoneTables() override {
-    zoneTextures.reset();
+    zoneTextures = {};
     FreeLowEnd(zoneContext.room_files);
     roomFiles = {};
   }
@@ -1098,9 +1075,7 @@ class LiveRoomUnloadHost final
 };
 }  // namespace
 
-Render::RoomTextures* LiveRoomTextures() noexcept {
-  return zoneTextures ? &*zoneTextures : nullptr;
-}
+Render::RoomTextures& LiveRoomTextures() noexcept { return zoneTextures; }
 
 void LiveQueueZoneLoad(int zone_id) {
   LiveZoneLoadHost host;
@@ -1146,7 +1121,7 @@ bool LiveFileReadPending() {
 }
 
 void LiveForgetFileReads() {
-  zoneTextures.reset();
+  zoneTextures = {};
   for (const LoadedFile file : {LoadedFile::kZone, LoadedFile::kRoom}) {
     ConvertedOf(file).reset();
   }

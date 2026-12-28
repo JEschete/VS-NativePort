@@ -1443,9 +1443,10 @@ int func_800F9800(void) {
         submission = flat(live)
         self.assertLess(
             submission.index("textures_->Bind(draw)"),
-            submission.index("GameFrameDrawList().SubmitField(draw, first_slot_ + slot)"),
+            submission.index("SubmitFieldDraw(draw, depth)"),
         )
-        self.assertNotIn("GameFrameDrawList().Submit(polygon,", submission)
+        for retired in ("GameFrameDrawList", "ordering_table", "primitive_cursor", "SubmitFieldDraw(polygon,"):
+            self.assertNotIn(retired, submission)
         self.assertNotIn("AddPrim", live)
         relaxed = Path(__file__).resolve().with_name("relaxed_sources.txt")
         self.assertFalse(relaxed.exists(), "every source compiles strictly (#483)")
@@ -2021,7 +2022,8 @@ int func_800F9800(void) {
             "bool TintLiveRoomGeometry(std::size_t first, std::size_t end, const RoomTint& tint)",
             flat(live),
         )
-        self.assertIn("items.ForEachItem(first, end,", flat(live))
+        self.assertIn("ModifyFieldDraws(first, end,", flat(live))
+        self.assertIn("TintRoomPolygon(polygon, adjustment)", flat(live))
         root = Path(__file__).resolve().parents[2]
         self.assertFalse((root / r"Native\Engine\src\Render\RoomDraw.h").exists())
 
@@ -3885,10 +3887,10 @@ int func_800F9800(void) {
         self.assertNotIn("state.texture_read", background)
         self.assertIn("autolayout=host.LoadBackgroundLayout(*background);", background)
         refusal = background.index("if(!layout||!*layout){")
-        reservation = background.index("if(host.ReserveTexturePages(", refusal)
-        self.assertIn("VS::Core::LogError(", background[refusal:reservation])
-        self.assertIn("return0;", background[refusal:reservation])
-        self.assertIn("state.layout=std::move(*layout);", background)
+        staged = background.index("state.layout=std::move(*layout);", refusal)
+        self.assertIn("VS::Core::LogError(", background[refusal:staged])
+        self.assertIn("return0;", background[refusal:staged])
+        self.assertIn("host.BindBackgroundImage(", background[staged:])
         background_live = "".join(
             (root / r"Native\Game\src\Field\BackgroundLive.cpp").read_text(encoding="utf-8").split()
         )
@@ -3899,6 +3901,7 @@ int func_800F9800(void) {
         for retired in (
             "state.layout_read", "CompleteRefusedRead(", "CompleteLiveRefusedDiscRequest(",
             "AllocateHighBuffer(", "EnqueueRead(", "EncodeFar(", "DecodeFar(",
+            "ReserveTexturePages(", "UploadBackgroundPixels(", "AddPrim(",
         ):
             self.assertNotIn(retired, background + background_live)
         room_loading_live = (root / r"Native\Game\src\Field\RoomLoadingLive.cpp").read_text(encoding="utf-8")

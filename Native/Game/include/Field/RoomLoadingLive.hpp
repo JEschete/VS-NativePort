@@ -17,7 +17,7 @@ class RoomTextures;
 // generated callers (copy_fixups.py OWNED_CALL_BINDINGS). Refusals are
 // reported on the "field" channel.
 namespace VS::Field {
-[[nodiscard]] Render::RoomTextures* LiveRoomTextures() noexcept;
+[[nodiscard]] Render::RoomTextures& LiveRoomTextures() noexcept;
 // decomp: BATTLE.PRG loadZnd (src/BATTLE/BATTLE.PRG/146C.c:14674; was _loadZnd)
 void LiveQueueZoneLoad(int zone_id);
 // decomp: BATTLE.PRG finishLoadZnd (src/BATTLE/BATTLE.PRG/146C.c:14697; was

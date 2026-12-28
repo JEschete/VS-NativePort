@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <span>
 
-#include "Legacy/Psx.hpp"
 #include "Render/PaletteAnimation.hpp"
 
 // Live binding for the scene's animated colours (PaletteAnimation.cpp): one

@@ -527,6 +527,7 @@
     <ClInclude Include="include\Render\DrawPolygon.hpp" />
     <ClInclude Include="include\Render\EncodedText.hpp" />
     <ClInclude Include="include\Render\EncodedTextLive.hpp" />
+    <ClInclude Include="include\Render\FieldDraws.hpp" />
     <ClInclude Include="include\Render\FieldText.hpp" />
     <ClInclude Include="include\Render\FrameCapture.hpp" />
     <ClInclude Include="include\Render\FrameCaptureLive.hpp" />

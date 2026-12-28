@@ -6,7 +6,6 @@
 // (Field/RoomRendering.hpp) around each call.
 
 #include "Field/Room.hpp"
-#include "Legacy/Psx.hpp"
 
 namespace VS::Field {
 

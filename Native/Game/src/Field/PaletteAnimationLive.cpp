@@ -22,6 +22,7 @@
 #include "Field/BackgroundLive.hpp"
 #include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomRenderingLive.hpp"
+#include "Legacy/Psx.hpp"
 #include "Render/Palette.hpp"
 #include "Render/RoomTextures.hpp"
 
@@ -160,11 +161,10 @@ class LivePaletteHost final : public PaletteHost {
   }
   void UploadAnimatedClutRows(
       std::span<const ClutRowColors, kAnimatedClutRowCount> rows) override {
-    if (auto* textures = Field::LiveRoomTextures()) {
-      if (auto refreshed = textures->Refresh(rows.first<kRoomClutRowCount>());
-          !refreshed) {
-        ReportRefusal(refreshed.error().c_str());
-      }
+    if (auto refreshed =
+            Field::LiveRoomTextures().Refresh(rows.first<kRoomClutRowCount>());
+        !refreshed) {
+      ReportRefusal(refreshed.error().c_str());
     }
     Upload(kClutVramX, kClutVramY, kClutColorCount, kAnimatedClutRowCount,
            rows.front().data());

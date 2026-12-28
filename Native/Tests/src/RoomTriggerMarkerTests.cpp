@@ -19,6 +19,7 @@
 #include "Field/CameraLiveState.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/LoadedRoom.hpp"
+#include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomTriggerMarkers.hpp"
 #include "Field/RoomTriggerMarkersLive.hpp"
 #include "Field/TriggerMarkers.hpp"
@@ -31,6 +32,7 @@
 #include "Render/PageSpace.hpp"
 #include "Render/RoomDraw.hpp"
 #include "Render/RoomDrawLive.hpp"
+#include "Render/RoomTextures.hpp"
 #include "State/StateFlags.hpp"
 #include "State/Timers.hpp"
 #include "TestSupport/LiveProjection.hpp"
@@ -65,8 +67,8 @@ void SetBlockOffset(MarkerDefinition& definition, std::uint32_t offset) {
 // A whole-unit group whose quad has corners 1 to 3 64 units along -z, -x and
 // both from corner 0, GP0 command 0x3F (a semi-transparent, double-sided,
 // Gouraud-textured quad), the UVs 10 to 80 in corner order, palette word
-// 0x1234 and page word 0x15. The record offsets are Content/src/
-// RoomGeometry.cpp's.
+// 0x38B4 and the resident marker material 0x31. The record offsets are
+// Content/src/ RoomGeometry.cpp's.
 MarkerDefinition SampleMarker() {
   constexpr std::size_t kFlagsAt = 1;
   constexpr std::uint8_t kFullPrecision = 0x08;
@@ -90,8 +92,8 @@ MarkerDefinition SampleMarker() {
        {35, 70},
        {39, 80}}};
   for (const auto& [at, value] : kUvs) PutU8(quad, at, value);
-  PutU16(quad, 26, 0x1234);
-  PutU16(quad, 30, 0x15);
+  PutU16(quad, 26, 0x38B4);
+  PutU16(quad, 30, 0x31);
   return definition;
 }
 
@@ -103,7 +105,25 @@ VS::Content::RoomDefinition MarkerRoom() {
   return room;
 }
 
+VS::Render::RoomTextures MarkerTextures() {
+  std::array<VS::Content::TimBlock, 3> images{
+      {{{384, 0, 64, 256}, std::vector<std::uint16_t>(std::size_t{64} * 256)},
+       {{320, 0, 32, 128}, std::vector<std::uint16_t>(std::size_t{32} * 128)},
+       {{832, 226, 16, 1}, std::vector<std::uint16_t>(16, 0x801F)}}};
+  for (std::size_t step = 0; step < 5; ++step) {
+    images[0].words.at(128 * 64 + 8 + step * 8) =
+        static_cast<std::uint16_t>(0x1200 + 2 * step);
+    images[1].words.at(64 * 32 + 4 + step * 4) =
+        static_cast<std::uint16_t>(0x1201 + 2 * step);
+  }
+  auto loaded = VS::Render::RoomTextures::Create(images);
+  if (!loaded) FAIL(loaded.error());
+  return std::move(*loaded);
+}
+
 struct TriggerMarkerFixture {
+  VS::Render::RoomTextures saved_textures =
+      std::exchange(VS::Field::LiveRoomTextures(), MarkerTextures());
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   VS::State::StateFlags saved_flags = VS::State::stateFlags;
   VS::Render::ScreenRect saved_texture = VS::Field::triggerMarkerTextureSource;
@@ -152,6 +172,7 @@ struct TriggerMarkerFixture {
 
   ~TriggerMarkerFixture() {
     static_cast<void>(VS::Render::GameFrameDrawList().Abandon());
+    VS::Field::LiveRoomTextures() = std::move(saved_textures);
     std::memcpy(VS::Content::battleTriggerMarkerBytes, saved_definition.data(),
                 sizeof saved_definition);
     VS::State::stateFlags = saved_flags;
@@ -208,11 +229,11 @@ struct TriggerMarkerFixture {
   static void CheckMaterial() {
     const auto marker = render_tests::ListedItemAt(0).polygon;
     // The original's GP0 0x3E: a semi-transparent, Gouraud-textured quad.
-    CHECK(marker.material == VS::Render::DrawMaterial{.gouraud = true,
-                                                      .textured = true,
-                                                      .semi_transparent = true,
-                                                      .page = {0x15},
-                                                      .palette = {0x1234}});
+    CHECK((marker.material.gouraud && marker.material.textured &&
+           marker.material.semi_transparent));
+    if (!marker.material.native_texture) FAIL("no native marker material");
+    CHECK(marker.material.native_texture->blend == VS::Render::BlendMode::kAdd);
+    CHECK(marker.material.native_texture->palette_row == 36);
     CHECK(marker.corner_count == 4);
     CheckShade(marker, 0x49);
     constexpr std::array<std::pair<std::uint8_t, std::uint8_t>, 4> kUv{
@@ -227,41 +248,22 @@ struct TriggerMarkerFixture {
       VS::Render::kRoomQuadPacketWords;
 };
 
-struct AnimationPixels {
-  std::array<VS::Render::PageSpace::Rect, 12> locations{};
-  std::array<VS::u16, 12> saved{};
+std::uint16_t MarkerWord(std::uint16_t image, std::size_t row) {
+  VS::Render::DrawPolygon draw;
+  draw.material = {.textured = true, .page = {image}, .palette = {0x38B4}};
+  auto bound = VS::Field::LiveRoomTextures().Bind(draw);
+  if (!bound || !draw.material.native_texture) FAIL("unbound marker image");
+  const auto& pixels = draw.material.native_texture->texture->Image();
+  return VS::Content::PackedWords(pixels).at(row * pixels.width / 4);
+}
 
-  AnimationPixels() {
-    auto& pages = VS::Render::GamePages();
-    for (int frame = 0; frame < 5; ++frame) {
-      const auto index = static_cast<std::size_t>(frame) * 2;
-      locations[index] = {72 + frame * 8, 10, 1, 1};
-      locations[index + 1] = {4 + frame * 4, 20, 1, 1};
-    }
-    locations[10] = {64, 384, 1, 1};
-    locations[11] = {0, 320, 1, 1};
-    for (std::size_t index = 0; index < locations.size(); ++index) {
-      pages.Download(locations[index], &saved[index]);
-      const auto pixel = static_cast<VS::u16>(0x1200 + index);
-      pages.Upload(locations[index], &pixel);
-    }
-  }
-
-  ~AnimationPixels() {
-    auto& pages = VS::Render::GamePages();
-    for (std::size_t index = 0; index < locations.size(); ++index) {
-      pages.Upload(locations[index], &saved[index]);
-    }
-  }
-
-  void CheckAnimation(unsigned pending, int frame) const {
-    CHECK(VS::Field::triggerMarkerFrameTicks == pending);
-    CHECK(VS::Field::triggerMarkerTextureSource.x == 72 + frame * 8);
-    CHECK(VS::Field::triggerMarkerPaletteSource.x == 4 + frame * 4);
-    CHECK(VS::Render::GamePages().At(64, 384) == 0x1200 + frame * 2);
-    CHECK(VS::Render::GamePages().At(0, 320) == 0x1201 + frame * 2);
-  }
-};
+void CheckAnimation(unsigned pending, int frame) {
+  CHECK(VS::Field::triggerMarkerFrameTicks == pending);
+  CHECK(VS::Field::triggerMarkerTextureSource.x == 72 + frame * 8);
+  CHECK(VS::Field::triggerMarkerPaletteSource.x == 4 + frame * 4);
+  CHECK(MarkerWord(6, 128) == 0x1200 + frame * 2);
+  CHECK(MarkerWord(5, 64) == 0x1201 + frame * 2);
+}
 }  // namespace
 
 TEST_CASE("Room trigger markers use the native view and preserve quad material",
@@ -374,21 +376,20 @@ TEST_CASE("Room trigger marker iteration skips an absent room",
 TEST_CASE("Visible room trigger markers share the original animation update",
           "[field][render][trigger-marker]") {
   TriggerMarkerFixture fixture;
-  AnimationPixels pixels;
-  VS::Field::triggerMarkerTextureSource = {0, 10, 1, 1};
-  VS::Field::triggerMarkerPaletteSource = {0, 20, 1, 1};
+  VS::Field::triggerMarkerTextureSource = {0, 384, 8, 32};
+  VS::Field::triggerMarkerPaletteSource = {0, 320, 4, 16};
   VS::Field::roomAnimationTicks = 24;
   VS::Field::triggerMarkerFrameTicks = 7;
   VS::State::tickSpeed = 3;
   for (auto& trigger : fixture.Triggers()) trigger.activation = 1;
   VS::Field::DrawLiveRoomTriggerMarkers();
   fixture.CheckPackets(2);
-  pixels.CheckAnimation(2, 3);
+  CheckAnimation(2, 3);
   VS::Field::roomAnimationTicks = 32;
   fixture.ResetPackets();
   VS::Field::DrawLiveRoomTriggerMarkers();
   fixture.CheckPackets(2);
-  pixels.CheckAnimation(5, 3);
+  CheckAnimation(5, 3);
 }
 
 TEST_CASE("Room trigger marker entry uses fresh placement shade and view",
@@ -429,22 +430,21 @@ TEST_CASE("Room trigger marker height is applied before camera projection",
 TEST_CASE("Room trigger marker animation retains wrap and single-step timing",
           "[field][render][trigger-marker]") {
   TriggerMarkerFixture fixture;
-  AnimationPixels pixels;
-  VS::Field::triggerMarkerTextureSource = {0, 10, 1, 1};
-  VS::Field::triggerMarkerPaletteSource = {0, 20, 1, 1};
+  VS::Field::triggerMarkerTextureSource = {0, 384, 8, 32};
+  VS::Field::triggerMarkerPaletteSource = {0, 320, 4, 16};
   fixture.Triggers()[1].activation = 1;
   VS::Field::roomAnimationTicks = 40;
   VS::State::tickSpeed = 17;
   VS::Field::DrawLiveRoomTriggerMarkers();
   fixture.CheckPackets(1);
-  pixels.CheckAnimation(9, 0);
+  CheckAnimation(9, 0);
   VS::Field::triggerMarkerFrameTicks = UINT16_MAX;
   VS::State::tickSpeed = 1;
   VS::Field::roomAnimationTicks = 32;
   fixture.ResetPackets();
   VS::Field::DrawLiveRoomTriggerMarkers();
   fixture.CheckPackets(1);
-  pixels.CheckAnimation(0, 0);
+  CheckAnimation(0, 0);
 }
 
 namespace {

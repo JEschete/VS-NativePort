@@ -9,12 +9,13 @@
 
 #include "Effects/WeatherPool.hpp"
 #include "Field/Background.hpp"
+#include "Render/DrawPolygon.hpp"
 
 // The weather draws (BATTLE.PRG 146C.c:17758-18197): the rain's streaks and
 // floor splashes, the rising embers' spawn, respawn and gradient flames, the
 // snow's flake pairs and floor flakes, and the screen weather's parallax
 // tiles. Each draw advances its particles by the frame's ticks, projects them
-// and queues GPU packets into the frame's ordering table. The rules work on the
+// and submits draws at the projected depth. The rules work on the
 // typed particles of WeatherPool.hpp and reach the random generator and the
 // sine table through WeatherPoolHost, and projection, the collision map, the
 // floor heights and the ordering table through WeatherRenderHost. Projection
@@ -114,6 +115,8 @@ class WeatherRenderHost {
                                                  std::int16_t z) = 0;
   // addPrim of `packet` in front of ordering table entry `slot`.
   virtual void Submit(std::int32_t slot, const WeatherPacket& packet) = 0;
+  virtual void SubmitSplash(std::uint32_t depth,
+                            Render::DrawPolygon splash) = 0;
 };
 
 // func_8008F440: rain. A falling drop moves by the velocity, shifted by its

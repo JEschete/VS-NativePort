@@ -1227,7 +1227,7 @@ TEST_CASE("Sky dome emits rotated Gouraud faces at the farthest slot",
         Render::RoomDrawStatus::kDrawn);
   REQUIRE(queue.packets.size() == 1);
   const auto& packet = queue.packets.front();
-  CHECK(packet.depth == Render::kRoomLastOrderingSlot);
+  CHECK(packet.depth == Render::kRoomFarDepth);
   REQUIRE(packet.words.size() == Render::kSkyDomePacketWords);
   CHECK(packet.polygon.material == Render::DrawMaterial{.gouraud = true});
   CHECK(ScreenX(packet.words[2]) == 140);

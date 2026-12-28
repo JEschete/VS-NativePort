@@ -251,13 +251,6 @@ struct PaletteCopy {
   friend bool operator==(const PaletteCopy&, const PaletteCopy&) = default;
 };
 
-struct ImageUpload {
-  Render::ScreenRect area{};
-  Bytes pixels{};
-
-  friend bool operator==(const ImageUpload&, const ImageUpload&) = default;
-};
-
 class TextureRecorder : public Recording<ZoneTextureHost> {
  public:
   void CopyPaletteRow(std::span<const std::byte> colors,
@@ -267,14 +260,13 @@ class TextureRecorder : public Recording<ZoneTextureHost> {
                         .colors = row.colors,
                         .bytes = Bytes(colors.begin(), colors.end())});
   }
-  void UploadImage(const Render::ScreenRect& area,
-                   std::span<const std::byte> pixels) override {
-    uploads.push_back(
-        {.area = area, .pixels = Bytes(pixels.begin(), pixels.end())});
+  bool BindZoneTextures(std::span<const Content::TimBlock> images) override {
+    bound.assign(images.begin(), images.end());
+    return true;
   }
 
   std::vector<PaletteCopy> palettes;
-  std::vector<ImageUpload> uploads;
+  std::vector<Content::TimBlock> bound;
 };
 
 class TableRecorder : public Recording<ZoneTableHost> {
@@ -290,8 +282,8 @@ class TableRecorder : public Recording<ZoneTableHost> {
 
 class ZoneRecorder : public FileReads<Recording<ZoneLoadHost>> {
  public:
-  bool BindZoneTextures(std::span<const Content::TimBlock> images) override {
-    UploadZoneTextures(*this, images);
+  bool BindZoneTextures(
+      std::span<const Content::TimBlock> /*images*/) override {
     return true;
   }
   void StoreRoomFiles(std::span<const Content::DiscFileExtent> files) override {
@@ -304,10 +296,6 @@ class ZoneRecorder : public FileReads<Recording<ZoneLoadHost>> {
   void CopyPaletteRow(std::span<const std::byte> /*colors*/,
                       const ZonePaletteRow& /*row*/) override {
     Log("CopyPaletteRow");
-  }
-  void UploadImage(const Render::ScreenRect& /*area*/,
-                   std::span<const std::byte> /*pixels*/) override {
-    Log("UploadImage");
   }
   [[nodiscard]] Content::DiscFileExtent ZoneFile(int zone_id) const override {
     return {.sector = 1000 + zone_id, .bytes = 2048};
@@ -386,12 +374,8 @@ TEST_CASE("Zone textures upload shifted and fill the palette rows they cover",
       Block({.x = 784, .y = 223, .width = 4, .height = 3}, 0x40),
       Block({.x = 784, .y = 227, .width = 4, .height = 2}, 0x80)};
   TextureRecorder host;
-  UploadZoneTextures(host, images);
-
-  REQUIRE(host.uploads.size() == 1);
-  CHECK(host.uploads[0] ==
-        ImageUpload{.area = {.x = 80, .y = 264, .width = 2, .height = 2},
-                    .pixels = Counting(8, 0x01)});
+  REQUIRE(UploadZoneTextures(host, images));
+  CHECK(host.bound == images);
   CHECK(host.palettes ==
         std::vector<PaletteCopy>{{.row = 0,
                                   .first_color = 16,
@@ -415,8 +399,8 @@ TEST_CASE("A zone texture whose pixels do not fill its rect is refused",
   Content::TimBlock short_image = image;
   short_image.rect.width = 2;
   TextureRecorder host;
-  UploadZoneTextures(host, std::vector{image, short_image, image});
-  CHECK(host.uploads.size() == 1);
+  CHECK_FALSE(UploadZoneTextures(host, std::vector{image, short_image, image}));
+  CHECK(host.bound.empty());
   CHECK(host.refusals ==
         std::vector<Refusal>{
             {.refusal = RoomLoadRefusal::kMalformedZoneTextures, .value = 1}});

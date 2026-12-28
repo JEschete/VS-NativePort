@@ -2,17 +2,13 @@
 // Live binding for the room geometry draw (RoomDraw.cpp).
 #include "Render/RoomDrawLive.hpp"
 
-#include <algorithm>
 #include <cstdint>
-#include <optional>
 #include <span>
 
 #include "Core/Diagnostics.hpp"
 #include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
-#include "Render/Display.hpp"
-#include "Render/DrawList.hpp"
-#include "Render/Frame.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomTextures.hpp"
@@ -25,10 +21,7 @@ namespace {
 namespace Math = VS::Core::Math;
 
 constexpr const char* kChannel = "render";
-// The frame primitive buffers are low-end allocations of this size
-// (Field/RoomLoading.cpp, Ending/Credits/StaffRollCore.cpp).
-constexpr std::size_t kPrimitiveBufferBytes = 0x20000;
-// One room draw writes at most this much of the frame buffer (2EA3C.s:10).
+constexpr std::size_t kSkyBatchBytes = 0x20000;
 constexpr std::size_t kRoomBatchBytes = 0x10000;
 static_assert(sizeof(VS::Core::Math::Word) == sizeof(std::int32_t));
 
@@ -54,46 +47,18 @@ static_assert(sizeof(VS::Core::Math::Word) == sizeof(std::int32_t));
            static_cast<std::int32_t>(matrix.t[2])}};
 }
 
-[[nodiscard]] std::uintptr_t FrameBufferBase() {
-  return reinterpret_cast<std::uintptr_t>(legacyPrimitiveBuffers[frameBuf & 1]);
-}
-
-// Room polygons submitted to the frame's draw list at the scene table slot
-// the frame's ordering pointer names. The packets the original linked from
-// the primitive cursor are not built; the cursor still advances by their
-// size, at most `budget` bytes and never past the current frame buffer, so
-// the producers after the room draw keep the buffer space, and the refusals
-// when it runs out, that they had beside the room's packets.
 class LiveRoomDrawQueue final : public RoomDrawQueue {
  public:
   explicit LiveRoomDrawQueue(std::size_t budget,
                              const RoomTextures* textures = nullptr)
-      : textures_(textures) {
-    const std::uintptr_t base = FrameBufferBase();
-    begin_ =
-        reinterpret_cast<std::uintptr_t>(FrameScratchpad().primitive_cursor);
-    const std::optional<std::size_t> first_slot = GameFrameDrawList().SlotOf(
-        static_cast<const std::uint32_t*>(FrameScratchpad().ordering_table));
-    if (base == 0 || begin_ < base || begin_ - base > kPrimitiveBufferBytes ||
-        !first_slot.has_value()) {
-      return;
-    }
-    first_slot_ = *first_slot;
-    limit_ = begin_ + std::min(budget, kPrimitiveBufferBytes - (begin_ - base));
-    ready_ = true;
-  }
+      : textures_(textures), remaining_(budget) {}
 
-  [[nodiscard]] bool Ready() const { return ready_; }
+  [[nodiscard]] bool Ready() const { return FieldDrawsReady(); }
 
-  bool Submit(const DrawPolygon& polygon, std::uint32_t slot) override {
-    const auto cursor =
-        reinterpret_cast<std::uintptr_t>(FrameScratchpad().primitive_cursor);
+  bool Submit(const DrawPolygon& polygon, std::uint32_t depth) override {
     const std::size_t bytes =
         RoomPacketEquivalentWords(polygon) * sizeof(std::uint32_t);
-    if (!ready_ || cursor < begin_ || cursor > limit_ ||
-        bytes > limit_ - cursor) {
-      return false;
-    }
+    if (bytes > remaining_) return false;
     DrawPolygon draw = polygon;
     if (textures_) {
       if (auto bound = textures_->Bind(draw); !bound) {
@@ -102,22 +67,14 @@ class LiveRoomDrawQueue final : public RoomDrawQueue {
         return false;
       }
     }
-    const auto index =
-        textures_ || !draw.material.textured
-            ? GameFrameDrawList().SubmitField(draw, first_slot_ + slot)
-            : GameFrameDrawList().Submit(draw, first_slot_ + slot);
-    if (!index) return false;
-    FrameScratchpad().primitive_cursor =
-        static_cast<std::byte*>(FrameScratchpad().primitive_cursor) + bytes;
+    if (!SubmitFieldDraw(draw, depth)) return false;
+    remaining_ -= bytes;
     return true;
   }
 
  private:
   const RoomTextures* textures_;
-  std::uintptr_t begin_ = 0;
-  std::uintptr_t limit_ = 0;
-  std::size_t first_slot_ = 0;
-  bool ready_ = false;
+  std::size_t remaining_;
 };
 
 [[nodiscard]] std::span<const std::byte> BytesOf(const void* data,
@@ -183,8 +140,9 @@ RoomDrawStatus DrawLiveRoomGeometry(
 
 RoomDrawStatus DrawLiveRoomGroup(const Content::RoomGeometryGroup& group,
                                  const RoomGroupState& state,
-                                 const RoomView& view, int mode) {
-  LiveRoomDrawQueue queue(kRoomBatchBytes);
+                                 const RoomView& view, int mode,
+                                 const RoomTextures* textures) {
+  LiveRoomDrawQueue queue(kRoomBatchBytes, textures);
   if (!queue.Ready()) {
     VS::Core::Debugf(kChannel,
                      "Room group skipped: no frame buffer or open scene "
@@ -211,7 +169,7 @@ void BuildLiveScaleCompensatedRoomView(const VECTOR& position,
 
 RoomDrawStatus DrawLiveSkyDome(const void* sky, std::size_t bytes,
                                const MATRIX& view) {
-  LiveRoomDrawQueue queue(kPrimitiveBufferBytes);
+  LiveRoomDrawQueue queue(kSkyBatchBytes);
   if (sky == nullptr) {
     return RoomDrawStatus::kDrawn;
   }
@@ -235,22 +193,16 @@ RoomDrawStatus DrawLiveSkyDome(const void* sky, std::size_t bytes,
 // items are the draw-list indices [first, end) instead.
 bool TintLiveRoomGeometry(std::size_t first, std::size_t end,
                           const RoomTint& tint) {
-  FrameDrawList& items = GameFrameDrawList();
-  if (first == end) {
-    return true;
-  }
-  if (!items.IsOpen() || first > end || end > items.ItemCount()) {
+  const RoomColorAdjustment adjustment = RoomTintAdjustment(tint);
+  if (!ModifyFieldDraws(first, end, [&adjustment](DrawPolygon& polygon) {
+        TintRoomPolygon(polygon, adjustment);
+      })) {
     VS::Core::Debugf(kChannel,
                      "Room tint range [%zu, %zu) is outside the frame's %zu "
                      "draw items",
-                     first, end, items.ItemCount());
+                     first, end, FieldDrawCount());
     return false;
   }
-  const RoomColorAdjustment adjustment = RoomTintAdjustment(tint);
-  items.ForEachItem(first, end,
-                    [&adjustment](DrawPolygon& polygon, std::size_t /*slot*/) {
-                      TintRoomPolygon(polygon, adjustment);
-                    });
   return true;
 }
 

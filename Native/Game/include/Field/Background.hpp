@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "Content/BackgroundAssets.hpp"
+#include "Content/NativeImage.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Field/Camera.hpp"
 #include "Field/WeatherArea.hpp"
@@ -19,10 +20,8 @@
 // The room background (BATTLE.PRG 146C.c:17431-17723 and 2842C.c:472-537):
 // the sky dome shaded with the room's five gradient colours, the solid
 // backdrop rooms with one colour draw instead, and the tiled picture
-// backgrounds some rooms load into texture pages and scroll with the camera.
-// The rules work on a RoomBackgroundState value and reach the room record,
-// the frame camera, the heap, the disc, VRAM and the primitive buffer only
-// through BackgroundHost.
+// backgrounds some rooms scroll with the camera. BackgroundHost supplies the
+// room, camera, decoded images and native drawing services.
 namespace VS::Field {
 struct RoomWeatherState;  // Field/Environment.hpp
 
@@ -39,21 +38,16 @@ using SkyDomeColors = std::array<std::uint32_t, kSkyDomeVertexCount>;
 // Q12 1.0: the parallax scale that moves the picture with the camera.
 inline constexpr std::int16_t kUnitParallax = 0x1000;
 
-// func_8007DFF0's owner tag for the background's texture pages.
-inline constexpr int kBackgroundPageOwner = 5;
-
 // The background globals (146C.c:17431-17723).
 struct RoomBackgroundState {
-  GradientColors gradient_colors{};     // D_800F1D78
-  std::int16_t offset_x = 0;            // D_800F1DB4
-  std::int16_t offset_y = 0;            // D_800F1DB6
-  std::int16_t parallax_x = 0;          // D_800F1DB8, Q12
-  std::int16_t parallax_y = 0;          // D_800F1DBA, Q12
-  std::int16_t texture_page_count = 0;  // D_800F1DBE
-  std::uint8_t solid = 0;               // D_800F1DC6
-  std::uint8_t texture_page = 0;        // D_800F1DC8
-  std::uint8_t tiled_enabled = 0;       // D_800F1DC9
-  std::uint8_t texture_uploaded = 0;    // native load step, not a legacy global
+  GradientColors gradient_colors{};   // D_800F1D78
+  std::int16_t offset_x = 0;          // D_800F1DB4
+  std::int16_t offset_y = 0;          // D_800F1DB6
+  std::int16_t parallax_x = 0;        // D_800F1DB8, Q12
+  std::int16_t parallax_y = 0;        // D_800F1DBA, Q12
+  std::uint8_t solid = 0;             // D_800F1DC6
+  std::uint8_t tiled_enabled = 0;     // D_800F1DC9
+  std::uint8_t texture_uploaded = 0;  // native load step, not a legacy global
   std::shared_ptr<const OwnedBackgroundLayout> layout{};
 
   friend bool operator==(const RoomBackgroundState&,
@@ -128,8 +122,6 @@ struct TexturedQuad {
   std::array<ScreenPoint, kQuadCorners> corners{};
   std::array<TexelPoint, kQuadCorners> texels{};
   std::array<PrimitiveColor, kQuadCorners> colors{};
-  std::uint16_t texture_page = 0;
-  std::uint16_t clut = 0;
 
   friend bool operator==(const TexturedQuad&, const TexturedQuad&) = default;
 };
@@ -144,7 +136,7 @@ struct FillRect {
   friend bool operator==(const FillRect&, const FillRect&) = default;
 };
 
-// A RECT in VRAM or texture-page coordinates.
+// Image-local texel origin and signed extents.
 struct TextureRect {
   std::int16_t x = 0;
   std::int16_t y = 0;
@@ -154,19 +146,9 @@ struct TextureRect {
   friend bool operator==(const TextureRect&, const TextureRect&) = default;
 };
 
-// A CVECTOR: a corner colour and, in the second corner, the tile's
-// texture-page depth code (not semi-transparency).
-struct TileCorner {
-  std::uint8_t red = 0;
-  std::uint8_t green = 0;
-  std::uint8_t blue = 0;
-  std::uint8_t code = 0;
-};
-
-// vs_battle_backgroundTile (2842C.h:9): one 32x32 cell of the picture.
 struct BackgroundTile {
   TextureRect texture;
-  std::array<TileCorner, kQuadCorners> corners{};
+  std::array<PrimitiveColor, kQuadCorners> corners{};
 };
 
 // vs_battle_backgroundLayout (2842C.h:16): the picture's size in cells and
@@ -178,19 +160,12 @@ struct BackgroundLayout {
   std::int32_t cell_size_units = Content::kBackgroundDefaultCellUnits;
 };
 
-// Native indexed pixels prepared for the current texture-page renderer.
-struct BackgroundTextureUpload {
-  TextureRect source_rect;
-  std::vector<std::uint16_t> pixel_words;
-  std::vector<std::uint16_t> palette_words;
-};
-
 struct OwnedBackgroundLayout {
   std::int32_t width = 0;
   std::int32_t height = 0;
   std::vector<BackgroundTile> tiles;
   std::string image_id{};
-  BackgroundTextureUpload image{};
+  Content::NativeImage image{};
   std::int32_t cell_size_units = Content::kBackgroundDefaultCellUnits;
 };
 
@@ -236,17 +211,9 @@ class BackgroundHost {
   // converted layout selects the picture's image.
   [[nodiscard]] virtual std::optional<Content::RoomTiledBackground>
   TiledBackground() = 0;
-  // func_8007DFF0 and func_8007E0A8: lends or retires texture pages; the
-  // reservation is false when it was refused.
-  // first_page is a placement hint, updated to the actual reserved range.
-  [[nodiscard]] virtual bool ReserveTexturePages(std::uint8_t& first_page,
-                                                 int page_count, int owner) = 0;
-  virtual void RetireTexturePages(int first_page, int page_count,
-                                  int owner) = 0;
-  virtual void UploadBackgroundPixels(std::span<const std::uint16_t> words,
-                                      const TextureRect& rect) = 0;
-  virtual void UploadBackgroundPalette(std::span<const std::uint16_t> words,
-                                       int row) = 0;
+  [[nodiscard]] virtual std::expected<void, std::string> BindBackgroundImage(
+      std::shared_ptr<const Content::NativeImage> image) = 0;
+  virtual void ReleaseBackgroundImage() = 0;
 };
 
 // func_8008E88C: clears the background and weather loads, then reads the
@@ -274,14 +241,14 @@ void SetRoomBackgroundColors(BackgroundHost& host, RoomBackgroundState& state,
 // func_8008EC48: the tiled picture, the solid backdrop or the sky dome.
 void DrawRoomBackground(BackgroundHost& host, const RoomBackgroundState& state,
                         const std::optional<CameraVector>& rotation_override);
-// func_8008EFCC: validates the native layout/image binding, then lends pages.
-[[nodiscard]] std::int32_t QueueTiledBackgroundLoad(BackgroundHost& host,
-                                                    RoomBackgroundState& state,
-                                                    std::int32_t texture_page);
-// func_8008F0FC: uploads the converted image once, then signals completion.
+// func_8008EFCC: validates the native layout/image binding.
+[[nodiscard]] std::int32_t QueueTiledBackgroundLoad(
+    BackgroundHost& host, RoomBackgroundState& state,
+    std::int32_t placement_hint);
+// func_8008F0FC: binds the converted image once, then signals completion.
 [[nodiscard]] std::int32_t FinishTiledBackgroundLoad(
     BackgroundHost& host, RoomBackgroundState& state);
-// func_8008F234: disables the picture and returns its pages and layout; 1
+// func_8008F234: disables the picture and releases its image and layout; 1
 // when a layout was loaded.
 std::int32_t ReleaseTiledBackground(BackgroundHost& host,
                                     RoomBackgroundState& state);

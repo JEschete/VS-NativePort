@@ -663,7 +663,7 @@ std::optional<std::uint32_t> ResolveRoomPolygonDepth(
   }
   const std::int64_t biased = std::int64_t{projected_depth} + depth_bias;
   if (biased < 0 || biased < clip.near_depth || biased >= clip.far_depth ||
-      biased >= kRoomLastOrderingSlot) {
+      biased >= kRoomFarDepth) {
     return std::nullopt;
   }
   return static_cast<std::uint32_t>(biased);
@@ -828,7 +828,7 @@ RoomDrawStatus DrawSkyDome(std::span<const std::byte> sky, const RoomView& view,
         ReadByte(faces, offset), ReadByte(faces, offset + 1),
         ReadByte(faces, offset + 2)};
     const auto polygon = BuildSkyPolygon(positions, colors, indices);
-    if (polygon && !queue.Submit(*polygon, kRoomLastOrderingSlot)) {
+    if (polygon && !queue.Submit(*polygon, kRoomFarDepth)) {
       return RoomDrawStatus::kBufferFull;
     }
   }

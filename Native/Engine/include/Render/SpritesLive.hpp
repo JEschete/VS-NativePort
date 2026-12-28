@@ -4,7 +4,6 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "Legacy/Psx.hpp"
 #include "Render/Sprites.hpp"
 
 // Sprites queued into the current frame's primitive buffer. A packet that does

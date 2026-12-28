@@ -163,8 +163,10 @@ source reconversion, preserving existing native edits. Unknown enum codes remain
 
 **Zone textures.** The texture table's TIMs become `textures\zone\<ZONE>\<nn>.png` with their sidecars (image id
 `image.map.zone009.00`), using the shared TIM rules (§6.4). Provenance names the zone, its hash and the TIM's byte
-offset. They are 16-bit: room palette rows and texture pages, kept as the words the zone uploads. Each room's glTF
-material binds a page's packed 4- or 8-bit indices to a palette row, with an indexed preview under `bound\` (§6.3).
+offset. The 16-bit images retain packed texel indices and palette rows. A room's glTF material selects an
+image and palette, with an indexed preview under `bound\` (§6.3). At runtime `RoomTextures` expands the
+4-bit indices into owned images and applies animated palette rows and texture copies. The zone loader
+does not mirror the source blocks into the compatibility surface ([#635](https://github.com/JEschete/VS-NativePort/issues/635)).
 
 **Manifest and reruns.** The manifest has one output per zone (`zone.wine-cellar`, aliased as `zone.map.zone009`), listing the eight table files it shares with every zone and its own images; an authoring upgrade adds a new table's files to every zone's list. The tables hold every zone, so a run that converts any zone writes them all.
 

@@ -124,23 +124,6 @@ void CopyPaletteRows(ZoneTextureHost& host, std::span<const std::byte> pixels,
   }
 }
 
-void UploadZoneTexture(ZoneTextureHost& host, const Content::TimBlock& image) {
-  const Render::ScreenRect image_area{
-      .x = image.rect.x,
-      .y = image.rect.y,
-      .width = static_cast<std::int16_t>(image.rect.width),
-      .height = static_cast<std::int16_t>(image.rect.height)};
-  const auto pixels = std::as_bytes(std::span(image.words));
-  if (image_area.x >= kZonePaletteColumn) {
-    CopyPaletteRows(host, pixels, image_area);
-    return;
-  }
-  Render::ScreenRect area = image_area;
-  area.x = static_cast<std::int16_t>(area.x - kZoneTextureColumnShift);
-  area.y = static_cast<std::int16_t>(area.y + kZoneTextureLineShift);
-  host.UploadImage(area, pixels);
-}
-
 // decomp: BATTLE.PRG finishLoadZnd (src/BATTLE/BATTLE.PRG/146C.c:14697-14755;
 // was _finishLoadZnd)
 void SwitchZoneMusic(ZoneLoadHost& host, const Content::ZoneAudio& audio) {
@@ -156,7 +139,7 @@ void SwitchZoneMusic(ZoneLoadHost& host, const Content::ZoneAudio& audio) {
 }
 }  // namespace
 
-void UploadZoneTextures(ZoneTextureHost& host,
+bool UploadZoneTextures(ZoneTextureHost& host,
                         std::span<const Content::TimBlock> images) {
   for (std::size_t index = 0; index < images.size(); ++index) {
     const Content::TimBlock& image = images[index];
@@ -164,10 +147,18 @@ void UploadZoneTextures(ZoneTextureHost& host,
                                   static_cast<std::size_t>(image.rect.height)) {
       host.Refuse(RoomLoadRefusal::kMalformedZoneTextures,
                   static_cast<int>(index));
-      return;
+      return false;
     }
-    UploadZoneTexture(host, image);
   }
+  if (!host.BindZoneTextures(images)) return false;
+  for (const auto& image : images) {
+    const auto& rect = image.rect;
+    if (rect.x < kZonePaletteColumn) continue;
+    CopyPaletteRows(host, std::as_bytes(std::span(image.words)),
+                    {rect.x, rect.y, static_cast<std::int16_t>(rect.width),
+                     static_cast<std::int16_t>(rect.height)});
+  }
+  return true;
 }
 
 bool QueueZoneLoad(ZoneLoadHost& host, int zone_id) {
@@ -201,7 +192,7 @@ void FinishZoneLoad(ZoneLoadHost& host, int zone_id) {
     host.FreeLoadedData(LoadedFile::kZone);
     return;
   }
-  if (!host.BindZoneTextures(zone->textures)) {
+  if (!UploadZoneTextures(host, zone->textures)) {
     host.FreeLoadedData(LoadedFile::kZone);
     return;
   }

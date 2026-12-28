@@ -29,7 +29,6 @@ constexpr std::int32_t kEmberNearDepth = 65;
 // The packets: their GPU codes (semi-transparent), word byte lanes and
 // colours.
 constexpr std::uint32_t kLineCode = 0x52;
-constexpr std::uint32_t kTexturedQuadCode = 0x2E;
 constexpr std::uint32_t kGradientQuadCode = 0x3A;
 constexpr std::uint32_t kTileCode = 0x62;
 constexpr std::uint32_t kSecondByteShift = 8;
@@ -41,8 +40,6 @@ constexpr std::uint32_t kAdditiveTexturePage = 0x60;
 constexpr std::uint32_t kSnowTexturePage = 0x71;
 constexpr std::uint32_t kEmberTexturePage = 0x20;
 constexpr std::uint32_t kScreenTexturePage = 0x31;
-constexpr std::uint32_t kSplashClut = 0x38BF;
-constexpr std::uint32_t kSplashTexturePage = 0x71;
 constexpr std::uint8_t kSplashTop = 0xC0;
 constexpr std::uint8_t kSplashBottom = 0xD0;
 constexpr std::uint8_t kSplashCell = 16;
@@ -146,12 +143,6 @@ constexpr std::int32_t kTrailScale = 2;
 [[nodiscard]] constexpr Rgb Gray(std::int32_t shade) noexcept {
   const auto value = static_cast<std::uint8_t>(shade);
   return {.r = value, .g = value, .b = value};
-}
-
-[[nodiscard]] constexpr std::uint32_t TexelWord(std::uint8_t u, std::uint8_t v,
-                                                std::uint32_t high) noexcept {
-  return u | (static_cast<std::uint32_t>(v) << kSecondByteShift) |
-         (high << kHighHalfShift);
 }
 
 // A packet of the given words; the packets here never exceed the maximum.
@@ -275,16 +266,24 @@ void Drift(WeatherPoolHost& pool, WeatherParticle& particle,
                    ColorWord(kStreakTail, 0), PointWord(tail)});
 }
 
-[[nodiscard]] WeatherPacket SplashPacket(const WeatherQuadProjection& quad,
-                                         std::uint8_t sway_phase) {
+[[nodiscard]] Render::DrawPolygon SplashDraw(const WeatherQuadProjection& quad,
+                                             std::uint8_t sway_phase) {
   const auto left = static_cast<std::uint8_t>((sway_phase >> 1U) * kSplashCell);
   const auto right = static_cast<std::uint8_t>(left + kSplashCell);
-  return PacketOf(
-      {ColorWord(kSplashShade, kTexturedQuadCode), PointWord(quad.screens[0]),
-       TexelWord(left, kSplashTop, kSplashClut), PointWord(quad.screens[1]),
-       TexelWord(right, kSplashTop, kSplashTexturePage),
-       PointWord(quad.screens[2]), TexelWord(left, kSplashBottom, 0),
-       PointWord(quad.screens.back()), TexelWord(right, kSplashBottom, 0)});
+  Render::DrawPolygon draw{
+      .material = {.textured = true, .semi_transparent = true},
+      .corner_count = kWeatherQuadCorners};
+  for (std::size_t i = 0; i < kWeatherQuadCorners; ++i) {
+    const auto& point = quad.screens.at(i);
+    draw.corners.at(i) = {point.x,
+                          point.y,
+                          kSplashShade.r,
+                          kSplashShade.g,
+                          kSplashShade.b,
+                          i % 2 ? right : left,
+                          i < 2 ? kSplashTop : kSplashBottom};
+  }
+  return draw;
 }
 
 void FallRain(WeatherPoolHost& pool, WeatherRenderHost& render,
@@ -341,7 +340,8 @@ void SplashRain(WeatherPoolHost& pool, WeatherRenderHost& render,
   const std::int32_t depth =
       Math::WrappingSubtract(quad.depth, kSplashDepthBias);
   if (depth > 0 && depth < kFarDepth) {
-    render.Submit(depth, SplashPacket(quad, particle.sway_phase));
+    render.SubmitSplash(static_cast<std::uint32_t>(depth),
+                        SplashDraw(quad, particle.sway_phase));
     if (AdvanceSettled(frame, particle)) return;
   }
   Respawn(pool, particle, area);

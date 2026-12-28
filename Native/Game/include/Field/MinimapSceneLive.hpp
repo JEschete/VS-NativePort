@@ -10,6 +10,12 @@
 #include "Field/MinimapScene.hpp"
 
 namespace VS::Field {
+struct MinimapLayout;
+struct MinimapFrameColors;
+
+[[nodiscard]] int LiveMinimapClipX();
+void DrawLiveMinimap(const MinimapLayout& layout);
+void DrawLiveMinimapFrame(const MinimapFrameColors& colors);
 
 // Draws the current room's minimap records, as far as they are visited, into
 // the current frame's ordering table through an independent view and

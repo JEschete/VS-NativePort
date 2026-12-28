@@ -23,13 +23,16 @@
 #include "Field/BackgroundLiveState.hpp"
 #include "Field/CollisionMapLive.hpp"
 #include "Field/EnvironmentLiveState.hpp"
+#include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Field/Weather.hpp"
 #include "Legacy/Psx.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/Frame.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/LegacyPackets.hpp"
 #include "Render/Render.hpp"
+#include "Render/RoomTextures.hpp"
 #include "Render/SpritesLive.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "Render/UiPrimitives.hpp"
@@ -109,6 +112,16 @@ class LiveRenderHost final : public WeatherRenderHost {
 
   std::int32_t FloorHeight(std::int16_t x, std::int16_t z) override {
     return Field::LiveFloorHeightAt(x, z);
+  }
+
+  void SubmitSplash(std::uint32_t depth, Render::DrawPolygon splash) override {
+    auto bound = Field::LiveRoomTextures().BindSurface(
+        splash, Render::RoomTextures::Surface::kRainSplash);
+    if (!bound) {
+      Refuse("rain splash", bound.error());
+    } else if (!Render::SubmitFieldDraw(splash, depth)) {
+      Refuse("rain splash", "field draw capacity");
+    }
   }
 
   // addPrim in front of the scene table's entry. The original wrote past the

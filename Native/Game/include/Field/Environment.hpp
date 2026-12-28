@@ -139,11 +139,9 @@ void SetRoomBackgroundOffset(RoomBackgroundState& state, std::int32_t offset_x,
 // func_8009147C: the picture's cells turned by the camera's roll and wrapped
 // every 1024 pixels across, then a black fill behind them. A layout whose
 // cells do not cover its rows is refused with a diagnostic and only the fill
-// is drawn. The original takes the texture page as an int but keeps only the
-// halfword it ORs into each POLY_GT4's tpage.
+// is drawn.
 void DrawRoomBackgroundTiles(BackgroundHost& host,
                              const BackgroundLayout& layout,
                              std::int32_t horizontal_offset,
-                             std::int32_t vertical_offset,
-                             std::uint16_t base_texture_page);
+                             std::int32_t vertical_offset);
 }  // namespace VS::Field

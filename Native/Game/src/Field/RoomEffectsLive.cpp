@@ -84,8 +84,7 @@ class LiveHost final : public RoomEffectHost {
   void MoveImage(const RoomImageRect& source, std::int32_t x,
                  std::int32_t y) override {
     if (source.w == 0 || source.h == 0) return;
-    auto* textures = LiveRoomTextures();
-    if (!textures || source.x < 0 ||
+    if (source.x < 0 ||
         source.x >= kZonePaletteColumn - kZoneTextureColumnShift ||
         source.y < kZoneTextureLineShift || source.w < 0 || source.h < 0 ||
         x < 0 || x >= kZonePaletteColumn - kZoneTextureColumnShift ||
@@ -94,7 +93,7 @@ class LiveHost final : public RoomEffectHost {
                      "Room image move has no valid zone source or destination");
       return;
     }
-    auto copied = textures->Copy(
+    auto copied = LiveRoomTextures().Copy(
         {static_cast<std::int16_t>(source.x + kZoneTextureColumnShift),
          static_cast<std::int16_t>(source.y - kZoneTextureLineShift),
          static_cast<std::uint16_t>(source.w),

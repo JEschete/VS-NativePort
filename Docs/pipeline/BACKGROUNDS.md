@@ -71,17 +71,16 @@ directly. The authored `image_id` resolves through the shared native-image/manif
 explicitly selected unreferenced artwork. Rooms name their layout by ID: a room's `tiled_background` is the layout
 ID, which the field loads through the manifest (aliases resolve to their target). Only the MPD codec maps that ID to
 the FAR file's sector and size, through the converted layouts (#198); the original MPD/TIM binding is import
-provenance. The selected image's pixels and palette are owned with the cells and carried through upload; upload
-does not reopen the original TIM or re-resolve an ID after loading. Source/dependency hashes, canonical image
+provenance. The selected image's indices and palette are owned with the cells and bound to a native texture
+without reopening the original TIM or re-resolving an ID after loading. Source/dependency hashes, canonical image
 metadata, sampled rectangles and material rules remain checked. The current sampler accepts even-width indexed-8
 images up to 256×256 with one 256-colour palette, transparent zero and semi-transparency off.
 
-**Page allocation.** Image dimensions determine the required page count. The event's original page number is a
-placement hint: the allocator keeps it when free, otherwise chooses another contiguous free range within lendable
-pages 25–31. Occupied/resident pages are never overwritten; invalid owners, empty/oversized requests and exhaustion
-fail without partial reservations. Drawing and retirement use the actual selected range. This is renderer
-allocation, not FAR/TIM reconstruction. `EncodeFar` remains offline-only, and repeat entry, initialization and
-session reset release native ownership and the actual page reservation.
+**Presentation ([#635](https://github.com/JEschete/VS-NativePort/issues/635)).** The event's original
+placement hint does not reserve graphics memory. Cells sample the selected texture directly, including
+mirrored endpoints. The first completion step binds the image, the next signals completion. Failed
+setup, repeat entry, initialization and session reset release the selection. Queued draws retain their
+source until presentation. `EncodeFar` remains offline-only.
 
 **Runtime.** A room's `tiled_background` loads when its event issues the background-load opcode
 (`QueueTiledBackgroundLoad`), not on room entry. At matched camera states the production background matches the

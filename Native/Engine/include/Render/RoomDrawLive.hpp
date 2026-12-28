@@ -5,7 +5,7 @@
 #include <span>
 
 #include "Content/RoomGeometry.hpp"
-#include "Legacy/Psx.hpp"
+#include "Core/Math/Records.hpp"
 #include "Render/RoomDraw.hpp"
 
 namespace VS::Render {
@@ -14,11 +14,7 @@ class RoomTextures;
 }  // namespace VS::Render
 
 // Live binding for the room geometry draw (RoomDraw.cpp): the frame projection
-// (Render/FrameProjection.hpp), the frame camera and the gameplay frame's draw
-// list (Render/DrawList.hpp). Room polygons, read from the room's typed
-// records, become typed items in the scene table slots the frame's ordering
-// pointer names, and the primitive cursor advances by the size their packets
-// had, bounded by the frame buffer the draw started in.
+// (Render/FrameProjection.hpp), the frame camera and the ordered field scene.
 namespace VS::Render {
 // The clip and texture level-of-detail settings room polygons draw with,
 // owned here instead of in module statics.
@@ -27,9 +23,8 @@ namespace VS::Render {
 [[nodiscard]] RoomCamera LiveRoomCamera();
 
 // Draws the visible groups through their views from the frame camera as
-// items of the open scene draw list, within the 64 KiB of the current frame
-// buffer their packets had; nothing (logged) when no scene list is open over
-// the frame's ordering table. `states` holds one state per group.
+// items of the open scene, retaining the original per-batch limit.
+// `states` holds one state per group.
 RoomDrawStatus DrawLiveRoomGeometry(
     std::span<const Content::RoomGeometryGroup> groups,
     std::span<const RoomGroupState> states, int mode,
@@ -37,14 +32,15 @@ RoomDrawStatus DrawLiveRoomGeometry(
 // Draws one group through `view`, as DrawLiveRoomGeometry does each group.
 RoomDrawStatus DrawLiveRoomGroup(const Content::RoomGeometryGroup& group,
                                  const RoomGroupState& state,
-                                 const RoomView& view, int mode);
+                                 const RoomView& view, int mode,
+                                 const RoomTextures* textures = nullptr);
 void BuildLiveRoomGeometryViewMatrix(const VS::Core::Math::VECTOR& position,
                                      const VS::Core::Math::VECTOR& angles,
                                      VS::Core::Math::MATRIX& output);
 void BuildLiveScaleCompensatedRoomView(const VS::Core::Math::VECTOR& position,
                                        const VS::Core::Math::VECTOR& angles,
                                        VS::Core::Math::MATRIX& output);
-// Draws the sky rotated by `view` at the farthest ordering entry.
+// Draws the sky rotated by `view` at the farthest scene depth.
 RoomDrawStatus DrawLiveSkyDome(const void* sky, std::size_t bytes,
                                const VS::Core::Math::MATRIX& view);
 // Tints the scene draw items with indices in [first, end), the range a room

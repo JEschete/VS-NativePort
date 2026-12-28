@@ -61,11 +61,6 @@ constexpr std::int32_t kVisibleLeft = -kScreenMargin * kFixedOne;
 constexpr std::int32_t kVisibleTop = -kScreenMargin * kFixedOne;
 constexpr std::int32_t kVisibleRight = kMarginRight * kFixedOne;
 constexpr std::int32_t kVisibleBottom = kMarginBottom * kFixedOne;
-constexpr std::uint16_t kTileClut = 0x3BB0;
-// A tile's second corner code sets texture-page bit 7, the low depth bit
-// (8-bit indices). The tile quad is opaque, so the page's semi-transparency
-// bits (5-6) do not apply.
-constexpr std::int32_t kTextureDepthShift = 7;
 
 [[nodiscard]] std::int16_t Half(std::int32_t value) {
   return Math::WrapSigned16(static_cast<std::uint32_t>(value));
@@ -129,17 +124,6 @@ void MaybeTurnBack(WeatherHost& host, std::int16_t& step) {
   return Half(value / kFixedOne);
 }
 
-[[nodiscard]] PrimitiveColor ColorOf(const TileCorner& corner) {
-  return {.red = corner.red, .green = corner.green, .blue = corner.blue};
-}
-
-[[nodiscard]] std::array<PrimitiveColor, kQuadCorners> ColorsOf(
-    const std::array<TileCorner, kQuadCorners>& corners) {
-  std::array<PrimitiveColor, kQuadCorners> colors{};
-  std::ranges::transform(corners, colors.begin(), ColorOf);
-  return colors;
-}
-
 [[nodiscard]] std::uint8_t Texel(std::int32_t value) {
   return static_cast<std::uint8_t>(value);
 }
@@ -166,8 +150,7 @@ void MaybeTurnBack(WeatherHost& host, std::int16_t& step) {
                                     std::int32_t screen_x,
                                     std::int32_t screen_y,
                                     std::int32_t cosine_step,
-                                    std::int32_t sine_step,
-                                    std::uint16_t base_texture_page) {
+                                    std::int32_t sine_step) {
   const std::int32_t right_x = Math::WrappingAdd(screen_x, cosine_step);
   const std::int32_t right_y = Math::WrappingAdd(screen_y, sine_step);
   const TextureRect& texture = tile.texture;
@@ -186,10 +169,7 @@ void MaybeTurnBack(WeatherHost& host, std::int16_t& step) {
                   {.u = Texel(far_u), .v = Texel(texture.y)},
                   {.u = Texel(texture.x), .v = Texel(far_v)},
                   {.u = Texel(far_u), .v = Texel(far_v)}}},
-      .colors = ColorsOf(corners),
-      .texture_page = static_cast<std::uint16_t>(
-          base_texture_page | (corners[1].code << kTextureDepthShift)),
-      .clut = kTileClut};
+      .colors = corners};
 }
 }  // namespace
 
@@ -386,8 +366,7 @@ void SetRoomBackgroundOffset(RoomBackgroundState& state, std::int32_t offset_x,
 void DrawRoomBackgroundTiles(BackgroundHost& host,
                              const BackgroundLayout& layout,
                              std::int32_t horizontal_offset,
-                             std::int32_t vertical_offset,
-                             std::uint16_t base_texture_page) {
+                             std::int32_t vertical_offset) {
   const ViewCamera camera = host.FrameCamera();
   const std::int32_t cosine = Math::Cosine(camera.angles.z);
   const std::int32_t sine = Math::Sine(camera.angles.z);
@@ -426,9 +405,8 @@ void DrawRoomBackgroundTiles(BackgroundHost& host,
             static_cast<std::size_t>((column / cell_units) % layout.width);
         const BackgroundTile& tile = layout.tiles[cell];
         if (tile.texture.width == 0 && tile.texture.height == 0) continue;
-        host.AddShadedTexturedQuad(TileQuad(tile, screen_x, screen_y,
-                                            cosine_step, sine_step,
-                                            base_texture_page));
+        host.AddShadedTexturedQuad(
+            TileQuad(tile, screen_x, screen_y, cosine_step, sine_step));
       }
     }
   }

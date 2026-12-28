@@ -183,7 +183,6 @@ d8302cd6db9a,DIV-ZERO,medium,pattern,,PlaceOnRing,Native/Game/src/Effects/TrailE
 0361e58bc670,DIV-ZERO,low,pattern,,SampleTransparency,Native/Game/src/Effects/TrailEmitter.cpp,228,(Samples - 1),61,31,open,
 e6d7a1ec1249,DIV-ZERO,medium,pattern,F01464,InterpolateTransformSpline,Native/Game/src/Effects/Transforms.cpp,497,Steps(definition),61,31,open,
 f258d1b5c0e8,DIV-ZERO,medium,pattern,F01464,InterpolateTransformSpline,Native/Game/src/Effects/Transforms.cpp,497,Steps(definition),61,31,open,
-a3f5f3fa4990,DIV-ZERO,low,pattern,F00645,QueueTiledBackgroundLoad,Native/Game/src/Field/Background.cpp,305,(kPageColumnMask + 1),45,3,guarded,kPageColumnMask is constexpr 0x3F; the divisor is the nonzero constant 64
 0ae4e407fcd9,DIV-ZERO,medium,pattern,,RefreshLiveAshleyInteractionTile,Native/Game/src/Field/ChestInteractionsLive.cpp,885,alignof(VS::Actors::ActorRecord),45,3,open,
 4fb86557ccc4,DIV-ZERO,medium,pattern,,ReadEncounterFloor,Native/Game/src/Field/EncounterCatalog.cpp,578,columns,45,3,guarded,"divisor is the collision grid's columns, at least 1: ReadEncounterFloor refuses a grid with no columns or rows, or more than 32, before the loop"
 85824c6191a5,DIV-ZERO,medium,pattern,,ReadEncounterFloor,Native/Game/src/Field/EncounterCatalog.cpp,578,columns,45,3,guarded,"divisor is the collision grid's columns, at least 1: ReadEncounterFloor refuses a grid with no columns or rows, or more than 32, before the loop"
