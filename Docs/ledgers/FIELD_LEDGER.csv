@@ -5975,8 +5975,8 @@ T00665.000,T00665,vs_battle_roomVertices,0,vertexCount,0,int,,,,vertexCount,Name
 T00665.001,T00665,vs_battle_roomVertices,1,vertices,0,SVECTOR[0],,,,vertices,Named in the fork; see cited use,med,retired-by:nothing; no native reader names it (#441);source:4D8.c:1534
 T00666.000,T00666,vs_battle_scene,0,roomCount,0,int,,,,room_count,Named in the fork; see cited use,med,"retired-by:VS::Content::AreaMap::rooms, a vector (#201);source:146C.c:16018"
 T00666.001,T00666,vs_battle_scene,1,rooms,0,vs_battle_room[0],,,,rooms,Named in the fork; see cited use,med,retired-by:VS::Content::AreaMap::rooms (#201);source:146C.c:15725
-T00667.000,T00667,vs_battle_screenTransitionWipePoly,0,covered,0,POLY_F4,,,,covered_quad,Quad over the covered part of the screen,high,source:146C.c:2290
-T00667.001,T00667,vs_battle_screenTransitionWipePoly,1,edge,0,POLY_F4,,,,edge_quad,Quad drawing the wipe edge,high,source:146C.c:2307
+T00667.000,T00667,vs_battle_screenTransitionWipePoly,0,covered,0,POLY_F4,,,,covered_quad,Quad over the covered part of the screen,high,retired-by:Render::TransitionWipe generates the covered span per draw (#639);source:146C.c:2290
+T00667.001,T00667,vs_battle_screenTransitionWipePoly,1,edge,0,POLY_F4,,,,edge_quad,Quad drawing the wipe edge,high,retired-by:Render::TransitionWipe generates the solid front per draw (#639);source:146C.c:2307
 T00668.000,T00668,vs_battle_shieldIntermediate,0,base,0,vs_battle_uiEquipment,,,,base,Shield part stats,med,source:146C.c:6597;use cited by sanity pass;source:146C.h:775
 T00668.001,T00668,vs_battle_shieldIntermediate,1,gems,0,vs_battle_uiEquipment[3],,,,gems,Socketed gem stats,med,declaration-only;source:146C.h:776
 T00668.002,T00668,vs_battle_shieldIntermediate,2,material,0,char,,,,material,Shield material,med,declaration-only;source:146C.h:777

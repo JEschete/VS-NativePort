@@ -29,10 +29,6 @@ constexpr std::uint32_t kBlendMask = 3;
 constexpr std::uint32_t kBlendShift = 5;
 constexpr std::uint32_t kVramColumnMask = 0x3FF;
 constexpr std::uint32_t kTexturePageColumnShift = 6;
-constexpr std::uint32_t kAdditiveBlend = 1;
-constexpr std::uint32_t kSubtractiveBlend = 2;
-constexpr std::uint16_t kAdditivePage{kAdditiveBlend << kBlendShift};
-constexpr std::uint16_t kSubtractivePage{kSubtractiveBlend << kBlendShift};
 
 // VS::Field::screenTransitionEffect: 3 and codes past the table draw nothing.
 constexpr std::array kTransitionStyles{
@@ -360,9 +356,9 @@ ScreenTransitionFade PlanScreenTransitionFade(ScreenTransitionStyle style,
                                               std::int32_t alpha) noexcept {
   const auto level = static_cast<std::uint8_t>(alpha);
   if (style == ScreenTransitionStyle::kFadeToWhite) {
-    return {level, alpha != kScreenTransitionOpaque, kAdditivePage};
+    return {level, alpha != kScreenTransitionOpaque, BlendMode::kAdd};
   }
-  return {level, true, kSubtractivePage};
+  return {level, true, BlendMode::kSubtract};
 }
 
 std::array<std::int16_t, kScreenTransitionWipeColumns - 1>
@@ -391,7 +387,6 @@ ScreenTransitionWipe PlanScreenTransitionWipe(
   const std::array<std::int16_t, kScreenTransitionWipeColumns> columns{
       static_cast<std::int16_t>(-kWipeReach), edges[0], edges[1], edges[2]};
   ScreenTransitionWipe wipe;
-  wipe.texture_page = kSubtractivePage;
   for (std::size_t column = 0; column < columns.size(); ++column) {
     wipe.columns[column].top =
         Place(transformer, columns[column],

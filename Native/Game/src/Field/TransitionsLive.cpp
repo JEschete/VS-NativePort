@@ -20,23 +20,6 @@
 #include "Field/RoomLoadingLiveState.hpp"
 #include "Field/RoomState.hpp"
 #include "Field/TransitionsLiveState.hpp"
-#include "Legacy/Psx.hpp"
-#include "Render/ScreenTransition.hpp"
-
-using VS::Legacy::DR_MODE;
-using VS::Legacy::getTPage;
-using VS::Legacy::POLY_F4;
-using VS::Legacy::POLY_G4;
-using VS::Legacy::RECT;
-using VS::Legacy::SetDrawMode;
-using VS::Legacy::SetPolyF4;
-using VS::Legacy::SetPolyG4;
-using VS::Legacy::setRGB0;
-using VS::Legacy::setRGB1;
-using VS::Legacy::setRGB2;
-using VS::Legacy::setRGB3;
-using VS::Legacy::SetSemiTrans;
-using VS::Legacy::setXY4;
 
 // decomp: vs_battle_screenTransitionStep
 // (vs_battle_screenTransitionStep@BATTLE/BATTLE.PRG)
@@ -60,13 +43,6 @@ constexpr const char* kChannel = "field";
 constexpr int kAshley = 0;
 // SetLiveActorCollisionBypass's flag: Ashley walks through the doorway.
 constexpr int kBypassCollision = 1;
-// The packets are double-buffered; the first is set up and copied over the
-// second (18.c:468).
-constexpr std::size_t kSetUpBuffer = 0;
-constexpr std::size_t kCopiedBuffer = 1;
-// The draw mode keeps the frame buffer's drawing area and uses no texture
-// window (18.c:468 SetDrawMode(.., 0, 1, .., &zero)).
-constexpr int kDrawToDisplayedArea = 0;
 
 class LiveTransitionHost final : public TransitionHost {
  public:
@@ -139,63 +115,6 @@ void RunScreenTransition(Rule&& rule) {
   StoreLiveRoomTransition(state);
 }
 
-void SetColor(POLY_F4& packet, const TransitionColor& color) {
-  setRGB0(&packet, color.red, color.green, color.blue);
-}
-
-template <typename Packet>
-void CoverScreen(Packet& packet, const TransitionPrimitiveStyle& style) {
-  setXY4(&packet, 0, 0, style.screen_width, 0, 0, style.screen_height,
-         style.screen_width, style.screen_height);
-}
-
-int SemiTransparency(bool semi_transparent) { return semi_transparent ? 1 : 0; }
-
-class LiveTransitionPrimitives final : public TransitionPrimitiveTarget {
- public:
-  void InitializeFade(const TransitionPrimitiveStyle& style) override {
-    POLY_F4& fade = VS::Render::legacyTransitionFadePackets[kSetUpBuffer];
-    SetPolyF4(&fade);
-    SetColor(fade, style.fade_color);
-    CoverScreen(fade, style);
-    SetSemiTrans(&fade, SemiTransparency(style.fade_semi_transparent));
-    VS::Render::legacyTransitionFadePackets[kCopiedBuffer] = fade;
-  }
-  void InitializeWipe(const TransitionPrimitiveStyle& style) override {
-    VS::Render::LegacyTransitionWipePacket& wipe =
-        VS::Render::legacyTransitionWipePackets[kSetUpBuffer];
-    SetPolyF4(&wipe.covered_quad);
-    SetSemiTrans(&wipe.covered_quad,
-                 SemiTransparency(style.wipe_semi_transparent));
-    SetColor(wipe.covered_quad, style.wipe_color);
-    // The wipe's corners are placed each frame (ScreenOverlayLive.cpp).
-    wipe.edge_quad = wipe.covered_quad;
-    VS::Render::legacyTransitionWipePackets[kCopiedBuffer] = wipe;
-  }
-  void InitializeEdge(const TransitionPrimitiveStyle& style) override {
-    POLY_G4& edge = VS::Render::legacyTransitionEdgePackets[kSetUpBuffer];
-    const TransitionColor& lit = style.edge_lit_color;
-    const TransitionColor& dark = style.edge_dark_color;
-    SetPolyG4(&edge);
-    setRGB0(&edge, lit.red, lit.green, lit.blue);
-    setRGB2(&edge, lit.red, lit.green, lit.blue);
-    setRGB1(&edge, dark.red, dark.green, dark.blue);
-    setRGB3(&edge, dark.red, dark.green, dark.blue);
-    CoverScreen(edge, style);
-    SetSemiTrans(&edge, SemiTransparency(style.edge_semi_transparent));
-    VS::Render::legacyTransitionEdgePackets[kCopiedBuffer] = edge;
-  }
-  void InitializeDrawMode(const TransitionPrimitiveStyle& style) override {
-    DR_MODE& mode = VS::Render::legacyTransitionDrawModes[kSetUpBuffer];
-    RECT no_texture_window{};
-    SetDrawMode(&mode, kDrawToDisplayedArea, style.dithered ? 1 : 0,
-                getTPage(0, style.blend_mode, 0, 0), &no_texture_window);
-    VS::Render::legacyTransitionDrawModes[kCopiedBuffer] = mode;
-  }
-  void SetTransitionAlpha(std::int32_t alpha) override {
-    screenTransitionAlpha = alpha;
-  }
-};
 }  // namespace
 
 RoomTransitionState LoadLiveRoomTransition() {
@@ -298,7 +217,6 @@ int LiveTeleportToLocation(int location_id, int tile_x, int tile_z, int effect,
 }
 
 void LiveInitializeRoomTransitionPrimitives() {
-  LiveTransitionPrimitives target;
-  InitializeRoomTransitionPrimitives(target);
+  RunScreenTransition(InitializeRoomTransitionPrimitives);
 }
 }  // namespace VS::Field

@@ -12,8 +12,8 @@
 
 // The room and zone transition rules (BATTLE.PRG 146C.c:8748-8853 and
 // INITBTL.PRG 18.c:468): starting the fades, leaving through a door,
-// teleporting to a named location and the style the transition packets start
-// with. The rules keep the transition and the pending door as values; the
+// teleporting to a named location and starting covered.
+// The rules keep the transition and the pending door as values; the
 // host queues the loads and performs the actor and door effects.
 namespace VS::Field {
 struct EntranceDoorState {
@@ -150,73 +150,8 @@ void BeginScriptedZoneTransition(RoomTransitionState& state,
 bool TeleportToLocation(RoomTransitionState& state, TransitionHost& host,
                         const TeleportRequest& request);
 
-// The transition packets' starting colours and blend
-// (INITBTL.PRG _initTransitionState, 18.c:468).
-struct TransitionColor {
-  std::uint8_t red = 0;
-  std::uint8_t green = 0;
-  std::uint8_t blue = 0;
-
-  friend bool operator==(const TransitionColor&,
-                         const TransitionColor&) = default;
-};
-
-struct TransitionPrimitiveStyle {
-  std::int16_t screen_width = 0;
-  std::int16_t screen_height = 0;
-  TransitionColor fade_color{};
-  bool fade_semi_transparent = false;
-  TransitionColor wipe_color{};
-  bool wipe_semi_transparent = false;
-  // The edge gradient: its left vertices lit, its right ones dark.
-  TransitionColor edge_lit_color{};
-  TransitionColor edge_dark_color{};
-  bool edge_semi_transparent = false;
-  // The draw mode's blend (subtractive) and dithering.
-  std::uint8_t blend_mode = 0;
-  bool dithered = false;
-  std::int32_t initial_alpha = 0;
-
-  friend bool operator==(const TransitionPrimitiveStyle&,
-                         const TransitionPrimitiveStyle&) = default;
-};
-
-inline constexpr TransitionPrimitiveStyle kTransitionPrimitiveStyle{
-    .screen_width = 320,
-    .screen_height = 240,
-    .fade_color = {0, 0, 0},
-    .fade_semi_transparent = true,
-    .wipe_color = {0, 0, 1},
-    .wipe_semi_transparent = false,
-    .edge_lit_color = {255, 255, 255},
-    .edge_dark_color = {0, 0, 0},
-    .edge_semi_transparent = true,
-    .blend_mode = 2,
-    .dithered = true,
-    .initial_alpha = Render::kScreenTransitionOpaque,
-};
-
-class TransitionPrimitiveTarget {
- public:
-  TransitionPrimitiveTarget() = default;
-  TransitionPrimitiveTarget(const TransitionPrimitiveTarget&) = delete;
-  TransitionPrimitiveTarget& operator=(const TransitionPrimitiveTarget&) =
-      delete;
-  TransitionPrimitiveTarget(TransitionPrimitiveTarget&&) = delete;
-  TransitionPrimitiveTarget& operator=(TransitionPrimitiveTarget&&) = delete;
-  virtual ~TransitionPrimitiveTarget() = default;
-
-  virtual void InitializeFade(const TransitionPrimitiveStyle& style) = 0;
-  virtual void InitializeWipe(const TransitionPrimitiveStyle& style) = 0;
-  virtual void InitializeEdge(const TransitionPrimitiveStyle& style) = 0;
-  virtual void InitializeDrawMode(const TransitionPrimitiveStyle& style) = 0;
-  virtual void SetTransitionAlpha(std::int32_t alpha) = 0;
-};
-
 // decomp: INITBTL.PRG initTransitionState (src/BATTLE/INITBTL.PRG/18.c:481; was
 // _initTransitionState) Sets up the fade, wipe and edge packets and their draw
 // mode, then covers the screen.
-void InitializeRoomTransitionPrimitives(
-    TransitionPrimitiveTarget& target,
-    const TransitionPrimitiveStyle& style = kTransitionPrimitiveStyle);
+void InitializeRoomTransitionPrimitives(Render::ScreenTransition& transition);
 }  // namespace VS::Field

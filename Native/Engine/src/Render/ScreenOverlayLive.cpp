@@ -17,6 +17,7 @@
 #include "Field/TransitionsLiveState.hpp"
 #include "Render/Display.hpp"
 #include "Render/DrawList.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/FieldTextLive.hpp"
 #include "Render/Frame.hpp"
 #include "Render/FramebufferEffects.hpp"
@@ -28,9 +29,7 @@ using VS::Core::Math::CVECTOR;
 
 using VS::Legacy::AddPrim;
 using VS::Legacy::DR_MODE;
-using VS::Legacy::POLY_F4;
 using VS::Legacy::POLY_FT4;
-using VS::Legacy::POLY_G4;
 using VS::Legacy::RECT;
 using VS::Legacy::SetDrawMode;
 using VS::Legacy::setPolyFT4;
@@ -51,10 +50,7 @@ constexpr const char* kChannel = "render";
 // Ordering-table entries are words; the transition draws one entry in
 // (146C.c:2249 `ot + 4`).
 constexpr std::size_t kOrderingEntryBytes = 4;
-constexpr std::size_t kTransitionEntry = 1;
 static_assert(sizeof(std::uint32_t) == kOrderingEntryBytes);
-constexpr std::int16_t kScreenWidth = 320;
-constexpr std::int16_t kScreenHeight = 240;
 constexpr std::int16_t kStripRight{kFramebufferEffectStripWidth};
 constexpr std::int16_t kStripBottom{kFramebufferEffectStripHeight};
 constexpr std::uint8_t kStripBottomTexel{kFramebufferEffectStripHeight};
@@ -213,80 +209,32 @@ class LiveEffectPackets final : public FramebufferEffectPackets {
   void* ordering_table_;
 };
 
-template <typename Quad>
-void SetQuadBetween(Quad& quad, const ScreenTransitionWipe::Column& left,
-                    const ScreenTransitionWipe::Column& right) {
-  setXY4(&quad, left.top.x, left.top.y, right.top.x, right.top.y, left.bottom.x,
-         left.bottom.y, right.bottom.x, right.bottom.y);
-}
-
-// The Field transition's packets for the frame being built.
 class LiveTransitionTarget final : public ScreenTransitionTarget {
  public:
-  explicit LiveTransitionTarget(void* entry) : entry_(entry) {}
-
   void DrawFade(const ScreenTransitionFade& fade) override {
-    const std::size_t buffer = CurrentBuffer();
-    POLY_F4& quad = legacyTransitionFadePackets[buffer];
-    DR_MODE& mode = legacyTransitionDrawModes[buffer];
-    RECT clip{};
-    setXY4(&quad, 0, 0, kScreenWidth, 0, 0, kScreenHeight, kScreenWidth,
-           kScreenHeight);
-    SetDrawMode(&mode, 0, 1, fade.texture_page, &clip);
-    setSemiTrans(&quad, fade.semi_transparent ? 1 : 0);
-    setRGB0(&quad, fade.level, fade.level, fade.level);
-    AddPrim(entry_, &quad);
-    AddPrim(entry_, &mode);
+    if (!SubmitFieldOverlay(OverlayLayer::kTransition,
+                            std::array{TransitionFade(fade)})) {
+      ReportRefusal("field scene refused the transition fade");
+    }
   }
   void DrawWipe(const ScreenTransitionWipe& wipe) override {
-    const std::size_t buffer = CurrentBuffer();
-    LegacyTransitionWipePacket& packet = legacyTransitionWipePackets[buffer];
-    POLY_G4& gradient = legacyTransitionEdgePackets[buffer];
-    DR_MODE& mode = legacyTransitionDrawModes[buffer];
-    const auto& [covered_left, edge_left, gradient_left, gradient_right] =
-        wipe.columns;
-    SetQuadBetween(packet.covered_quad, covered_left, edge_left);
-    SetQuadBetween(packet.edge_quad, edge_left, gradient_left);
-    SetQuadBetween(gradient, gradient_left, gradient_right);
-    AddPrim(entry_, &packet.covered_quad);
-    AddPrim(entry_, &packet.edge_quad);
-    AddPrim(entry_, &gradient);
-    RECT clip{};
-    SetDrawMode(&mode, 0, 1, wipe.texture_page, &clip);
-    AddPrim(entry_, &mode);
+    if (!SubmitFieldOverlay(OverlayLayer::kTransition, TransitionWipe(wipe))) {
+      ReportRefusal("field scene refused the transition wipe");
+    }
   }
-
- private:
-  void* entry_;
-};
-
-// Draws nothing; the transition still steps.
-class DiscardedTransitionTarget final : public ScreenTransitionTarget {
- public:
-  void DrawFade(const ScreenTransitionFade& /*fade*/) override {}
-  void DrawWipe(const ScreenTransitionWipe& /*wipe*/) override {}
 };
 }  // namespace
 
 // decomp: BATTLE.PRG drawScreenTransition (src/BATTLE/BATTLE.PRG/146C.c:1925;
 // was _drawScreenTransition).
-void DrawLiveScreenTransition(void* ordering_table) {
+void DrawLiveScreenTransition() {
   ScreenTransition transition{
       VS::Field::screenTransitionAlpha, VS::Field::screenTransitionStep,
       VS::Field::screenTransitionEffect, VS::Field::screenTransitionWipeAngle,
       VS::Field::screenTransitionSpeed};
   LiveScreenTransformer transformer;
-  if (ordering_table == nullptr) {
-    if (transition.alpha != 0) {
-      ReportRefusal("screen transition without an ordering table");
-    }
-    DiscardedTransitionTarget target;
-    DrawScreenTransition(transition, target, transformer);
-  } else {
-    LiveTransitionTarget target(
-        OrderingEntry(ordering_table, kTransitionEntry));
-    DrawScreenTransition(transition, target, transformer);
-  }
+  LiveTransitionTarget target;
+  DrawScreenTransition(transition, target, transformer);
   VS::Field::screenTransitionAlpha = transition.alpha;
   VS::Field::screenTransitionStep = transition.step;
 }

@@ -203,12 +203,7 @@ bool TeleportToLocation(RoomTransitionState& state, TransitionHost& host,
   return true;
 }
 
-void InitializeRoomTransitionPrimitives(TransitionPrimitiveTarget& target,
-                                        const TransitionPrimitiveStyle& style) {
-  target.InitializeFade(style);
-  target.InitializeWipe(style);
-  target.InitializeEdge(style);
-  target.InitializeDrawMode(style);
-  target.SetTransitionAlpha(style.initial_alpha);
+void InitializeRoomTransitionPrimitives(Render::ScreenTransition& transition) {
+  transition.alpha = Render::kScreenTransitionOpaque;
 }
 }  // namespace VS::Field

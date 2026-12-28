@@ -96,6 +96,7 @@
 #include "Render/CameraViewLive.hpp"
 #include "Render/Display.hpp"
 #include "Render/DisplayControlLive.hpp"
+#include "Render/DrawList.hpp"
 #include "Render/Frame.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
@@ -1034,8 +1035,14 @@ class LiveRoomUnloadHost final
         kOrderingTableOffsetEntries;
     Scratch().ordering_table = ordering_table;
     ClearOTagR(ordering_table, kOrderingTableEntries);
-    Render::DrawLiveScreenTransition(ordering_table);
+    auto& draws = Render::GameFrameDrawList();
+    if (!draws.OpenField(std::span(ordering_table, kOrderingTableEntries))) {
+      RefuseCall("DrawTransitionFrame", "cannot open the transition scene");
+      return;
+    }
+    Render::DrawLiveScreenTransition();
     Render::PresentLiveFieldFrame(ordering_table + (kOrderingTableEntries - 1));
+    static_cast<void>(draws.Close());
   }
 
   void UpdateWhileLoading() override { State::UpdateLivePlayTimeAndLoading(); }

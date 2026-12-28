@@ -276,7 +276,6 @@
 #include "Render/Frame.hpp"
 #include "Render/FramebufferEffects.hpp"
 #include "Render/Palette.hpp"
-#include "Render/ScreenTransition.hpp"
 #include "Render/Text/VariableFont.hpp"
 #include "Render/Textures.hpp"
 #include "Render/UiPrimitives.hpp"
@@ -773,9 +772,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      sizeof VS::Field::screenTransitionStep, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800F1A50u, 24u, &VS::Actors::ashleyMoveInput,
      sizeof VS::Actors::ashleyMoveInput, 0u, 0u},
-    {"BATTLE/BATTLE.PRG", 0x800F1A80u, 24u,
-     &VS::Render::legacyTransitionDrawModes,
-     sizeof VS::Render::legacyTransitionDrawModes, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x800F1A98u, 4u, &VS::Field::screenTransitionEffect,
      sizeof VS::Field::screenTransitionEffect, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800F1AA0u, 4u, &VS::Field::screenTransitionAlpha,
@@ -787,15 +783,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      sizeof VS::Field::screenTransitionSpeed, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800F1AB0u, 12u, &VS::Field::pendingDestinationDoor,
      sizeof VS::Field::pendingDestinationDoor, 1u, 1u},
-    {"BATTLE/BATTLE.PRG", 0x800F1AC0u, 96u,
-     &VS::Render::legacyTransitionWipePackets,
-     sizeof VS::Render::legacyTransitionWipePackets, 1u, 1u},
-    {"BATTLE/BATTLE.PRG", 0x800F1B20u, 72u,
-     &VS::Render::legacyTransitionEdgePackets,
-     sizeof VS::Render::legacyTransitionEdgePackets, 1u, 1u},
-    {"BATTLE/BATTLE.PRG", 0x800F1B68u, 48u,
-     &VS::Render::legacyTransitionFadePackets,
-     sizeof VS::Render::legacyTransitionFadePackets, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x800F1BA0u, 4u, &VS::Field::minimapBorderPulsePhase,
      sizeof VS::Field::minimapBorderPulsePhase, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x800F1BA4u, 4u, &VS::Field::areRoomUpdatesPaused,

@@ -7,6 +7,7 @@
 
 #include "Core/Math/Matrix.hpp"
 #include "Core/Math/ScalarMath.hpp"
+#include "Render/BlendMode.hpp"
 #include "Render/DisplayControl.hpp"
 
 // The full-screen overlays drawn over the scene: the framebuffer effect, which
@@ -286,12 +287,12 @@ struct ScreenTransition {
                          const ScreenTransition&) = default;
 };
 
-// A full-screen quad of grey `level` with the draw-mode page that picks its
-// blend: subtractive for black, additive for white.
+// A full-screen quad of grey `level`: subtractive for black, additive for
+// white.
 struct ScreenTransitionFade {
   std::uint8_t level = 0;
   bool semi_transparent = true;
-  std::uint16_t texture_page = 0;
+  BlendMode blend = BlendMode::kSubtract;
 
   friend bool operator==(const ScreenTransitionFade&,
                          const ScreenTransitionFade&) = default;
@@ -308,8 +309,7 @@ struct ScreenTransitionWipe {
     friend bool operator==(const Column&, const Column&) = default;
   };
   std::array<Column, kScreenTransitionWipeColumns> columns{};
-  // The draw-mode page: subtractive blending.
-  std::uint16_t texture_page = 0;
+  BlendMode blend = BlendMode::kSubtract;
 
   friend bool operator==(const ScreenTransitionWipe&,
                          const ScreenTransitionWipe&) = default;

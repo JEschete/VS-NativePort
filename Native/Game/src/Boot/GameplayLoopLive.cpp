@@ -86,11 +86,9 @@
 #include "Render/Display.hpp"
 #include "Render/DisplayControlLive.hpp"
 #include "Render/DrawList.hpp"
-#include "Render/FieldText.hpp"
 #include "Render/Frame.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/GimImagesLive.hpp"
-#include "Render/PageSpace.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/ScreenOverlayLive.hpp"
@@ -202,7 +200,6 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
   }
   void PollEncounterStop() override { EncounterPollStop(); }
   void BeginFrame() override {
-    if (auto* text = VS::Render::LiveFieldText()) text->Begin();
     ordering_table_ = static_cast<std::uint32_t*>(
         VS::Render::legacyOrderingTables[VS::Render::frameBuf]);
     VS::Render::legacyCurrentOrderingTable = ordering_table_;
@@ -217,11 +214,9 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
         ordering_table_ + kPresentSlot,
         VS::Legacy::GpuHandle(ordering_table_ + kPresentSlot - 1)));
     // Keep the foreground prefix addressable by negative scene depths.
-    static_cast<void>(VS::Render::GameFrameDrawList().Open(
+    static_cast<void>(VS::Render::GameFrameDrawList().OpenField(
         std::span(ordering_table_,
-                  kFieldOrderingTableOffset + kFieldOrderingTableEntries),
-        VS::Render::DrawTarget{.surface = &VS::Render::GamePages(),
-                               .geometry = VS::Render::VisitFieldPolygon}));
+                  kFieldOrderingTableOffset + kFieldOrderingTableEntries)));
     VS::Render::FrameScratchpad().primitive_cursor =
         VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf];
     AddPrim(ordering_table_,
@@ -531,7 +526,7 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
     VS::Render::UpdateLiveClutTransitions();
   }
   void DrawScreenOverlays() override {
-    VS::Render::DrawLiveScreenTransition(ordering_table_);
+    VS::Render::DrawLiveScreenTransition();
     VS::Render::DrawLiveFramebufferEffect(ordering_table_);
   }
   void RunActorAiUpdateStages() override {

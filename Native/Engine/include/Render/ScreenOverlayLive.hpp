@@ -16,7 +16,7 @@ struct FramebufferEffectTranslation;
 // keeps its original call shape; a null record or ordering table is refused,
 // counted and reported instead of dereferenced.
 namespace VS::Render {
-void DrawLiveScreenTransition(void* ordering_table);
+void DrawLiveScreenTransition();
 void ResetLiveFramebufferEffect();
 // Start-up, over a fresh heap: drops the packet block without freeing it.
 void InitializeLiveFramebufferEffect();

@@ -9,6 +9,7 @@
 
 #include "Core/Log.hpp"
 #include "Render/FieldDraws.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomDraw.hpp"
 #include "Render/SpritesLive.hpp"
@@ -23,6 +24,12 @@ void FrameDrawList::Reset() {
   live_ = 0;
   refused_ = 0;
   open_ = false;
+}
+
+bool FrameDrawList::OpenField(std::span<std::uint32_t> scene_table) {
+  if (auto* field = LiveFieldText()) field->Begin();
+  return Open(scene_table,
+              {.surface = &GamePages(), .geometry = VisitFieldPolygon});
 }
 
 bool FrameDrawList::Open(std::span<std::uint32_t> scene_table,

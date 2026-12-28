@@ -14,6 +14,7 @@
 #include "Field/GameMode.hpp"
 #include "Field/RoomState.hpp"
 #include "Field/Transitions.hpp"
+#include "Render/ScreenTransition.hpp"
 #include "TestSupport/FieldLocationsRoot.hpp"
 
 namespace {
@@ -237,33 +238,23 @@ TEST_CASE("A teleport keeps Ashley's facing quadrant", "[field-rooms]") {
   CHECK(TeleportEntry(-0x0100).entry_facing == 0);
 }
 
-TEST_CASE("Transition packets start covered in the original style",
+TEST_CASE("Transition draws start covered in the original style",
           "[field-rooms]") {
-  class Target final : public fx::TransitionPrimitiveTarget {
-   public:
-    void InitializeFade(const fx::TransitionPrimitiveStyle& s) override {
-      calls.push_back(std::format("Fade {}", s.fade_semi_transparent));
-    }
-    void InitializeWipe(const fx::TransitionPrimitiveStyle& s) override {
-      calls.push_back(std::format("Wipe {}", s.wipe_color.blue));
-    }
-    void InitializeEdge(const fx::TransitionPrimitiveStyle& s) override {
-      calls.push_back(std::format("Edge {}", s.edge_lit_color.red));
-    }
-    void InitializeDrawMode(const fx::TransitionPrimitiveStyle& s) override {
-      calls.push_back(std::format("Mode {} {}", s.blend_mode, s.dithered));
-    }
-    void SetTransitionAlpha(std::int32_t alpha) override {
-      calls.push_back(std::format("Alpha {}", alpha));
-    }
-    Calls calls;
-  };
-  Target target;
-  fx::InitializeRoomTransitionPrimitives(target);
-  CHECK(target.calls ==
-        Calls{"Fade true", "Wipe 1", "Edge 255", "Mode 2 true", "Alpha 255"});
-  CHECK(fx::kTransitionPrimitiveStyle.screen_width == 320);
-  CHECK(fx::kTransitionPrimitiveStyle.screen_height == 240);
+  namespace render = VS::Render;
+  render::ScreenTransition transition{.alpha = 23, .step = 4, .speed = 5};
+  fx::InitializeRoomTransitionPrimitives(transition);
+  CHECK(transition ==
+        render::ScreenTransition{.alpha = 255, .step = 4, .speed = 5});
+  const auto fade = render::TransitionFade(render::PlanScreenTransitionFade(
+      render::ScreenTransitionStyle::kFadeToBlack, transition.alpha));
+  CHECK(fade.material.semi_transparent);
+  CHECK(fade.corners.back().x == 320);
+  CHECK(fade.corners.back().y == 240);
+  const auto wipe = render::TransitionWipe({});
+  CHECK(wipe.front().corners.front().blue == 1);
+  CHECK(wipe.back().corners.front().red == 255);
+  CHECK(wipe.back().material.solid_blend == render::BlendMode::kSubtract);
+  CHECK(wipe.back().material.dither == true);
 }
 
 TEST_CASE("Location ids name the catalog location leading to a room",

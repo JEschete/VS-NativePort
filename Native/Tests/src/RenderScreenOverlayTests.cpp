@@ -17,7 +17,9 @@
 #include "Field/TransitionsLiveState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
+#include "Render/FrameDrawListProbe.hpp"
 #include "Render/FramebufferEffects.hpp"
+#include "Render/PageSpace.hpp"
 #include "Render/ScreenOverlay.hpp"
 #include "Render/ScreenOverlayLive.hpp"
 #include "Render/ScreenTransition.hpp"
@@ -28,7 +30,6 @@ using VS::Legacy::ClearOTagR;
 using VS::Legacy::DR_MODE;
 using VS::Legacy::getcode;
 using VS::Legacy::nextPrim;
-using VS::Legacy::POLY_F4;
 using VS::Legacy::POLY_FT4;
 using VS::Legacy::RECT;
 using VS::Legacy::SetDrawMode;
@@ -208,8 +209,29 @@ SpriteFields FieldsOf(const SPRT& sprite) {
       sprite.h,         std::array<int, 3>{sprite.r0, sprite.g0, sprite.b0}};
 }
 
-std::array<int, 3> RgbOf(const POLY_F4& quad) {
-  return {quad.r0, quad.g0, quad.b0};
+struct TransitionFrame {
+  std::array<std::uint32_t, 4> ordering{};
+  TransitionFrame() {
+    ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
+    REQUIRE(Render::GameFrameDrawList().Open(
+        ordering, {.surface = &Render::GamePages()}));
+  }
+  ~TransitionFrame() {
+    static_cast<void>(Render::GameFrameDrawList().Abandon());
+  }
+};
+
+void CheckTransitionQuad(const render_tests::ListedItem& draw,
+                         const std::array<ScreenVertex, 4>& positions) {
+  CHECK(draw.slot == 1);
+  const auto& polygon = draw.polygon;
+  REQUIRE(polygon.corner_count == positions.size());
+  CHECK(polygon.material.solid_blend == Render::BlendMode::kSubtract);
+  CHECK(polygon.material.dither == true);
+  for (std::size_t i = 0; i < positions.size(); ++i) {
+    const auto& corner = polygon.corners.at(i);
+    CHECK(positions.at(i) == ScreenVertex{corner.x, corner.y});
+  }
 }
 
 // Draws once and expects nothing on screen; returns the phase it leaves.
@@ -548,11 +570,11 @@ TEST_CASE("Screen transition styles fades and wipe edges follow the table",
   CHECK(Render::ScreenTransitionStyleOf(-1) == Style::kNone);
 
   CHECK(Render::PlanScreenTransitionFade(Style::kFadeToBlack, 255) ==
-        ScreenTransitionFade{255, true, 0x40});
+        ScreenTransitionFade{255, true, Render::BlendMode::kSubtract});
   CHECK(Render::PlanScreenTransitionFade(Style::kFadeToWhite, 128) ==
-        ScreenTransitionFade{128, true, 0x20});
+        ScreenTransitionFade{128, true, Render::BlendMode::kAdd});
   CHECK(Render::PlanScreenTransitionFade(Style::kFadeToWhite, 255) ==
-        ScreenTransitionFade{255, false, 0x20});
+        ScreenTransitionFade{255, false, Render::BlendMode::kAdd});
 
   using Edges = std::array<std::int16_t, 3>;
   CHECK(Render::ScreenTransitionWipeEdges(0) == Edges{-360, -360, -200});
@@ -578,7 +600,7 @@ TEST_CASE("Screen transition wipe turns half a turn while uncovering",
   transition.alpha = 128;
   const ScreenTransitionWipe wipe =
       Render::PlanScreenTransitionWipe(transition, transformer);
-  CHECK(wipe.texture_page == 0x40);
+  CHECK(wipe.blend == Render::BlendMode::kSubtract);
   const std::array<std::int16_t, 4> columns{-360, -219, -79, 81};
   for (std::size_t column = 0; column < columns.size(); ++column) {
     CAPTURE(column);
@@ -621,13 +643,15 @@ TEST_CASE("Screen transition fades while covered and always steps",
 
   Render::DrawScreenTransition(transition, target, transformer);
   REQUIRE(target.fades.size() == 1);
-  CHECK(target.fades[0] == ScreenTransitionFade{10, true, 0x40});
+  CHECK(target.fades[0] ==
+        ScreenTransitionFade{10, true, Render::BlendMode::kSubtract});
   CHECK(transition.alpha == 20);
 
   transition = {250, 1, 1, 0, 10};
   Render::DrawScreenTransition(transition, target, transformer);
   REQUIRE(target.fades.size() == 2);
-  CHECK(target.fades[1] == ScreenTransitionFade{250, true, 0x20});
+  CHECK(target.fades[1] ==
+        ScreenTransitionFade{250, true, Render::BlendMode::kAdd});
   CHECK(transition.alpha == 255);
 }
 
@@ -795,7 +819,7 @@ TEST_CASE("Live framebuffer effect refuses a null ordering table",
   CHECK(Render::RefusedLiveScreenOverlayCount() == refused + 1);
 }
 
-TEST_CASE("Live screen transition steps without an ordering table",
+TEST_CASE("Live screen transition steps without an open field scene",
           "[render-overlay][render]") {
   const LiveOverlayGuard guard;
   const std::uint64_t refused = Render::RefusedLiveScreenOverlayCount();
@@ -803,10 +827,10 @@ TEST_CASE("Live screen transition steps without an ordering table",
   VS::Field::screenTransitionStep = 1;
   VS::Field::screenTransitionEffect = 0;
   VS::Field::screenTransitionSpeed = 30;
-  Render::DrawLiveScreenTransition(nullptr);
+  Render::DrawLiveScreenTransition();
   CHECK(VS::Field::screenTransitionAlpha == 30);
   CHECK(Render::RefusedLiveScreenOverlayCount() == refused);
-  Render::DrawLiveScreenTransition(nullptr);
+  Render::DrawLiveScreenTransition();
   CHECK(VS::Field::screenTransitionAlpha == 60);
   CHECK(Render::RefusedLiveScreenOverlayCount() == refused + 1);
 }
@@ -874,44 +898,24 @@ TEST_CASE("Live screen transition fades the frame being built",
   VS::Field::screenTransitionStep = 1;
   VS::Field::screenTransitionEffect = 0;
   VS::Field::screenTransitionSpeed = 10;
-  std::array<std::uint32_t, 4> ordering{};
-  ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-  Render::DrawLiveScreenTransition(ordering.data());
+  TransitionFrame frame;
+  Render::DrawLiveScreenTransition();
   CHECK(VS::Field::screenTransitionAlpha == 110);
   CHECK(VS::Field::screenTransitionStep == 1);
-  const auto chain = Chain(&ordering[1], &ordering[0]);
-  REQUIRE(chain.size() == 2);
-  CHECK(chain[0] == &VS::Render::legacyTransitionDrawModes[1]);
-  CheckDrawMode(chain[0], 0x40);
-  REQUIRE(chain[1] == &VS::Render::legacyTransitionFadePackets[1]);
-  const POLY_F4& quad = VS::Render::legacyTransitionFadePackets[1];
-  CHECK((getcode(&quad) & 2) == 2);
-  CHECK(RgbOf(quad) == std::array<int, 3>{100, 100, 100});
-  CheckQuad(quad, {ScreenVertex{0, 0}, ScreenVertex{320, 0},
-                   ScreenVertex{0, 240}, ScreenVertex{320, 240}});
+  CHECK(nextPrim(&frame.ordering[1]) == &frame.ordering[0]);
+  const auto draws = render_tests::ListedItems();
+  REQUIRE(draws.size() == 1);
+  const auto& quad = draws.front().polygon;
+  CHECK(quad.material.semi_transparent);
+  CHECK_FALSE(quad.material.gouraud);
+  CHECK(quad.corners.front() == Render::DrawCorner{0, 0, 100, 100, 100});
+  CheckTransitionQuad(draws.front(),
+                      {ScreenVertex{0, 0}, ScreenVertex{320, 0},
+                       ScreenVertex{0, 240}, ScreenVertex{320, 240}});
 }
 
-TEST_CASE("Live screen transition wipes across the centred band",
-          "[render-overlay][render]") {
-  const LiveOverlayGuard guard;
-  VS::Render::frameBuf = 0;
-  VS::Field::screenTransitionAlpha = 255;
-  VS::Field::screenTransitionStep = 1;
-  VS::Field::screenTransitionEffect = 2;
-  VS::Field::screenTransitionWipeAngle = 0;
-  VS::Field::screenTransitionSpeed = 5;
-  std::array<std::uint32_t, 4> ordering{};
-  ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-  Render::DrawLiveScreenTransition(ordering.data());
-  CHECK(VS::Field::screenTransitionAlpha == 255);
-  CHECK(VS::Field::screenTransitionStep == 1);
-  const auto chain = Chain(&ordering[1], &ordering[0]);
-  REQUIRE(chain.size() == 4);
-  CHECK(chain[0] == &VS::Render::legacyTransitionDrawModes[0]);
-  CheckDrawMode(chain[0], 0x40);
-  CHECK(chain[1] == &VS::Render::legacyTransitionEdgePackets[0]);
-  CHECK(chain[2] == &VS::Render::legacyTransitionWipePackets[0].edge_quad);
-  CHECK(chain[3] == &VS::Render::legacyTransitionWipePackets[0].covered_quad);
+namespace {
+void CheckWipeGeometry(std::span<const render_tests::ListedItem> draws) {
   const auto column = [](std::int16_t x) {
     return std::array<ScreenVertex, 2>{ScreenVertex{x, -80},
                                        ScreenVertex{x, 320}};
@@ -922,11 +926,33 @@ TEST_CASE("Live screen transition wipes across the centred band",
     return std::array<ScreenVertex, 4>{left_column[0], right_column[0],
                                        left_column[1], right_column[1]};
   };
-  CheckQuad(VS::Render::legacyTransitionWipePackets[0].covered_quad,
-            quad_between(-200, 80));
-  CheckQuad(VS::Render::legacyTransitionWipePackets[0].edge_quad,
-            quad_between(80, 360));
-  CheckQuad(VS::Render::legacyTransitionEdgePackets[0], quad_between(360, 520));
+  CheckTransitionQuad(draws[0], quad_between(-200, 80));
+  CheckTransitionQuad(draws[1], quad_between(80, 360));
+  CheckTransitionQuad(draws[2], quad_between(360, 520));
+}
+}  // namespace
+
+TEST_CASE("Live screen transition wipes across the centred band",
+          "[render-overlay][render]") {
+  const LiveOverlayGuard guard;
+  VS::Render::frameBuf = 0;
+  VS::Field::screenTransitionAlpha = 255;
+  VS::Field::screenTransitionStep = 1;
+  VS::Field::screenTransitionEffect = 2;
+  VS::Field::screenTransitionWipeAngle = 0;
+  VS::Field::screenTransitionSpeed = 5;
+  TransitionFrame frame;
+  Render::DrawLiveScreenTransition();
+  CHECK(VS::Field::screenTransitionAlpha == 255);
+  CHECK(VS::Field::screenTransitionStep == 1);
+  CHECK(nextPrim(&frame.ordering[1]) == &frame.ordering[0]);
+  const auto draws = render_tests::ListedItems();
+  REQUIRE(draws.size() == 3);
+  CHECK_FALSE(draws.front().polygon.material.semi_transparent);
+  CHECK_FALSE(draws[1].polygon.material.semi_transparent);
+  CHECK(draws.back().polygon.material.semi_transparent);
+  CHECK(draws.back().polygon.material.gouraud);
+  CheckWipeGeometry(draws);
 }
 
 TEST_CASE("Screen overlay functions no longer resolve by module address",
@@ -950,7 +976,7 @@ TEST_CASE("Screen overlay state addresses have no module symbol entry",
   const unsigned address =
       GENERATE(0x800F1A20U, 0x800F1A28U, 0x800F1A30U, 0x800F1A40U, 0x800F1A44U,
                0x800F1A68U, 0x800F1A78U, 0x800F1A9CU, 0x800F1ABCU, 0x800F1B98U,
-               0x800F1B9CU);
+               0x800F1B9CU, 0x800F1A80U, 0x800F1AC0U, 0x800F1B20U, 0x800F1B68U);
   CAPTURE(address);
   const auto symbols = VS::Content::ModuleSymbols();
   CHECK(std::ranges::none_of(symbols, [address](const auto& symbol) {

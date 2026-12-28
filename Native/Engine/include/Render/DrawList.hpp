@@ -50,6 +50,7 @@ class FrameDrawList {
   // a previous frame was never closed). False, leaving the list closed, when
   // the table is empty or the target has no surface.
   bool Open(std::span<std::uint32_t> scene_table, const DrawTarget& target);
+  bool OpenField(std::span<std::uint32_t> scene_table);
   // Ends the frame. Returns the number of live items never drawn (logged),
   // after logging any refused submissions.
   std::size_t Close();

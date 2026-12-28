@@ -124,7 +124,7 @@ retain image-local texels and animated palettes. Shared UI around the previews b
 | Family | Remaining boundary | Owner |
 |---|---|---|
 | Effects, particles, trails/rings/surfaces | Weather, sprites, templates and bone trails use native field primitives, owned sheets and palettes or a captured displayed frame. | [#639](https://github.com/JEschete/VS-NativePort/issues/639) |
-| Framebuffer-dependent effects and transitions | Feedback tiles composite an isolated scene and the vignette uses additive foreground geometry. Warp traversal, transitions and shared frame boundaries remain. | #639 with the shared integration gate #637 |
+| Framebuffer-dependent effects and transitions | Feedback tiles composite an isolated scene. Vignettes, fades and wipes use native foreground geometry. Warp traversal, framebuffer strips and shared boundaries remain. | #639 with the shared integration gate #637 |
 | HUD, targeting/labels, menus, text/fonts, maps, save/file UI | `HudRenderingLive`, `UiPacketsLive`, `MapTerminalLive` and other screen adapters | [#636](https://github.com/JEschete/VS-NativePort/issues/636); reuse converted fonts/layouts/images |
 | Shared frame/display and host presentation; incidental legacy-header dependencies | `DrawList`, `Frame`, `Display`, `LegacyPackets`, `GameplayLoopLive`, Desktop and CombatLab | [#637](https://github.com/JEschete/VS-NativePort/issues/637) |
 
