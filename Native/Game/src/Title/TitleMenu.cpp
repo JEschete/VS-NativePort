@@ -8,65 +8,16 @@
 #include <optional>
 #include <span>
 
-#include "Ending/DisplayHost.hpp"
 #include "Menu/Sounds.hpp"
 #include "Render/DisplayControl.hpp"
-#include "Render/UiPackets.hpp"
 
 namespace VS::Title {
 namespace {
-using Ending::BlendMode;
-using Ending::PaletteBits;
-using Ending::TextureDepth;
-using Ending::TexturePageBits;
 using Render::ScreenRect;
-
-constexpr int kHalfwordShift = 16;
-constexpr std::uint32_t kHalfwordMask = 0xFFFF;
-constexpr int kByteShift = 8;
-constexpr std::size_t kPaletteColors = 16;
-
-// vs_getXY and vs_getWH: the low coordinate in the low half.
-[[nodiscard]] constexpr std::int32_t Pack(int low, int high) noexcept {
-  return static_cast<std::int32_t>(
-      (static_cast<std::uint32_t>(high) << kHalfwordShift) |
-      (static_cast<std::uint32_t>(low) & kHalfwordMask));
-}
-
-// vs_getUV0Clut.
-[[nodiscard]] constexpr std::int32_t UvClut(int u, int v, int clut_x,
-                                            int clut_y) noexcept {
-  return static_cast<std::int32_t>(
-      static_cast<std::uint32_t>(u) |
-      (static_cast<std::uint32_t>(v) << kByteShift) |
-      (static_cast<std::uint32_t>(PaletteBits(clut_x, clut_y))
-       << kHalfwordShift));
-}
-
-// vs_getTpage: a draw-mode command without dithering.
-constexpr std::uint32_t kDrawModeCommand = 0xE1000000;
-[[nodiscard]] constexpr std::uint32_t DrawMode(TextureDepth depth,
-                                               BlendMode blend, int x,
-                                               int y) noexcept {
-  return kDrawModeCommand | TexturePageBits(depth, blend, x, y);
-}
-
-[[nodiscard]] constexpr std::uint32_t Word(std::int32_t value) noexcept {
-  return static_cast<std::uint32_t>(value);
-}
 
 [[nodiscard]] constexpr std::uint8_t Byte(int value) noexcept {
   return static_cast<std::uint8_t>(value);
 }
-
-// vs_getTag of a sprite (five words) and a tile (four) ending the chain.
-constexpr std::uint32_t kSpriteTag = 0x05FFFFFF;
-constexpr std::uint32_t kTileTag = 0x04FFFFFF;
-// The sprite commands: semi-transparent with a grey level, and opaque at the
-// neutral 0x80.
-constexpr std::uint32_t kSemiTransparentSprite = 0x66000000;
-constexpr std::uint32_t kNeutralSprite = 0x64808080;
-constexpr std::uint32_t kGreyLevel = 0x010101;
 
 // _menuItemTextClut and the _menuItemOutlineClut that follows it in the
 // module (TITLE.PRG data, src/TITLE/TITLE.PRG/22C.c:772-782): _setMenuItemClut
@@ -82,7 +33,7 @@ constexpr std::uint32_t kGreyLevel = 0x010101;
                                     (blue << kBlueShift) |
                                     (alpha << kAlphaShift));
 }
-using Palette = std::array<std::uint16_t, kPaletteColors>;
+using Palette = MenuPalette;
 constexpr std::size_t kPaletteRows = 4;
 constexpr std::array<Palette, kPaletteRows> kMenuItemPalettes{{
     {Rgb5551(0, 0, 0, 0), Rgb5551(0, 0, 2, 1), Rgb5551(2, 0, 3, 1),
@@ -118,102 +69,38 @@ constexpr int kIdleTextRow = 0;
 constexpr int kSelectedTextRow = 1;
 constexpr int kSettingsHeadingRow = 3;
 
-// The item palettes in VRAM: text palettes from row 384, one per item, and
-// the outline palette at row 394.
-constexpr int kPaletteColumn = 480;
-constexpr int kTextPaletteRow = 384;
-constexpr int kOutlinePaletteRow = 394;
 constexpr std::size_t kLoadedTextPalettes = 8;
 
-[[nodiscard]] constexpr ScreenRect PaletteArea(int row) noexcept {
-  return {.x = kPaletteColumn,
-          .y = static_cast<std::int16_t>(row),
-          .width = static_cast<std::int16_t>(kPaletteColors),
-          .height = 1};
-}
-
-constexpr auto k4Bit = TextureDepth::k4Bit;
-constexpr auto kAdd = BlendMode::kAdd;
 // decomp: TITLE.PRG outlineTpages (TITLE/TITLE.PRG data)
-constexpr std::array<std::uint32_t, kMenuItemCount> kOutlinePages{
-    DrawMode(k4Bit, kAdd, 0, 256),   DrawMode(k4Bit, kAdd, 64, 256),
-    DrawMode(k4Bit, kAdd, 128, 256), DrawMode(k4Bit, kAdd, 448, 256),
-    DrawMode(k4Bit, kAdd, 0, 256),   DrawMode(k4Bit, kAdd, 64, 256),
-    DrawMode(k4Bit, kAdd, 128, 256), DrawMode(k4Bit, kAdd, 448, 256),
-    DrawMode(k4Bit, kAdd, 448, 0),   DrawMode(k4Bit, kAdd, 448, 0),
-};
 // decomp: TITLE.PRG outlineUvs (TITLE/TITLE.PRG data)
-constexpr std::array<std::int32_t, kMenuItemCount> kOutlineUvClut{
-    UvClut(0, 192, 480, 394),   UvClut(0, 192, 480, 394),
-    UvClut(0, 192, 480, 394),   UvClut(128, 0, 480, 394),
-    UvClut(144, 192, 480, 394), UvClut(160, 192, 480, 394),
-    UvClut(160, 192, 480, 394), UvClut(128, 64, 480, 394),
-    UvClut(128, 0, 480, 394),   UvClut(128, 64, 480, 394),
-};
 // decomp: TITLE.PRG textTpages (TITLE/TITLE.PRG data)
-constexpr std::array<std::uint32_t, kMenuItemCount> kTextPages{
-    DrawMode(k4Bit, kAdd, 512, 256), DrawMode(k4Bit, kAdd, 576, 256),
-    DrawMode(k4Bit, kAdd, 576, 256), DrawMode(k4Bit, kAdd, 640, 256),
-    DrawMode(k4Bit, kAdd, 768, 256), DrawMode(k4Bit, kAdd, 704, 256),
-    DrawMode(k4Bit, kAdd, 640, 256), DrawMode(k4Bit, kAdd, 704, 256),
-    DrawMode(k4Bit, kAdd, 768, 256), DrawMode(k4Bit, kAdd, 832, 256),
-};
 // decomp: TITLE.PRG textUvs (TITLE/TITLE.PRG data)
-constexpr std::array<std::int32_t, kMenuItemCount> kTextUvClut{
-    UvClut(128, 224, 480, 384), UvClut(0, 224, 480, 385),
-    UvClut(128, 224, 480, 386), UvClut(0, 224, 480, 387),
-    UvClut(0, 224, 480, 388),   UvClut(0, 224, 480, 389),
-    UvClut(128, 224, 480, 390), UvClut(128, 224, 480, 391),
-    UvClut(128, 224, 480, 392), UvClut(0, 224, 480, 393),
-};
 // decomp: TITLE.PRG outlineWhs (TITLE/TITLE.PRG data)
-constexpr std::array<std::int32_t, kMenuItemCount> kOutlineSizes{
-    Pack(144, 64), Pack(160, 64), Pack(160, 64), Pack(128, 64), Pack(112, 64),
-    Pack(96, 64),  Pack(96, 64),  Pack(128, 64), Pack(128, 64), Pack(128, 64),
+constexpr std::array<int, kMenuItemCount> kOutlineWidths{
+    144, 160, 160, 128, 112, 96, 96, 128, 128, 128,
 };
 // decomp: TITLE.PRG outlineXys (TITLE/TITLE.PRG data)
-constexpr std::array<std::int32_t, kMenuItemCount> kOutlinePositions{
-    Pack(120, 224), Pack(112, 224), Pack(112, 224), Pack(128, 224),
-    Pack(136, 224), Pack(144, 224), Pack(144, 224), Pack(128, 224),
-    Pack(128, 224), Pack(128, 224),
+constexpr std::array<int, kMenuItemCount> kOutlineLeft{
+    120, 112, 112, 128, 136, 144, 144, 128, 128, 128,
 };
 
-// The menu strip's two halves, drawn under the items.
-constexpr MenuSpritePacket kMenuStripLeft{
-    kSpriteTag,
-    DrawMode(TextureDepth::k16Bit, BlendMode::kAverage, 192, 256),
-    kNeutralSprite,
-    Word(Pack(176, 256)),
-    Word(UvClut(0, 192, 0, 0)),
-    Word(Pack(160, 64)),
+constexpr MenuSprite kUpperStrip{
+    .part = MenuPart::kStrip,
+    .x = 176,
+    .y = 256,
+    .width = 160,
+    .height = 64,
+    .brightness = 128,
 };
-constexpr MenuSpritePacket kMenuStripRight{
-    kSpriteTag,
-    DrawMode(TextureDepth::k16Bit, BlendMode::kAverage, 320, 256),
-    kNeutralSprite,
-    Word(Pack(176, 320)),
-    Word(UvClut(32, 192, 0, 0)),
-    Word(Pack(160, 64)),
+constexpr MenuSprite kLowerStrip{
+    .part = MenuPart::kStrip,
+    .x = 176,
+    .y = 320,
+    .v = 64,
+    .width = 160,
+    .height = 64,
+    .brightness = 128,
 };
-
-// The file screens' VRAM (_gameLoadScreen, 22C.c:3135-3149).
-struct ImageUpload {
-  Image image;
-  ScreenRect area;
-};
-constexpr std::array<ImageUpload, 6> kFileScreenAtlases{{
-    {Image::kSaveUiPageZero, {768, 0, 64, 224}},
-    {Image::kSaveUiPageOne, {448, 256, 64, 256}},
-    {Image::kSaveFontPageZero, {832, 0, 64, 224}},
-    {Image::kSaveFontPageOne, {896, 0, 64, 224}},
-    {Image::kDebugFont, {960, 66, 64, 158}},
-    {Image::kSaveBackgroundPalette, {768, 227, 256, 1}},
-}};
-constexpr std::array<ScreenRect, 2> kFileScreenClears{{
-    {640, 256, 32, 240},
-    {768, 256, 32, 240},
-}};
-constexpr ScreenRect kFileScreenBackground{672, 256, 96, 240};
 // The file screens advance the frame clock two ticks a frame
 // (vs_main_gametimeUpdate(2)).
 constexpr int kFileScreenTicks = 2;
@@ -228,30 +115,11 @@ constexpr int kLogoFadeOutStart = 331;
 constexpr int kLogoFadeStep = 4;
 constexpr int kLogoNeutralBrightness = 128;
 
-// The halfwords (pixels) an area of VRAM holds.
-[[nodiscard]] constexpr std::size_t Halfwords(ScreenRect area) noexcept {
-  return static_cast<std::size_t>(area.width) *
-         static_cast<std::size_t>(area.height);
-}
-
-// _copyTitleBgData's image (22C.c:3773): the 544x512 background then the
-// 544x64 menu strip.
-constexpr ScreenRect kBackgroundArea{480, 0, 544, 512};
-constexpr ScreenRect kMenuStripArea{0, 448, 544, 64};
-
-// _initMenu's capture block (0x22380 bytes, 22C.c:3838): the finished menu
-// strip (StoreImage at 688,256 by vs_title_exec), the strip as uploaded, the
-// strip being blended, the copyright's background and the copyright being
-// blended.
+// Keep the blended copyright in the backdrop before sampling the two strips.
 constexpr std::size_t kCaptureHalfwords = 0x22380 / 2;
-constexpr ScreenRect kFinishedStripArea{688, 256, 160, 128};
-constexpr ScreenRect kStripLeftArea{192, 448, 160, 64};
-constexpr ScreenRect kStripRightArea{352, 448, 160, 64};
-constexpr ScreenRect kCopyrightArea{678, 376, 180, 24};
-constexpr std::size_t kStripHalfHalfwords = Halfwords(kStripLeftArea);
+constexpr std::size_t kStripHalfHalfwords = 160 * 64;
 constexpr std::size_t kStripHalfwords = 2 * kStripHalfHalfwords;
-constexpr std::size_t kCopyrightHalfwords = Halfwords(kCopyrightArea);
-static_assert(Halfwords(kFinishedStripArea) == kStripHalfwords);
+constexpr std::size_t kCopyrightHalfwords = 180 * 24;
 // Where each part starts in the capture block, in halfwords.
 constexpr std::size_t kStripSource = kStripHalfwords;
 constexpr std::size_t kStripBlend = 2 * kStripHalfwords;
@@ -301,7 +169,8 @@ constexpr int kTextTop = 240;
 constexpr int kFadeInBandStart = 32;
 constexpr int kFadeOutBandEnd = 127;
 constexpr int kOutlineSubmenuShift = 64;
-constexpr std::int32_t kOutlineMotion = 0x10001;
+constexpr int kOutlineTop = 224;
+constexpr int kOutlineHeight = 64;
 
 // vs_title_exec's idle limits in ticks (22C.c:4491).
 constexpr int kIdleFrames = 1000;
@@ -328,7 +197,6 @@ constexpr int kOpeningAbovePosition = 0;
 // _initScreen's gameplay buffers (22C.c:4658) and _initGameData's request.
 constexpr int kGameDisplayMargin = 16;
 constexpr ScreenRect kGameScreen{0, 8, 256, 224};
-constexpr ScreenRect kWholeVram{0, 0, 1024, 512};
 constexpr GameDisplayRequest kNewGameDisplay{
     .width = 640,
     .height = 240,
@@ -394,17 +262,6 @@ constexpr std::array<int, 3> kNewGameSounds{1, 2, 3};
                (static_cast<std::uint32_t>(field) << shift);
   }
   return static_cast<std::uint16_t>(blended >> shift);
-}
-
-void PrepareFileScreen(Host& host) {
-  for (const ImageUpload& upload : kFileScreenAtlases) {
-    host.UploadImage(upload.image, upload.area);
-  }
-  for (const ScreenRect& area : kFileScreenClears) {
-    host.ClearImage(area);
-  }
-  host.UploadImage(Image::kSaveBackgroundPixels, kFileScreenBackground);
-  host.InitializeFileDisplay();
 }
 
 void BeginFileScreenFrame(Host& host) {
@@ -772,20 +629,6 @@ void AnimateMenuItem(Host& host, MenuItem& item, int index) {
   }
 }
 
-// The colour of a fully shown text line: opaque at full saturation.
-[[nodiscard]] std::uint32_t ShownTextColor(int saturation) noexcept {
-  if (saturation == kFullSaturation) {
-    return kNeutralSprite;
-  }
-  return kSemiTransparentSprite |
-         Word(saturation * static_cast<int>(kGreyLevel));
-}
-
-[[nodiscard]] std::uint32_t FadedTextColor(int scaled) noexcept {
-  return kSemiTransparentSprite |
-         Word(static_cast<std::int32_t>(scaled * static_cast<int>(kGreyLevel)));
-}
-
 [[nodiscard]] int InitialMenuItem(Host& host) {
   const int item = host.InitialTitleSelection();
   if (item < 0 || item >= kMainItems) {
@@ -802,7 +645,7 @@ void FadeInMenu(Context& context, std::span<std::uint16_t> capture) {
   }
   host.WaitTick();
   if (CaptureHolds(host, capture)) {
-    host.StoreImage(kFinishedStripArea, capture.first(kStripHalfwords));
+    host.ReadMenuPlane(MenuPlane::kBackdrop, capture.first(kStripHalfwords));
   }
   host.WaitTick();
   for (int factor = kBlendStart; factor >= 0; factor -= kStripBlendStep) {
@@ -898,7 +741,7 @@ void LeaveMenu(Host& host) {
   for (int frame = kLeaveFrames; frame > 0; --frame) {
     host.WaitTick();
     host.UpdateControllers();
-    host.Submit(TransitionTile());
+    host.Darken(TransitionTile());
     host.UpdateVibrationPatterns();
   }
   host.WaitTick();
@@ -906,12 +749,16 @@ void LeaveMenu(Host& host) {
 }
 
 // One showing of the title menu; the selection, negative to show it again.
-int ShowMenu(Context& context, int& menu_item) {
+int RunMenu(Context& context, int& menu_item) {
   State& state = context.state;
   Host& host = context.host;
   for (int index = kMainItems * 2 - 1; index >= 0; --index) {
     state.items[static_cast<std::size_t>(index)].is_enabled = 0;
   }
+  struct MenuScope {
+    Host& host;
+    ~MenuScope() { host.EndMenu(); }
+  } scope{host};
   LoadBackgroundTextures(host);
   host.StartIntroMovie();
   host.PlayIntroMovie();
@@ -935,6 +782,12 @@ int ShowMenu(Context& context, int& menu_item) {
     PrepareExit(host, selection);
   }
   LeaveMenu(host);
+  return selection;
+}
+
+int ShowMenu(Context& context, int& menu_item) {
+  Host& host = context.host;
+  int selection = RunMenu(context, menu_item);
   if (selection == static_cast<int>(MenuItemId::kContinue)) {
     selection = ShowContinueScreen(host);
     if (selection == static_cast<int>(MenuItemId::kContinue)) {
@@ -975,7 +828,7 @@ void PlayMenuLeaveSound(Host& host) {
 // _gameLoadScreen)
 int ShowContinueScreen(Host& host) {
   enum class Phase : std::uint8_t { kInitialize, kLoadCardResources, kRun };
-  PrepareFileScreen(host);
+  host.InitializeFileDisplay();
   Phase phase = Phase::kInitialize;
   while (true) {
     BeginFileScreenFrame(host);
@@ -1008,7 +861,7 @@ int ShowContinueScreen(Host& host) {
 // decomp: TITLE.PRG gameSaveScreen (src/TITLE/TITLE.PRG/22C.c:324; was
 // _gameSaveScreen)
 void ShowClearSaveScreen(Host& host) {
-  PrepareFileScreen(host);
+  host.InitializeFileDisplay();
   ClearSaveScreen screen;
   bool done = false;
   while (!done) {
@@ -1058,14 +911,11 @@ void InitializeMenuItem(State& state, int item, std::uint8_t position) {
 // (image.title.background, image.title.menu-strip) hold the decoded
 // halfwords, so they upload directly, in the same frame.
 void LoadBackgroundTextures(Host& host) {
-  host.UploadImage(Image::kTitleBackground, kBackgroundArea);
-  host.UploadImage(Image::kMenuStrip, kMenuStripArea);
+  host.LoadMenuArt();
   for (std::size_t item = 0; item < kLoadedTextPalettes; ++item) {
-    host.LoadImage(PaletteArea(kTextPaletteRow + static_cast<int>(item)),
-                   kMenuItemPalettes[kTextPalette]);
+    host.SetPalette(item, kMenuItemPalettes[kTextPalette]);
   }
-  host.LoadImage(PaletteArea(kOutlinePaletteRow),
-                 kMenuItemPalettes[kOutlinePalette]);
+  host.SetPalette(kOutlinePaletteSlot, kMenuItemPalettes[kOutlinePalette]);
 }
 
 // decomp: TITLE.PRG initTitleScreen (src/TITLE/TITLE.PRG/22C.c:832; was
@@ -1073,11 +923,7 @@ void LoadBackgroundTextures(Host& host) {
 // the display change landed in the vertical blank; a native frame changes its
 // display whole, so there is no scanline to wait for.
 void InitializeTitleDisplay(Host& host) {
-  constexpr DisplaySetup kTitleDisplay{.display = {512, 16, 512, 480},
-                                       .screen = {0, 8, 0, 224},
-                                       .interlaced = true,
-                                       .draw = {512, 0, 512, 480}};
-  host.PutDisplay(kTitleDisplay);
+  host.PresentMenu();
   host.WaitTick();
 }
 
@@ -1100,13 +946,13 @@ std::span<std::uint16_t> InitializeMenu(Context& context, int item) {
     }
     return {};
   }
-  host.StoreImage(kStripLeftArea,
-                  capture.subspan(kStripSource, kStripHalfHalfwords));
-  host.StoreImage(
-      kStripRightArea,
+  host.ReadMenuPlane(MenuPlane::kUpperStrip,
+                     capture.subspan(kStripSource, kStripHalfHalfwords));
+  host.ReadMenuPlane(
+      MenuPlane::kLowerStrip,
       capture.subspan(kStripSource + kStripHalfHalfwords, kStripHalfHalfwords));
-  host.StoreImage(kCopyrightArea,
-                  capture.subspan(kCopyrightSource, kCopyrightHalfwords));
+  host.ReadMenuPlane(MenuPlane::kCopyright,
+                     capture.subspan(kCopyrightSource, kCopyrightHalfwords));
   return capture;
 }
 
@@ -1128,8 +974,10 @@ void BlendMenuBackground(Host& host, std::span<std::uint16_t> capture,
                            [factor](std::uint16_t to, std::uint16_t from) {
                              return BlendMenuBackgroundPixel(to, from, factor);
                            });
-    host.LoadImage(kStripLeftArea, blended.first(kStripHalfHalfwords));
-    host.LoadImage(kStripRightArea, blended.subspan(kStripHalfHalfwords));
+    host.UpdateMenuPlane(MenuPlane::kUpperStrip,
+                         blended.first(kStripHalfHalfwords));
+    host.UpdateMenuPlane(MenuPlane::kLowerStrip,
+                         blended.subspan(kStripHalfHalfwords));
   }
   host.WaitTicks(kStripBlendTicks);
   host.UpdateControllers();
@@ -1158,7 +1006,7 @@ void BlendCopyright(Host& host, std::span<std::uint16_t> capture, int factor) {
   host.WaitTicks(kCopyrightBlendTicks);
   host.UpdateControllers();
   if (blend) {
-    host.LoadImage(kCopyrightArea, blended);
+    host.UpdateMenuPlane(MenuPlane::kCopyright, blended);
   }
 }
 
@@ -1178,7 +1026,7 @@ void BlendMenuItemClut(Host& host, int item, int factor, int from, int to) {
     palette.at(color) =
         BlendPaletteEntry(start.at(color), end.at(color), factor);
   }
-  host.LoadImage(PaletteArea(kTextPaletteRow + item), palette);
+  host.SetPalette(static_cast<std::size_t>(item), palette);
 }
 
 // decomp: TITLE.PRG setTitleMenuState (src/TITLE/TITLE.PRG/22C.c:1008; was
@@ -1199,7 +1047,7 @@ void DrawMenuItems(Context& context) {
   for (std::size_t index = kMenuItemCount; index-- > 0;) {
     const MenuItem& item = state.items.at(index);
     if (item.is_enabled != 0 && item.outline_saturation != 0) {
-      context.host.Submit(OutlinePacket(item, index));
+      context.host.Submit(OutlineSprite(item, index));
     }
   }
   for (std::size_t index = kMenuItemCount; index-- > 0;) {
@@ -1208,10 +1056,8 @@ void DrawMenuItems(Context& context) {
       continue;
     }
     for (int line = 0; line < kTextLines; ++line) {
-      const std::optional<MenuSpritePacket> packet =
-          TextLinePacket(item, index, line);
-      if (packet.has_value()) {
-        context.host.Submit(*packet);
+      if (auto sprite = TextLineSprite(item, index, line)) {
+        context.host.Submit(*sprite);
       }
     }
   }
@@ -1223,9 +1069,10 @@ void DrawMenu(Context& context) {
   Host& host = context.host;
   UpdateMenuAnimation(context);
   for (int field = 0; field < 2; ++field) {
-    host.Submit(kMenuStripLeft);
-    host.Submit(kMenuStripRight);
+    host.Submit(kUpperStrip);
+    host.Submit(kLowerStrip);
     DrawMenuItems(context);
+    host.FinishMenuField();
     if (field == 0) {
       host.WaitTick();
       host.UpdateVibrationPatterns();
@@ -1313,7 +1160,6 @@ void InitializeGameDisplay(Host& host, const GameDisplayRequest& request) {
   host.SetGeometryOffset(request.width / 2, request.height / 2);
   host.SetProjectionDistance(request.projection_distance);
   host.ApplyGameDisplay(PlanGameDisplay(request));
-  host.ClearImage(kWholeVram);
   host.ShowFrameBuffer(host.FrameBuffer());
 }
 
@@ -1325,7 +1171,6 @@ void PresentGameFrame(Host& host) {
   // vs_main_gametimeUpdate(0): VSync(0) waits one tick.
   host.AdvanceFrameClock(1);
   host.ShowFrameBuffer(buffer);
-  host.DrawOrderingTable();
 }
 
 // decomp: TITLE.PRG initGameData (src/TITLE/TITLE.PRG/22C.c:1703; was
@@ -1435,28 +1280,25 @@ std::uint16_t BlendPaletteEntry(std::uint16_t from, std::uint16_t to,
   return BlendFields(from, to, factor, kPaletteBlendShift) | kOpaqueBit;
 }
 
-MenuSpritePacket OutlinePacket(const MenuItem& item,
-                               std::size_t index) noexcept {
+MenuSprite OutlineSprite(const MenuItem& item, std::size_t index) noexcept {
   if (index >= kMenuItemCount) {
     return {};
   }
-  const std::int32_t base = kOutlinePositions[index];
-  const std::int32_t position =
-      item.motion == MenuItemMotion::kSubmenu
-          ? base + (item.outline_position << kHalfwordShift) +
-                kOutlineSubmenuShift
-          : base + item.outline_position * kOutlineMotion;
-  return {kSpriteTag,
-          kOutlinePages[index],
-          kSemiTransparentSprite | (item.outline_saturation * kGreyLevel),
-          Word(position),
-          Word(kOutlineUvClut[index]),
-          Word(kOutlineSizes[index])};
+  const int offset = item.motion == MenuItemMotion::kSubmenu
+                         ? kOutlineSubmenuShift
+                         : item.outline_position;
+  return {.part = MenuPart::kOutline,
+          .item = index,
+          .x = kOutlineLeft[index] + offset,
+          .y = kOutlineTop + item.outline_position,
+          .width = kOutlineWidths[index],
+          .height = kOutlineHeight,
+          .brightness = item.outline_saturation,
+          .additive = true};
 }
 
-std::optional<MenuSpritePacket> TextLinePacket(const MenuItem& item,
-                                               std::size_t index,
-                                               int line) noexcept {
+std::optional<MenuSprite> TextLineSprite(const MenuItem& item,
+                                         std::size_t index, int line) noexcept {
   const int scanline = line + item.text_position;
   const int band = (scanline >> kTextBandShift) & kTextBandMask;
   if (index >= kMenuItemCount || band == 0) {
@@ -1465,43 +1307,38 @@ std::optional<MenuSpritePacket> TextLinePacket(const MenuItem& item,
   const int saturation = item.text_saturation;
   const bool submenu = item.motion == MenuItemMotion::kSubmenu;
   int x = submenu ? kSubmenuTextX : item.text_position + kTextX;
-  std::int32_t uv_clut = kTextUvClut[index];
+  int u = 0;
   int width = kTextWidth;
   if (x < kTextLeft) {
-    uv_clut += kTextLeft - x;
+    u = kTextLeft - x;
     width = x - kTextClipOffset;
     x = kTextLeft;
   }
   if (x + width > kTextRight) {
     width = kTextRight - x;
   }
-  std::uint32_t color = ShownTextColor(saturation);
+  int brightness = saturation;
+  bool additive = saturation != kFullSaturation;
   if (!submenu && band == 1) {
-    color = FadedTextColor((saturation * (scanline - kFadeInBandStart)) >>
-                           kTextBandShift);
+    brightness = (saturation * (scanline - kFadeInBandStart)) >> kTextBandShift;
+    additive = true;
   } else if (!submenu && band == kTextBandMask) {
-    color = FadedTextColor((saturation * (kFadeOutBandEnd - scanline)) >>
-                           kTextBandShift);
+    brightness = (saturation * (kFadeOutBandEnd - scanline)) >> kTextBandShift;
+    additive = true;
   }
-  // The original ORs the halves unmasked: a line clipped past the right edge
-  // keeps its negative width's sign bits.
-  constexpr std::uint32_t kOneRow = 1U << kHalfwordShift;
-  return MenuSpritePacket{
-      kSpriteTag,
-      kTextPages[index],
-      color,
-      Word(x) | (Word(scanline + kTextTop) << kHalfwordShift),
-      Word(uv_clut + (line << kByteShift)),
-      Word(width) | kOneRow};
+  return MenuSprite{.part = MenuPart::kText,
+                    .item = index,
+                    .x = x,
+                    .y = scanline + kTextTop,
+                    .u = u,
+                    .v = line,
+                    .width = width,
+                    .height = 1,
+                    .brightness = Byte(brightness),
+                    .additive = additive};
 }
 
-TransitionTilePacket TransitionTile() noexcept {
-  constexpr std::uint32_t kDarkenColor = 0x62080808;
-  constexpr int kPageX = 320;
-  constexpr int kScreenWidth = 640;
-  constexpr int kScreenHeight = 480;
-  return {kTileTag,
-          DrawMode(TextureDepth::k16Bit, BlendMode::kSubtract, kPageX, 0),
-          kDarkenColor, 0, Word(Pack(kScreenWidth, kScreenHeight))};
+MenuFade TransitionTile() noexcept {
+  return {.width = 640, .height = 480, .subtract = 8};
 }
 }  // namespace VS::Title

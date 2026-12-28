@@ -2493,6 +2493,9 @@
     <ClInclude Include="src\Menu\Container\Storage.hpp">
       <Filter>src\Menu\Container</Filter>
     </ClInclude>
+    <ClInclude Include="src\Menu\FileDisplayArt.hpp">
+      <Filter>src\Menu</Filter>
+    </ClInclude>
     <ClCompile Include="src\Menu\Files.cpp">
       <Filter>src\Menu</Filter>
     </ClCompile>
@@ -3105,6 +3108,9 @@
     <ClInclude Include="src\State\Timers.hpp">
       <Filter>src\State</Filter>
     </ClInclude>
+    <ClCompile Include="src\Title\MenuScene.cpp">
+      <Filter>src\Title</Filter>
+    </ClCompile>
     <ClCompile Include="src\Title\NewGame.cpp">
       <Filter>src\Title</Filter>
     </ClCompile>
@@ -4952,6 +4958,9 @@
     </ClInclude>
     <ClInclude Include="include\State\ScriptFlagsLive.hpp">
       <Filter>include\State</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Title\MenuScene.hpp">
+      <Filter>include\Title</Filter>
     </ClInclude>
     <ClInclude Include="include\Title\TitleArt.hpp">
       <Filter>include\Title</Filter>

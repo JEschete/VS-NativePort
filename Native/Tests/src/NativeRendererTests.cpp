@@ -33,6 +33,7 @@
 #include "Render/TextureInstance.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/TitleArtFixture.hpp"
+#include "Title/MenuScene.hpp"
 #include "Title/TitleArt.hpp"
 #include "Title/TitleLogos.hpp"
 #include "Title/TitleMenuLive.hpp"
@@ -810,6 +811,77 @@ TEST_CASE("Native GPU logical coordinates respect viewport origin and clipping",
   CHECK(Pixel(pixels, 15, 14) == 0xFF0000FFU);
   CHECK(Pixel(pixels, 16, 14) == 0xFF000000U);
   CHECK(Pixel(pixels, 6, 15) == 0xFF000000U);
+}
+
+namespace {
+title::TitleImageLoader MenuImages() {
+  return [](std::string_view id)
+             -> std::expected<content::NativeImage, std::string> {
+    const auto* spec = content::TitleImageById(id);
+    if (!spec) return std::unexpected("unknown title image");
+    content::NativeImage image;
+    image.depth = spec->depth;
+    image.width = spec->width;
+    image.height = spec->height;
+    image.texels.resize(std::size_t{image.width} * image.height);
+    if (id == "image.title.background") {
+      image.texels.at(std::size_t{480} * image.width + 64) = 0x0021;
+    } else {
+      image.texels.at(192) = 0x7C00;
+      image.texels.at(352) = 0x03E0;
+    }
+    return image;
+  };
+}
+
+void CheckMenuSources(title::MenuScene& scene) {
+  std::vector<std::uint16_t> pixels(std::size_t{160} * 64);
+  scene.Read(title::MenuPlane::kUpperStrip, pixels);
+  CHECK(pixels.front() == 0x7C00);
+  scene.Read(title::MenuPlane::kLowerStrip, pixels);
+  CHECK(pixels.front() == 0x03E0);
+  pixels.assign(std::size_t{180} * 24, 0x1234);
+  scene.Update(title::MenuPlane::kCopyright, pixels);
+  pixels.resize(std::size_t{160} * 128);
+  scene.Read(title::MenuPlane::kBackdrop, pixels);
+  constexpr auto kOverlap = std::size_t{160} * 120;
+  CHECK(pixels.at(kOverlap - 1) == 0);
+  CHECK(pixels.at(kOverlap) == 0x1234);
+  CHECK(pixels.back() == 0x1234);
+}
+}  // namespace
+
+TEST_CASE(
+    "Native title blends owned strip and copyright planes and recolors labels",
+    "[native-renderer][gpu][title-scene]") {
+  GpuFixture fixture;
+  auto& gpu = fixture.renderer;
+  const auto pages = render::GamePages().Pixels();
+  const std::vector<std::uint16_t> original(pages.begin(), pages.end());
+  for (int pass = 0; pass < 2; ++pass) {
+    title::MenuScene scene(gpu, MenuImages());
+    scene.Present(true);
+    CheckMenuSources(scene);
+    const auto shown = gpu.Presentation();
+    if (!shown) FAIL("missing title menu target");
+    scene.SetPalette(0, {0, 0x801F, 0x83E0});
+    const title::MenuSprite row{
+        title::MenuPart::kText, 0, 192, 304, 0, 0, 128, 1, 128};
+    scene.Submit(row);
+    scene.FinishField();
+    const auto first = Required(gpu.Readback(shown->target));
+    CHECK(Pixel(first, 192, 304) == 0xFF0000FFU);
+    CHECK(Pixel(first, 193, 304) == 0xFF00FF00U);
+    scene.SetPalette(0, {0, 0xFC00, 0x83E0});
+    scene.Submit(row);
+    scene.FinishField();
+    CHECK(Pixel(Required(gpu.Readback(shown->target)), 192, 304) ==
+          0xFFFF0000U);
+    scene.Submit(row);
+  }
+  CHECK_FALSE(gpu.FrameOpen());
+  CHECK(std::ranges::equal(original, render::GamePages().Pixels()));
+  CheckReleased(gpu);
 }
 
 TEST_CASE("Native GPU logo pixels match the isolated compatibility renderer",

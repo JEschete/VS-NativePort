@@ -1,6 +1,6 @@
 // Hand-maintained (tools/port/owned.csv).
 // Live binding for TITLE.PRG's title (Title/TitleMenu.cpp): the pad and
-// player settings, the intro movie, VRAM and the display environments, the
+// player settings, the intro movie, native menu and field display handoff, the
 // low end of the heap, the menu sounds, the module images, the file screens
 // and the game state a new game starts from, in the legacy globals the rest
 // of the game reads.
@@ -35,17 +35,15 @@
 #include "Field/Mpd.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Items/InventoryLive.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/FilesLive.hpp"
 #include "Menu/FilesLiveState.hpp"
 #include "Menu/Sounds.hpp"
 #include "Movie/Intro/Playback.hpp"
 #include "Movie/IntroPlayerLive.hpp"
 #include "Platform/LogicalTicks.hpp"
-#include "Render/Display.hpp"
+#include "Render/DisplayControlLive.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/NativeRenderer.hpp"
-#include "Render/UiPacketsLive.hpp"
 #include "Save/FileMenuLive.hpp"
 #include "Save/MemoryCard/GameFilesLive.hpp"
 #include "Save/MenuAssetsLive.hpp"
@@ -59,22 +57,12 @@
 #include "State/RoomMemory.hpp"
 #include "State/StateFlags.hpp"
 #include "State/Timers.hpp"
+#include "Title/MenuScene.hpp"
 #include "Title/NewGame.hpp"
 #include "Title/SaveFiles.hpp"
 #include "Title/TitleArt.hpp"
 #include "Title/TitleLogos.hpp"
 #include "Title/TitleMenu.hpp"  // NOLINT(build/include): typed API
-
-using VS::Legacy::DISPENV;
-using VS::Legacy::DRAWENV;
-using VS::Legacy::DrawPrim;
-using VS::Legacy::PutDispEnv;
-using VS::Legacy::PutDrawEnv;
-using VS::Legacy::RECT;
-using VS::Legacy::SetDefDispEnv;
-using VS::Legacy::SetDefDrawEnv;
-using VS::Legacy::SetDispMask;
-using VS::Legacy::setRGB0;
 
 namespace mcman_text = VS::Content::text::mcman_bin;
 
@@ -82,63 +70,12 @@ namespace VS::Title {
 namespace {
 constexpr const char* kChannel = "title";
 constexpr std::size_t kPixelBytes = 2;
-constexpr int kHalfwordShift = 16;
-constexpr std::uint32_t kHalfwordMask = 0xFFFF;
-// The 16-word primitive buffer DrawPrim reads the packets from.
-constexpr std::size_t kPacketWords = 16;
 constexpr std::uint32_t kTrialTimeMask = 0xFFFFFF;
 
 void Warn(std::string_view what) { VS::Core::LogWarn(kChannel, "{}", what); }
 
-[[nodiscard]] int Pack(int low, int high) {
-  return static_cast<int>((static_cast<std::uint32_t>(high) << kHalfwordShift) |
-                          (static_cast<std::uint32_t>(low) & kHalfwordMask));
-}
-
-[[nodiscard]] RECT ToRect(const Render::ScreenRect& area) {
-  return {area.x, area.y, area.width, area.height};
-}
-
-// The bytes a VRAM area covers; none for a negative extent.
-[[nodiscard]] std::size_t AreaBytes(const Render::ScreenRect& area) {
-  if (area.width < 0 || area.height < 0) {
-    return 0;
-  }
-  return static_cast<std::size_t>(area.width) *
-         static_cast<std::size_t>(area.height) * kPixelBytes;
-}
-
-[[nodiscard]] bool CoversArea(const Render::ScreenRect& area,
-                              std::size_t pixels) {
-  if (area.width >= 0 && area.height >= 0 &&
-      pixels * kPixelBytes >= AreaBytes(area)) {
-    return true;
-  }
-  VS::Core::LogWarn(
-      kChannel, "Title VRAM transfer refused: {}x{} at ({}, {}) has {} pixels",
-      area.width, area.height, area.x, area.y, pixels);
-  return false;
-}
-
-[[nodiscard]] std::size_t BufferIndex(int buffer) {
-  if (buffer != 0 && buffer != 1) {
-    VS::Core::LogWarn(kChannel, "Title frame buffer {} is not 0 or 1", buffer);
-  }
-  return static_cast<std::size_t>(buffer & 1);
-}
-
 class LiveHost final : public Host {
  public:
-  void Submit(std::span<const std::uint32_t> packet) override {
-    std::array<std::uint32_t, kPacketWords> words{};
-    if (packet.size() > words.size()) {
-      VS::Core::LogWarn(kChannel, "Title packet of {} words exceeds {} words",
-                        packet.size(), words.size());
-      return;
-    }
-    std::ranges::copy(packet, words.begin());
-    DrawPrim(words.data());
-  }
   void Refuse(std::string_view what) override { Warn(what); }
 
   void PlaySoundEffect(int effect) override {
@@ -200,59 +137,39 @@ class LiveHost final : public Host {
   }
   void EndLogos() noexcept override { logos_.reset(); }
 
-  // The image must fill the area exactly; a missing or malformed image is
-  // refused, not uploaded.
-  void UploadImage(Image image, const Render::ScreenRect& area) override {
-    auto words = art_.UploadWords(image, area);
-    if (!words) {
-      Warn(words.error());
-      return;
+  void LoadMenuArt() override {
+    auto* renderer = Render::LiveNativeRenderer();
+    if (!renderer || menu_ || logos_) {
+      throw std::runtime_error("title menu requires an idle native renderer");
     }
-    Render::UploadLiveImageRectangle(Pack(area.x, area.y), words->data(),
-                                     Pack(area.width, area.height));
+    menu_ = std::make_unique<MenuScene>(*renderer, StoreTitleImageLoader());
   }
-  void LoadImage(const Render::ScreenRect& area,
-                 std::span<const std::uint16_t> pixels) override {
-    if (!CoversArea(area, pixels.size())) {
-      return;
-    }
-    RECT rect = ToRect(area);
-    // libgpu's LoadImage only reads the pixels.
-    VS::Legacy::LoadImage(&rect,
-                          reinterpret_cast<std::uint32_t*>(
-                              const_cast<std::uint16_t*>(pixels.data())));
+  void SetPalette(std::size_t slot, const MenuPalette& colors) override {
+    Scene().SetPalette(slot, colors);
   }
-  void StoreImage(const Render::ScreenRect& area,
-                  std::span<std::uint16_t> pixels) override {
-    if (!CoversArea(area, pixels.size())) {
-      return;
-    }
-    RECT rect = ToRect(area);
-    VS::Legacy::StoreImage(&rect,
-                           reinterpret_cast<std::uint32_t*>(pixels.data()));
+  void ReadMenuPlane(MenuPlane plane,
+                     std::span<std::uint16_t> pixels) override {
+    Scene().Read(plane, pixels);
   }
-  void ClearImage(const Render::ScreenRect& area) override {
-    RECT rect = ToRect(area);
-    VS::Legacy::ClearImage(&rect, 0, 0, 0);
+  void UpdateMenuPlane(MenuPlane plane,
+                       std::span<const std::uint16_t> pixels) override {
+    Scene().Update(plane, pixels);
   }
+  void Submit(const MenuSprite& sprite) override { Scene().Submit(sprite); }
+  void FinishMenuField() override { Scene().FinishField(); }
+  void Darken(MenuFade fade) override { Scene().Darken(fade); }
+  void EndMenu() noexcept override { menu_.reset(); }
+  void PresentMenu() override { Scene().Present(true); }
   void SetDisplayEnabled(bool enabled) override {
     if (logos_) {
       RequireLogos(logos_->SetVisible(enabled));
-      return;
+    } else if (menu_) {
+      menu_->Present(enabled);
+    } else if (enabled) {
+      Render::ShowLiveDisplay();
+    } else {
+      Render::HideLiveDisplay();
     }
-    SetDispMask(enabled ? 1 : 0);
-  }
-  void PutDisplay(const DisplaySetup& setup) override {
-    DISPENV display{};
-    DRAWENV draw{};
-    SetDefDispEnv(&display, setup.display.x, setup.display.y,
-                  setup.display.width, setup.display.height);
-    display.screen = ToRect(setup.screen);
-    display.isinter = setup.interlaced ? 1 : 0;
-    SetDefDrawEnv(&draw, setup.draw.x, setup.draw.y, setup.draw.width,
-                  setup.draw.height);
-    PutDispEnv(&display);
-    PutDrawEnv(&draw);
   }
   void SetGeometryOffset(int x, int y) override {
     Render::LiveFrameProjection().SetScreenOffset(x, y);
@@ -261,33 +178,17 @@ class LiveHost final : public Host {
     Render::LiveFrameProjection().SetDistance(distance);
   }
   void ApplyGameDisplay(const GameDisplayLayout& layout) override {
-    for (std::size_t buffer = 0; buffer < Render::kFrameBufferCount; ++buffer) {
-      DRAWENV& draw = VS::Render::legacyDrawEnvironments[buffer];
-      DISPENV& display = VS::Render::legacyDisplayEnvironments[buffer];
-      const Render::ScreenRect& draw_area = layout.draw_areas.at(buffer);
-      const Render::ScreenRect& display_area = layout.display_areas.at(buffer);
-      SetDefDrawEnv(&draw, draw_area.x, draw_area.y, draw_area.width,
-                    draw_area.height);
-      SetDefDispEnv(&display, display_area.x, display_area.y,
-                    display_area.width, display_area.height);
-      display.screen = ToRect(layout.screen);
-      draw.dtd = 0;
-      draw.isbg = 1;
-      setRGB0(&draw, layout.background.red, layout.background.green,
-              layout.background.blue);
-    }
+    Render::PrepareLiveGameBuffers({.draw_areas = layout.draw_areas,
+                                    .display_areas = layout.display_areas,
+                                    .screen = layout.screen,
+                                    .clear = layout.background});
   }
-  int FrameBuffer() override { return VS::Render::frameBuf; }
-  void SetFrameBuffer(int buffer) override { VS::Render::frameBuf = buffer; }
+  int FrameBuffer() override { return Render::LiveFrameIndex(); }
+  void SetFrameBuffer(int buffer) override {
+    Render::SetLiveFrameIndex(buffer);
+  }
   void ShowFrameBuffer(int buffer) override {
-    const std::size_t index = BufferIndex(buffer);
-    PutDispEnv(&VS::Render::legacyDisplayEnvironments[index]);
-    PutDrawEnv(&VS::Render::legacyDrawEnvironments[index]);
-  }
-  // _renderScreen's caller passed its ordering table; the live title has
-  // none (PresentGameFrame has no live caller).
-  void DrawOrderingTable() override {
-    Warn("title frame draw refused: there is no ordering table");
+    Render::ShowLiveGameBuffer(buffer);
   }
 
   std::span<std::uint16_t> AllocateLow(std::size_t halfwords) override {
@@ -481,6 +382,10 @@ class LiveHost final : public Host {
     if (!logos_) throw std::logic_error("title logo scene is not open");
     return *logos_;
   }
+  MenuScene& Scene() {
+    if (!menu_) throw std::logic_error("title menu scene is not open");
+    return *menu_;
+  }
 
   VS::Game::Save::FileMenuLiveResources& FileMenuResources() {
     file_menu_resources_.files_state = &title_file_state_;
@@ -492,6 +397,7 @@ class LiveHost final : public Host {
   std::optional<VS::Boot::ClearSaveOffer> clear_save_;
   TitleArt art_{StoreTitleImageLoader()};
   std::unique_ptr<TitleLogos> logos_;
+  std::unique_ptr<MenuScene> menu_;
 };
 
 struct TitleScreenInstance {

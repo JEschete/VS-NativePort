@@ -29,6 +29,7 @@
 #include "Input/Settings.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Legacy/Psx.hpp"
+#include "Menu/FileDisplayArt.hpp"
 #include "Menu/Files.hpp"
 #include "Menu/FilesLiveState.hpp"
 #include "Menu/Framework/Framework.hpp"
@@ -1059,6 +1060,21 @@ void DrawLiveBackground() {
 }
 
 void InitializeLiveDisplay() {
+  Title::TitleArt art(Title::StoreTitleImageLoader());
+  for (const auto& [image, area] : kFileDisplayArt) {
+    auto words = art.UploadWords(image, area);
+    if (!words) {
+      Warn(words.error());
+      continue;
+    }
+    LiveFilesHost().UploadImage(
+        static_cast<int>(Framework::PackXy(area.x, area.y)), *words,
+        static_cast<int>(Framework::PackXy(area.width, area.height)));
+  }
+  for (auto area : kFileMargins) {
+    RECT margin{area.x, area.y, area.width, area.height};
+    ClearImage(&margin, 0, 0, 0);
+  }
   TitleLiveHost host;
   InitializeDisplay(host);
 }

@@ -29,6 +29,7 @@
 #include "Input/Actions.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Input/Settings.hpp"
+#include "Menu/FileDisplayArt.hpp"
 #include "Menu/FilesLive.hpp"
 #include "Render/Display.hpp"
 #include "Save/FileMenuLive.hpp"
@@ -65,7 +66,7 @@ constexpr std::uint16_t kStripTarget = 0x001F;
 constexpr std::uint16_t kStripSource = 0x7C00;
 constexpr std::uint16_t kStripBlended = 0xBC0F;
 
-constexpr std::uint32_t kClippedTextSize = (1U << 16U) | 112U;
+constexpr int kClippedTextWidth = 112;
 
 constexpr int kChangeSound = 4;
 constexpr int kSelectSound = 5;
@@ -111,7 +112,8 @@ VS::Input::ActionState Pressed(Action action) {
 
 // A scripted title host: it records what the title asked for and answers
 // from its fields. Per-frame events are logged only while log_frames is set.
-class FakeHost final : public title::Host {
+class FakeHost final : public title::Host,
+                       public VS::Render::ImmediatePacketTarget {
  public:
   static constexpr int kPollLimit = 200000;
   static constexpr int kTickLimit = 100000;
@@ -144,6 +146,7 @@ class FakeHost final : public title::Host {
   int logo_ends = 0;
 
   std::vector<std::vector<std::uint32_t>> packets;
+  std::vector<title::MenuSprite> sprites;
   int packet_count = 0;
   int tiles = 0;
   std::vector<UploadRecord> uploads;
@@ -212,12 +215,56 @@ class FakeHost final : public title::Host {
   void Submit(std::span<const std::uint32_t> packet) override {
     Frame("Submit");
     ++packet_count;
-    if (packet.size() == title::kTransitionTileWords) {
-      ++tiles;
-    }
     if (record_packets) {
       packets.emplace_back(packet.begin(), packet.end());
     }
+  }
+
+  void Submit(const title::MenuSprite& sprite) override {
+    Frame("Submit");
+    ++packet_count;
+    if (record_packets) sprites.push_back(sprite);
+  }
+  void FinishMenuField() override {}
+  void Darken(title::MenuFade) override {
+    Frame("Submit");
+    ++packet_count;
+    ++tiles;
+  }
+  void EndMenu() noexcept override {}
+  void PresentMenu() override {
+    PutDisplay({.display = {512, 16, 512, 480},
+                .screen = {0, 8, 0, 224},
+                .interlaced = true,
+                .draw = {512, 0, 512, 480}});
+  }
+  void LoadMenuArt() override {
+    UploadImage(title::Image::kTitleBackground, {480, 0, 544, 512});
+    UploadImage(title::Image::kMenuStrip, {0, 448, 544, 64});
+  }
+  void SetPalette(std::size_t slot, const title::MenuPalette& colors) override {
+    LoadImage({480, static_cast<std::int16_t>(384 + slot), 16, 1}, colors);
+  }
+  static ScreenRect Plane(title::MenuPlane plane) {
+    switch (plane) {
+      case title::MenuPlane::kUpperStrip:
+        return {192, 448, 160, 64};
+      case title::MenuPlane::kLowerStrip:
+        return {352, 448, 160, 64};
+      case title::MenuPlane::kBackdrop:
+        return {688, 256, 160, 128};
+      case title::MenuPlane::kCopyright:
+        return {678, 376, 180, 24};
+    }
+    throw std::logic_error("unknown test plane");
+  }
+  void ReadMenuPlane(title::MenuPlane plane,
+                     std::span<std::uint16_t> pixels) override {
+    StoreImage(Plane(plane), pixels);
+  }
+  void UpdateMenuPlane(title::MenuPlane plane,
+                       std::span<const std::uint16_t> pixels) override {
+    LoadImage(Plane(plane), pixels);
   }
 
   // Isolated compatibility comparison: the production logo API never builds
@@ -303,7 +350,7 @@ class FakeHost final : public title::Host {
     }
   }
 
-  void UploadImage(title::Image image, const ScreenRect& area) override {
+  void UploadImage(title::Image image, const ScreenRect& area) {
     Log("UploadImage");
     uploads.push_back({.image = image, .area = area});
     if (art == nullptr) {
@@ -317,7 +364,7 @@ class FakeHost final : public title::Host {
     upload_words.emplace_back(words->begin(), words->end());
   }
   void LoadImage(const ScreenRect& area,
-                 std::span<const std::uint16_t> pixels) override {
+                 std::span<const std::uint16_t> pixels) {
     Frame("LoadImage");
     LoadRecord record{.area = area, .size = pixels.size(), .pixels = {}};
     if (record_pixels) {
@@ -325,8 +372,7 @@ class FakeHost final : public title::Host {
     }
     loads.push_back(std::move(record));
   }
-  void StoreImage(const ScreenRect& area,
-                  std::span<std::uint16_t> pixels) override {
+  void StoreImage(const ScreenRect& area, std::span<std::uint16_t> pixels) {
     Log("StoreImage");
     std::ptrdiff_t offset = -1;
     if (!blocks.empty()) {
@@ -334,7 +380,7 @@ class FakeHost final : public title::Host {
     }
     stores.push_back({.area = area, .offset = offset, .size = pixels.size()});
   }
-  void ClearImage(const ScreenRect& area) override {
+  void ClearImage(const ScreenRect& area) {
     Log("ClearImage");
     clears.push_back(area);
   }
@@ -344,7 +390,7 @@ class FakeHost final : public title::Host {
       script_running = false;
     }
   }
-  void PutDisplay(const title::DisplaySetup& setup) override {
+  void PutDisplay(const title::DisplaySetup& setup) {
     Frame("PutDisplay");
     displays.push_back(setup);
   }
@@ -357,6 +403,7 @@ class FakeHost final : public title::Host {
   void ApplyGameDisplay(const title::GameDisplayLayout& layout) override {
     Log("ApplyGameDisplay");
     layouts.push_back(layout);
+    ClearImage({0, 0, 1024, 512});
   }
   int FrameBuffer() override { return frame_buffer; }
   void SetFrameBuffer(int buffer) override {
@@ -366,7 +413,6 @@ class FakeHost final : public title::Host {
   void ShowFrameBuffer(int buffer) override {
     Log("ShowFrameBuffer " + std::to_string(buffer));
   }
-  void DrawOrderingTable() override { Log("DrawOrderingTable"); }
 
   std::span<std::uint16_t> AllocateLow(std::size_t halfwords) override {
     const std::size_t size = std::min(halfwords, heap_limit);
@@ -419,7 +465,13 @@ class FakeHost final : public title::Host {
   void StageClearGame() override { Log("StageClearGame"); }
   int InitialTitleSelection() override { return initial_selection; }
 
-  void InitializeFileDisplay() override { Log("InitializeFileDisplay"); }
+  void InitializeFileDisplay() override {
+    for (const auto& [image, area] : VS::Menu::Files::kFileDisplayArt) {
+      UploadImage(image, area);
+    }
+    for (auto area : VS::Menu::Files::kFileMargins) ClearImage(area);
+    Log("InitializeFileDisplay");
+  }
   void SwapFileBuffers() override { ++file_swaps; }
   int StepCardResources(int init) override {
     Log("StepCardResources " + std::to_string(init));
@@ -580,12 +632,12 @@ void DrawOutlinedItems(Fixture& fixture) {
 }
 
 // The text line of a fully shown item at `position`.
-std::optional<title::MenuSpritePacket> TextLineAt(std::uint8_t position) {
+std::optional<title::MenuSprite> TextLineAt(std::uint8_t position) {
   const title::MenuItem item{.is_enabled = 1,
                              .text_saturation = 128,
                              .text_position = position,
                              .target_position = position};
-  return title::TextLinePacket(item, 0, 0);
+  return title::TextLineSprite(item, 0, 0);
 }
 
 // One menu frame with item 0 selected in the middle of the strip.
@@ -836,9 +888,8 @@ TEST_CASE("Title game frames swap buffers", "[title][title-menu]") {
   CHECK(host.frame_buffer == 0);
   CHECK(host.events ==
         std::vector<std::string>{"SetFrameBuffer 1", "AdvanceFrameClock 1",
-                                 "ShowFrameBuffer 1", "DrawOrderingTable",
-                                 "SetFrameBuffer 0", "AdvanceFrameClock 1",
-                                 "ShowFrameBuffer 0", "DrawOrderingTable"});
+                                 "ShowFrameBuffer 1", "SetFrameBuffer 0",
+                                 "AdvanceFrameClock 1", "ShowFrameBuffer 0"});
 }
 
 TEST_CASE("Title new game data resets the game state", "[title][title-menu]") {
@@ -1408,12 +1459,11 @@ TEST_CASE("Title menu items draw their outlines first", "[title][title-menu]") {
   Fixture fixture;
   const FakeHost& host = fixture.host;
   DrawOutlinedItems(fixture);
-  REQUIRE(host.packets.size() == 34);
-  CHECK(host.packets[0][3] == ((224U << 16U) | 112U));
-  CHECK(host.packets[0][2] == 0x66101010);
-  CHECK(host.packets[1][0] == 0x05FFFFFF);
-  CHECK(host.packets[1][2] == 0x66404040);
-  CHECK(host.packets[1][3] == ((288U << 16U) | 184U));
+  REQUIRE(host.sprites.size() == 34);
+  CHECK(host.sprites[0] == title::MenuSprite{title::MenuPart::kOutline, 2, 112,
+                                             224, 0, 0, 160, 64, 16, true});
+  CHECK(host.sprites[1] == title::MenuSprite{title::MenuPart::kOutline, 0, 184,
+                                             288, 0, 0, 144, 64, 64, true});
 }
 
 TEST_CASE("Title menu items draw text lines after their outlines",
@@ -1421,78 +1471,76 @@ TEST_CASE("Title menu items draw text lines after their outlines",
   Fixture fixture;
   const FakeHost& host = fixture.host;
   DrawOutlinedItems(fixture);
-  REQUIRE(host.packets.size() == 34);
-  CHECK(host.packets[2][2] == 0x64808080);
-  CHECK(host.packets[2][3] == ((304U << 16U) | 192U));
-  CHECK(host.packets[2][5] == ((1U << 16U) | 128U));
-  CHECK(host.packets[33][3] >> 16U == 335);
+  REQUIRE(host.sprites.size() == 34);
+  CHECK(host.sprites[2] == title::MenuSprite{title::MenuPart::kText, 0, 192,
+                                             304, 0, 0, 128, 1, 128, false});
+  CHECK(host.sprites[33].y == 335);
+  CHECK(host.sprites[33].v == 31);
 }
 
 TEST_CASE("Title text lines clip and fade above the strip",
           "[title][title-menu]") {
-  const std::optional<title::MenuSpritePacket> shown = TextLineAt(64);
-  const std::optional<title::MenuSpritePacket> above = TextLineAt(32);
-  REQUIRE(shown.has_value());
-  REQUIRE(above.has_value());
-  const title::MenuSpritePacket shown_packet =
-      shown.value_or(title::MenuSpritePacket{});
-  const title::MenuSpritePacket above_packet =
-      above.value_or(title::MenuSpritePacket{});
-  CHECK(above_packet[2] == 0x66000000);
-  CHECK((above_packet[3] & 0xFFFFU) == 176);
-  CHECK(above_packet[5] == kClippedTextSize);
-  CHECK(above_packet[4] == shown_packet[4] + 16);
+  const auto shown = TextLineAt(64);
+  const auto above = TextLineAt(32);
+  if (!shown || !above) FAIL("missing title scanline");
+  CHECK(above->additive);
+  CHECK(above->brightness == 0);
+  CHECK(above->x == 176);
+  CHECK(above->width == kClippedTextWidth);
+  CHECK(above->u == shown->u + 16);
 }
 
 TEST_CASE("Title text lines clip and fade below the strip",
           "[title][title-menu]") {
-  const std::optional<title::MenuSpritePacket> below = TextLineAt(96);
-  REQUIRE(below.has_value());
-  const title::MenuSpritePacket below_packet =
-      below.value_or(title::MenuSpritePacket{});
-  CHECK(below_packet[2] == 0x667C7C7C);
-  CHECK((below_packet[3] & 0xFFFFU) == 224);
-  CHECK(below_packet[5] == kClippedTextSize);
+  const auto below = TextLineAt(96);
+  if (!below) FAIL("missing title scanline");
+  CHECK(below->additive);
+  CHECK(below->brightness == 124);
+  CHECK(below->x == 224);
+  CHECK(below->width == kClippedTextWidth);
 }
 
 TEST_CASE("Title text lines clip at the strip's right edge",
           "[title][title-menu]") {
-  const std::optional<title::MenuSpritePacket> right = TextLineAt(220);
-  REQUIRE(right.has_value());
-  CHECK(right.value_or(title::MenuSpritePacket{})[5] == 0xFFFFFFF4);
+  const auto right = TextLineAt(220);
+  if (!right) FAIL("missing title scanline");
+  CHECK(right->width == -12);
   CHECK_FALSE(TextLineAt(0).has_value());
 }
 
 TEST_CASE("Title outlines skip items outside the menu and follow submenus",
           "[title][title-menu]") {
   const title::MenuItem item{.is_enabled = 1, .text_position = 64};
-  CHECK_FALSE(title::TextLinePacket(item, 10, 0).has_value());
-  CHECK(title::OutlinePacket(item, 10) == title::MenuSpritePacket{});
+  CHECK_FALSE(title::TextLineSprite(item, 10, 0).has_value());
+  CHECK(title::OutlineSprite(item, 10) == title::MenuSprite{});
   const title::MenuItem submenu{.is_enabled = 1,
                                 .motion = MenuItemMotion::kSubmenu,
                                 .text_position = 64,
                                 .outline_position = 32};
-  CHECK(title::OutlinePacket(submenu, 0)[3] == ((256U << 16U) | 184U));
+  CHECK(title::OutlineSprite(submenu, 0).x == 184);
+  CHECK(title::OutlineSprite(submenu, 0).y == 256);
 }
 
 TEST_CASE("Title menu draws the strips and items", "[title][title-menu]") {
   Fixture fixture;
   const FakeHost& host = fixture.host;
   DrawFirstItem(fixture);
-  REQUIRE(host.packets.size() == 68);
-  CHECK(host.packets[0][3] == ((256U << 16U) | 176U));
-  CHECK(host.packets[0][5] == ((64U << 16U) | 160U));
-  CHECK(host.packets[0][2] == 0x64808080);
-  CHECK(host.packets[1][3] == ((320U << 16U) | 176U));
-  CHECK(host.packets[2][2] == 0x66080808);
+  REQUIRE(host.sprites.size() == 68);
+  CHECK(host.sprites[0] == title::MenuSprite{title::MenuPart::kStrip, 0, 176,
+                                             256, 0, 0, 160, 64, 128});
+  CHECK(host.sprites[1] == title::MenuSprite{title::MenuPart::kStrip, 0, 176,
+                                             320, 0, 64, 160, 64, 128});
+  CHECK(host.sprites[2].brightness == 8);
+  CHECK(host.sprites[2].additive);
 }
 
 TEST_CASE("Title menu draws both interlaced fields", "[title][title-menu]") {
   Fixture fixture;
   const FakeHost& host = fixture.host;
   DrawFirstItem(fixture);
-  REQUIRE(host.packets.size() == 68);
-  CHECK(host.packets[34] == host.packets[0]);
+  REQUIRE(host.sprites.size() == 68);
+  CHECK(std::ranges::equal(std::span(host.sprites).first(34),
+                           std::span(host.sprites).subspan(34)));
   CHECK(host.loads.size() == 1);
 }
 
@@ -1521,11 +1569,10 @@ TEST_CASE("Title menu polls input after drawing", "[title][title-menu]") {
 }
 
 TEST_CASE("Title transition tile covers the screen", "[title][title-menu]") {
-  const title::TransitionTilePacket tile = title::TransitionTile();
-  CHECK(tile[0] == 0x04FFFFFF);
-  CHECK(tile[2] == 0x62080808);
-  CHECK(tile[3] == 0);
-  CHECK(tile[4] == ((480U << 16U) | 640U));
+  const title::MenuFade tile = title::TransitionTile();
+  CHECK(tile.subtract == 8);
+  CHECK(tile.width == 640);
+  CHECK(tile.height == 480);
 }
 
 TEST_CASE("Title vibration submenu toggles and confirms",

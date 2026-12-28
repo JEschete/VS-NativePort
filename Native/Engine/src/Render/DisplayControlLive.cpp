@@ -9,6 +9,7 @@
 #include "Core/RandomLive.hpp"
 #include "Input/Actions.hpp"
 #include "Input/ControllerLive.hpp"
+#include "Legacy/Psx.hpp"
 #include "Platform/LogicalTicks.hpp"
 #include "Render/Display.hpp"
 #include "Render/FieldTextLive.hpp"
@@ -168,6 +169,30 @@ class LiveFieldFrame final : public FieldFrameHost {
 };
 
 }  // namespace
+
+void PrepareLiveGameBuffers(const FieldDisplayLayout& layout) {
+  if (auto* text = LiveFieldText()) text->Reset();
+  for (std::size_t i = 0; i < kFrameBufferCount; ++i) {
+    const auto& area = layout.draw_areas.at(i);
+    auto& draw = legacyDrawEnvironments[i];
+    SetDefDrawEnv(&draw, area.x, area.y, area.width, area.height);
+    draw.dtd = 0;
+    draw.isbg = 1;
+    setRGB0(&draw, layout.clear.red, layout.clear.green, layout.clear.blue);
+    const auto& shown = layout.display_areas.at(i);
+    auto& display = legacyDisplayEnvironments[i];
+    SetDefDispEnv(&display, shown.x, shown.y, shown.width, shown.height);
+    display.screen = ToRect(layout.screen);
+  }
+  LiveDisplayDevice device;
+  device.ClearToBlack({0, 0, 1024, 512});
+}
+
+int LiveFrameIndex() noexcept { return frameBuf; }
+void SetLiveFrameIndex(int index) noexcept { frameBuf = index; }
+void ShowLiveGameBuffer(int index) {
+  PresentEnvironments(static_cast<std::size_t>(index & 1));
+}
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): original call shape.
 void ConfigureLiveFieldDisplay(int frame_width, int frame_height,

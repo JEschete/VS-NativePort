@@ -7,8 +7,8 @@
 #include "Title/TitleMenu.hpp"
 
 // Binds the title (TitleMenu.hpp) to the game: the pad and player settings,
-// the intro movie, VRAM and the display environments, the low end of the
-// heap, the menu sounds, the TITLE.PRG module images, the file screens
+// the intro movie, the native title scene, the low end of the
+// heap, the menu sounds, the converted artwork, the file screens
 // (Menu/FilesLive.hpp, Save/FileMenuLive.hpp) and the state a new game
 // starts from.
 namespace VS::Title {

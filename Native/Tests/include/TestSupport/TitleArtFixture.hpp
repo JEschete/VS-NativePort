@@ -18,6 +18,7 @@
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/ImageFilesWriter.hpp"
 #include "Extract/TitleImageConversion.hpp"
+#include "Render/UiPackets.hpp"
 #include "Title/TitleMenu.hpp"
 
 // Title art (#62, #498) converted in memory from a module, for tests that

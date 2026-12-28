@@ -368,7 +368,7 @@ struct Draw {
   NativeSortKey key{};
   std::array<NativeVertex, kQuadCorners> vertices{};
   std::size_t count = 0;
-  bool glyph = false;
+  bool rectangle = false;
 };
 
 struct PendingFrame {
@@ -446,9 +446,9 @@ std::expected<std::array<NativeVertex, kQuadCorners>, std::string> GlyphQuad(
        {x1, y1, u1, v1, gray(modulation.bottom)}}};
 }
 
-NativeRect GlyphFootprint(const Draw& draw, const NativeRect& view,
-                          NativeExtent logical) {
-  // GlyphQuad already compensates for the vertex shader's half-pixel shift.
+NativeRect RectangleFootprint(const Draw& draw, const NativeRect& view,
+                              NativeExtent logical) {
+  // Include the vertex shader's half-pixel shift.
   // Round outwards so a scaled or fractional edge cannot sample stale pixels.
   const auto edge = [](float coordinate, std::uint32_t extent,
                        std::uint32_t size) {
@@ -660,12 +660,13 @@ struct NativeRenderer::Impl {
                                                       : kQuadIndices.size());
     const bool translucent = materials.at(draw.material).translucent;
     auto area = pending.clip;
-    if (translucent && draw.glyph) {
-      area = GlyphFootprint(draw, pending.viewport, target.description.logical);
+    if (translucent && draw.rectangle) {
+      area = RectangleFootprint(draw, pending.viewport,
+                                target.description.logical);
       if (!area.width || !area.height) return count;
     }
-    // The triangles of an axis-aligned glyph never overlap each other.
-    const auto batch = translucent && !draw.glyph
+    // A rectangle's triangles share an edge but never overlap.
+    const auto batch = translucent && !draw.rectangle
                            ? static_cast<std::uint32_t>(kTriangleCorners)
                            : count;
     for (std::uint32_t offset = 0; offset < count; offset += batch) {
@@ -954,6 +955,11 @@ std::expected<void, std::string> NativeRenderer::Submit(
   }
   Draw draw{.material = handle, .key = order, .count = vertices.size()};
   std::ranges::copy(vertices, draw.vertices.begin());
+  if (draw.count == kQuadCorners) {
+    const auto& [tl, tr, bl, br] = draw.vertices;
+    draw.rectangle = tl.x < tr.x && tl.y < bl.y && tl.y == tr.y &&
+                     bl.y == br.y && tl.x == bl.x && tr.x == br.x;
+  }
   impl_->frame->draws.push_back(draw);
   return {};
 }
@@ -992,9 +998,7 @@ std::expected<void, std::string> NativeRenderer::SubmitText(
     const auto vertices =
         GlyphQuad(glyph, atlas->second.size, origin_x, origin_y, modulation);
     if (!vertices) return std::unexpected(vertices.error());
-    auto result = Submit(handle, *vertices, order);
-    if (result) impl_->frame->draws.back().glyph = true;
-    return result;
+    return Submit(handle, *vertices, order);
   };
   auto& draws = impl_->frame->draws;
   const auto first = draws.size();

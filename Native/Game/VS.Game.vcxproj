@@ -1517,6 +1517,7 @@
     <ClCompile Include="src\State\StateFlags.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\Title\MenuScene.cpp" />
     <ClCompile Include="src\Title\NewGame.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -1726,6 +1727,7 @@
     <ClInclude Include="src\Items\Materials.hpp" />
     <ClInclude Include="src\Menu\Container\ItemView.hpp" />
     <ClInclude Include="src\Menu\Container\Storage.hpp" />
+    <ClInclude Include="src\Menu\FileDisplayArt.hpp" />
     <ClInclude Include="src\Menu\FilesLiveState.hpp" />
     <ClInclude Include="src\Menu\Framework\DetailDispatchLiveSupport.hpp" />
     <ClInclude Include="src\Menu\Framework\DetailInputLive.hpp" />
@@ -2369,6 +2371,7 @@
     <ClInclude Include="include\State\SceneTimerLive.hpp" />
     <ClInclude Include="include\State\ScriptFlags.hpp" />
     <ClInclude Include="include\State\ScriptFlagsLive.hpp" />
+    <ClInclude Include="include\Title\MenuScene.hpp" />
     <ClInclude Include="include\Title\TitleArt.hpp" />
     <ClInclude Include="include\Title\TitleLogos.hpp" />
     <ClInclude Include="include\Title\TitleMenu.hpp" />

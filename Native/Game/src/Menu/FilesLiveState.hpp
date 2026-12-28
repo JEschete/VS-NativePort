@@ -9,7 +9,6 @@
 #include <optional>
 
 #include "Content/CardText.hpp"
-#include "Legacy/Psx.hpp"
 
 namespace VS::Menu::Files {
 // decomp: containerStrings (MENU/MENU7.PRG src/MENU/MENU7.PRG/260.c:470; was

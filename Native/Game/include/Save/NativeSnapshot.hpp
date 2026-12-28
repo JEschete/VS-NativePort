@@ -14,7 +14,6 @@
 #include "Input/Settings.hpp"
 #include "Items/InventoryModel.hpp"
 #include "Items/ItemRecords.hpp"
-#include "Legacy/Psx.hpp"
 #include "State/Ashley.hpp"
 #include "State/Progress.hpp"
 #include "State/SceneTimer.hpp"

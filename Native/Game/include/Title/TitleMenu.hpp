@@ -11,18 +11,18 @@
 #include "Input/Actions.hpp"
 #include "Input/Settings.hpp"
 #include "Render/DisplayControl.hpp"
-#include "Render/UiPackets.hpp"
 
 // TITLE.PRG's title screen (22C.c:18-4741): the publisher and developer
 // logos, the four-item menu over the intro movie with its vibration and sound
 // submenus, the continue and clear-save file screens, and the new-game state
 // it hands to the field. The menu items animate in State; everything else
-// (VRAM, display, pad, sound, movie, heap, file screens and game state) is
+// (artwork, display, pad, sound, movie, heap, file screens and game state) is
 // reached through the Host (TitleMenuLive.cpp binds it to the game).
 namespace VS::Title {
 inline constexpr std::size_t kMenuItemCount = 10;
-inline constexpr std::size_t kMenuSpriteWords = 6;
-inline constexpr std::size_t kTransitionTileWords = 5;
+inline constexpr std::size_t kOutlinePaletteSlot = kMenuItemCount;
+inline constexpr std::size_t kPaletteColors = 16;
+using MenuPalette = std::array<std::uint16_t, kPaletteColors>;
 
 // _menuItemState.motion (22C.c:3989).
 enum class MenuItemMotion : std::uint8_t {
@@ -65,10 +65,29 @@ struct State {
   std::array<MenuItem, kMenuItemCount> items{};
 };
 
-// A packed GPU sprite: tag, draw mode, colour, position, texture and size.
-using MenuSpritePacket = std::array<std::uint32_t, kMenuSpriteWords>;
-// A packed GPU tile: tag, draw mode, colour, position and size.
-using TransitionTilePacket = std::array<std::uint32_t, kTransitionTileWords>;
+enum class MenuPlane { kUpperStrip, kLowerStrip, kBackdrop, kCopyright };
+enum class MenuPart { kStrip, kOutline, kText };
+
+struct MenuSprite {
+  MenuPart part{};
+  std::size_t item = 0;
+  int x = 0;
+  int y = 0;
+  int u = 0;
+  int v = 0;
+  int width = 0;
+  int height = 0;
+  std::uint8_t brightness = 0;
+  bool additive = false;
+
+  bool operator==(const MenuSprite&) const = default;
+};
+
+struct MenuFade {
+  int width;
+  int height;
+  std::uint8_t subtract;
+};
 
 // The images the title uploads or blends, each a part of one converted image
 // (Title/TitleArt.hpp).
@@ -187,8 +206,9 @@ struct GameModes {
   friend bool operator==(const GameModes&, const GameModes&) = default;
 };
 
-class Host : public Render::ImmediatePacketTarget {
+class Host {
  public:
+  virtual ~Host() = default;
   // Reports a request the title refused (an exhausted heap, a capture too
   // small for the menu or a setting outside its items).
   virtual void Refuse(std::string_view what) = 0;
@@ -223,16 +243,18 @@ class Host : public Render::ImmediatePacketTarget {
   virtual void PresentLogoFrame(std::size_t buffer) = 0;
   virtual void EndLogos() noexcept = 0;
 
-  // Uploads the image into the VRAM area, which it must fill exactly.
-  virtual void UploadImage(Image image, const Render::ScreenRect& area) = 0;
-  virtual void LoadImage(const Render::ScreenRect& area,
-                         std::span<const std::uint16_t> pixels) = 0;
-  virtual void StoreImage(const Render::ScreenRect& area,
-                          std::span<std::uint16_t> pixels) = 0;
-  // Fills the VRAM area with black.
-  virtual void ClearImage(const Render::ScreenRect& area) = 0;
+  virtual void LoadMenuArt() = 0;
+  virtual void SetPalette(std::size_t slot, const MenuPalette& colors) = 0;
+  virtual void ReadMenuPlane(MenuPlane plane,
+                             std::span<std::uint16_t> pixels) = 0;
+  virtual void UpdateMenuPlane(MenuPlane plane,
+                               std::span<const std::uint16_t> pixels) = 0;
+  virtual void Submit(const MenuSprite& sprite) = 0;
+  virtual void FinishMenuField() = 0;
+  virtual void Darken(MenuFade fade) = 0;
+  virtual void EndMenu() noexcept = 0;
   virtual void SetDisplayEnabled(bool enabled) = 0;
-  virtual void PutDisplay(const DisplaySetup& setup) = 0;
+  virtual void PresentMenu() = 0;
   virtual void SetGeometryOffset(int x, int y) = 0;
   virtual void SetProjectionDistance(int distance) = 0;
   virtual void ApplyGameDisplay(const GameDisplayLayout& layout) = 0;
@@ -240,8 +262,6 @@ class Host : public Render::ImmediatePacketTarget {
   virtual void SetFrameBuffer(int buffer) = 0;
   // Puts the gameplay buffer's display and draw environments.
   virtual void ShowFrameBuffer(int buffer) = 0;
-  // Draws the caller's ordering table.
-  virtual void DrawOrderingTable() = 0;
 
   // A low-end heap block, or an empty span when the heap is exhausted.
   [[nodiscard]] virtual std::span<std::uint16_t> AllocateLow(
@@ -411,11 +431,12 @@ void PrepareExit(Host& host, int cause);
                                               std::uint16_t to,
                                               int factor) noexcept;
 // The outline sprite of item `index`.
-[[nodiscard]] MenuSpritePacket OutlinePacket(const MenuItem& item,
-                                             std::size_t index) noexcept;
+[[nodiscard]] MenuSprite OutlineSprite(const MenuItem& item,
+                                       std::size_t index) noexcept;
 // Scanline `line` (0-31) of item `index`'s text, or nothing for a line in
 // the strip's hidden band.
-[[nodiscard]] std::optional<MenuSpritePacket> TextLinePacket(
-    const MenuItem& item, std::size_t index, int line) noexcept;
-[[nodiscard]] TransitionTilePacket TransitionTile() noexcept;
+[[nodiscard]] std::optional<MenuSprite> TextLineSprite(const MenuItem& item,
+                                                       std::size_t index,
+                                                       int line) noexcept;
+[[nodiscard]] MenuFade TransitionTile() noexcept;
 }  // namespace VS::Title
