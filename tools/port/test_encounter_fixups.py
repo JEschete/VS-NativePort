@@ -1439,9 +1439,13 @@ int func_800F9800(void) {
         self.assertIn("ResolveRoomPolygonDepth(projected_depth, depth_bias, clip)", core)
         self.assertIn("biased < 0", core)
         self.assertNotIn("FrameScratchpad", core)
-        # #50: room polygons are typed draw-list items at the frame's ordering
-        # slot; no GP0 packet is linked into the ordering table.
-        self.assertIn("GameFrameDrawList().Submit(polygon, first_slot_ + slot)", flat(live))
+        # #635: submit the bound copy, never the source-space polygon.
+        submission = flat(live)
+        self.assertLess(
+            submission.index("textures_->Bind(draw)"),
+            submission.index("GameFrameDrawList().Submit(draw, first_slot_ + slot)"),
+        )
+        self.assertNotIn("GameFrameDrawList().Submit(polygon,", submission)
         self.assertNotIn("AddPrim", live)
         relaxed = Path(__file__).resolve().with_name("relaxed_sources.txt")
         self.assertFalse(relaxed.exists(), "every source compiles strictly (#483)")
