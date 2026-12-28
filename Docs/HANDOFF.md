@@ -2,12 +2,15 @@
 
 ## Current work
 
-`main` code revision `c85fb4355`: [#502](https://github.com/JEschete/VS-NativePort/issues/502)
+`main` code revision `22c4af91e`: [#502](https://github.com/JEschete/VS-NativePort/issues/502)
 replaces the startup copies for effect plugins and shared battle styles with
 native definitions. See [state and slot timing](https://github.com/JEschete/VS-NativePort/issues/502#issuecomment-8138438985),
 [renderer templates](https://github.com/JEschete/VS-NativePort/issues/502#issuecomment-8139024826),
 [engine rules](https://github.com/JEschete/VS-NativePort/issues/502#issuecomment-8139579494)
-and [battle styles and controller comparisons](https://github.com/JEschete/VS-NativePort/issues/502#issuecomment-8139956764).
+[battle styles and controller comparisons](https://github.com/JEschete/VS-NativePort/issues/502#issuecomment-8139956764)
+and [integrated replays](https://github.com/JEschete/VS-NativePort/issues/502#issuecomment-8140072998).
+No plugin address remains in the module snapshot registry. PLG074 keeps its
+own native cursor, separate from PLG073.
 No other workstream is active.
 
 ## Next step
