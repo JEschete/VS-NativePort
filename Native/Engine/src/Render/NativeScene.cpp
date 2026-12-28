@@ -88,6 +88,13 @@ NativeTextureHandle NativeScene::Texture(NativeTextureUpload upload) {
   return handle;
 }
 
+NativeTextureHandle NativeScene::Capture(NativeTargetHandle target,
+                                         NativeRect area) {
+  auto& handle = textures_.emplace_back();
+  handle = Require(renderer_.Capture(target, area));
+  return handle;
+}
+
 void NativeScene::Update(NativeTextureHandle handle,
                          NativeTextureUpload upload) {
   Require(renderer_.UpdateTexture(handle, upload));

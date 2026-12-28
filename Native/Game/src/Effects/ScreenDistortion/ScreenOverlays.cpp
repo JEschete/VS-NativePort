@@ -213,7 +213,7 @@ bool DrawFeedbackTiles(Render::FrameCaptureTarget& target) {
   FeedbackPlan plan;
   PlanEdgeStrips(plan);
   PlanTiles(plan);
-  return Render::SubmitFrameCapture(plan.DrawingOrderPass(), target);
+  return target.Submit(plan.DrawingOrderPass());
 }
 
 // decomp: GIM/SCREFF2.PRG func_800F9DF8 (src/GIM/SCREFF2.PRG/0.c:223).

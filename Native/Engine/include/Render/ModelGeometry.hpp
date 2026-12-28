@@ -331,5 +331,5 @@ ActorShadowResult DrawActorGroundShadow(const ActorShadowSource& actor,
                                         const ShadowMesh& mesh,
                                         ShadowGround& ground,
                                         ModelTransformer& transformer,
-                                        ModelPacketQueue& queue);
+                                        ModelPolygonQueue& queue);
 }  // namespace VS::Render

@@ -26,12 +26,11 @@
 #include "Field/RoomEffectsLive.hpp"
 #include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
-#include "Legacy/Psx.hpp"
-#include "Render/Display.hpp"
+#include "Render/DisplayControlLive.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/RoomDrawLive.hpp"
-#include "Render/UiPacketsLive.hpp"
 #include "State/Timers.hpp"
 
 using VS::Core::Math::SVECTOR;
@@ -229,34 +228,24 @@ class LivePlatformShadowHost final
       const auto& vertex = shadow.vertices[index];
       const auto projected = VS::Core::Math::ProjectVertex(
           transform_, projection_, {vertex.x, vertex.y, vertex.z});
-      screen_[index] = projected.PackedScreen();
+      screen_[index] = {.x = projected.screen_x, .y = projected.screen_y};
       depth_sum += projected.depth;
     }
     return static_cast<std::int32_t>(depth_sum / kShadowCornerCount);
   }
   void Draw(const VS::Field::MovingPlatformShadow& shadow,
             std::int32_t depth) override {
-    constexpr std::uint32_t kShadowColorCommand = 0x2A000000;
-    constexpr std::uint32_t kShadowPacketLength = 5;
-    constexpr int kSubtractiveTexturePage = 0x40;
-    constexpr std::size_t kShadowPacketWords = 6;
-    auto* entry = VS::Render::LiveFrameOrderingEntry(
-        VS::Render::LiveOrderingBase::kScene, depth);
-    VS::Render::LivePacketQueue queue(entry);
-    if (!queue.CanEmit(kShadowPacketWords + VS::Render::kDrawModePacketWords)) {
-      return;
-    }
-    const auto shade = static_cast<std::uint32_t>(shadow.shade);
-    const std::array<std::uint32_t, kShadowPacketWords> packet{
-        (queue.ChainLink() & VS::Render::kPacketLinkMask) |
-            (kShadowPacketLength << VS::Render::kPacketLengthShift),
-        kShadowColorCommand | shade | (shade << 8) | (shade << 16),
-        static_cast<std::uint32_t>(screen_[0]),
-        static_cast<std::uint32_t>(screen_[1]),
-        static_cast<std::uint32_t>(screen_[2]),
-        static_cast<std::uint32_t>(screen_.back())};
-    if (queue.Emit(packet)) {
-      VS::Render::AppendLiveTexturePage(kSubtractiveTexturePage, depth);
+    VS::Render::DrawPolygon draw{
+        .material = {.semi_transparent = true,
+                     .solid_blend = VS::Render::BlendMode::kSubtract},
+        .corner_count = kShadowCornerCount,
+        .corners = screen_};
+    auto& color = draw.corners.front();
+    color.red = color.green = color.blue =
+        static_cast<std::uint8_t>(shadow.shade);
+    if (depth < 0 ||
+        !VS::Render::SubmitFieldDraw(draw, static_cast<std::uint32_t>(depth))) {
+      VS::Core::LogWarn("field", "Platform shadow refused at depth {}", depth);
     }
   }
 
@@ -264,7 +253,7 @@ class LivePlatformShadowHost final
   std::span<const MovingPlatform> records_;
   VS::Core::Math::Transform3 transform_{};
   VS::Core::Math::PerspectiveProjection projection_{};
-  std::array<std::int32_t, kShadowCornerCount> screen_{};
+  std::array<VS::Render::DrawCorner, kShadowCornerCount> screen_{};
 };
 
 VS::Field::MovingPlatformMotionState MotionStateOf(
@@ -297,7 +286,7 @@ class LivePlatformUpdateHost final
              .tick_speed = VS::State::tickSpeed,
              .room_updates_paused = VS::Field::areRoomUpdatesPaused != 0,
              .platform_section_present = !records_.empty(),
-             .frame_buffer_nonzero = VS::Render::frameBuf != 0,
+             .frame_buffer_nonzero = VS::Render::LiveFrameIndex() != 0,
              .freeze_tint_active = VS::Field::isPlatformFreezeTintActive != 0};
     return true;
   }

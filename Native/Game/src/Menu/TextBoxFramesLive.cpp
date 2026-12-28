@@ -19,6 +19,7 @@
 #include "Menu/TextBoxFrames.hpp"
 #include "Menu/TextBoxStateLive.hpp"
 #include "Render/Display.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
 #include "Render/Sprites.hpp"
@@ -80,6 +81,12 @@ class LiveInformationBoxWorld final : public InformationBoxWorld {
   bool DrawFramebufferRow(std::int32_t x, std::int32_t y, std::int32_t width,
                           std::int32_t source_x,
                           std::uint8_t brightness) override {
+    if (Render::LiveFieldText()) {
+      const auto* boundary = VS::Legacy::GpuPointer(backdrop_.ChainLink());
+      if (!boundary) return false;
+      Render::QueueFieldShadeRow(boundary, x, y, width, brightness);
+      return true;
+    }
     constexpr std::uint32_t kFramebufferMode = 0xE1000100;
     constexpr int kTexturePageShift = 6;
     constexpr int kTextureYShift = 8;

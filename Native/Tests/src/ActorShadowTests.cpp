@@ -27,6 +27,7 @@
 #include "Render/Camera.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameDrawListProbe.hpp"
 #include "Render/ModelDraw.hpp"
 #include "Render/ModelGeometryLive.hpp"
 #include "Render/ModelWorkspace.hpp"
@@ -105,6 +106,7 @@ struct ActorShadowFixture {
   }
 
   ~ActorShadowFixture() {
+    static_cast<void>(VS::Render::GameFrameDrawList().Abandon());
     std::copy(saved_vertices.begin(), saved_vertices.end(),
               VS::Content::battleShadowVertices);
     std::copy(saved_faces.begin(), saved_faces.end(),
@@ -149,17 +151,17 @@ struct ActorShadowFixture {
     std::fill(storage.begin(), storage.end(), 0xDEADBEEF);
     VS::Render::FrameScratchpad().ordering_table = ordering.data();
     VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
+    auto& list = VS::Render::GameFrameDrawList();
+    static_cast<void>(list.Abandon());
+    REQUIRE(list.Open(ordering, {.surface = &VS::Render::GamePages()}));
   }
 
   std::size_t PacketCount() const {
-    return (static_cast<std::uint32_t*>(
-                VS::Render::FrameScratchpad().primitive_cursor) -
-            (storage.data() + 1)) /
-           8;
+    return VS::Render::GameFrameDrawList().LiveCount();
   }
 
-  const std::uint32_t* Packet(unsigned index) const {
-    return storage.data() + 1 + std::size_t{index} * 8;
+  VS::Render::DrawPolygon Face(unsigned index) const {
+    return render_tests::ListedItemAt(index).polygon;
   }
 
   void Draw() {
@@ -197,20 +199,15 @@ struct ActorShadowFixture {
 };
 
 void CheckShadowBands(const ActorShadowFixture& fixture, unsigned light) {
-  const unsigned half = (light / 2) * 0x010101;
-  const std::array<unsigned, 9> expected{0x32000000 | light * 0x010101,
-                                         half,
-                                         half,
-                                         0x32000000 | half,
-                                         0,
-                                         0,
-                                         0x32000000,
-                                         0x32000000 | half,
-                                         0x32000000 | half};
+  const unsigned half = light / 2;
+  const std::array<unsigned, 9> expected{light, half, half, half, 0,
+                                         0,     0,    half, half};
   std::array<unsigned, 9> actual{};
   for (unsigned band = 0; band < 3; ++band) {
     for (unsigned corner = 0; corner < 3; ++corner) {
-      actual[band * 3 + corner] = fixture.Packet(band * 8)[2 + corner * 2];
+      const auto point = fixture.Face(band * 8).corners.at(corner);
+      CHECK((point.red == point.green && point.green == point.blue));
+      actual[band * 3 + corner] = point.red;
     }
   }
   CHECK(actual == expected);
@@ -254,7 +251,7 @@ void CheckScaleCase(ActorShadowFixture& fixture, const ShadowScaleCase& input) {
   const auto scale =
       ReferenceScale(input.radius, input.height, input.model, input.blend);
   const auto x = 160 + FloorDivide(FloorDivide(scale * 64, 4096), 4);
-  CHECK(static_cast<std::int16_t>(fixture.Packet(0)[5]) == x);
+  CHECK(fixture.Face(0).corners[1].x == x);
 }
 }  // namespace
 
@@ -302,21 +299,19 @@ TEST_CASE(
   fixture.Draw();
   REQUIRE(fixture.PacketCount() == 24);
   CheckShadowBands(fixture, 192);
-  for (unsigned face = 0; face < 24; ++face) {
-    const auto* packet = fixture.Packet(face);
-    CHECK(packet[0] >> 24 == 7);
-    CHECK(packet[1] == 0xE1000640);
-    CHECK(packet[2] >> 24 == 0x32);
+  for (const auto& face : render_tests::ListedItems()) {
+    CHECK(face.slot == 254);
+    CHECK(face.polygon.corner_count == 3);
+    CHECK(face.polygon.material ==
+          VS::Render::DrawMaterial{
+              .gouraud = true,
+              .semi_transparent = true,
+              .solid_blend = VS::Render::BlendMode::kSubtract});
   }
-  CHECK((fixture.Packet(0)[0] & 0xFFFFFF) == 0xFFFFFF);
-  for (unsigned bucket = 0; bucket < fixture.ordering.size(); ++bucket) {
-    if (bucket == 254) {
-      CHECK(fixture.ordering[bucket] != 0xFFFFFF);
-    } else {
-      CHECK(fixture.ordering[bucket] == 0xFFFFFF);
-    }
-  }
-  CHECK(fixture.storage[1 + 24 * 8] == 0xDEADBEEF);
+  CHECK(std::ranges::all_of(fixture.ordering,
+                            [](auto word) { return word == 0xFFFFFF; }));
+  CHECK(std::ranges::all_of(fixture.storage,
+                            [](auto word) { return word == 0xDEADBEEF; }));
 }
 
 TEST_CASE(
@@ -416,12 +411,9 @@ TEST_CASE("Actor shadows follow actual interpolated terrain on both axes",
   fixture.Draw();
   REQUIRE(fixture.PacketCount() == 24);
   CHECK(fixture.actor.sound_position.vz == 1080);
-  CHECK(static_cast<std::int16_t>(fixture.Packet(0)[5]) ==
-        (along_z ? 190 : 188));
-  CHECK(static_cast<std::int16_t>(fixture.Packet(0)[7]) ==
-        (along_z ? 182 : 179));
-  CHECK(static_cast<std::int16_t>(fixture.Packet(0)[7] >> 16) ==
-        (along_z ? 100 : 97));
+  CHECK(fixture.Face(0).corners[1].x == (along_z ? 190 : 188));
+  CHECK(fixture.Face(0).corners[2].x == (along_z ? 182 : 179));
+  CHECK(fixture.Face(0).corners[2].y == (along_z ? 100 : 97));
 }
 
 TEST_CASE("Actor shadows flatten source-rejected steep terrain",
@@ -435,9 +427,9 @@ TEST_CASE("Actor shadows flatten source-rejected steep terrain",
   fixture.Draw();
   REQUIRE(fixture.PacketCount() == 24);
   CHECK(fixture.actor.sound_position.vz == 1088);
-  CHECK(static_cast<std::int16_t>(fixture.Packet(0)[5]) == 175);
-  CHECK(static_cast<std::int16_t>(fixture.Packet(0)[7]) == 170);
-  CHECK(static_cast<std::int16_t>(fixture.Packet(0)[7] >> 16) == 109);
+  CHECK(fixture.Face(0).corners[1].x == 175);
+  CHECK(fixture.Face(0).corners[2].x == 170);
+  CHECK(fixture.Face(0).corners[2].y == 109);
 }
 
 TEST_CASE("Actor shadows reject reversed winding but retain the sound anchor",

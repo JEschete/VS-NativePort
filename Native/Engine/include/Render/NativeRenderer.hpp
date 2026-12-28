@@ -99,6 +99,7 @@ struct NativeFrameOptions {
   // Physical target pixels; vertices map logical coordinates into viewport.
   std::optional<NativeRect> viewport{};
   std::optional<NativeRect> clip{};
+  bool transparent_clear = false;
 };
 
 struct NativeFrameReceipt {

@@ -28,6 +28,7 @@
 #include "Render/CameraViewLive.hpp"
 #include "Render/Display.hpp"
 #include "Render/EncodedText.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/Render.hpp"
 #include "Render/SpritesLive.hpp"
 #include "Render/UiPrimitives.hpp"
@@ -281,6 +282,10 @@ bool DrawFadeChecked() {
   }
   auto* chain =
       Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kScene, -1);
+  if (chain && Render::LiveFieldText()) {
+    Render::QueueFieldGradient(VS::Legacy::GpuPointer(*chain), 0, 96, 0, 128);
+    return true;
+  }
   Render::LivePacketQueue queue(chain);
   return chain != nullptr && queue.CanEmit(kGradientWords) &&
          DrawModelSlideFade(queue, true, VS::Render::frameBuf != 0);
@@ -290,6 +295,13 @@ bool DrawBackgroundChecked() {
       Render::LiveOrderingBase::kScene,
       StatusScreen().draw_background_first != 0 ? -1 : kBackgroundEntry);
   Render::LivePacketQueue queue(chain);
+  if (chain && Render::LiveFieldText()) {
+    if (!queue.CanEmit(kBackgroundWords - kGradientWords) ||
+        !DrawBackgroundArt(queue))
+      return false;
+    Render::QueueFieldGradient(VS::Legacy::GpuPointer(*chain), 64, 96, 128, 0);
+    return true;
+  }
   return chain != nullptr && queue.CanEmit(kBackgroundWords) &&
          DrawBackground(queue, VS::Render::frameBuf != 0);
 }

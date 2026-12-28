@@ -60,6 +60,7 @@ class FrameCaptureTarget {
   FrameCaptureTarget(FrameCaptureTarget&&) = delete;
   FrameCaptureTarget& operator=(FrameCaptureTarget&&) = delete;
   virtual ~FrameCaptureTarget() = default;
+  [[nodiscard]] virtual bool Submit(const FrameCapturePass& pass);
 
   // The chain whose following draws go to the capture area.
   [[nodiscard]] virtual PacketQueue& CaptureStart() = 0;

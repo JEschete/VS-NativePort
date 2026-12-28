@@ -26,6 +26,7 @@
 #include "Platform/GameFiber.hpp"
 #include "Render/DrawPolygon.hpp"
 #include "Render/FieldTextLive.hpp"
+#include "Render/FrameCapture.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/NativeRenderer.hpp"
 #include "Render/NativeTextLayout.hpp"
@@ -429,6 +430,74 @@ TEST_CASE(
   render::ComposeFieldText(
       0, {0, 0, 320, 224}, [](std::uint32_t*) {}, &fixture.boundary);
   CHECK(Pixel(fixture.Displayed(), 2, 10) == 0xFF7B0039U);
+  field.Reset();
+  CheckReleased(gpu);
+}
+
+TEST_CASE(
+    "An isolated actor capture keeps empty pixels distinct from drawn black",
+    "[native-renderer][gpu][field-geometry][frame-capture]") {
+  FieldFixture fixture;
+  auto& gpu = fixture.gpu.renderer;
+  render::FieldText field(gpu);
+  std::array<std::uint32_t, 2> boundaries{};
+  const std::array composites{
+      render::CaptureComposite{.destination = {20, 0, 16, 16}}};
+  field.Begin();
+  render::QueueFieldCapture(&boundaries[0], &boundaries[1], composites);
+  render::ComposeFieldText(
+      0, {0, 0, 320, 224},
+      [](std::uint32_t* next) {
+        auto& pages = render::GamePages();
+        pages.SetDrawArea(0, 0, 319, 223);
+        pages.Fill({0, 0, 320, 224}, 0, 255, 0);
+        render::VisitFieldTextBoundary(next);
+        render::DrawPolygon triangle;
+        triangle.corners[0] = {0, 0, 255, 0, 0};
+        triangle.corners[1] = {10, 0};
+        triangle.corners[2] = {0, 10};
+        render::VisitFieldPolygon(triangle);
+        pages.Fill({1, 1, 1, 1}, 0, 0, 0);
+        render::VisitFieldTextBoundary(next + 1);
+      },
+      boundaries.data());
+  field.Begin();
+  render::ComposeFieldText(
+      1, {320, 0, 320, 224}, [](std::uint32_t*) {}, &fixture.boundary);
+  const auto image = fixture.Displayed();
+  CHECK(Pixel(image, 2, 10) == 0xFF00FF00U);
+  CHECK(Pixel(image, 22, 10) == 0xFF0000FFU);
+  CHECK(Pixel(image, 21, 9) == 0xFF000000U);
+  CHECK(Pixel(image, 34, 22) == 0xFF00FF00U);
+  field.Reset();
+  CheckReleased(gpu);
+}
+
+TEST_CASE("Model slide shading captures and modulates just the selected strip",
+          "[native-renderer][gpu][field-geometry]") {
+  FieldFixture fixture;
+  auto& gpu = fixture.gpu.renderer;
+  render::FieldText field(gpu);
+  field.Begin();
+  CHECK_THROWS_AS(
+      render::QueueFieldGradient(&fixture.boundary, 310, 11, 0, 128),
+      std::invalid_argument);
+  render::QueueFieldGradient(&fixture.boundary, 4, 8, 0, 128);
+  render::ComposeFieldText(
+      0, {0, 0, 320, 224},
+      [](std::uint32_t* next) {
+        render::GamePages().Fill({0, 0, 320, 224}, 255, 0, 0);
+        render::VisitFieldTextBoundary(next);
+      },
+      &fixture.boundary);
+  field.Begin();
+  render::ComposeFieldText(
+      1, {320, 0, 320, 224}, [](std::uint32_t*) {}, &fixture.boundary);
+  const auto image = fixture.Displayed();
+  CHECK(Pixel(image, 3, 10) == 0xFF0000FFU);
+  CHECK(Pixel(image, 4, 10) == 0xFF000000U);
+  CHECK(Pixel(image, 8, 10) == 0xFF00007BU);
+  CHECK(Pixel(image, 12, 10) == 0xFF0000FFU);
   field.Reset();
   CheckReleased(gpu);
 }

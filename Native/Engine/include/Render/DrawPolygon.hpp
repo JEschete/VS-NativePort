@@ -59,6 +59,7 @@ struct DrawMaterial {
   // Owned sources use image-local UVs and a transparent border, not page-space
   // coordinates, CLUTs or the legacy texture window. Blend is explicit.
   std::optional<NativeTextureMaterial> native_texture = std::nullopt;
+  std::optional<BlendMode> solid_blend = std::nullopt;
 
   friend bool operator==(const DrawMaterial&, const DrawMaterial&) = default;
 };

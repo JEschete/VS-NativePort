@@ -620,6 +620,7 @@ struct NativeRenderer::Impl {
     color.store_op = SDL_GPU_STOREOP_STORE;
     if (pending.options.clear) {
       color.clear_color = ClearColor(*pending.options.clear);
+      if (pending.options.transparent_clear) color.clear_color.a = 0;
     }
     auto* pass = SDL_BeginGPURenderPass(command, &color, 1, nullptr);
     if (pass == nullptr) return nullptr;

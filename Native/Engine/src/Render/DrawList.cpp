@@ -185,7 +185,9 @@ std::size_t FieldDrawCount() { return GameFrameDrawList().ItemCount(); }
 
 bool SubmitFieldDraw(const DrawPolygon& polygon, std::uint32_t depth) {
   const auto origin = SceneOrigin();
-  const auto words = RoomPacketEquivalentWords(polygon);
+  const auto mode_words =
+      polygon.material.solid_blend ? (polygon.material.gouraud ? 1U : 2U) : 0U;
+  const auto words = RoomPacketEquivalentWords(polygon) + mode_words;
   auto* storage = ReserveLivePrimitiveWords(words);
   if (!origin || !storage ||
       !GameFrameDrawList().SubmitField(polygon, *origin + depth)) {

@@ -213,6 +213,7 @@ struct StatusTerminalState {
 // decomp: drawMenuBackground (MENU4.PRG src/MENU/MENU4.PRG/120.c:2123; was
 // _drawMenuBackground, 80105F60..80106150). The caller chooses scene[-1] when
 // background_first, scene[2045] otherwise.
+[[nodiscard]] bool DrawBackgroundArt(Render::PacketQueue& queue);
 [[nodiscard]] bool DrawBackground(Render::PacketQueue& queue, bool framebuffer);
 
 struct TerminalModelCamera {

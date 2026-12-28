@@ -3971,7 +3971,7 @@ struct ShadowFixture {
   }
 
   Render::ActorShadowStatus Draw(
-      Render::ModelPacketQueue& queue,
+      Render::ModelPolygonQueue& queue,
       std::span<const std::uint32_t> mesh_faces,
       std::size_t vertex_count = Render::kShadowVertexCount) {
     const Render::ActorShadowResult result = Render::DrawActorGroundShadow(
@@ -3994,15 +3994,15 @@ struct ShadowFixture {
 TEST_CASE("Actor ground shadow queues every face and reports the anchor",
           "[render][model-geometry][shadow]") {
   ShadowFixture shadow;
-  FakeQueue queue;
+  NativePolygonQueue queue;
   CHECK(shadow.Draw(queue, shadow.faces) == Render::ActorShadowStatus::kDrawn);
   // The fake projection drops the shadow's zero height into screen y.
   CHECK(shadow.anchor == std::array<std::int16_t, 3>{10, 0, kDepth});
-  CHECK(queue.packets.size() == Render::kShadowFaceCount);
+  CHECK(queue.polygons.size() == Render::kShadowFaceCount);
   // The camera places the anchor, then the shadow transform projects.
   CHECK(shadow.transformer.transforms == 2);
 
-  FakeQueue full;
+  NativePolygonQueue full;
   full.accept = false;
   CHECK(shadow.Draw(full, shadow.faces) ==
         Render::ActorShadowStatus::kBufferFull);
@@ -4011,7 +4011,7 @@ TEST_CASE("Actor ground shadow queues every face and reports the anchor",
 TEST_CASE("Actor ground shadow refuses meshes it would read past",
           "[render][model-geometry][shadow]") {
   ShadowFixture shadow;
-  FakeQueue untouched;
+  NativePolygonQueue untouched;
   auto bad_faces = shadow.faces;
   bad_faces[5] = 0x480400;  // Corner 2 names vertex 18 of 18.
   CHECK(shadow.Draw(untouched, bad_faces) ==
@@ -4021,7 +4021,7 @@ TEST_CASE("Actor ground shadow refuses meshes it would read past",
         Render::ActorShadowStatus::kInvalidMesh);
   CHECK(shadow.Draw(untouched, shadow.faces, Render::kShadowVertexCount - 1) ==
         Render::ActorShadowStatus::kInvalidMesh);
-  CHECK(untouched.packets.empty());
+  CHECK(untouched.polygons.empty());
 }
 
 TEST_CASE("Live model extents follow loads, copies and releases",

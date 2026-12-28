@@ -19,7 +19,8 @@ NativeMaterialHandle FieldGeometry::Bind(const DrawMaterial& source,
   if (source.textured != source.native_texture.has_value()) {
     throw std::invalid_argument("field geometry requires an owned image");
   }
-  const auto material = source.native_texture.value_or(NativeTextureMaterial{});
+  const auto material = source.native_texture.value_or(NativeTextureMaterial{
+      .blend = source.solid_blend.value_or(BlendMode::kAverage)});
   auto& entry = images_[{material.texture, material.palette_row}];
   if (!entry.used) {
     if (source.textured) {

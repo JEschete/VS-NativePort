@@ -17,6 +17,7 @@ namespace VS::Render {
 class LiveFrameCaptureTarget final : public FrameCaptureTarget {
  public:
   explicit LiveFrameCaptureTarget(int capture_slot);
+  [[nodiscard]] bool Submit(const FrameCapturePass& pass) override;
 
   [[nodiscard]] PacketQueue& CaptureStart() override;
   [[nodiscard]] PacketQueue& SceneEnd() override;

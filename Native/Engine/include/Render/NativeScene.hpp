@@ -27,6 +27,8 @@ class NativeScene {
   [[nodiscard]] NativeTextureHandle Texture(const Content::NativeImage& image,
                                             std::uint32_t palette = 0);
   [[nodiscard]] NativeTextureHandle Texture(NativeTextureUpload upload);
+  [[nodiscard]] NativeTextureHandle Capture(NativeTargetHandle target,
+                                            NativeRect area);
   void Update(NativeTextureHandle handle, NativeTextureUpload upload);
   [[nodiscard]] NativeMaterialHandle Material(NativeMaterial material);
   void Present(NativeTargetHandle target, bool visible);

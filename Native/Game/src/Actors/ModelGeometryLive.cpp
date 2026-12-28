@@ -34,7 +34,6 @@
 #include "Field/Gimmicks.hpp"
 #include "Field/RoomLoadingLive.hpp"
 #include "Render/Display.hpp"
-#include "Render/DrawList.hpp"
 #include "Render/FieldDraws.hpp"
 #include "Render/Frame.hpp"
 #include "Render/FrameProjection.hpp"
@@ -174,37 +173,6 @@ class LivePacketQueue final : public ModelPacketQueue {
 
  private:
   std::uintptr_t limit_;
-};
-
-class LiveModelPolygonQueue final : public ModelPolygonQueue {
- public:
-  explicit LiveModelPolygonQueue(std::uintptr_t limit) : limit_(limit) {
-    first_slot_ = GameFrameDrawList().SlotOf(
-        static_cast<const std::uint32_t*>(FrameScratchpad().ordering_table));
-    if (!first_slot_) {
-      Core::Warnf(kChannel, "native actor draw requires an open scene table");
-    }
-  }
-
-  bool Emit(const DrawPolygon& polygon, std::uint32_t depth) override {
-    const auto cursor =
-        reinterpret_cast<std::uintptr_t>(FrameScratchpad().primitive_cursor);
-    const std::size_t words =
-        (polygon.material.gouraud ? 1U : 2U) +
-        polygon.corner_count * (polygon.material.gouraud ? 3U : 2U);
-    const auto bytes = words * sizeof(std::uint32_t);
-    if (!first_slot_ || cursor > limit_ || bytes > limit_ - cursor ||
-        !GameFrameDrawList().Submit(polygon, *first_slot_ + depth)) {
-      return false;
-    }
-    FrameScratchpad().primitive_cursor =
-        static_cast<std::byte*>(FrameScratchpad().primitive_cursor) + bytes;
-    return true;
-  }
-
- private:
-  std::uintptr_t limit_;
-  std::optional<std::size_t> first_slot_;
 };
 
 class LiveShadowGround final : public ShadowGround {
@@ -435,8 +403,7 @@ void DrawGimmickLive(const Field::GimmickInstance& object,
 void DrawActorLive(PolygonKind kind, const VS::Actors::ActorRecord& geometry,
                    const CVECTOR& tint, const ModelOverrides& overrides) {
   if (const auto* native = Actors::LiveActorGeometry(geometry)) {
-    const auto limit = PrimitiveLimit();
-    if (!native->projected || limit == 0) return;
+    if (!native->projected) return;
     const auto surface = Actors::BindActorTextureSurface(
         Actors::LiveActorTexture(geometry), overrides.pulse_mask != 0,
         static_cast<BlendMode>((ModelWorkspace()->texture_page >> 5) & 3));
@@ -446,7 +413,7 @@ void DrawActorLive(PolygonKind kind, const VS::Actors::ActorRecord& geometry,
                   surface.error().c_str());
       return;
     }
-    LiveModelPolygonQueue queue(limit);
+    FieldModelQueue queue;
     ReportDraw(DrawNativeModelMesh(
         {native->resource->mesh, {native->screens, native->depths}},
         TintOf(tint), *surface, overrides, queue));
@@ -564,10 +531,8 @@ void DrawLiveActorFlatPolygons(const VS::Actors::ActorRecord& geometry,
 void DrawLiveActorGroundShadow(VS::Actors::ActorRecord& actor,
                                const MATRIX& camera,
                                const SVECTOR& root_offset) {
-  const std::uintptr_t limit = PrimitiveLimit();
-  if (limit == 0 || FrameScratchpad().ordering_table == nullptr) {
-    VS::Core::Errorf(kChannel,
-                     "Actor shadow requires actor, view and packet buffers");
+  if (!FieldDrawsReady()) {
+    VS::Core::Errorf(kChannel, "Actor shadow requires an open field scene");
     std::abort();
   }
   const VS::Actors::ModelInstance& instance = actor.instance;
@@ -587,7 +552,7 @@ void DrawLiveActorGroundShadow(VS::Actors::ActorRecord& actor,
       .fade_red = static_cast<std::int8_t>(actor.fade_red)};
   LiveShadowGround ground(actor.instance.position);
   LiveModelTransformer transformer;
-  LivePacketQueue queue(limit);
+  FieldModelQueue queue;
   const ActorShadowResult result = DrawActorGroundShadow(
       source, {Math::MatrixOf(camera), TranslationOf(camera)},
       {root_offset.vx, root_offset.vy, root_offset.vz},

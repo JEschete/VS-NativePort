@@ -88,6 +88,10 @@ bool QueueComposite(PacketQueue& queue, const ScreenRect& capture,
 }
 }  // namespace
 
+bool FrameCaptureTarget::Submit(const FrameCapturePass& pass) {
+  return SubmitFrameCapture(pass, *this);
+}
+
 bool SubmitFrameCapture(const FrameCapturePass& pass,
                         FrameCaptureTarget& target) {
   bool queued = true;

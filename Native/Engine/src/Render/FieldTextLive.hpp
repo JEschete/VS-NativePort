@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 
 #include "Render/BlendMode.hpp"
 #include "Render/DisplayControl.hpp"
@@ -8,6 +9,7 @@
 
 namespace VS::Render {
 struct FontStyle;
+struct CaptureComposite;
 struct FramebufferEffectFrame;
 
 // Only this adapter knows where the remaining software layers interleave
@@ -17,6 +19,8 @@ void QueueRowGlyphs(const void* boundary, const TextLayout& text, int x, int y,
 void QueueInformationGlyphs(const void* boundary, const TextLayout& text, int x,
                             int y, const FontStyle& style);
 void VisitFieldTextBoundary(const void* next);
+void QueueFieldCapture(const void* start, const void* end,
+                       std::span<const CaptureComposite> composites);
 void QueueFieldHistory(const void* boundary,
                        const FramebufferEffectFrame& frame, BlendMode blend);
 void ComposeFieldText(int drawing, ScreenRect area,

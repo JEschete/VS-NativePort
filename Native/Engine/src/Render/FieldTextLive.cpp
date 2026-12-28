@@ -21,6 +21,7 @@
 
 #include "Content/NativeImage.hpp"
 #include "Render/FieldGeometry.hpp"
+#include "Render/FrameCapture.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/NativeRenderer.hpp"
 #include "Render/NativeTextLayout.hpp"
@@ -146,9 +147,18 @@ struct Geometry {
 
 struct Feedback {
   std::optional<FramebufferEffectFrame> history{};
+  std::vector<NativeQuad> rows{};
   BlendMode blend{};
-  std::uint8_t brightness = 0;
+  std::uint32_t x = 0;
+  std::uint32_t width = kWidth;
+  std::uint8_t left = 0;
+  std::uint8_t right = 0;
   bool dither = false;
+};
+
+struct CaptureBoundary {
+  bool start;
+  std::vector<CaptureComposite> composites{};
 };
 
 int ScreenCoordinate(std::int16_t value) {
@@ -197,17 +207,24 @@ void DrawFeedback(Resources& assets, NativeTargetHandle target,
       assets.Material({.texture = texture,
                        .blend = feedback.blend,
                        .blend_coverage = NativeBlendCoverage::kAll,
+                       .shading = NativeShading::kGouraud,
                        .translucent = feedback.history.has_value(),
                        .dither = feedback.dither});
   Checked(gpu.BeginFrame(
       target, {.clear = std::nullopt, .viewport = kView, .clip = kView}));
   if (feedback.history) {
     DrawHistory(gpu, material, *feedback.history, key);
+  } else if (!feedback.rows.empty()) {
+    for (auto it = feedback.rows.rbegin(); it != feedback.rows.rend(); ++it) {
+      Checked(gpu.Submit(material, *it, key));
+    }
   } else {
-    Checked(gpu.Submit(
-        material,
-        SpriteVertices({0, 0, kWidth, kHeight}, 0, 0, feedback.brightness),
-        key));
+    auto vertices =
+        SpriteVertices({feedback.x, 0, feedback.width, kHeight},
+                       static_cast<int>(feedback.x), 0, feedback.left);
+    vertices[1].color = vertices.back().color = {feedback.right, feedback.right,
+                                                 feedback.right};
+    Checked(gpu.Submit(material, vertices, key));
   }
 }
 
@@ -241,8 +258,12 @@ std::size_t PixelIndex(int x, int y) {
 // not with the software background, even when their RGB did not change.
 class Layers final : public PageSpace::FragmentObserver {
  public:
-  explicit Layers(PageSpace::Rect area)
-      : area_(area), sheet_(kPixels), last_plane_(kPixels) {
+  explicit Layers(PageSpace::Rect area, bool isolated = false)
+      : area_(area),
+        sheet_(kPixels),
+        last_plane_(kPixels),
+        frozen_(isolated),
+        isolated_(isolated) {
     if (area.w != kWidth || area.h != kHeight) {
       throw std::runtime_error("field UI requires the base field extent");
     }
@@ -283,7 +304,9 @@ class Layers final : public PageSpace::FragmentObserver {
       for (int py = y0; py < y1; ++py) {
         for (int px = x0; px < x1; ++px) {
           auto& under = sheet_[PixelIndex(px, py)];
-          if (!under) under = Opaque(pages.At(area_.x + px, area_.y + py));
+          if (!isolated_ && !under) {
+            under = Opaque(pages.At(area_.x + px, area_.y + py));
+          }
         }
       }
     }
@@ -321,7 +344,7 @@ class Layers final : public PageSpace::FragmentObserver {
     }
     const auto& source = polygon.material;
     const bool dither =
-        pages.DitherEnabled() &&
+        (source.solid_blend.has_value() || pages.DitherEnabled()) &&
         (source.gouraud || (source.textured && !source.raw_texture));
     Geometry draw{.material = assets.Bind(source, dither),
                   .vertices = {},
@@ -361,7 +384,7 @@ class Layers final : public PageSpace::FragmentObserver {
     y -= area_.y;
     if (x < 0 || y < 0 || x >= kWidth || y >= kHeight) return;
     const auto at = PixelIndex(x, y);
-    if (!sheet_[at]) return;
+    if (!isolated_ && !sheet_[at]) return;
     auto* plane = std::get_if<Plane>(&draws_.back());
     if (!plane || plane->blend != blend ||
         (blend && last_plane_[at] == draws_.size())) {
@@ -405,6 +428,7 @@ class Layers final : public PageSpace::FragmentObserver {
   }
 
   void FreezeUnderlay() {
+    if (frozen_) return;
     for (int y = 0; y < kHeight; ++y) {
       for (int x = 0; x < kWidth; ++x) {
         auto& pixel = sheet_[PixelIndex(x, y)];
@@ -434,7 +458,9 @@ class Layers final : public PageSpace::FragmentObserver {
              .raw_texture = true}));
       }
     }
-    Checked(gpu.BeginFrame(target, {.viewport = kView, .clip = kView}));
+    Checked(gpu.BeginFrame(
+        target,
+        {.viewport = kView, .clip = kView, .transparent_clear = isolated_}));
     struct FrameGuard {
       NativeRenderer& renderer;
       ~FrameGuard() {
@@ -467,12 +493,44 @@ class Layers final : public PageSpace::FragmentObserver {
     Checked(gpu.EndFrame());
   }
 
+  void Composite(NativeRenderer& gpu, Layers& source, const Font* font,
+                 std::span<const CaptureComposite> composites) {
+    NativeScene temporary(gpu);
+    const auto target = temporary.Target({kTarget, kLogical});
+    source.Draw(gpu, target, NativeTargetHandle::kNone, font);
+    auto& resources =
+        captures_.emplace_back(std::make_unique<NativeScene>(gpu));
+    const auto texture = resources->Capture(target, kView);
+    for (const auto& item : composites) {
+      const auto& rect = item.destination;
+      const NativeRect sample{static_cast<unsigned>(item.source_x),
+                              static_cast<unsigned>(item.source_y),
+                              static_cast<unsigned>(rect.width),
+                              static_cast<unsigned>(rect.height)};
+      if (!sample.width || !sample.height || sample.x >= kWidth ||
+          sample.y >= kHeight || sample.width > kWidth - sample.x ||
+          sample.height > kHeight - sample.y) {
+        throw std::invalid_argument("field composite outside its source");
+      }
+      const auto material =
+          resources->Material({.texture = texture,
+                               .blend = static_cast<BlendMode>(item.blend),
+                               .blend_coverage = NativeBlendCoverage::kAll,
+                               .translucent = item.semi_transparent});
+      draws_.emplace_back(Geometry{
+          material, SpriteVertices(sample, rect.x, rect.y, item.brightness),
+          kSceneQuadCorners, kView});
+    }
+  }
+
  private:
   PageSpace::Rect area_;
   std::vector<std::uint32_t> sheet_;
   std::vector<std::size_t> last_plane_;
   std::vector<std::variant<Run, Plane, Geometry, Feedback>> draws_;
+  std::vector<std::unique_ptr<NativeScene>> captures_;
   bool frozen_ = false;
+  bool isolated_ = false;
 };
 
 FieldText::Impl* session = nullptr;
@@ -493,9 +551,10 @@ struct FieldText::Impl {
     std::shared_ptr<const Font> font;
   };
   std::optional<WaitingBuffer> waiting;
-  std::unordered_map<const void*, std::vector<std::variant<Run, Feedback>>>
-      pending;
+  using Operation = std::variant<Run, Feedback, CaptureBoundary>;
+  std::unordered_map<const void*, std::vector<Operation>> pending;
   std::unique_ptr<Layers> layers;
+  std::unique_ptr<Layers> outer;
   bool building = false;
 
   void Queue(const void* boundary, Run run) {
@@ -513,11 +572,35 @@ struct FieldText::Impl {
     pending[boundary].push_back(std::move(feedback));
   }
 
+  void Visit(Operation& op) {
+    if (auto* run = std::get_if<Run>(&op)) {
+      layers->Add(std::move(*run));
+    } else if (auto* feedback = std::get_if<Feedback>(&op)) {
+      layers->Add(std::move(*feedback));
+    } else if (const auto& boundary = std::get<CaptureBoundary>(op);
+               boundary.start) {
+      if (outer || !drawing_area) {
+        throw std::logic_error("nested field capture");
+      }
+      layers->FreezeUnderlay();
+      auto next = std::make_unique<Layers>(*drawing_area, true);
+      outer = std::move(layers);
+      layers = std::move(next);
+      GamePages().ObserveFragments(layers.get());
+    } else {
+      if (!outer) throw std::logic_error("field capture end without start");
+      outer->Composite(gpu, *layers, font.get(), boundary.composites);
+      layers = std::move(outer);
+      GamePages().ObserveFragments(layers.get());
+    }
+  }
+
   void ClearFrame() {
     if (layers) GamePages().ObserveFragments(nullptr);
     pending.clear();
     drawing_area.reset();
     layers.reset();
+    outer.reset();
     building = false;
   }
 
@@ -558,7 +641,7 @@ struct FieldText::Impl {
   }
 
   void Finish(std::size_t index, bool displayed) {
-    if (!pending.empty()) {
+    if (outer || !pending.empty()) {
       throw std::runtime_error("field UI draw order was not visited");
     }
     if (displayed) {
@@ -649,14 +732,58 @@ void QueueInformationGlyphs(const void* boundary, const TextLayout& text, int x,
   session->Queue(boundary, {text, x, y, false, {level, level}});
 }
 void QueueFieldShade(const void* boundary, std::uint8_t brightness) {
+  QueueFieldGradient(boundary, 0, kWidth, brightness, brightness);
+}
+
+void QueueFieldGradient(const void* boundary, std::uint32_t x,
+                        std::uint32_t width, std::uint8_t left,
+                        std::uint8_t right) {
   if (!session) throw std::logic_error("field shading without a session");
-  session->QueueFeedback(boundary, {.brightness = brightness});
+  if (!width || x >= kWidth || width > kWidth - x) {
+    throw std::invalid_argument("field gradient outside the target");
+  }
+  session->QueueFeedback(
+      boundary, {.x = x, .width = width, .left = left, .right = right});
 }
 
 void QueueFieldHistory(const void* boundary,
                        const FramebufferEffectFrame& frame, BlendMode blend) {
   if (!session) throw std::logic_error("field history without a session");
   session->QueueFeedback(boundary, {.history = frame, .blend = blend});
+}
+
+void QueueFieldShadeRow(const void* boundary, int x, int y, int width,
+                        std::uint8_t brightness) {
+  if (!session || !session->building || !boundary) {
+    throw std::logic_error("field row without a frame or layer");
+  }
+  if (width <= 0 || x < 0 || x >= kWidth || width > kWidth - x) {
+    throw std::invalid_argument("field row outside its target");
+  }
+  if (y < 0 || y >= kHeight) return;
+  const auto row =
+      SpriteVertices({static_cast<unsigned>(x), static_cast<unsigned>(y),
+                      static_cast<unsigned>(width), 1},
+                     x, y, brightness);
+  // The information box emits disjoint scanlines at one boundary. They
+  // sample one snapshot, not the results of the adjacent scanlines.
+  auto& ops = session->pending[boundary];
+  auto* previous = ops.empty() ? nullptr : std::get_if<Feedback>(&ops.back());
+  if (previous && !previous->rows.empty()) {
+    previous->rows.push_back(row);
+  } else {
+    ops.emplace_back(Feedback{.rows = {row}});
+  }
+}
+
+void QueueFieldCapture(const void* start, const void* end,
+                       std::span<const CaptureComposite> composites) {
+  if (!session || !session->building || !start || !end) {
+    throw std::logic_error("field capture without its draw boundaries");
+  }
+  session->pending[end].push_back(
+      CaptureBoundary{false, {composites.begin(), composites.end()}});
+  session->pending[start].push_back(CaptureBoundary{true});
 }
 
 void VisitFieldTextBoundary(const void* next) {
@@ -666,8 +793,7 @@ void VisitFieldTextBoundary(const void* next) {
   if (found == pending.end()) return;
   auto& runs = found->second;
   while (!runs.empty()) {
-    std::visit([](auto& item) { session->layers->Add(std::move(item)); },
-               runs.back());
+    session->Visit(runs.back());
     runs.pop_back();
   }
   pending.erase(found);

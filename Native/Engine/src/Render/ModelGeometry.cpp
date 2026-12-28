@@ -80,12 +80,6 @@ constexpr std::size_t kLimbPaletteGroups = 8;
 constexpr std::uint32_t kFirstLimbPaletteBit = 0x80;
 constexpr std::uint32_t kPulsedClutOffset = 0x480;
 
-constexpr std::uint32_t kShadowDrawMode = 0xE1000640;
-constexpr std::uint32_t kShadowGouraudCommand = 0x32000000;
-constexpr std::uint32_t kShadowGrayChannels = 0x010101;
-constexpr std::size_t kShadowPacketWords = 8;
-constexpr std::size_t kShadowFirstColorWord = 2;
-constexpr std::size_t kShadowVertexWords = 2;
 constexpr std::size_t kShadowBandFaces = 8;
 constexpr int kShadowMinimumExtent = 20;
 constexpr int kShadowSlopeLimit = 640;
@@ -791,16 +785,16 @@ struct ShadowProjection {
 
 [[nodiscard]] ActorShadowStatus QueueShadowFaces(
     const ShadowProjection& projected, std::span<const std::uint32_t> faces,
-    std::uint32_t light, ModelPacketQueue& queue) {
-  std::uint32_t center = kShadowGouraudCommand | light * kShadowGrayChannels;
-  std::uint32_t edge = (light >> 1) * kShadowGrayChannels;
+    std::uint32_t light, ModelPolygonQueue& queue) {
+  auto center = static_cast<std::uint8_t>(light);
+  auto edge = static_cast<std::uint8_t>(light >> 1);
   for (std::size_t face = 0; face < kShadowFaceCount; ++face) {
     if (face == kShadowBandFaces) {
-      center = kShadowGouraudCommand | edge;
+      center = edge;
       edge = 0;
     } else if (face == 2 * kShadowBandFaces) {
       edge = center;
-      center = kShadowGouraudCommand;
+      center = 0;
     }
     std::uint32_t nearest = kDepthLimit;
     std::array<std::int32_t, kTriangleCorners> screen{};
@@ -817,15 +811,17 @@ struct ShadowProjection {
         bucket >= kModelOrderingLimit) {
       continue;
     }
-    std::array<std::uint32_t, kShadowPacketWords> packet{};
-    packet[1] = kShadowDrawMode;
+    DrawPolygon draw{.material = {.gouraud = true,
+                                  .semi_transparent = true,
+                                  .solid_blend = BlendMode::kSubtract}};
     for (std::size_t corner = 0; corner < kTriangleCorners; ++corner) {
-      const std::size_t color_word =
-          kShadowFirstColorWord + corner * kShadowVertexWords;
-      packet.at(color_word) = corner == 0 ? center : edge;
-      packet.at(color_word + 1) = static_cast<std::uint32_t>(screen.at(corner));
+      const auto color = corner == 0 ? center : edge;
+      const auto position = screen.at(corner);
+      draw.corners.at(corner) = {static_cast<std::int16_t>(ScreenX(position)),
+                                 static_cast<std::int16_t>(ScreenY(position)),
+                                 color, color, color};
     }
-    if (!queue.Emit(packet, bucket)) {
+    if (!queue.Emit(draw, bucket)) {
       return ActorShadowStatus::kBufferFull;
     }
   }
@@ -1108,7 +1104,7 @@ ActorShadowResult DrawActorGroundShadow(const ActorShadowSource& actor,
                                         const ShadowMesh& mesh,
                                         ShadowGround& ground,
                                         ModelTransformer& transformer,
-                                        ModelPacketQueue& queue) {
+                                        ModelPolygonQueue& queue) {
   if (!ShadowMeshFits(mesh)) {
     return {ActorShadowStatus::kInvalidMesh, {}};
   }

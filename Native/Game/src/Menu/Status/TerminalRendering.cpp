@@ -43,7 +43,7 @@ bool DrawModelSlideFade(Render::PacketQueue& queue, bool enabled,
 
 // decomp: drawMenuBackground (src/MENU/MENU4.PRG/120.c:2123; was
 // _drawMenuBackground)
-bool DrawBackground(Render::PacketQueue& queue, bool framebuffer) {
+bool DrawBackgroundArt(Render::PacketQueue& queue) {
   const std::array gradient{
       Render::PackTagWord(kGradientWords, queue.ChainLink()),
       0x3E101010U,
@@ -71,9 +71,11 @@ bool DrawBackground(Render::PacketQueue& queue, bool framebuffer) {
                          0x60000000U,
                          256U,
                          0x00F00040U};
-  if (!queue.Emit(image)) {
-    return false;
-  }
+  return queue.Emit(image);
+}
+
+bool DrawBackground(Render::PacketQueue& queue, bool framebuffer) {
+  if (!DrawBackgroundArt(queue)) return false;
   const std::array framebuffer_gradient{
       Render::PackTagWord(kGradientWords, queue.ChainLink()),
       0xE1000000U,
