@@ -29,11 +29,6 @@ constexpr std::int32_t kWeightSteps = 2;
 constexpr std::int32_t kNearTrailDepth = 17;
 constexpr std::int32_t kFarTrailDepth = 0x800;
 
-// A textured trail draws a 31x7 texel cell of the 4-bit page at (512, 256)
-// through the CLUT at (768, 240), adding or subtracting its shade.
-constexpr std::uint16_t kTrailClut = 0x3C30;
-constexpr std::uint16_t kAdditiveTrailPage = 0x38;
-constexpr std::uint16_t kSubtractiveTrailPage = 0x58;
 // Cells run three to a column, 10 texels apart, columns 40 texels apart;
 // the halfword sums carry a u past 255 into v, as the original did.
 constexpr std::uint32_t kTrailTextureOrigin = 0x4868;
@@ -46,13 +41,9 @@ constexpr std::array kTextureCornerOffsets = {0U, 0x700U, 0x1FU, 0x71FU};
 constexpr std::int32_t kAdditiveShadeDivisor = 8;
 constexpr std::int32_t kDistortionShadeBias = 128;
 
-// The frame on display is sampled from at most x 320 (the display width),
-// in 64-pixel 15-bit pages; buffer 1's pages start 5 pages right.
+// Preserve the original nearest 64-pixel strip before clamping each U.
 constexpr std::int32_t kDisplayWidth = 320;
-constexpr std::uint32_t kPageMask = 0x3F;
-constexpr std::int32_t kPageWidth = 0x40;
-constexpr std::int32_t kSecondBufferPage = 5;
-constexpr std::uint32_t kDirectColorPage = 0x100;
+constexpr std::uint32_t kStripMask = 0x3F;
 constexpr std::int32_t kFirstTexel = 1;
 constexpr std::int32_t kLastTexel = 254;
 
@@ -250,26 +241,21 @@ RingUv ClampTrailTexturePoint(std::int32_t u_offset, std::int32_t v_offset,
 }
 
 // decomp: BATTLE.PRG func_800CF988 (src/BATTLE/BATTLE.PRG/5BF94.c:5303).
-void MapTrailFramebufferTexture(RingQuad& frame_quad, std::int32_t u_offset,
-                                std::int32_t v_offset, std::uint16_t flags,
-                                std::uint32_t draw_buffer) {
+std::int16_t MapTrailFramebufferTexture(RingQuad& frame_quad,
+                                        std::int32_t u_offset,
+                                        std::int32_t v_offset) {
   std::int32_t left = kDisplayWidth;
   for (const std::uint32_t screen : frame_quad.screens) {
     left = std::min(left, ScreenX(screen));
   }
   left =
-      static_cast<std::int32_t>(static_cast<std::uint32_t>(left) & ~kPageMask);
-  const std::int32_t page = left / kPageWidth;
-  const std::int32_t displayed =
-      draw_buffer != 0 ? page : page + kSecondBufferPage;
-  frame_quad.tpage = static_cast<std::uint16_t>(
-      (static_cast<std::uint32_t>(displayed) | flags | kDirectColorPage) &
-      kLowHalfword);
+      static_cast<std::int32_t>(static_cast<std::uint32_t>(left) & ~kStripMask);
   const std::int32_t u = math::WrappingSubtract(u_offset, left);
   for (std::size_t corner = 0; corner < kTrailCorners; ++corner) {
     frame_quad.uvs.at(corner) =
         ClampTrailTexturePoint(u, v_offset, frame_quad.screens.at(corner));
   }
+  return static_cast<std::int16_t>(left);
 }
 
 // decomp: BATTLE.PRG func_800CDCBC (src/BATTLE/BATTLE.PRG/5BF94.c:4463).
@@ -293,18 +279,18 @@ TrailSegmentDraw DrawTrailSegment(const BoneTrail& trail,
   RingQuad quad{.screens = projection.screens};
   if (distortion) {
     quad.colors = ShadeCorners(*color, weights, DistortionShade);
-    MapTrailFramebufferTexture(quad, weights.base, weights.base, 0,
-                               host.DrawBuffer());
-    host.Submit(quad, kDistortionQuadCode, projection.depth);
+    const auto origin =
+        MapTrailFramebufferTexture(quad, weights.base, weights.base);
+    host.Submit(quad, origin, projection.depth);
     return TrailSegmentDraw::kDrawn;
   }
   quad.colors = ShadeCorners(*color, weights, AdditiveShade);
   quad.uvs = TrailTextureUvs(trail.config.texture);
-  quad.clut = kTrailClut;
-  quad.tpage = trail.config.color == kSubtractiveTrailColor
-                   ? kSubtractiveTrailPage
-                   : kAdditiveTrailPage;
-  host.Submit(quad, kTrailQuadCode, projection.depth);
+  quad.material.blend = trail.config.color == kSubtractiveTrailColor
+                            ? Render::BlendMode::kSubtract
+                            : Render::BlendMode::kAdd;
+  quad.material.semi_transparent = true;
+  host.Submit(quad, std::nullopt, projection.depth);
   return TrailSegmentDraw::kDrawn;
 }
 

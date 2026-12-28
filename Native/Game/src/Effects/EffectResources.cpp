@@ -21,6 +21,21 @@
 #include "Render/TextureInstance.hpp"
 
 namespace VS::Effects {
+std::size_t EffectImages::SheetCount() const {
+  return static_cast<std::size_t>(std::ranges::count_if(
+      sheets_, [](const auto& image) { return image != nullptr; }));
+}
+
+const Content::NativeImage* EffectImages::Sheet(std::size_t slot) const {
+  return sheets_.at(slot).get();
+}
+
+std::span<const std::uint16_t> EffectImages::Palette(std::size_t row) const {
+  const auto& colors = colors_.at(row);
+  if (!colors) return {};
+  return *colors;
+}
+
 bool EffectImages::SetSheet(std::size_t slot, Content::NativeImage image) {
   if (slot >= sheets_.size() || !Content::IsIndexed(image.depth) ||
       image.width !=
@@ -107,8 +122,6 @@ std::expected<Render::NativeTextureMaterial, std::string> EffectImages::Bind(
 
 namespace {
 namespace Math = VS::Core::Math;
-// One past the last effect texture page.
-constexpr auto kPageEnd = kEffectTexturePageBase + kEffectTexturePageCount;
 
 template <typename T>
 [[nodiscard]] std::optional<T> TableEntry(std::span<const T> table,
@@ -132,78 +145,40 @@ template <typename T>
   return TableEntry(curve_samples, curve ? std::int64_t{*curve} + 1 : 0);
 }
 
-// The VRAM rectangle of an effect texture or CLUT in `slot`, or nullopt for
-// a slot past pages 24-31 or CLUT rows 240-244.
-[[nodiscard]] std::optional<VramRect> TextureArea(
-    const TextureAsset& asset) noexcept {
-  if (asset.is_clut) {
-    if (asset.slot > static_cast<std::uint16_t>(kEffectClutRows)) {
-      return std::nullopt;
-    }
-    return VramRect{
-        .x = kEffectClutX,
-        .y = static_cast<std::int16_t>(kEffectClutFirstRow + asset.slot),
-        .w = kEffectClutWidth,
-        .h = static_cast<std::int16_t>(kEffectClutRows - asset.slot)};
+ResourceRefusal LoadSheet(EffectResourceState& state, EffectResourceHost& host,
+                          const TextureAsset& asset) {
+  if (asset.slot >= kEffectTexturePageCount) {
+    return ResourceRefusal::kTextureSlot;
   }
-  if (asset.slot >= kEffectTexturePageCount) return std::nullopt;
-  const auto page =
-      static_cast<std::int32_t>(kEffectTexturePageBase + asset.slot);
-  return VramRect{.x = static_cast<std::int16_t>((page % kTexturePagesPerRow) *
-                                                 kTexturePageWidth),
-                  .y = static_cast<std::int16_t>((page / kTexturePagesPerRow) *
-                                                 kTexturePageHeight),
-                  .w = kTexturePageWidth,
-                  .h = kTexturePageHeight};
-}
-
-// Uploads a texture page from its converted image, reserving and recording
-// it.
-ResourceRefusal UploadTexture(EffectResourceState& state,
-                              EffectResourceHost& host,
-                              const TextureAsset& asset) {
-  const auto area = TextureArea(asset);
-  if (!area) return ResourceRefusal::kTextureSlot;
-  const auto image = host.LoadTexturePage(asset.image);
+  auto image = host.LoadSheet(asset.image);
   if (!image) return ResourceRefusal::kTextureMissing;
-  if (!state.images.SetSheet(asset.slot, *image)) {
+  if (!state.images.SetSheet(asset.slot, *std::move(image))) {
     return ResourceRefusal::kTextureSize;
   }
-  const std::uint32_t page = kEffectTexturePageBase + asset.slot;
-  host.ReserveTexturePage(page);
-  state.loaded_texture_pages |= 1U << page;
-  host.UploadImage(*area, *image);
   return ResourceRefusal::kNone;
 }
 
-// Uploads a CLUT from its converted palette: the file's rows, then 0x0000
-// (never drawn) through the rest of the slot. The original uploaded the slot
-// from its one-sector FBC read, whose bytes past the file are the sector's
-// zero padding; only slot 0's last row lay past that read, in stale staging
-// bytes, and is zero here too.
-ResourceRefusal UploadPalette(EffectResourceState& state,
-                              EffectResourceHost& host,
-                              const TextureAsset& asset) {
-  const auto area = TextureArea(asset);
-  if (!area) return ResourceRefusal::kTextureSlot;
-  const auto palette = host.LoadPalette(asset.image);
+// Unused rows past the source palette retain the original zero padding.
+ResourceRefusal LoadPalette(EffectResourceState& state,
+                            EffectResourceHost& host,
+                            const TextureAsset& asset) {
+  if (asset.slot > kEffectClutRows) return ResourceRefusal::kTextureSlot;
+  auto palette = host.LoadPalette(asset.image);
   if (!palette) return ResourceRefusal::kPaletteMissing;
   constexpr auto kRowWords = static_cast<std::size_t>(kEffectClutWidth);
-  const std::size_t slot_words = kRowWords * static_cast<std::size_t>(area->h);
+  const std::size_t slot_words = kRowWords * (kEffectClutRows - asset.slot);
   if (palette->empty() || palette->size() % kRowWords != 0) {
     return ResourceRefusal::kPaletteRows;
   }
   if (palette->size() > slot_words) return ResourceRefusal::kPaletteSlot;
-  std::vector<std::uint16_t> words(slot_words, std::uint16_t{0});
-  std::ranges::copy(*palette, words.begin());
-  if (!state.images.SetColors(asset.slot, words)) {
+  palette->resize(slot_words, 0);
+  if (!state.images.SetColors(asset.slot, *palette)) {
     return ResourceRefusal::kPaletteSlot;
   }
-  host.UploadPalette(*area, words);
   return ResourceRefusal::kNone;
 }
 
-// func_800D7CFC's state 1: uploads the current asset and moves to the next.
+// func_800D7CFC's state 1: publishes the current asset and moves to the next.
 // Each asset is its converted image, ready at once, where the original read a
 // texture page from the disc over several polls.
 ResourcePoll LoadNextTexture(EffectResourceState& state,
@@ -221,8 +196,8 @@ ResourcePoll LoadNextTexture(EffectResourceState& state,
   }
   const auto& asset = state.textures.assets[static_cast<std::size_t>(index)];
   const ResourceRefusal refusal = asset.is_clut
-                                      ? UploadPalette(state, host, asset)
-                                      : UploadTexture(state, host, asset);
+                                      ? LoadPalette(state, host, asset)
+                                      : LoadSheet(state, host, asset);
   ++state.texture_index;
   if (state.textures.asset_count == state.texture_index) {
     SetEffectTextureLoadState(state, TextureLoadState::kLoaded);
@@ -248,7 +223,6 @@ void InitializeEffectResources(EffectResourceState& state,
                                EffectResourceContext& context,
                                EffectLifecycleHost& host) {
   state.texture_buffer = {};
-  state.loaded_texture_pages = 0;
   state.images = {};
   state.purge_overlay_loaded = false;
   host.ResetPackageRequests();
@@ -306,16 +280,8 @@ ResourcePoll LoadEffectPurgeOverlay(EffectResourceState& state,
 }
 
 // decomp: BATTLE.PRG func_800D7C5C (src/BATTLE/BATTLE.PRG/6E4CC.c:221)
-void ReleaseEffectPackageResources(EffectResourceState& state,
-                                   EffectResourceHost& host) {
+void ReleaseEffectPackageResources(EffectResourceState& state) {
   state.images = {};
-  for (std::uint32_t page = kEffectTexturePageBase; page < kPageEnd; ++page) {
-    const std::uint32_t bit = 1U << page;
-    if ((state.loaded_texture_pages & bit) != 0) {
-      host.RetireTexturePage(page);
-      state.loaded_texture_pages &= ~bit;
-    }
-  }
 }
 
 void AbandonEffectResourceLoads(EffectResourceState& state,
@@ -327,7 +293,7 @@ void AbandonEffectResourceLoads(EffectResourceState& state,
   state.texture_index = 0;
   SetEffectTextureLoadState(state, TextureLoadState::kIdle);
   SetEffectPluginLoadState(state, PluginLoadState::kIdle);
-  ReleaseEffectPackageResources(state, host);
+  ReleaseEffectPackageResources(state);
   if (state.purge_overlay_loaded) {
     host.ReleasePurgeOverlayWorkspace();
     state.purge_overlay_loaded = false;

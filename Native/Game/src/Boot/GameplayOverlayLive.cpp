@@ -161,8 +161,6 @@ class LiveGameplayOverlayHost final : public GameplayOverlayHost {
     }
     UploadSystemImage(images->Get(kLeftGrid), PackXy(32, 256));
     UploadSystemImage(images->Get(kRightGrid), PackXy(160, 256));
-    UploadSystemImage(images->Get(kEffects), PackXy(512, 256));
-    UploadSystemImage(images->Get(kEffectPalette), PackXy(768, 240));
     Menu::Framework::InitLiveGameInterface();
     UploadSystemImage(images->Get(kPrimaryFont), PackXy(832, 0));
     UploadSystemImage(images->Get(kSecondaryFont), PackXy(896, 0));

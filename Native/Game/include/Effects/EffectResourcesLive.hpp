@@ -14,9 +14,8 @@
 // Live binding for the effect resources (EffectResources.hpp) over the
 // battle's package records (VS::Effects::package, VS::Effects::actionPackage,
 // VS::Effects::secondaryPackage, VS::Effects::savedPackage), owned loader
-// state and the renderer table (VS::Effects::effectRenderers). The host
-// uploads converted images from the open extracted-data store through the
-// high heap, VRAM and the texture pages.
+// state and the renderer table (VS::Effects::effectRenderers). The loader
+// retains decoded sheets and colors for the native material bindings.
 //
 // Effect packages are converted definitions (#216) bound without a disc
 // read: the action's package configures the textures and renderer behaviors

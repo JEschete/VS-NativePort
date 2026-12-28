@@ -144,6 +144,7 @@ struct Geometry {
   NativeQuad vertices;
   std::size_t count;
   NativeRect clip;
+  bool displayed = false;
 };
 
 struct Feedback {
@@ -337,22 +338,26 @@ class Layers final : public PageSpace::FragmentObserver {
     }
     const auto& source = polygon.material;
     const bool dither = FieldDither(source, pages.DitherEnabled());
-    Geometry draw{.material = assets.Bind(source, dither),
+    Geometry draw{.material = source.displayed_origin_x
+                                  ? NativeMaterialHandle::kNone
+                                  : assets.Bind(source, dither),
                   .vertices = {},
                   .count = polygon.corner_count,
                   .clip = {static_cast<unsigned>(left),
                            static_cast<unsigned>(top + kMargin),
                            static_cast<unsigned>(right - left),
-                           static_cast<unsigned>(bottom - top)}};
+                           static_cast<unsigned>(bottom - top)},
+                  .displayed = source.displayed_origin_x.has_value()};
     for (std::size_t i = 0; i < draw.count; ++i) {
       const auto& v = polygon.corners.at(i);
-      draw.vertices.at(i) = {static_cast<float>(ScreenCoordinate(v.x) +
-                                                pages.DrawOffsetX() - area_.x),
-                             static_cast<float>(ScreenCoordinate(v.y) +
-                                                pages.DrawOffsetY() - area_.y),
-                             static_cast<float>(v.u),
-                             static_cast<float>(v.v),
-                             {v.red, v.green, v.blue}};
+      draw.vertices.at(i) = {
+          static_cast<float>(ScreenCoordinate(v.x) + pages.DrawOffsetX() -
+                             area_.x),
+          static_cast<float>(ScreenCoordinate(v.y) + pages.DrawOffsetY() -
+                             area_.y),
+          static_cast<float>(v.u + source.displayed_origin_x.value_or(0)),
+          static_cast<float>(v.v),
+          {v.red, v.green, v.blue}};
     }
     const auto vertices = std::span(draw.vertices);
     if (IsFieldLine(polygon)) {
@@ -445,6 +450,7 @@ class Layers final : public PageSpace::FragmentObserver {
     const auto texture = assets.textures.emplace_back(
         Checked(gpu.CreateTexture({size, sheet_, {}})));
     std::vector<NativeMaterialHandle> planes;
+    auto displayed = NativeMaterialHandle::kNone;
     for (const auto& draw : draws_) {
       if (const auto* layer = std::get_if<Plane>(&draw)) {
         planes.push_back(assets.Material(
@@ -453,6 +459,16 @@ class Layers final : public PageSpace::FragmentObserver {
              .blend_coverage = NativeBlendCoverage::kAll,
              .translucent = layer->blend.has_value(),
              .raw_texture = true}));
+      } else if (const auto* item = std::get_if<Geometry>(&draw);
+                 item && item->displayed &&
+                 displayed == NativeMaterialHandle::kNone) {
+        if (previous == NativeTargetHandle::kNone) {
+          throw std::logic_error("distortion without a displayed frame");
+        }
+        const auto history =
+            assets.textures.emplace_back(Checked(gpu.Capture(previous, kView)));
+        displayed = assets.Material(
+            {.texture = history, .shading = NativeShading::kGouraud});
       }
     }
     Checked(gpu.BeginFrame(
@@ -475,7 +491,7 @@ class Layers final : public PageSpace::FragmentObserver {
       } else if (const auto* feedback = std::get_if<Feedback>(&draw)) {
         DrawFeedback(assets, target, previous, *feedback, key);
       } else if (const auto* item = std::get_if<Geometry>(&draw)) {
-        Checked(gpu.Submit(item->material,
+        Checked(gpu.Submit(item->displayed ? displayed : item->material,
                            std::span(item->vertices).first(item->count), key,
                            item->clip));
       } else {
@@ -490,11 +506,12 @@ class Layers final : public PageSpace::FragmentObserver {
     Checked(gpu.EndFrame());
   }
 
-  void Composite(NativeRenderer& gpu, Layers& source, const Font* font,
+  void Composite(NativeRenderer& gpu, Layers& source,
+                 NativeTargetHandle previous, const Font* font,
                  std::span<const CaptureComposite> composites) {
     NativeScene temporary(gpu);
     const auto target = temporary.Target({kTarget, kLogical});
-    source.Draw(gpu, target, NativeTargetHandle::kNone, font);
+    source.Draw(gpu, target, previous, font);
     auto& resources =
         captures_.emplace_back(std::make_unique<NativeScene>(gpu));
     const auto texture = resources->Capture(target, kView);
@@ -552,6 +569,7 @@ struct FieldText::Impl {
   std::unordered_map<const void*, std::vector<Operation>> pending;
   std::unique_ptr<Layers> layers;
   std::unique_ptr<Layers> outer;
+  NativeTargetHandle displayed_target = NativeTargetHandle::kNone;
   bool building = false;
 
   void Queue(const void* boundary, Run run) {
@@ -586,7 +604,8 @@ struct FieldText::Impl {
       GamePages().ObserveFragments(layers.get());
     } else {
       if (!outer) throw std::logic_error("field capture end without start");
-      outer->Composite(gpu, *layers, font.get(), boundary.composites);
+      outer->Composite(gpu, *layers, displayed_target, font.get(),
+                       boundary.composites);
       layers = std::move(outer);
       GamePages().ObserveFragments(layers.get());
     }
@@ -596,6 +615,7 @@ struct FieldText::Impl {
     if (layers) GamePages().ObserveFragments(nullptr);
     pending.clear();
     drawing_area.reset();
+    displayed_target = NativeTargetHandle::kNone;
     layers.reset();
     outer.reset();
     building = false;
@@ -818,6 +838,7 @@ void ComposeFieldText(int drawing, ScreenRect area,
   } guard;
   const auto index = static_cast<std::size_t>(drawing);
   const bool displayed = session->SealDisplayed(index);
+  session->displayed_target = session->targets.at(1 - index);
   session->geometry.Begin();
   session->drawing_area =
       PageSpace::Rect{area.x, area.y, area.width, area.height};

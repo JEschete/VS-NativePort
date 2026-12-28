@@ -742,7 +742,6 @@ NATIVE_HELPER_HEADERS = {
     "VS::Effects::LiveSpawnBoneTrail": r"Native\Game\include\Effects\BoneTrailLive.hpp",
     "VS::Effects::LiveFadeBoneTrails": r"Native\Game\include\Effects\BoneTrailLive.hpp",
     "VS::Effects::LiveClampTrailTexturePoint": r"Native\Game\include\Effects\BoneTrailLive.hpp",
-    "VS::Effects::LiveMapTrailFramebufferTexture": r"Native\Game\include\Effects\BoneTrailLive.hpp",
     "VS::Effects::LiveStartWeaponTrail": r"Native\Game\include\Effects\BoneTrailLive.hpp",
     "VS::Effects::LiveFadeWeaponTrails": r"Native\Game\include\Effects\BoneTrailLive.hpp",
     **{name: r"Native\Engine\include\Movie\IntroPlayerLive.hpp"
@@ -2843,7 +2842,6 @@ OWNED_CALL_BINDINGS["F01417"] = "VS::Effects::LiveDrawTrailSegment"
 OWNED_CALL_BINDINGS["F01447"] = "VS::Effects::LiveSpawnBoneTrail"
 OWNED_CALL_BINDINGS["F01448"] = "VS::Effects::LiveFadeBoneTrails"
 OWNED_CALL_BINDINGS["F01451"] = "VS::Effects::LiveClampTrailTexturePoint"
-OWNED_CALL_BINDINGS["F01452"] = "VS::Effects::LiveMapTrailFramebufferTexture"
 OWNED_CALL_BINDINGS["F00056"] = "VS::Effects::LiveStartWeaponTrail"
 OWNED_CALL_BINDINGS["F00057"] = "VS::Effects::LiveFadeWeaponTrails"
 OWNED_CALL_BINDINGS["F02455"] = "VS::Effects::ScreenDistortion::SetLiveFeedbackLayer"
@@ -4655,7 +4653,6 @@ MODULE_BINDING_ENTRIES = (
     ("BATTLE/BATTLE.PRG", 0x800CF7A8, "VS::Effects::LiveSpawnBoneTrail"),  # F01447
     ("BATTLE/BATTLE.PRG", 0x800CF830, "VS::Effects::LiveFadeBoneTrails"),  # F01448
     ("BATTLE/BATTLE.PRG", 0x800CF92C, "VS::Effects::LiveClampTrailTexturePoint"),  # F01451
-    ("BATTLE/BATTLE.PRG", 0x800CF988, "VS::Effects::LiveMapTrailFramebufferTexture"),  # F01452
     ("BATTLE/BATTLE.PRG", 0x8006C480, "VS::Effects::LiveStartWeaponTrail"),  # F00056
     ("BATTLE/BATTLE.PRG", 0x8006C4A4, "VS::Effects::LiveFadeWeaponTrails"),  # F00057
     ("MENU/MENU3.PRG", 0x8010296C, "VS::Menu::Inventory::SetLivePanelVisibility"),  # F02566

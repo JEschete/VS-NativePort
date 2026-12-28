@@ -42,8 +42,6 @@
 #include "Effects/Particles.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/Transforms.hpp"
-#include "Render/PageSpace.hpp"
-#include "Render/TexturePagesLive.hpp"
 
 using VS::Core::Math::VECTOR;
 
@@ -80,7 +78,7 @@ ResourceStorage& Resources() {
   return storage;
 }
 
-// The owner tag of the overlay workspace and the effect texture pages.
+// The owner tag of the overlay workspace.
 constexpr int kEffectOwnerTag = 2;
 // E000.P, the empty package every battle binds.
 constexpr std::uint32_t kEmptyPackageNumber = 0;
@@ -461,17 +459,7 @@ class LiveResourceHost final : public EffectResourceHost {
     }
   }
 
-  void ReserveTexturePage(std::uint32_t page) override {
-    static_cast<void>(
-        Render::ReserveLiveTexturePageRange(page, 1, kEffectOwnerTag));
-  }
-
-  void RetireTexturePage(std::uint32_t page) override {
-    static_cast<void>(
-        Render::RetireLiveTexturePageRange(page, 1, kEffectOwnerTag));
-  }
-
-  std::optional<Content::NativeImage> LoadTexturePage(
+  std::optional<Content::NativeImage> LoadSheet(
       std::string_view image) override {
     auto page = LoadLiveEffectTexture(image);
     if (page) return std::move(*page);
@@ -480,13 +468,6 @@ class LiveResourceHost final : public EffectResourceHost {
                          page.error(), textureErrors);
     }
     return std::nullopt;
-  }
-
-  void UploadImage(const VramRect& area,
-                   const Content::NativeImage& image) override {
-    const auto words = Content::PackedWords(image);
-    Render::GamePages().Upload(
-        {.x = area.x, .y = area.y, .w = area.w, .h = area.h}, words.data());
   }
 
   std::optional<std::vector<std::uint16_t>> LoadPalette(
@@ -498,12 +479,6 @@ class LiveResourceHost final : public EffectResourceHost {
                          palette.error(), paletteErrors);
     }
     return std::nullopt;
-  }
-
-  void UploadPalette(const VramRect& area,
-                     std::span<const std::uint16_t> words) override {
-    Render::GamePages().Upload(
-        {.x = area.x, .y = area.y, .w = area.w, .h = area.h}, words.data());
   }
 };
 
@@ -815,7 +790,7 @@ LoadProgress LiveLoadEffectPurgeOverlay() {
 
 // decomp: BATTLE.PRG func_800D7C5C (src/BATTLE/BATTLE.PRG/6E4CC.c:221)
 void LiveReleaseEffectPackageResources() {
-  ReleaseEffectPackageResources(Resources().state, ResourceHost());
+  ReleaseEffectPackageResources(Resources().state);
   Resources().state.images = Resources().system_images;
 }
 

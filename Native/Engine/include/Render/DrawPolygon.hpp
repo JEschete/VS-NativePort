@@ -61,6 +61,9 @@ struct DrawMaterial {
   std::optional<NativeTextureMaterial> native_texture = std::nullopt;
   std::optional<BlendMode> solid_blend = std::nullopt;
   std::optional<bool> dither = std::nullopt;
+  // A distortion pass samples local U coordinates from this strip of the
+  // displayed frame. The scene, not the effect, owns the capture.
+  std::optional<std::int16_t> displayed_origin_x = std::nullopt;
 
   friend bool operator==(const DrawMaterial&, const DrawMaterial&) = default;
 };

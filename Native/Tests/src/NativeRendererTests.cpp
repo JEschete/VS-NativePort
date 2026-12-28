@@ -439,6 +439,59 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "Distortion quads sample the displayed strip instead of the active buffer",
+    "[native-renderer][gpu][field-geometry][bone-trail]") {
+  FieldFixture fixture;
+  auto& gpu = fixture.gpu.renderer;
+  render::FieldText field(gpu);
+  field.Begin();
+  render::ComposeFieldText(
+      0, {0, 0, 320, 224},
+      [](std::uint32_t*) {
+        auto& pages = render::GamePages();
+        pages.SetDrawArea(0, 0, 319, 223);
+        pages.Fill({0, 0, 320, 224}, 0, 0, 255);
+        render::DrawPolygon red;
+        red.corners = {{{64, 0, 255, 0, 0}, {120, 0}, {64, 60}, {}}};
+        render::VisitFieldPolygon(red);
+      },
+      &fixture.boundary);
+  field.Begin();
+  render::ComposeFieldText(
+      1, {320, 0, 320, 224},
+      [](std::uint32_t*) {
+        auto& pages = render::GamePages();
+        pages.SetDrawOffset(320, 0);
+        pages.SetDrawArea(320, 0, 639, 223);
+        pages.Fill({320, 0, 320, 224}, 0, 255, 0);
+        render::DrawPolygon trail{
+            .material = {.gouraud = true,
+                         .textured = true,
+                         .dither = false,
+                         .displayed_origin_x = 64},
+            .corner_count = 4,
+            .corners = {{{10, 10, 128, 128, 128, 2, 2},
+                         {18, 10, 128, 128, 128, 10, 2},
+                         {10, 18, 128, 128, 128, 2, 10},
+                         {18, 18, 128, 128, 128, 10, 10}}}};
+        render::VisitFieldPolygon(trail);
+        trail.material.displayed_origin_x = 0;
+        for (auto& corner : trail.corners) corner.x += 10;
+        render::VisitFieldPolygon(trail);
+      },
+      &fixture.boundary);
+  field.Begin();
+  render::ComposeFieldText(
+      0, {0, 0, 320, 224}, [](std::uint32_t*) {}, &fixture.boundary);
+  const auto output = fixture.Displayed();
+  CHECK(Pixel(output, 11, 19) == 0xFF0000FFU);
+  CHECK(Pixel(output, 21, 19) == 0xFFFF0000U);
+  CHECK(Pixel(output, 19, 19) == 0xFF00FF00U);
+  field.Reset();
+  CheckReleased(gpu);
+}
+
+TEST_CASE(
     "An isolated actor capture keeps empty pixels distinct from drawn black",
     "[native-renderer][gpu][field-geometry][frame-capture]") {
   FieldFixture fixture;

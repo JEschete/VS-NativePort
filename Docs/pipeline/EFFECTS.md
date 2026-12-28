@@ -197,6 +197,10 @@ Ribbons, rings, repeating rings, five- and nine-sample trails, grids, Analyze gr
 meshes and animated sheets submit their projected faces with explicit native materials.
 The grid selects its sheet and palette row from the low three bits of the segment and
 position selectors; the transparency selector supplies two blend bits and an index-depth bit.
+The loader publishes one decoded sheet or palette per poll, zero-filling unused palette
+rows through slot four. It does not reserve or mirror texture pages. Bone trails use the
+system sheet with additive or subtractive blending; distortion samples an owned copy of
+the displayed frame with a signed, 64-pixel-aligned horizontal origin.
 
 Unforced conversion migrates the previous block 12 programs to separately
 editable `.seq.json` tracks. The original `.P` layout is reconstruction-only.

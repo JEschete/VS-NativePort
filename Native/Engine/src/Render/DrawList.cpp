@@ -111,6 +111,13 @@ std::optional<std::size_t> FrameDrawList::Append(const DrawPolygon& polygon,
     Refuse("invalid corner count", slot);
     return std::nullopt;
   }
+  const auto& style = polygon.material;
+  if (style.displayed_origin_x &&
+      (!field || !style.textured || !style.gouraud || style.native_texture ||
+       style.semi_transparent || style.raw_texture || style.dither != false)) {
+    Refuse("invalid displayed-frame material", slot);
+    return std::nullopt;
+  }
   if (polygon.material.textured && polygon.material.native_texture) {
     if (const auto valid = polygon.material.native_texture->Validate();
         !valid) {
@@ -267,7 +274,8 @@ bool SubmitFieldDraw(const DrawPolygon& polygon, std::int64_t depth) {
   std::size_t mode_words = 0;
   if (style.solid_blend) {
     mode_words = style.gouraud ? 1U : 2U;
-  } else if (style.native_texture && style.dither == false) {
+  } else if ((style.native_texture || style.displayed_origin_x) &&
+             style.dither == false) {
     // The two template state changes, plus three unused words on flat grids.
     constexpr std::size_t kGridPadding = 3;
     mode_words = 2 + (style.gouraud ? 0 : kGridPadding);

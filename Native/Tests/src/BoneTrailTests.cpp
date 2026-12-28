@@ -13,6 +13,7 @@
 #include "Actors/ModelDrawing.hpp"
 #include "Actors/ShpModel.hpp"
 #include "Actors/SkeletonLiveState.hpp"
+#include "Content/ModuleData.hpp"
 #include "Core/Math/Distance.hpp"
 #include "Core/Math/Records.hpp"
 #include "Effects/BehaviorId.hpp"
@@ -21,13 +22,15 @@
 #include "Effects/BoneTrailLive.hpp"
 #include "Effects/BoneTrailLiveState.hpp"
 #include "Effects/EffectInstances.hpp"
+#include "Effects/EffectResourcesLive.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/Templates/RingCore.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
-#include "Render/LegacyPackets.hpp"
+#include "Render/FrameDrawListProbe.hpp"
 #include "Render/ModelGeometryLive.hpp"
+#include "Render/PageSpace.hpp"
 #include "Render/Render.hpp"
 #include "TestSupport/EffectBehaviors.hpp"
 #include "TestSupport/LiveProjection.hpp"
@@ -64,7 +67,7 @@ using VS::Effects::Templates::RingUv;
 
 struct SubmittedQuad {
   RingQuad quad;
-  std::uint8_t code{};
+  std::optional<std::int16_t> displayed_origin_x;
   std::int32_t depth{};
 };
 
@@ -72,7 +75,6 @@ class TestSegmentHost final : public fx::TrailSegmentHost {
  public:
   fx::TrailProjection projection{};
   fx::TrailPalettes palettes = TestPalettes();
-  std::uint32_t draw_buffer = 0;
   std::vector<std::array<fx::TrailPoint, fx::kTrailCorners>> projected;
   std::vector<SubmittedQuad> submitted;
 
@@ -82,10 +84,10 @@ class TestSegmentHost final : public fx::TrailSegmentHost {
     return projection;
   }
   const fx::TrailPalettes& Palettes() override { return palettes; }
-  std::uint32_t DrawBuffer() override { return draw_buffer; }
-  void Submit(const RingQuad& quad, std::uint8_t code,
+  void Submit(const RingQuad& quad, std::optional<std::int16_t> origin,
               std::int32_t depth) override {
-    submitted.push_back({.quad = quad, .code = code, .depth = depth});
+    submitted.push_back(
+        {.quad = quad, .displayed_origin_x = origin, .depth = depth});
   }
 };
 
@@ -261,6 +263,7 @@ class TestChains final : public fx::BoneTrailChains {
 namespace math = VS::Core::Math;
 
 struct LiveTrailFrame {
+  fx::EffectResourceState saved_resources = fx::LoadLiveEffectResourceState();
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
   void* saved_ordering = VS::Render::legacyOrderingTables[0];
@@ -280,8 +283,20 @@ struct LiveTrailFrame {
     const auto palettes = TestPalettes();
     fx::trailAdditiveColors = palettes.additive;
     fx::trailColors = palettes.distortion;
+    VS::Content::NativeImage sheet;
+    sheet.depth = VS::Content::ImageDepth::kIndexed4;
+    sheet.width = sheet.height = 256;
+    sheet.indices.resize(std::size_t{256} * 256, 1);
+    sheet.palettes.emplace_back(16);
+    const std::array<std::uint16_t, 256> colors{0, 0x801F};
+    fx::EffectResourceState resources;
+    REQUIRE(resources.images.SetSheet(0, std::move(sheet)));
+    REQUIRE(resources.images.SetColors(0, colors));
+    fx::StoreLiveEffectResourceState(resources);
   }
   ~LiveTrailFrame() {
+    static_cast<void>(VS::Render::GameFrameDrawList().Abandon());
+    fx::StoreLiveEffectResourceState(saved_resources);
     VS::Render::FrameScratchpad() = saved_frame;
     VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
     VS::Render::legacyOrderingTables[0] = saved_ordering;
@@ -297,6 +312,33 @@ struct LiveTrailFrame {
   void BeginDraw(int draw, int depth, bool exhausted) {
     VS::test_support::BeginPacketDraw(storage, ordering, draw, depth,
                                       exhausted);
+    auto& queue = VS::Render::GameFrameDrawList();
+    static_cast<void>(queue.Abandon());
+    REQUIRE(queue.Open(ordering, {.surface = &VS::Render::GamePages()}));
+  }
+
+  static void CheckSegment(const render_tests::ListedItem& actual,
+                           const SubmittedQuad& expected) {
+    const auto& draw = actual.polygon;
+    CHECK(actual.slot == 16 + static_cast<std::size_t>(expected.depth));
+    CHECK(draw.material.displayed_origin_x == expected.displayed_origin_x);
+    CHECK(draw.material.semi_transparent == !expected.displayed_origin_x);
+    CHECK(draw.material.gouraud);
+    if (!expected.displayed_origin_x) {
+      if (!draw.material.native_texture) FAIL("missing trail material");
+      CHECK(draw.material.native_texture->blend ==
+            expected.quad.material.blend);
+    }
+    REQUIRE(draw.corner_count == 4);
+    for (std::size_t i = 0; i < draw.corner_count; ++i) {
+      const auto xy = expected.quad.screens.at(i);
+      const auto color = expected.quad.colors.at(i);
+      const auto uv = expected.quad.uvs.at(i);
+      CHECK(draw.corners.at(i) ==
+            VS::Render::DrawCorner{math::WrapSigned16(xy),
+                                   math::WrapSigned16(xy >> 16), color.r,
+                                   color.g, color.b, uv.u, uv.v});
+    }
   }
 
   void CheckPackets(const std::vector<SubmittedQuad>& quads, bool exhausted) {
@@ -305,28 +347,22 @@ struct LiveTrailFrame {
         VS::Render::FrameScratchpad().primitive_cursor);
     std::array<std::uint32_t, 2064> expected_ordering{};
     expected_ordering.fill(0xFFFFFF);
+    const auto draws = render_tests::ListedItems();
     if (exhausted) {
       CHECK(cursor == begin + 0x8000);
-      CHECK(std::ranges::all_of(
-          storage, [](std::uint32_t word) { return word == 0xDEADBEEF; }));
+      CHECK(draws.empty());
     } else {
       REQUIRE(cursor - begin ==
               static_cast<std::ptrdiff_t>(quads.size() *
                                           fx::Templates::kRingPacketWords));
-      auto* packet = begin;
-      for (const auto& submitted : quads) {
-        auto& link = expected_ordering.at(
-            static_cast<std::size_t>(submitted.depth) + 16);
-        const auto expected = fx::Templates::EncodeRingPacket(
-            submitted.quad, link, submitted.code);
-        CHECK(std::equal(expected.begin(), expected.end(), packet));
-        link = VS::Legacy::GpuHandle(packet) & 0xFFFFFF;
-        packet += expected.size();
+      REQUIRE(draws.size() == quads.size());
+      for (std::size_t i = 0; i < draws.size(); ++i) {
+        CheckSegment(draws.at(i), quads.at(i));
       }
     }
     CHECK(ordering == expected_ordering);
-    CHECK(storage.front() == 0xDEADBEEF);
-    CHECK(storage.back() == 0xDEADBEEF);
+    CHECK(std::ranges::all_of(
+        storage, [](std::uint32_t word) { return word == 0xDEADBEEF; }));
   }
 };
 
@@ -516,11 +552,11 @@ TEST_CASE("A textured segment shades its texture by the weights over 8",
           fx::TrailSegmentDraw::kDrawn);
   REQUIRE(host.submitted.size() == 1);
   const SubmittedQuad& drawn = host.submitted[0];
-  CHECK(drawn.code == fx::kTrailQuadCode);
+  CHECK_FALSE(drawn.displayed_origin_x);
   CHECK(drawn.depth == 300);
   CHECK(drawn.quad.screens == host.projection.screens);
-  CHECK(drawn.quad.clut == 0x3C30);
-  CHECK(drawn.quad.tpage == 0x38);
+  CHECK(drawn.quad.material.surface == fx::EffectSurface{});
+  CHECK(drawn.quad.material.blend == VS::Render::BlendMode::kAdd);
   // Colour 2 is (30, 31, 32): the base corners take 5/8, the tips 3/8.
   const RingColor base{.r = 18, .g = 19, .b = 20};
   const RingColor tip{.r = 11, .g = 11, .b = 12};
@@ -539,7 +575,8 @@ TEST_CASE("Texture cells carry their u into v and colour 7 subtracts",
   REQUIRE(fx::DrawTrailSegment(TrailOf(7, 14), {.base = 1, .tip = 0}, host) ==
           fx::TrailSegmentDraw::kDrawn);
   REQUIRE(host.submitted.size() == 1);
-  CHECK(host.submitted[0].quad.tpage == 0x58);
+  CHECK(host.submitted[0].quad.material.blend ==
+        VS::Render::BlendMode::kSubtract);
   CHECK(host.submitted[0].quad.uvs ==
         std::array<RingUv, 4>{{{.u = 0x08, .v = 0x5D},
                                {.u = 0x08, .v = 0x64},
@@ -559,26 +596,23 @@ TEST_CASE("A distortion segment maps the frame on display behind it",
   host.projection = {.screens = {Point(130, 20), Point(70, 40), Point(200, 250),
                                  Point(90, -4)},
                      .depth = 64};
-  host.draw_buffer = 0;
   const fx::BoneTrail trail = TrailOf(1, fx::kDistortionTrailTexture);
   REQUIRE(fx::DrawTrailSegment(trail, {.base = 2, .tip = 1}, host) ==
           fx::TrailSegmentDraw::kDrawn);
   REQUIRE(host.submitted.size() == 1);
   const RingQuad& quad = host.submitted[0].quad;
-  CHECK(host.submitted[0].code == fx::kDistortionQuadCode);
+  CHECK(host.submitted[0].displayed_origin_x == 64);
   // Distortion colour 1 is (101, 121, 141): times the weight, less 128,
   // wrapping in a byte.
   const RingColor base{.r = 74, .g = 114, .b = 154};
   const RingColor tip{.r = 229, .g = 249, .b = 13};
   CHECK(quad.colors == std::array{base, base, tip, tip});
-  // The leftmost corner (70) is in page 1; buffer 0 draws, so buffer 1's
-  // page 6 is on display. u and v move by the base weight, less the page.
-  CHECK(quad.tpage == 0x106);
+  // The leftmost corner is 70, so the clamped U values start at 64.
   CHECK(quad.uvs == std::array<RingUv, 4>{{{.u = 68, .v = 22},
                                            {.u = 8, .v = 42},
                                            {.u = 138, .v = 252},
                                            {.u = 28, .v = 1}}});
-  CHECK(quad.clut == 0);
+  CHECK_FALSE(quad.material.semi_transparent);
 }
 
 TEST_CASE("Unknown colours draw nothing", "[bone-trail][F01417]") {
@@ -610,40 +644,28 @@ TEST_CASE("The framebuffer page holds the leftmost corner up to x 320",
           "[bone-trail][F01452]") {
   RingQuad quad{
       .screens = {Point(400, 0), Point(500, 0), Point(330, 0), Point(900, 0)}};
-  fx::MapTrailFramebufferTexture(quad, 0, 0, 0x20, 1);
-  CHECK(quad.tpage == (5 | 0x20 | 0x100));
-  fx::MapTrailFramebufferTexture(quad, 0, 0, 0x20, 0);
-  CHECK(quad.tpage == (10 | 0x20 | 0x100));
+  CHECK(fx::MapTrailFramebufferTexture(quad, 0, 0) == 320);
+  CHECK(quad.uvs[2].u == 10);
   // A corner left of the screen selects page -1, as the original did.
   quad.screens[1] = Point(-10, 0);
-  fx::MapTrailFramebufferTexture(quad, 0, 0, 0, 1);
-  CHECK(quad.tpage == 0xFFFF);
+  CHECK(fx::MapTrailFramebufferTexture(quad, 0, 0) == -64);
   CHECK(quad.uvs[1] == RingUv{.u = 54, .v = 1});
-  fx::MapTrailFramebufferTexture(quad, 0, 0, 0, 0);
-  CHECK(quad.tpage == 0x104);
 }
 
-TEST_CASE("The live map writes only the packet's page and texels",
+TEST_CASE("The live map returns a strip origin and changes only texels",
           "[bone-trail][F01452]") {
-  const int saved_buffer = VS::Render::frameBuf;
-  VS::Render::TrailPacket packet{};
-  packet.xy0 = static_cast<std::int32_t>(Point(130, 20));
-  packet.xy1 = static_cast<std::int32_t>(Point(70, 40));
-  packet.xy2 = static_cast<std::int32_t>(Point(200, 250));
-  packet.xy3 = static_cast<std::int32_t>(Point(90, -4));
-  packet.palette = 0x1234;
-  packet.reserved2a = 0x5678;
-  VS::Render::frameBuf = 3;
-  fx::LiveMapTrailFramebufferTexture(&packet, 2, 2, 0x40);
-  VS::Render::frameBuf = saved_buffer;
-  CHECK(packet.texture_page == (1 | 0x40 | 0x100));
-  CHECK(packet.uv0 == (68 | (22 << 8)));
-  CHECK(packet.uv1 == (8 | (42 << 8)));
-  CHECK(packet.uv2 == (138 | (252 << 8)));
-  CHECK(packet.uv3 == (28 | (1 << 8)));
-  CHECK(packet.palette == 0x1234);
-  CHECK(packet.reserved2a == 0x5678);
-  fx::LiveMapTrailFramebufferTexture(nullptr, 0, 0, 0);
+  RingQuad quad{.screens = {Point(130, 20), Point(70, 40), Point(200, 250),
+                            Point(90, -4)}};
+  const auto before = quad;
+  CHECK(fx::MapTrailFramebufferTexture(quad, 2, 2) == 64);
+  CHECK(quad.uvs ==
+        std::array<RingUv, 4>{{{68, 22}, {8, 42}, {138, 252}, {28, 1}}});
+  CHECK(quad.screens == before.screens);
+  CHECK(quad.colors == before.colors);
+  CHECK(quad.material == before.material);
+  CHECK(VS::Content::ResolveModuleAddress(VS::Content::ModuleSymbols(),
+                                          "BATTLE/BATTLE.PRG",
+                                          0x800CF988u) == nullptr);
 }
 
 TEST_CASE("A started trail unpacks its parameter and a full heap refuses",

@@ -31,8 +31,7 @@ void SubmitEffectDraw(std::string_view name, Render::DrawPolygon draw,
                       const EffectMaterial& material, std::int32_t depth);
 
 template <typename Face>
-void SubmitEffectFace(std::string_view name, const Face& face,
-                      std::int32_t depth, bool gouraud) {
+[[nodiscard]] Render::DrawPolygon EffectFace(const Face& face, bool gouraud) {
   constexpr unsigned kHalfwordBits = 16;
   Render::DrawPolygon draw{
       .material = {.gouraud = gouraud,
@@ -58,7 +57,13 @@ void SubmitEffectFace(std::string_view name, const Face& face,
                               uv.u,
                               uv.v};
   }
-  SubmitEffectDraw(name, draw, face.material, depth);
+  return draw;
+}
+
+template <typename Face>
+void SubmitEffectFace(std::string_view name, const Face& face,
+                      std::int32_t depth, bool gouraud) {
+  SubmitEffectDraw(name, EffectFace(face, gouraud), face.material, depth);
 }
 
 // True on the 1st, 2nd, 4th, 8th... occurrence, to keep repeated

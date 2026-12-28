@@ -34,10 +34,6 @@ inline constexpr std::uint8_t kFadingTrailLife = 8;
 inline constexpr std::uint8_t kDistortionTrailTexture = 6;
 inline constexpr std::uint8_t kSubtractiveTrailColor = 7;
 inline constexpr std::uint16_t kBoneTrailEffectId = 54;
-// The GPU codes of a textured trail quad (semi-transparent) and of a
-// distortion quad (opaque); both are Gouraud-shaded, textured and blended.
-inline constexpr std::uint8_t kTrailQuadCode = Templates::kRingQuadCode;
-inline constexpr std::uint8_t kDistortionQuadCode = 0x3C;
 inline constexpr std::size_t kAdditiveTrailColors = 8;
 inline constexpr std::size_t kDistortionTrailColors = 7;
 
@@ -142,14 +138,11 @@ enum class TrailPalette : std::uint8_t { kAdditive, kDistortion };
     std::int32_t u_offset, std::int32_t v_offset,
     std::uint32_t screen) noexcept;
 
-// func_800CF988 (5BF94.c:5738): points the quad at the frame on display
-// behind it, offset by `u_offset` and `v_offset`. The texture page is the
-// 15-bit page holding the quad's leftmost corner (at most x 320) in the
-// buffer the frame is not drawing into, with `flags`; `draw_buffer` is the
-// buffer being drawn (VS::Render::frameBuf's low bit).
-void MapTrailFramebufferTexture(Templates::RingQuad& frame_quad,
-                                std::int32_t u_offset, std::int32_t v_offset,
-                                std::uint16_t flags, std::uint32_t draw_buffer);
+// The clamped texels are local to a 64-pixel-aligned strip of the displayed
+// image. Return its left edge, independently of the physical draw buffer.
+[[nodiscard]] std::int16_t MapTrailFramebufferTexture(
+    Templates::RingQuad& frame_quad, std::int32_t u_offset,
+    std::int32_t v_offset);
 
 // What DrawTrailSegment reaches outside the trail.
 class TrailSegmentHost {
@@ -159,10 +152,8 @@ class TrailSegmentHost {
   [[nodiscard]] virtual TrailProjection Project(
       const std::array<TrailPoint, kTrailCorners>& corners) = 0;
   [[nodiscard]] virtual const TrailPalettes& Palettes() = 0;
-  // The buffer being drawn: 0 or 1.
-  [[nodiscard]] virtual std::uint32_t DrawBuffer() = 0;
-  // Queues `quad` with GPU command `code` at ordering depth `depth`.
-  virtual void Submit(const Templates::RingQuad& quad, std::uint8_t code,
+  virtual void Submit(const Templates::RingQuad& quad,
+                      std::optional<std::int16_t> displayed_origin_x,
                       std::int32_t depth) = 0;
 
  protected:

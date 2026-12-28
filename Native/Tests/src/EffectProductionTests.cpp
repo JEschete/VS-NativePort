@@ -362,7 +362,7 @@ class ProductionScope {
     const fx::EffectResourceState resources = fx::LoadLiveEffectResourceState();
     CHECK(resources.texture_buffer.id == fx::EffectBufferId::kNone);
     CHECK_FALSE(resources.purge_overlay_loaded);
-    CHECK(resources.loaded_texture_pages == 0);
+    CHECK(resources.images.SheetCount() == 0);
     CHECK(content::overlayWorkspaceOwner == 0);
     CHECK(fx::particlePoolReferences == 0);
     CHECK(fx::particlePool == nullptr);

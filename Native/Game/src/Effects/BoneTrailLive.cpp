@@ -28,19 +28,12 @@
 #include "Effects/EffectRuntimeLive.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/Templates/RingCore.hpp"
-#include "Legacy/Psx.hpp"
-#include "Render/Display.hpp"
-#include "Render/Frame.hpp"
+#include "Effects/Templates/TemplateServicesLive.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/FrameProjection.hpp"
-#include "Render/LegacyPackets.hpp"
 #include "Render/Render.hpp"
-#include "Render/SpritesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
-#include "Render/UiPrimitives.hpp"
 
 using VS::Core::Math::SVECTOR;
-
-using VS::Legacy::GpuHandle;
 
 namespace VS::Effects {
 // decomp: D_800EC2E8 (src/BATTLE/BATTLE.PRG/5BF94.c:398); contents: module
@@ -52,8 +45,6 @@ decltype(TrailPalettes::distortion) trailColors{};
 
 namespace {
 namespace math = Core::Math;
-using Templates::kRingLinkMask;
-using Templates::kRingPacketWords;
 using Templates::RingQuad;
 using Templates::RingUv;
 
@@ -62,12 +53,10 @@ using Templates::RingUv;
 constexpr std::size_t kTrailStateBytes = 0xB4;
 static_assert(sizeof(BoneTrail) <= kTrailStateBytes);
 static_assert(std::is_trivially_destructible_v<BoneTrail>);
-constexpr std::uint32_t kOrderingHighMask = ~kRingLinkMask;
 constexpr unsigned kByteBits = 8;
 
 std::uint64_t refusedCalls = 0;
 std::uint64_t unknownColors = 0;
-std::uint64_t droppedQuads = 0;
 
 // True on the 1st, 2nd, 4th, 8th... occurrence, to keep repeated
 // diagnostics readable.
@@ -113,35 +102,22 @@ class LiveTrailSegmentHost final : public TrailSegmentHost {
     palettes_ = {trailAdditiveColors, trailColors};
     return palettes_;
   }
-  std::uint32_t DrawBuffer() override {
-    return static_cast<std::uint32_t>(VS::Render::frameBuf) & 1U;
-  }
   // decomp: src/BATTLE/BATTLE.PRG/5BF94.c:4931 and 4954 (addPrim at the
   // segment's depth). The original wrote past the primitive buffer when it was
   // full; a quad without room or outside the scene table is dropped here.
-  void Submit(const RingQuad& quad, std::uint8_t code,
+  void Submit(const RingQuad& quad,
+              std::optional<std::int16_t> displayed_origin_x,
               std::int32_t depth) override {
-    std::uint32_t* const entry =
-        Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kScene, depth);
-    std::uint32_t* const packet =
-        entry != nullptr ? Render::ReserveLivePrimitiveWords(kRingPacketWords)
-                         : nullptr;
-    if (packet == nullptr) {
-      if (ShouldReport(droppedQuads)) {
-        VS::Core::LogWarn(
-            "effects",
-            "bone trail: quad at depth {} has no ordering entry or "
-            "buffer room; dropped ({} drops)",
-            depth, droppedQuads);
-      }
+    if (!displayed_origin_x) {
+      Templates::SubmitEffectFace("bone trail", quad, depth, true);
       return;
     }
-    const std::array<std::uint32_t, kRingPacketWords> words =
-        Templates::EncodeRingPacket(quad, static_cast<std::uint32_t>(*entry),
-                                    code);
-    std::ranges::copy(words, packet);
-    *entry = (*entry & kOrderingHighMask) | (GpuHandle(packet) & kRingLinkMask);
-    VS::Render::FrameScratchpad().primitive_cursor = packet + kRingPacketWords;
+    auto draw = Templates::EffectFace(quad, true);
+    draw.material.semi_transparent = false;
+    draw.material.displayed_origin_x = displayed_origin_x;
+    if (!Render::SubmitFieldDraw(draw, depth)) {
+      Refuse("distortion", "invalid depth or field draw capacity");
+    }
   }
 
  private:
@@ -320,30 +296,6 @@ void LiveClampTrailTexturePoint(int u_offset, int v_offset, int screen,
   const RingUv texel = ClampTrailTexturePoint(
       u_offset, v_offset, static_cast<std::uint32_t>(screen));
   *uv = static_cast<std::uint16_t>(texel.u | (texel.v << kByteBits));
-}
-
-// decomp: BATTLE.PRG func_800CF988 (src/BATTLE/BATTLE.PRG/5BF94.c:5303).
-void LiveMapTrailFramebufferTexture(VS::Render::TrailPacket* packet,
-                                    int u_offset, int v_offset, int flags) {
-  if (packet == nullptr) {
-    Refuse("framebuffer map", "no packet");
-    return;
-  }
-  RingQuad quad{.screens = {static_cast<std::uint32_t>(packet->xy0),
-                            static_cast<std::uint32_t>(packet->xy1),
-                            static_cast<std::uint32_t>(packet->xy2),
-                            static_cast<std::uint32_t>(packet->xy3)}};
-  MapTrailFramebufferTexture(
-      quad, u_offset, v_offset, static_cast<std::uint16_t>(flags),
-      static_cast<std::uint32_t>(VS::Render::frameBuf) & 1U);
-  const auto packed = [](RingUv uv) {
-    return static_cast<std::uint16_t>(uv.u | (uv.v << kByteBits));
-  };
-  packet->texture_page = quad.tpage;
-  packet->uv0 = packed(quad.uvs[0]);
-  packet->uv1 = packed(quad.uvs[1]);
-  packet->uv2 = packed(quad.uvs[2]);
-  packet->uv3 = packed(quad.uvs.back());
 }
 
 // decomp: BATTLE.PRG func_8006C480 (src/BATTLE/BATTLE.PRG/146C.c:1565).

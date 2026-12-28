@@ -225,9 +225,6 @@ class FakeResourceHost final : public Effects::EffectResourceHost {
   std::vector<Effects::EffectBufferId> freed;
   int overlay_acquired = 0;
   int overlay_released = 0;
-  std::vector<std::uint32_t> reserved;
-  std::vector<std::uint32_t> retired;
-  std::vector<std::pair<Effects::VramRect, std::vector<std::uint16_t>>> uploads;
   static VS::Content::NativeImage Sheet(std::size_t words) {
     VS::Content::NativeImage image;
     image.width = 128;
@@ -251,11 +248,6 @@ class FakeResourceHost final : public Effects::EffectResourceHost {
     return row;
   }();
   std::vector<std::string> palette_requests;
-  std::vector<std::pair<Effects::VramRect, std::vector<std::uint16_t>>>
-      palette_uploads;
-  // When set, palette uploads also land here, as the live host's land in
-  // the game's pages.
-  VS::Render::PageSpace* pages = nullptr;
   std::uintptr_t next_id = 0x100;
 
   Effects::EffectBuffer AllocateBuffer(std::size_t bytes) override {
@@ -267,36 +259,28 @@ class FakeResourceHost final : public Effects::EffectResourceHost {
   }
   void AcquirePurgeOverlayWorkspace() override { ++overlay_acquired; }
   void ReleasePurgeOverlayWorkspace() override { ++overlay_released; }
-  void ReserveTexturePage(std::uint32_t page) override {
-    reserved.push_back(page);
-  }
-  void RetireTexturePage(std::uint32_t page) override {
-    retired.push_back(page);
-  }
-  std::optional<VS::Content::NativeImage> LoadTexturePage(
+  std::optional<VS::Content::NativeImage> LoadSheet(
       std::string_view image) override {
     texture_requests.emplace_back(image);
     return texture;
-  }
-  void UploadImage(const Effects::VramRect& area,
-                   const VS::Content::NativeImage& image) override {
-    uploads.emplace_back(area, VS::Content::PackedWords(image));
   }
   std::optional<std::vector<std::uint16_t>> LoadPalette(
       std::string_view image) override {
     palette_requests.emplace_back(image);
     return palette;
   }
-  void UploadPalette(const Effects::VramRect& area,
-                     std::span<const std::uint16_t> words) override {
-    palette_uploads.emplace_back(
-        area, std::vector<std::uint16_t>(words.begin(), words.end()));
-    if (pages != nullptr) {
-      pages->Upload({.x = area.x, .y = area.y, .w = area.w, .h = area.h},
-                    words.data());
-    }
-  }
 };
+
+std::vector<std::uint16_t> LoadedColors(const Effects::EffectImages& images,
+                                        std::size_t first) {
+  std::vector<std::uint16_t> result;
+  for (auto row = first; row < Effects::kEffectClutRows; ++row) {
+    const auto colors = images.Palette(row);
+    REQUIRE(colors.size() == Effects::kEffectClutWidth);
+    result.insert(result.end(), colors.begin(), colors.end());
+  }
+  return result;
+}
 
 class FakeLifecycleHost final : public Effects::EffectLifecycleHost {
  public:
@@ -1202,13 +1186,13 @@ TEST_CASE("Effect resource initialisation clears buffers and pages",
                                          .secondary = PackageId(2)};
   Effects::EffectResourceState state{
       .texture_buffer = {.id = BufferId(6), .capacity = 8},
-      .purge_overlay_loaded = true,
-      .loaded_texture_pages = 1U << 24};
+      .purge_overlay_loaded = true};
+  REQUIRE(state.images.SetSheet(0, FakeResourceHost::Sheet(0x4000)));
   FakeLifecycleHost host;
   Effects::InitializeEffectResources(state, context, host);
   CHECK(state.texture_buffer == Effects::EffectBuffer{});
   CHECK_FALSE(state.purge_overlay_loaded);
-  CHECK(state.loaded_texture_pages == 0);
+  CHECK(state.images.SheetCount() == 0);
 }
 
 TEST_CASE("Effect resource initialisation binds the secondary package",
@@ -1301,7 +1285,7 @@ struct AbandonedLoads {
     state.texture_index = 2;
     state.texture_state = Effects::TextureLoadState::kLoading;
     state.plugin_state = Effects::PluginLoadState::kAcquireOverlay;
-    state.loaded_texture_pages = 1U << 25;
+    REQUIRE(state.images.SetSheet(1, Required(host.texture)));
     Effects::AbandonEffectResourceLoads(state, host);
   }
 };
@@ -1313,12 +1297,12 @@ TEST_CASE("Abandoned effect loads free what they hold once",
   const FakeResourceHost& host = loads.host;
   CHECK(host.overlay_released == 1);
   CHECK(host.freed == std::vector{BufferId(0x700)});
-  CHECK(host.retired == std::vector<std::uint32_t>{25});
+  CHECK(loads.state.images.Sheet(1) == nullptr);
 
   Effects::AbandonEffectResourceLoads(loads.state, loads.host);
   CHECK(host.overlay_released == 1);
   CHECK(host.freed.size() == 1);
-  CHECK(host.retired.size() == 1);
+  CHECK(loads.state.images.SheetCount() == 0);
 }
 
 TEST_CASE("Abandoned effect loads leave the loader idle",
@@ -1330,17 +1314,19 @@ TEST_CASE("Abandoned effect loads leave the loader idle",
   CHECK(state.texture_index == 0);
   CHECK(state.texture_state == Effects::TextureLoadState::kIdle);
   CHECK(state.plugin_state == Effects::PluginLoadState::kIdle);
-  CHECK(state.loaded_texture_pages == 0);
+  CHECK(state.images.SheetCount() == 0);
 }
 
 TEST_CASE("Effect packages release their texture pages",
           "[effects][effects-resources-transforms]") {
   Effects::EffectResourceState state{};
   FakeResourceHost host;
-  state.loaded_texture_pages = (1U << 24) | (1U << 30) | (1U << 5);
-  Effects::ReleaseEffectPackageResources(state, host);
-  CHECK(host.retired == std::vector<std::uint32_t>{24, 30});
-  CHECK(state.loaded_texture_pages == (1U << 5));
+  REQUIRE(state.images.SetSheet(0, Required(host.texture)));
+  REQUIRE(state.images.SetSheet(6, Required(host.texture)));
+  const auto retained = state.images;
+  Effects::ReleaseEffectPackageResources(state);
+  CHECK(state.images.SheetCount() == 0);
+  CHECK(retained.SheetCount() == 2);
   CHECK(host.freed.empty());
 }
 
@@ -1394,8 +1380,8 @@ TEST_CASE("Effect textures load the CLUT, then each texture page",
   }
   CHECK(Effects::EffectTextureLoadState(state) ==
         Effects::TextureLoadState::kLoaded);
-  CHECK(host.palette_uploads.size() == 1);
-  CHECK(host.uploads.size() == 1);
+  CHECK(state.images.Palette(2).size() == 256);
+  CHECK(state.images.SheetCount() == 1);
 }
 
 TEST_CASE("Effect textures zero-fill the CLUT slot past the palette's rows",
@@ -1403,9 +1389,8 @@ TEST_CASE("Effect textures zero-fill the CLUT slot past the palette's rows",
   Effects::EffectResourceState state{};
   FakeResourceHost host;
   LoadClutAndPage(state, host);
-  REQUIRE(host.palette_uploads.size() == 1);
-  const auto& [clut_area, clut_words] = host.palette_uploads[0];
-  CHECK(clut_area == Effects::VramRect{.x = 768, .y = 242, .w = 256, .h = 3});
+  CHECK(state.images.Palette(1).empty());
+  const auto clut_words = LoadedColors(state.images, 2);
   REQUIRE(clut_words.size() == std::size_t{256} * 3);
   const auto& palette = Required(host.palette);
   CHECK(std::equal(palette.begin(), palette.end(), clut_words.begin()));
@@ -1414,18 +1399,17 @@ TEST_CASE("Effect textures zero-fill the CLUT slot past the palette's rows",
                     [](std::uint16_t word) { return word == 0; }));
 }
 
-TEST_CASE("Effect textures upload and reserve each texture page",
+TEST_CASE("Effect textures retain each decoded sheet in its assigned slot",
           "[effects][effects-resources-transforms]") {
   Effects::EffectResourceState state{};
   FakeResourceHost host;
   LoadClutAndPage(state, host);
-  REQUIRE(host.uploads.size() == 1);
-  CHECK(host.uploads[0].first ==
-        Effects::VramRect{.x = 704, .y = 256, .w = 64, .h = 256});
-  CHECK(host.uploads[0].second ==
-        VS::Content::PackedWords(Required(host.texture)));
-  CHECK(host.reserved == std::vector<std::uint32_t>{27});
-  CHECK(state.loaded_texture_pages == (1U << 27));
+  REQUIRE(state.images.SheetCount() == 1);
+  const auto* sheet = state.images.Sheet(3);
+  if (!sheet) FAIL("missing effect sheet");
+  CHECK(*sheet == Required(host.texture));
+  CHECK(state.images.Sheet(2) == nullptr);
+  CHECK(state.images.Sheet(4) == nullptr);
 }
 
 TEST_CASE("Effect materials retain joined sheets and colors across release",
@@ -1449,7 +1433,7 @@ TEST_CASE("Effect materials retain joined sheets and colors across release",
         Required(host.texture).indices.at(128));
   auto alternate = state.images.Bind(surface, kAverage);
   CHECK(Required(alternate).texture == image);
-  Effects::ReleaseEffectPackageResources(state, host);
+  Effects::ReleaseEffectPackageResources(state);
   CHECK_FALSE(state.images.Bind(surface, kAdd));
   CHECK(image->Image().palettes.front() == Required(host.palette));
 }
@@ -1497,12 +1481,12 @@ TEST_CASE("Effect textures allocate the staging buffer at a leading CLUT",
   ConfigureClutAndPage(state);
   CHECK(Effects::UpdateEffectTextureLoading(state, host).pending);
   CHECK(host.allocations == std::vector<std::size_t>{0x8000});
-  CHECK(host.palette_uploads.size() == 1);
+  CHECK(state.images.Palette(2).size() == 256);
 }
 
 TEST_CASE("Effect textures refuse a missing, empty or oversized palette",
           "[effects][effects-resources-transforms]") {
-  // The poll's refusal and how many palettes it uploaded.
+  // The poll's refusal and whether the first requested row was published.
   const auto load = [](std::optional<std::vector<std::uint16_t>> words) {
     Effects::EffectResourceState state{};
     FakeResourceHost host;
@@ -1512,11 +1496,11 @@ TEST_CASE("Effect textures refuse a missing, empty or oversized palette",
     CHECK(result.pending);
     // The page after the CLUT loads either way.
     CHECK(state.texture_index == 1);
-    return std::pair{result.refusal, host.palette_uploads.size()};
+    return std::pair{result.refusal, !state.images.Palette(2).empty()};
   };
   using Effects::ResourceRefusal;
   const auto refused = [](ResourceRefusal refusal) {
-    return std::pair{refusal, std::size_t{0}};
+    return std::pair{refusal, false};
   };
   CHECK(load(std::nullopt) == refused(ResourceRefusal::kPaletteMissing));
   CHECK(load(std::vector<std::uint16_t>{}) ==
@@ -1528,15 +1512,15 @@ TEST_CASE("Effect textures refuse a missing, empty or oversized palette",
   CHECK(load(std::vector<std::uint16_t>(std::size_t{256} * 4)) ==
         refused(ResourceRefusal::kPaletteSlot));
   CHECK(load(std::vector<std::uint16_t>(std::size_t{256} * 3)) ==
-        std::pair{ResourceRefusal::kNone, std::size_t{1}});
+        std::pair{ResourceRefusal::kNone, true});
 }
 
 namespace {
 struct PageLoadResult {
   Effects::ResourceRefusal refusal = Effects::ResourceRefusal::kNone;
   bool loaded = false;
-  bool uploaded = false;
-  bool reservations_match = false;
+  bool bound = false;
+  std::size_t sheet_count = 0;
 };
 
 PageLoadResult LoadPage(std::optional<std::vector<std::uint16_t>> words) {
@@ -1550,20 +1534,18 @@ PageLoadResult LoadPage(std::optional<std::vector<std::uint16_t>> words) {
   ConfigureClutAndPage(state);
   static_cast<void>(Effects::UpdateEffectTextureLoading(state, host));
   const auto result = Effects::UpdateEffectTextureLoading(state, host);
-  const bool uploaded = !host.uploads.empty();
   return {.refusal = result.refusal,
           .loaded = Effects::EffectTextureLoadState(state) ==
                     Effects::TextureLoadState::kLoaded,
-          .uploaded = uploaded,
-          .reservations_match = uploaded == !host.reserved.empty() &&
-                                uploaded == (state.loaded_texture_pages != 0)};
+          .bound = state.images.Sheet(3) != nullptr,
+          .sheet_count = state.images.SheetCount()};
 }
 
 void CheckRefusedPageSize(std::vector<std::uint16_t> words) {
   const auto page = LoadPage(std::move(words));
   CHECK(page.refusal == Effects::ResourceRefusal::kTextureSize);
-  CHECK_FALSE(page.uploaded);
-  CHECK(page.reservations_match);
+  CHECK_FALSE(page.bound);
+  CHECK(page.sheet_count == 0);
 }
 }  // namespace
 
@@ -1573,8 +1555,8 @@ TEST_CASE("Effect textures refuse a missing page",
   const auto missing = LoadPage(std::nullopt);
   CHECK(missing.refusal == ResourceRefusal::kTextureMissing);
   CHECK(missing.loaded);
-  CHECK_FALSE(missing.uploaded);
-  CHECK(missing.reservations_match);
+  CHECK_FALSE(missing.bound);
+  CHECK(missing.sheet_count == 0);
 }
 
 TEST_CASE("Effect textures refuse an invalid page size",
@@ -1668,13 +1650,8 @@ std::vector<std::uint16_t> ConvertedSlot(const std::vector<std::byte>& fbc) {
       0));
   CHECK(Effects::UpdateEffectTextureLoading(state, host).refusal ==
         Effects::ResourceRefusal::kNone);
-  REQUIRE(host.palette_uploads.size() == 1);
-  CHECK(host.palette_uploads[0].first ==
-        Effects::VramRect{.x = 768,
-                          .y = kCompositeFirstRow,
-                          .w = 256,
-                          .h = static_cast<std::int16_t>(kCompositeSlotRows)});
-  return host.palette_uploads[0].second;
+  CHECK(state.images.Palette(0).empty());
+  return LoadedColors(state.images, kCompositeSlot);
 }
 
 // A descriptor CLUT word for `row`: bit 15 makes the draw semi-transparent,
@@ -1907,13 +1884,11 @@ std::vector<std::uint16_t> SystemPaletteWords() {
   return row;
 }
 
-// Loads `palette` as the CLUT of an effect in `slot` through the texture
-// loader, whose host uploads it into `pages`.
+// Supply the native loader's colors to the isolated raster reference.
 void LoadEffectClut(Render::PageSpace& pages,
                     std::vector<std::uint16_t> palette, std::uint16_t slot) {
   Effects::EffectResourceState state{};
   FakeResourceHost host;
-  host.pages = &pages;
   host.palette = std::move(palette);
   Effects::SetEffectTextureAssetCount(state, 1);
   REQUIRE(Effects::ConfigureEffectTextureAsset(
@@ -1922,6 +1897,12 @@ void LoadEffectClut(Render::PageSpace& pages,
       0));
   REQUIRE(Effects::UpdateEffectTextureLoading(state, host).refusal ==
           Effects::ResourceRefusal::kNone);
+  const auto colors = LoadedColors(state.images, slot);
+  pages.Upload({.x = 768,
+                .y = kSystemPaletteRow + slot,
+                .w = 256,
+                .h = Effects::kEffectClutRows - slot},
+               colors.data());
 }
 
 // Writes `words`, whole rows, into `vram`'s effect CLUT columns from `row`.
@@ -2065,7 +2046,7 @@ TEST_CASE("Effect textures refuse and skip a slot past pages 24-31",
   CHECK(Effects::EffectTextureLoadState(state) ==
         Effects::TextureLoadState::kLoaded);
   CHECK(host.texture_requests.empty());
-  CHECK(host.uploads.empty());
+  CHECK(state.images.SheetCount() == 0);
 }
 
 TEST_CASE("Effect textures refuse an asset index or state they lack",
@@ -2251,14 +2232,13 @@ void FinishTextureLoad(Effects::EffectResourceState& state,
 
 // Effect 0's palette, then effect 2's (`second`) in its own slot.
 void CheckBothEffectPalettes(const FakeResourceHost& host,
+                             const Effects::EffectImages& images,
                              const std::vector<std::uint16_t>& second) {
   CHECK(host.palette_requests ==
         std::vector{std::string{kFirstPalette}, std::string{kThirdPalette}});
-  REQUIRE(host.palette_uploads.size() == 2);
-  CHECK(host.palette_uploads[0].first ==
-        Effects::VramRect{.x = 768, .y = 240, .w = 256, .h = 5});
-  const auto& [area, words] = host.palette_uploads[1];
-  CHECK(area == Effects::VramRect{.x = 768, .y = 242, .w = 256, .h = 3});
+  REQUIRE(images.Palette(0).size() == 256);
+  CHECK(images.Palette(0).front() == 0x8001);
+  const auto words = LoadedColors(images, 2);
   REQUIRE(words.size() == std::size_t{256} * 3);
   CHECK(std::equal(second.begin(), second.end(), words.begin()));
   CHECK(std::all_of(words.begin() + 256, words.end(),
@@ -2273,20 +2253,20 @@ void CheckTextureLoadReleased(const PackageFixture& fixture,
 }
 }  // namespace
 
-TEST_CASE("An effect configured after a finished load uploads its palette",
+TEST_CASE("An effect configured after a finished load publishes its palette",
           "[effects][effects-resources-transforms][effect-palette]") {
   PackageFixture fixture;
   FakeResourceHost host;
   const std::vector<std::uint16_t> second(256, 0x7C00);
   static_cast<void>(fixture.Configure(0));
   FinishTextureLoad(fixture.state, host);
-  CHECK(host.uploads.size() == 2);
+  CHECK(fixture.state.images.SheetCount() == 2);
   host.palette = second;
   static_cast<void>(fixture.Configure(2));
   FinishTextureLoad(fixture.state, host);
   // Effect 2 has no pages.
-  CHECK(host.uploads.size() == 2);
-  CheckBothEffectPalettes(host, second);
+  CHECK(fixture.state.images.SheetCount() == 2);
+  CheckBothEffectPalettes(host, fixture.state.images, second);
   CheckTextureLoadReleased(fixture, host);
 }
 
@@ -2297,15 +2277,15 @@ TEST_CASE("An effect reconfigured before its pages load drops them",
   const std::vector<std::uint16_t> second(256, 0x7C00);
   static_cast<void>(fixture.Configure(0));
   REQUIRE(Effects::UpdateEffectTextureLoading(fixture.state, host).pending);
-  REQUIRE(host.palette_uploads.size() == 1);
+  REQUIRE(fixture.state.images.Palette(0).size() == 256);
   host.palette = second;
   static_cast<void>(fixture.Configure(2));
   FinishTextureLoad(fixture.state, host);
   // Effect 0's pages never load; its staging buffer serves effect 2.
-  CHECK(host.uploads.empty());
-  CHECK(host.reserved.empty());
+  CHECK(host.texture_requests.empty());
+  CHECK(fixture.state.images.SheetCount() == 0);
   CHECK(host.allocations.size() == 1);
-  CheckBothEffectPalettes(host, second);
+  CheckBothEffectPalettes(host, fixture.state.images, second);
   CheckTextureLoadReleased(fixture, host);
 }
 
@@ -2478,22 +2458,23 @@ void LoadExtractedAsset(const ExtractedEffectData& data,
   host.texture = std::move(*page);
 }
 
-// Checks `host` received `package`'s palette in its CLUT row and whole pages.
-void CheckTextureUploads(const FakeResourceHost& host,
-                         const Content::EffectPackage& package) {
+void CheckTextureBindings(const Effects::EffectImages& images,
+                          const Content::EffectPackage& package) {
   const auto& binding = package.texture_binding;
-  CHECK(host.palette_uploads.size() == (binding.palette ? 1U : 0U));
-  if (binding.palette && !host.palette_uploads.empty()) {
-    CHECK(host.palette_uploads[0].first.y ==
-          Effects::kEffectClutFirstRow + binding.palette->slot);
+  for (int row = 0; row < Effects::kEffectClutRows; ++row) {
+    const bool bound = binding.palette && row >= binding.palette->slot;
+    CHECK(images.Palette(row).size() == (bound ? 256U : 0U));
   }
-  CHECK(std::ranges::all_of(host.uploads, [](const auto& upload) {
-    return upload.second.size() == std::size_t{64} * 256;
-  }));
+  REQUIRE(images.SheetCount() == binding.pages.size());
+  for (const auto& source : binding.pages) {
+    const auto* image = images.Sheet(source.slot);
+    if (!image) FAIL("unbound effect sheet");
+    CHECK(Content::PackedWords(*image).size() == std::size_t{64} * 256);
+  }
 }
 
 // Loads `package`'s textures through the loader, its host loading each
-// palette and page from the converted images; the pages it uploaded.
+// palette and sheet from the converted images; the sheets it retained.
 std::size_t LoadExtractedTextures(const ExtractedEffectData& data,
                                   const Content::EffectPackage& package) {
   Effects::EffectResourceState state{};
@@ -2501,13 +2482,23 @@ std::size_t LoadExtractedTextures(const ExtractedEffectData& data,
           Configuration::kNone);
   FakeResourceHost host;
   for (std::int32_t asset = 0; asset < state.textures.asset_count; ++asset) {
-    LoadExtractedAsset(
-        data, state.textures.assets[static_cast<std::size_t>(asset)], host);
+    const auto& source = state.textures.assets[static_cast<std::size_t>(asset)];
+    LoadExtractedAsset(data, source, host);
     REQUIRE(Effects::UpdateEffectTextureLoading(state, host).refusal ==
             Effects::ResourceRefusal::kNone);
+    if (source.is_clut) {
+      auto expected = Required(host.palette);
+      const std::size_t rows = Effects::kEffectClutRows - source.slot;
+      expected.resize(rows * Effects::kEffectClutWidth, 0);
+      CHECK(LoadedColors(state.images, source.slot) == expected);
+    } else {
+      const auto* sheet = state.images.Sheet(source.slot);
+      if (!sheet) FAIL("effect loader did not retain the requested sheet");
+      CHECK(*sheet == Required(host.texture));
+    }
   }
-  CheckTextureUploads(host, package);
-  return host.uploads.size();
+  CheckTextureBindings(state.images, package);
+  return state.images.SheetCount();
 }
 }  // namespace
 

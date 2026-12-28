@@ -30,7 +30,7 @@ struct EffectParameters;
 // (Content/EffectPackageLoading.hpp): each names the texture pages, palette
 // and behaviors the original's EFFPURGE.BIN tables gave its effect, so nothing
 // is read from the disc (#216). The cores work on typed records and reach the
-// converted data, the heap, VRAM, the overlay workspace and the particle pool
+// converted data, the heap, the overlay workspace and the particle pool
 // through hosts; EffectResourcesLive.hpp binds them to the live owners.
 // Buffers and packages are opaque ids that are compared and never
 // dereferenced here.
@@ -41,12 +41,10 @@ enum class EffectBufferId : std::uintptr_t { kNone = 0 };
 enum class EffectPackageId : std::uintptr_t { kNone = 0 };
 
 inline constexpr std::size_t kEffectRendererCapacity = 8;
-// Effect textures take VRAM texture pages 24-31.
-inline constexpr std::uint32_t kEffectTexturePageBase = 24;
+// The eight logical sheet slots in an authored texture binding.
 inline constexpr std::uint32_t kEffectTexturePageCount = 8;
 // The CLUT and one texture page per effect page.
 inline constexpr std::size_t kTextureAssetCapacity{1 + kEffectTexturePageCount};
-inline constexpr std::int32_t kTexturePagesPerRow = 16;
 inline constexpr std::int16_t kTexturePageWidth = 64;
 inline constexpr std::int16_t kTexturePageHeight = 256;
 // Effect CLUTs fill rows 240-244 from x 768.
@@ -82,6 +80,9 @@ struct EffectMaterial {
 // Replacing an input invalidates future bindings, not already submitted draws.
 class EffectImages {
  public:
+  [[nodiscard]] std::size_t SheetCount() const;
+  [[nodiscard]] const Content::NativeImage* Sheet(std::size_t slot) const;
+  [[nodiscard]] std::span<const std::uint16_t> Palette(std::size_t row) const;
   [[nodiscard]] bool SetSheet(std::size_t slot, Content::NativeImage image);
   [[nodiscard]] bool SetColors(std::size_t row,
                                std::span<const std::uint16_t> colors);
@@ -163,21 +164,9 @@ struct EffectResourceState {
   std::int32_t texture_index{};
   TextureLoadState texture_state{};
   TextureLoadList textures{};
-  // Bit n set while texture page n holds an effect texture.
-  std::uint32_t loaded_texture_pages{};
   PluginLoadState plugin_state{};
   std::int32_t plugin_entry_count{};
   EffectImages images{};
-};
-
-// A VRAM rectangle.
-struct VramRect {
-  std::int16_t x{};
-  std::int16_t y{};
-  std::int16_t w{};
-  std::int16_t h{};
-
-  friend bool operator==(const VramRect&, const VramRect&) = default;
 };
 
 // What a load step refused, beyond what the original did.
@@ -218,7 +207,7 @@ enum class LoadProgress : std::uint8_t {
 
 [[nodiscard]] LoadProgress ProgressOf(const ResourcePoll& poll) noexcept;
 
-// The heap, overlay workspace and VRAM the loaders drive.
+// The heap, overlay workspace and decoded image sources the loaders use.
 class EffectResourceHost {
  public:
   virtual ~EffectResourceHost() = default;
@@ -227,20 +216,13 @@ class EffectResourceHost {
   // The overlay workspace EFFPURGE.BIN and the PLG modules took.
   virtual void AcquirePurgeOverlayWorkspace() = 0;
   virtual void ReleasePurgeOverlayWorkspace() = 0;
-  virtual void ReserveTexturePage(std::uint32_t page) = 0;
-  virtual void RetireTexturePage(std::uint32_t page) = 0;
-  [[nodiscard]] virtual std::optional<Content::NativeImage> LoadTexturePage(
+  [[nodiscard]] virtual std::optional<Content::NativeImage> LoadSheet(
       std::string_view image) = 0;
-  virtual void UploadImage(const VramRect& area,
-                           const Content::NativeImage& image) = 0;
   // The converted palette (ASSET_PIPELINE.md §6.4) `image` names: its rows of
   // kEffectClutWidth colour words, in file order. Nothing when it is missing
   // or invalid; the host reports why.
   [[nodiscard]] virtual std::optional<std::vector<std::uint16_t>> LoadPalette(
       std::string_view image) = 0;
-  // Uploads `area`'s colour words, row-major.
-  virtual void UploadPalette(const VramRect& area,
-                             std::span<const std::uint16_t> words) = 0;
 };
 
 // The package bookkeeping outside the loader state.
@@ -338,16 +320,15 @@ ParticleForceStatus UpdateParticleGravityAndDrag(
 // so the load finishes at once.
 ResourcePoll LoadEffectPurgeOverlay(EffectResourceState& state,
                                     EffectResourceHost& host);
-// func_800D7C5C (6F014.c:592): retires the effect texture pages.
-void ReleaseEffectPackageResources(EffectResourceState& state,
-                                   EffectResourceHost& host);
+// func_800D7C5C (6F014.c:592): retires the package's images and palettes.
+void ReleaseEffectPackageResources(EffectResourceState& state);
 // Native: stops the load in flight. Frees the texture staging buffer, idles
 // the texture and plugin loads, releases the package resources and the
 // overlay workspace. Each release clears what it freed, so a second call
 // frees nothing.
 void AbandonEffectResourceLoads(EffectResourceState& state,
                                 EffectResourceHost& host);
-// func_800D7CFC (6F014.c:612): loads and uploads one texture asset per poll.
+// func_800D7CFC (6F014.c:612): publishes one texture asset per poll.
 ResourcePoll UpdateEffectTextureLoading(EffectResourceState& state,
                                         EffectResourceHost& host);
 // func_800D7EF4 (6F014.c:681): acquires the overlay workspace for a
