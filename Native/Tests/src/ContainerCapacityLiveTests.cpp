@@ -23,12 +23,9 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/Program.hpp"
 #include "Platform/App.hpp"
+#include "Render/FrameDrawListProbe.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/Sprites.hpp"
-#include "Render/UiPacketsLive.hpp"
-
-using VS::Legacy::GpuHandle;
-using VS::Legacy::GpuPointer;
 
 namespace {
 namespace items = VS::Items;
@@ -58,7 +55,7 @@ std::uint32_t GlyphWidth(char letter) {
 }
 }  // namespace
 
-TEST_CASE("F02971 live emits actual compact packets, colors and palette",
+TEST_CASE("F02971 live emits actual compact glyphs, colors and palette",
           "[container-capacity-live][F02971]") {
   LiveFixture fixture;
   constexpr auto kPosition = framework::PackXy(112, 100);
@@ -75,14 +72,11 @@ TEST_CASE("F02971 live emits actual compact packets, colors and palette",
   CHECK((sprites.front().texture >> framework::kHalfwordShift) ==
         equipment::kCompactClut);
   CHECK(sprites.front().position == kPosition - 32U - GlyphWidth('3'));
-  constexpr std::size_t kDrawModeWords = 2;
-  const auto* cursor = static_cast<const std::uint32_t*>(
-      VS::Render::FrameScratchpad().primitive_cursor);
-  CHECK(cursor - (fixture.primitives.data() + 1) ==
-        kGlyphCount * (equipment::kCompactWords + kDrawModeWords));
+  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+        fixture.primitives.data() + 1);
 }
 
-TEST_CASE("F02971 live half equality is gray on the real overlay chain",
+TEST_CASE("F02971 live half equality is gray on the native overlay",
           "[container-capacity-live][F02971]") {
   LiveFixture fixture;
   constexpr auto kPosition = framework::PackXy(112, 100);
@@ -93,8 +87,11 @@ TEST_CASE("F02971 live half equality is gray on the real overlay chain",
   REQUIRE_FALSE(sprites.empty());
   CHECK((sprites.front().color & equipment::kRgbMask) ==
         VS::Render::kCompactTextGray);
-  CHECK(GpuPointer(GpuHandle(fixture.primitives.data() + 1)) ==
-        fixture.primitives.data() + 1);
+  const auto items = render_tests::ListedItems();
+  REQUIRE(items.size() == sprites.size());
+  CHECK(std::ranges::all_of(items, [](const auto& item) {
+    return item.slot == 2 && item.polygon.material.native_texture;
+  }));
 }
 
 TEST_CASE("F02972 live measures all seven owners with genuine space glyphs",
@@ -143,25 +140,24 @@ TEST_CASE(
   }
 }
 
-TEST_CASE("F02972 isolated callback retains the original workspace and packets",
+TEST_CASE("F02972 isolated callback rebinds the workspace and native frame",
           "[.container-capacity-owner-rebind]") {
   LiveFixture fixture;
   auto& next = *fixture.containers.replacement;
   model::Take(next.gadget_bag.items.Add(model::Gem()));
   model::Take(next.container.items.Add(model::Blade()));
-  const auto before = VS::Render::DroppedLiveUiPacketCount();
   bool replaced = false;
   LogScope observer([&](const VS::Core::LogRecord& record) {
-    if (record.channel == "render" && !replaced) {
+    if (record.channel == "menu.framework" && !replaced) {
       replaced = true;
       VS::Menu::Framework::SessionContainer().storage = &next;
-      VS::Render::legacyPrimitiveBuffers[0] = fixture.primitives.data() + 1;
+      fixture.ResetFrame();
     }
   });
-  VS::Render::legacyPrimitiveBuffers[0] = nullptr;
+  static_cast<void>(VS::Render::GameFrameDrawList().Abandon());
   capacity::DrawLiveStorageCapacities();
   CHECK(replaced);
-  CHECK(VS::Render::DroppedLiveUiPacketCount() > before);
+  CHECK_FALSE(render_tests::ListedItems().empty());
   CHECK(fixture.Line(112) == "0/16BLADE1/64");
   CHECK(fixture.Line(160) == "1/48GEM0/192");
 }

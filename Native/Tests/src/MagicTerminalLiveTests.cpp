@@ -13,7 +13,6 @@
 #include "Battle/AbilityState.hpp"
 #include "Battle/ActionCatalogLive.hpp"
 #include "Battle/Actor.hpp"
-#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/MagicText.hpp"
@@ -196,15 +195,7 @@ struct MagicLiveFixture : equipment_detail_tests::LiveFixture {
   }
 };
 
-struct RankFixture : MagicLiveFixture {
-  hud_rendering_fixture::InterfaceScene scene;
-  void BeginRankFrame() {
-    ResetFrame();
-    scene.Open(ordering);
-  }
-};
-
-void CheckRankLayers(const RankFixture& fixture) {
+void CheckRankLayers(const MagicLiveFixture& fixture) {
   const auto items = render_tests::ListedItems();
   REQUIRE(items.size() == kExpectedGlyphs + 6);
   for (const auto& glyph : std::span(items).subspan(6)) {
@@ -223,7 +214,7 @@ void CheckRankLayers(const RankFixture& fixture) {
         fixture.primitives.data() + 1);
 }
 
-void CheckLockedColumns(const RankFixture& fixture) {
+void CheckLockedColumns(const MagicLiveFixture& fixture) {
   const auto items = render_tests::ListedItems();
   REQUIRE(items.size() == kExpectedGlyphs + 6);
   for (std::size_t column : {2U, 3U}) {
@@ -463,9 +454,9 @@ TEST_CASE("Magic framework teleport uses the typed menu context",
 
 TEST_CASE("Magic framework rank drawing uses the owned screen context",
           "[magic-terminal-live][menu-screen]") {
-  RankFixture fixture;
+  MagicLiveFixture fixture;
   EnterFrameworkRanks(fixture);
-  fixture.BeginRankFrame();
+  fixture.ResetFrame();
   REQUIRE(RunFrameworkMagicFrame() == 0);
   CheckLockedColumns(fixture);
   CheckRankLayers(fixture);
@@ -473,10 +464,10 @@ TEST_CASE("Magic framework rank drawing uses the owned screen context",
 
 TEST_CASE("Warlock rank drawing preserves native layers and glyph style",
           "[magic-terminal-live][F02604]") {
-  RankFixture fixture;
+  MagicLiveFixture fixture;
   const auto refusals = magic::RefusedMagicMenuCount();
   fixture.EnterRanks();
-  fixture.BeginRankFrame();
+  fixture.ResetFrame();
   REQUIRE(RunFrameworkMagicFrame() == 0);
   CheckRankLayers(fixture);
   CheckLockedColumns(fixture);
@@ -485,7 +476,7 @@ TEST_CASE("Warlock rank drawing preserves native layers and glyph style",
 
 TEST_CASE("MENU0 reload and cold entry restart visible rank blinking",
           "[magic-terminal-live][magic-reload-blink]") {
-  RankFixture fixture;
+  MagicLiveFixture fixture;
   const bool cold = GENERATE(false, true);
   for (std::size_t step = 0;
        step < std::size(VS::Menu::Framework::cursorBrightnessAnimation);
@@ -494,16 +485,16 @@ TEST_CASE("MENU0 reload and cold entry restart visible rank blinking",
         static_cast<char>(step + 1);
   }
   fixture.EnterRanks();
-  fixture.BeginRankFrame();
+  fixture.ResetFrame();
   REQUIRE(RunFrameworkMagicFrame() == 0);
   const auto initial = render_tests::ListedItems();
   REQUIRE_FALSE(initial.empty());
-  fixture.BeginRankFrame();
+  fixture.ResetFrame();
   REQUIRE(RunFrameworkMagicFrame() == 0);
   CHECK(render_tests::ListedItems() != initial);
   fixture.ResetThroughBoundary(cold);
   fixture.EnterRanks();
-  fixture.BeginRankFrame();
+  fixture.ResetFrame();
   REQUIRE(RunFrameworkMagicFrame() == 0);
   CHECK(render_tests::ListedItems() == initial);
 }

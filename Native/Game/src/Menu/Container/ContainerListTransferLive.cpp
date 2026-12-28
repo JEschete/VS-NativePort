@@ -587,7 +587,7 @@ class LiveTransferWorld final : public TransferWorld {
         [&](Framework::Context& ctx) {
           Framework::DrawButtonIcon(ctx, button, x, y, Framework::Layer{});
         },
-        [&] { Framework::DrawLiveButtonIcon(button, x, y, nullptr); });
+        [&] { Framework::DrawLiveButtonIcon(button, x, y); });
   }
   void DrawCapacityCount(std::int32_t limit, std::int32_t xy,
                          std::int32_t count) override {

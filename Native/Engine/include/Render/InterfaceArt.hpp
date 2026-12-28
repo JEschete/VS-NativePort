@@ -18,7 +18,7 @@ struct CompactFont;
 
 namespace VS::Render {
 enum class OverlayLayer : std::size_t;
-enum class InterfaceSheet : std::uint8_t { kHud, kMenu };
+enum class InterfaceSheet : std::uint8_t { kHud, kMenu, kVariable };
 
 // The primary, secondary and debug font images each own sixteen color rows.
 enum class InterfacePalette : std::uint8_t {
@@ -27,6 +27,7 @@ enum class InterfacePalette : std::uint8_t {
   kCompact = 14,
   kStatus = 28,
   kStatusAlternate = 29,
+  kAlternateCursor = 30,
   kBadge = 31,
   kFadingStatus = 32,
   kShortcut = 33,
@@ -46,6 +47,7 @@ struct InterfaceSample {
   InterfaceSheet sheet = InterfaceSheet::kHud;
   InterfacePalette palette = InterfacePalette::kDigits;
   std::uint16_t uv = 0;
+  BlendMode blend = BlendMode::kAverage;
 };
 
 inline constexpr std::uint8_t kInterfaceNeutral = 128;
@@ -72,7 +74,8 @@ class InterfaceArt {
       bool translucent = false) const;
 
  private:
-  std::array<std::shared_ptr<const TextureInstance>, 2> sheets_{};
+  static constexpr std::size_t kSheetCount = 3;
+  std::array<std::shared_ptr<const TextureInstance>, kSheetCount> sheets_{};
 };
 
 [[nodiscard]] DrawPolygon SolidRectangle(ScreenRect area, std::uint32_t color);

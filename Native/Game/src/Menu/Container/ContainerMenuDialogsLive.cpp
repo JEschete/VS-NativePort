@@ -28,10 +28,9 @@
 #include "Menu/TextBoxStateLive.hpp"
 #include "Menu/TextBoxTextLive.hpp"
 #include "Render/EncodedTextLive.hpp"
+#include "Render/FieldDraws.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/GameFontLive.hpp"
-#include "Render/Render.hpp"
-#include "Render/UiPacketsLive.hpp"
-#include "Render/UiPrimitives.hpp"
 
 namespace VS::Menu::container {
 namespace {
@@ -68,9 +67,7 @@ void RequireRows() {
 }
 
 void RequirePresentationFrame() {
-  if (VS::Render::FrameScratchpad().primitive_cursor == nullptr ||
-      Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kOverlay, 0) ==
-          nullptr) {
+  if (!Render::LiveFieldText() || !Render::RemainingFieldDraws()) {
     Refuse("missing current container dialog presentation frame");
   }
 }
@@ -190,18 +187,10 @@ class LiveMenuDialogWorld final : public MenuDialogWorld,
   }
   void DrawQuantityDigit(std::uint32_t digit, std::int32_t x) override {
     RequirePresentationFrame();
-    if (digit >= Render::LiveVariableFontGlyphWidths().size()) {
-      Refuse("discard digit outside the current variable font");
+    if (!Render::DrawLiveGlyphAt(Render::OverlayLayer::kMenuFront, digit, x,
+                                 kQuantityY)) {
+      Refuse("discard digit outside the current font or field");
     }
-    auto* const foreground =
-        Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kOverlay, 0);
-    if (foreground == nullptr) Refuse("discard digit target outside the frame");
-    // The original caller's -3 and font callee's +3 cancel. Borrow the
-    // actual foreground target, never a pointer before its native owner.
-    Render::LivePacketQueue queue(foreground);
-    Render::DrawVariableWidthGlyph(queue, Render::LiveFontStyle(),
-                                   Render::LiveVariableFontGlyphWidths(), digit,
-                                   x, kQuantityY);
   }
   std::int32_t DrawQuantityCursor(std::uint8_t animation,
                                   std::int32_t position) override {

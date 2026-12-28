@@ -53,12 +53,12 @@ TEST_CASE("Screen feedback preserves the dialogue ordering chain",
   }
 }
 
-int CheckMenuRowNativeLinks(int scrolling);
+int CheckMenuRowLayers(int scrolling);
 
-TEST_CASE("Menu rows use native overlay links without changing scene ordering",
+TEST_CASE("Menu rows use native layers without changing scene ordering",
           "[render][menu][links]") {
-  REQUIRE(CheckMenuRowNativeLinks(0) == 1);
-  REQUIRE(CheckMenuRowNativeLinks(1) == 1);
+  REQUIRE(CheckMenuRowLayers(0) == 1);
+  REQUIRE(CheckMenuRowLayers(1) == 1);
 }
 
 int CheckMenuWorkspaceReset(void);
@@ -83,11 +83,11 @@ TEST_CASE("Status background and limb layers preserve both scene priorities",
   REQUIRE(CheckStatusLayers(1) == 1);
 }
 
-int CheckMenuPromptPanelLinks(void);
+int CheckMenuPromptLayers(void);
 
-TEST_CASE("Prompt and action-cost panels retain the lower menu chain",
+TEST_CASE("Prompt and action-cost panels retain the lower menu layers",
           "[render][menu][panels]") {
-  REQUIRE(CheckMenuPromptPanelLinks() == 1);
+  REQUIRE(CheckMenuPromptLayers() == 1);
 }
 
 int CheckDefaultLoadoutNames(void);

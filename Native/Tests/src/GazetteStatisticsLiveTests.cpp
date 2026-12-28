@@ -56,30 +56,26 @@ using GlyphRun = std::vector<Glyph>;
 
 std::vector<GlyphRun> EncodedRuns(const live::StatisticsFixture& fixture,
                                   int y) {
-  constexpr std::uint32_t kVariableDrawMode = 0xE100002D;
-  constexpr std::uint32_t kVariableSize = 0x000C000C;
-  constexpr unsigned kCell = 12;
-  constexpr unsigned kColumns = 21;
+  const auto atlas = fixture.Art()
+                         .Material(render::InterfaceSheet::kVariable,
+                                   render::InterfacePalette::kDigits)
+                         .texture;
+  constexpr unsigned kCell = render::kVariableFontCellSize;
   std::vector<GlyphRun> result;
   bool continued = false;
-  for (const auto& packet : fixture.Packets()) {
-    if (packet.size() != render::kSpritePacketWords ||
-        packet[render::kSpriteDrawModeWord] != kVariableDrawMode ||
-        packet[render::kSpriteSizeWord] != kVariableSize) {
+  for (const auto& item : render_tests::ListedItems()) {
+    const auto& draw = item.polygon;
+    const auto& first = draw.corners.front();
+    const auto& texture = draw.material.native_texture;
+    if (!texture || texture->texture != atlas || first.y != y ||
+        draw.corners.back().y - first.y != render::kVariableFontCellSize) {
       continued = false;
       continue;
     }
-    const auto position = packet[render::kSpritePositionWord];
-    const int x = static_cast<std::int16_t>(position);
-    if (static_cast<std::int16_t>(position >> 16) != y) {
-      continued = false;
-      continue;
-    }
-    const auto texture = packet[render::kSpriteTextureWord];
     const auto glyph =
-        (texture & 255U) / kCell + ((texture >> 8) & 255U) / kCell * kColumns;
+        first.u / kCell + first.v / kCell * render::kVariableFontGlyphsPerRow;
     if (!continued) result.emplace_back();
-    result.back().push_back({static_cast<std::uint8_t>(glyph), x});
+    result.back().push_back({static_cast<std::uint8_t>(glyph), first.x});
     continued = true;
   }
   return result;

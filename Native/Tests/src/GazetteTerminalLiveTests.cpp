@@ -436,7 +436,19 @@ TEST_CASE(
   const int phase = static_cast<int>(score::GazettePhase::kTitles) + page * 3;
   fixture.AdvanceTo(phase);
   fixture.TickGazette();
-  CHECK_FALSE(fixture.Packets().empty());
+  if (page == 2) {
+    CHECK_FALSE(fixture.Packets().empty());
+  } else {
+    CHECK(
+        std::ranges::any_of(render_tests::ListedItems(), [](const auto& item) {
+          return item.slot == 4 && item.polygon.material.gouraud;
+        }));
+  }
+  for (std::size_t tick = 0; tick < live::kFrameBudget && !fixture.FindCursor();
+       ++tick) {
+    fixture.TickGazette();
+  }
+  CHECK(fixture.Cursor().size == fw::PackXy(16, 16));
   live::Fixture::Input(live::kCross);
   fixture.TickGazette();
   live::Fixture::Input();

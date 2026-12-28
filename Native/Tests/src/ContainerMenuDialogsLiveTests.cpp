@@ -37,37 +37,41 @@ constexpr auto kForegroundPositions = std::to_array<std::uint32_t>({
     60,
     66,
 });
-constexpr std::uint32_t kQuantityGlyphSize = 0x000C000C;
-constexpr std::uint32_t kQuantityGlyphMode = 0xE100002D;
-
-struct QuantityPackets {
+struct QuantityDraws {
   std::vector<std::uint32_t> positions;
   std::vector<std::uint32_t> foreground_textures;
   bool shapes_valid = true;
 };
 
-QuantityPackets ReadQuantityPackets(const LiveFixture& fixture) {
-  QuantityPackets result;
-  for (const auto& packet : fixture.Packets()) {
-    if (packet.size() != VS::Render::kSpritePacketWords ||
-        static_cast<std::int16_t>(packet[VS::Render::kSpritePositionWord] >>
-                                  framework::kHalfwordShift) !=
-            container_dialog_live_tests::kQuantityY) {
+QuantityDraws ReadQuantityDraws(const LiveFixture& fixture) {
+  namespace r = VS::Render;
+  QuantityDraws result;
+  static_cast<void>(fixture.Packets());
+  const auto atlas =
+      fixture.scene.field.Art()
+          .Material(r::InterfaceSheet::kVariable, r::InterfacePalette::kDigits)
+          .texture;
+  for (const auto& item : render_tests::ListedItems()) {
+    const auto& draw = item.polygon;
+    const auto& first = draw.corners.front();
+    const auto& last = draw.corners.back();
+    const auto& material = draw.material.native_texture;
+    if (!material || material->texture != atlas ||
+        first.y != container_dialog_live_tests::kQuantityY) {
       continue;
     }
-    const auto x =
-        packet[VS::Render::kSpritePositionWord] & framework::kHalfwordMask;
+    const auto x = static_cast<std::uint32_t>(first.x);
     result.positions.push_back(x);
-    result.shapes_valid &= packet[0] >> VS::Render::kPacketLengthShift ==
-                               VS::Render::kSpritePacketWords - 1 &&
-                           packet[VS::Render::kSpriteTextureWord] != 0;
+    result.shapes_valid &= draw.corner_count == 4 &&
+                           last.x - first.x == r::kVariableFontCellSize &&
+                           last.y - first.y == r::kVariableFontCellSize &&
+                           material->blend == r::BlendMode::kAdd;
     if (std::ranges::find(kForegroundPositions, x) !=
         kForegroundPositions.end()) {
-      result.foreground_textures.push_back(
-          packet[VS::Render::kSpriteTextureWord]);
-      result.shapes_valid &=
-          packet[VS::Render::kSpriteSizeWord] == kQuantityGlyphSize &&
-          packet[VS::Render::kSpriteDrawModeWord] == kQuantityGlyphMode;
+      result.foreground_textures.push_back(framework::PackUv(first.u, first.v));
+      result.shapes_valid &= item.slot == 2 && material->palette_row == 25;
+    } else {
+      result.shapes_valid &= item.slot == 4;
     }
   }
   std::ranges::sort(result.positions);
@@ -107,19 +111,17 @@ TEST_CASE(
   REQUIRE(static_cast<std::uint8_t>(row.text[8]) == 5);
 }
 
-TEST_CASE(
-    "F02970 live emits bounded six-word glyphs on the real ordering chain",
-    "[container-menu-dialogs-live]") {
+TEST_CASE("F02970 live layers bounded foreground digits over the quantity row",
+          "[container-menu-dialogs-live]") {
   LiveFixture fixture;
   fixture.OpenQuantity(kMaximumQuantity);
   fixture.Frame(dialogs::UpdateLiveDiscardMenu, input::Up);
-  const auto glyphs = ReadQuantityPackets(fixture);
+  const auto glyphs = ReadQuantityDraws(fixture);
   REQUIRE(glyphs.shapes_valid);
   REQUIRE(glyphs.positions ==
           std::vector<std::uint32_t>(kQuantityPositions.begin(),
                                      kQuantityPositions.end()));
-  REQUIRE(glyphs.foreground_textures ==
-          std::vector<std::uint32_t>{0x37B90000, 0x37B90000, 0x37B9000C});
+  REQUIRE(glyphs.foreground_textures == std::vector<std::uint32_t>{0, 0, 12});
 }
 
 TEST_CASE(

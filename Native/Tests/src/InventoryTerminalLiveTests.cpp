@@ -133,6 +133,7 @@ struct TerminalFixture : equipment_detail_tests::LiveFixture {
       VS::State::stateFlags};
   ValueRestore<VS::Input::Settings> saved_settings{VS::Input::LiveSettings()};
   menu_session_tests::SavedMenuControl saved_control;
+  menu_session_tests::SavedWorkspace saved_workspace;
   ValueRestore<decltype(VS::Menu::Framework::SessionState().action_selection)>
       saved_action{VS::Menu::Framework::SessionState().action_selection};
   ValueRestore<decltype(VS::Battle::hudHidden)> saved_hud{
@@ -192,6 +193,7 @@ struct TerminalFixture : equipment_detail_tests::LiveFixture {
     VS::Menu::Inventory::statusCommandAnimationStep = 0;
     const auto opened = content::DataStore::OpenShared(R"(Native\data)");
     if (!opened) throw std::runtime_error(opened.error());
+    menu_session_tests::BindMenuBackdrop();
   }
   ~TerminalFixture() {
     CloseList();

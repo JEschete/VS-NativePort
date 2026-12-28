@@ -29,10 +29,6 @@
 #include "TestSupport/ChannelWarnings.hpp"
 #include "TestSupport/ItemCatalogRoot.hpp"
 
-using VS::Legacy::isendprim;
-using VS::Legacy::nextPrim;
-using VS::Legacy::P_TAG;
-
 namespace {
 namespace detail = VS::Menu::container;
 namespace items = VS::Items;
@@ -119,47 +115,6 @@ void DrawClassPage(LiveFixture& fixture) {
 }
 
 using equipment_detail_tests::DrawnSprite;
-
-std::vector<DrawnSprite> CompletePageSprites(const LiveFixture& fixture) {
-  const auto opaque = fixture.Sprites();
-  std::vector<DrawnSprite> sprites;
-  std::size_t opaque_index = 0;
-  const void* packet = &fixture.ordering.back();
-  for (std::size_t visits = 0;
-       packet != nullptr && visits < equipment_detail_tests::kPacketVisitLimit;
-       ++visits) {
-    if (!fixture.Owns(packet)) {
-      throw std::runtime_error("stat-page packet outside current frame owner");
-    }
-    const auto* words = static_cast<const std::uint32_t*>(packet);
-    const auto length = static_cast<const P_TAG*>(packet)->len;
-    const auto command = length == VS::Render::kSpritePacketWords - 1
-                             ? words[VS::Render::kSpriteColorWord] >>
-                                   VS::Render::kPacketLengthShift
-                             : 0U;
-    if (length == VS::Render::kSpritePacketWords - 1 &&
-        command == (VS::Render::kSpriteCommand |
-                    VS::Render::kSemiTransparentSpriteFlag)) {
-      sprites.push_back({words[VS::Render::kSpriteColorWord],
-                         words[VS::Render::kSpritePositionWord],
-                         words[VS::Render::kSpriteTextureWord],
-                         words[VS::Render::kSpriteSizeWord],
-                         words[VS::Render::kSpriteDrawModeWord], false});
-    } else if ((length == VS::Render::kSpritePacketWords - 1 &&
-                command == VS::Render::kSpriteCommand) ||
-               (length == equipment_detail_tests::kCompactWords - 1 &&
-                (words[equipment_detail_tests::kCompactColor] >>
-                 VS::Render::kPacketLengthShift) ==
-                    VS::Render::kSpriteCommand)) {
-      sprites.push_back(opaque.at(opaque_index++));
-    }
-    packet = isendprim(packet) ? nullptr : nextPrim(packet);
-  }
-  if (packet != nullptr || opaque_index != opaque.size()) {
-    throw std::runtime_error("stat-page packet traversal was incomplete");
-  }
-  return sprites;
-}
 
 void CheckTabGlyphs(std::span<const DrawnSprite> sprites) {
   std::vector<DrawnSprite> actual;
@@ -392,7 +347,7 @@ TEST_CASE(
   const auto font_before = VS::Render::LiveFontStyle();
   detail::InitializeLiveDetailsLayout(kSelected, samples::kClassAffinityPages);
   DrawClassPage(fixture);
-  const auto actual = CompletePageSprites(fixture);
+  const auto actual = fixture.Sprites(true);
   CheckTabGlyphs(actual);
   fw::EndProgramState(fw::MenuProgram::kMainMenu);
   VS::Render::LiveFontStyle() = font_before;
@@ -400,7 +355,7 @@ TEST_CASE(
   fw::UpdateLiveEquipmentStatPages(samples::kClassAffinityPages);
   fw::UpdateLivePrimaryStatPanel(1);
   DrawClassPage(fixture);
-  const auto expected = CompletePageSprites(fixture);
+  const auto expected = fixture.Sprites(true);
   CheckTabGlyphs(expected);
   REQUIRE(expected.size() >= 48);
   REQUIRE(expected.size() == samples::kCompleteClassPageSprites);

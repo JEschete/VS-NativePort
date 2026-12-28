@@ -28,7 +28,6 @@
 #include "Render/GameFont.hpp"
 #include "Render/InterfaceArt.hpp"
 #include "Render/NativeTextLayout.hpp"
-#include "Render/Sprites.hpp"
 #include "Render/UiPackets.hpp"
 
 namespace VS::Menu::Framework {
@@ -62,23 +61,7 @@ constexpr std::uint32_t kPadRUp = 0x10;
 constexpr std::uint32_t kPadRRight = 0x20;
 constexpr std::uint32_t kPadRDown = 0x40;
 
-// GPU packet words: primitive codes and the draw modes the menus set
-// (vs_getTpage over texture page, depth, blend and dithering).
-constexpr int kCommandShift = 24;
-constexpr std::uint32_t kPolyG4 = 0x38;
-constexpr std::uint32_t kLineG2 = 0x50;
-constexpr std::uint32_t kTileCommand = 0x60000000;
-constexpr std::uint32_t kDrawModeDithered = 0xE1000200;
-constexpr std::uint32_t kDrawModePlain = 0xE1000000;
-// Page (768, 0) and (832, 0), 4-bit, additive.
-constexpr std::uint32_t kCommandLabelDrawMode = 0xE100002C;
-constexpr std::uint32_t kRowGlyphDrawMode = 0xE100002D;
-// Pages (768, 256) and (640, 256), 8-bit, additive.
-// A 15-bit page with additive blending; its column is x >> 6.
-constexpr std::size_t kGradientQuadWords = 11;
-constexpr std::size_t kGradientLineWords = 7;
-
-// The ordering-table slots the framework links into.
+using Render::InterfacePalette;
 constexpr Layer kOverlayFront{.base = LayerBase::kOverlay, .slot = 0};
 constexpr Layer kRowIconLayer{.base = LayerBase::kOverlay, .slot = 1};
 constexpr Layer kRowLayer{.base = LayerBase::kOverlay, .slot = 2};
@@ -123,49 +106,55 @@ constexpr int kRowIconShift = 26;
 constexpr int kMaterialShift = 16;
 constexpr std::uint32_t kMaterialMask = 7;
 
-[[nodiscard]] std::uint32_t TagWord(std::uint32_t link, std::size_t words) {
-  return (link & Render::kPacketLinkMask) |
-         (static_cast<std::uint32_t>(words - 1) << Render::kPacketLengthShift);
-}
-
-[[nodiscard]] std::uint32_t Command(std::uint32_t code, std::uint32_t rgb) {
-  return (code << kCommandShift) | rgb;
-}
-
-// vs_battle_setSprite and its texture-page variant with the words the
-// callers overwrite.
 struct Sprite {
-  std::uint32_t draw_mode = Render::kDefaultSpriteDrawMode;
-  int brightness = Render::kDefaultSpriteBrightness;
+  int brightness = Render::kInterfaceNeutral;
   std::uint32_t position = 0;
   std::uint32_t size = 0;
-  std::uint32_t texture = 0;
+  Render::InterfaceSample texture{};
 };
 
 void EmitSprite(Context& ctx, Layer layer, const Sprite& sprite) {
-  Render::PacketQueue& queue = ctx.host.Queue(layer);
-  Render::SpritePacket packet = Render::BuildSpritePacket(
-      {.draw_mode = sprite.draw_mode,
-       .brightness_transparency = sprite.brightness,
-       .packed_position = static_cast<int>(sprite.position),
-       .packed_size = static_cast<int>(sprite.size)},
-      queue.ChainLink());
-  packet[Render::kSpriteTextureWord] = sprite.texture;
-  queue.Emit(packet);
+  ctx.host.DrawSprite(layer, sprite.texture,
+                      {sprite.brightness, static_cast<int>(sprite.position),
+                       static_cast<int>(sprite.size)});
 }
 
-template <std::size_t N>
-void EmitPacket(Render::PacketQueue& queue,
-                std::array<std::uint32_t, N>& packet) {
-  packet[0] = TagWord(queue.ChainLink(), N);
-  queue.Emit(packet);
+Render::DrawCorner Corner(int x, int y, std::uint32_t color) {
+  return {static_cast<std::int16_t>(x), static_cast<std::int16_t>(y),
+          static_cast<std::uint8_t>(color),
+          static_cast<std::uint8_t>(color >> kByteShift),
+          static_cast<std::uint8_t>(color >> kHalfwordShift)};
 }
 
-void DrawTile(Context& ctx, Layer layer, std::uint32_t position,
-              std::uint32_t size) {
-  Render::InsertThreeWordPrimitive(
-      ctx.host.Queue(layer),
-      {.color_command = kTileCommand, .position = position, .size = size});
+Render::DrawPolygon Panel(const Box& box, std::uint32_t left,
+                          std::uint32_t right) {
+  return {.material = {.gouraud = true,
+                       .solid_blend = Render::BlendMode::kAverage,
+                       .dither = true},
+          .corner_count = Render::kDrawQuadCorners,
+          .corners = {Corner(box.x, box.y, left),
+                      Corner(box.x + box.w, box.y, right),
+                      Corner(box.x, box.y + box.h, left),
+                      Corner(box.x + box.w, box.y + box.h, right)}};
+}
+
+int DrawRowCell(Context& ctx, const Render::FontStyle& style,
+                std::uint32_t glyph, int x, int y) {
+  const auto widths = ctx.tables.glyph_widths;
+  const int advance = Render::VariableWidthGlyphAdvance(style, widths, glyph);
+  if (glyph == Render::kTextSpaceGlyph) return x + advance;
+  const auto sample = Render::VariableGlyphSample(style, glyph);
+  if (!sample || glyph >= widths.size()) {
+    ctx.host.Refuse("row glyph outside the font or palette");
+    return x;
+  }
+  constexpr auto kCell = Render::kVariableFontCellSize;
+  EmitSprite(ctx, kRowLayer,
+             {.brightness = static_cast<int>(style.color),
+              .position = PackXy(x, y),
+              .size = PackXy(kCell, kCell),
+              .texture = *sample});
+  return x + advance;
 }
 
 [[nodiscard]] std::uint32_t Word(int value) {
@@ -412,8 +401,7 @@ bool DrawRowLabel(Context& ctx, const MenuRow& row, int pen,
       auto style = ctx.host.FontStyle();
       style.palette_offset =
           static_cast<std::uint8_t>(kRowFontPaletteBase + glyph.palette);
-      Render::DrawVariableWidthGlyph(ctx.host.Queue(kRowLayer), style,
-                                     ctx.tables.glyph_widths, cell, x, row.y);
+      DrawRowCell(ctx, style, cell, x, row.y);
     }
   }
   AdvanceRowTextScroll(state, window->next_token);
@@ -472,9 +460,7 @@ void DrawRowGlyphs(Context& ctx, const MenuRow& row, int pen) {
     if (c == kTextSpacing) {
       pen += advance;
     } else {
-      pen = Render::DrawVariableWidthGlyph(
-          ctx.host.Queue(kRowLayer), ctx.host.FontStyle(),
-          ctx.tables.glyph_widths, c, pen, row.y);
+      pen = DrawRowCell(ctx, ctx.host.FontStyle(), c, pen, row.y);
     }
   }
   if (scrolling != nullptr) {
@@ -695,24 +681,16 @@ void DrawMenuItem(Context& ctx, MenuRow& row) {
     row.gradient_state = static_cast<std::uint8_t>(y - 1);
   }
 
-  const int x = static_cast<std::uint16_t>(row.x);
+  const int x = row.x;
   const int top = row.y;
-  DrawTile(ctx, kRowShadowLayer, PackXy(x + kShadowOffset, top + kShadowOffset),
-           PackXy(w, kRowHeight));
-  Render::PacketQueue& queue = ctx.host.Queue(kRowLayer);
-  std::array<std::uint32_t, kGradientQuadWords> packet{
-      0,
-      kDrawModeDithered,
-      Command(kPolyG4, color0),
-      PackXy(x, top),
-      color1,
-      PackXy(x + w, top),
-      color0,
-      PackXy(x, top + kRowHeight),
-      color1,
-      PackXy(x + w, top + kRowHeight),
-      kDrawModePlain};
-  EmitPacket(queue, packet);
+  ctx.host.DrawGeometry(
+      kRowShadowLayer,
+      std::array{Render::SolidRectangle(
+          {static_cast<std::int16_t>(x + kShadowOffset),
+           static_cast<std::int16_t>(top + kShadowOffset), row.w, kRowHeight},
+          0)});
+  ctx.host.DrawGeometry(
+      kRowLayer, std::array{Panel({x, top, w, kRowHeight}, color0, color1)});
 
   if (row.sub_text != nullptr) {
     ctx.host.DrawCompactText(
@@ -935,11 +913,8 @@ constexpr int kMenuBackgroundOt = -4;
 // vs_battle_drawCursor's cursor beside the main menu.
 constexpr int kMainCursorX = 180;
 constexpr int kMainCursorY = 10;
-constexpr int kClutRow = 223;
 constexpr int kCursorUvU = 32;
 constexpr int kCursorUvV = 48;
-constexpr int kCursorClut = 896;
-constexpr int kAlternateCursorClut = 928;
 
 [[nodiscard]] constexpr int Entry(Submenu submenu) {
   return static_cast<int>(submenu);
@@ -1372,14 +1347,14 @@ void UpdateMenuOverlay(Context& ctx) {
 
 // decomp: BATTLE.PRG vs_battle_drawCursor (src/BATTLE/BATTLE.PRG/5BF94.c:4089)
 int DrawMainMenuCursor(Context& ctx, int step, int position) {
-  EmitSprite(
-      ctx, kOverlayFront,
-      {.brightness = CursorBrightness(ctx, step),
-       .position =
-           (Word((position * kRowSpacing) + kMainCursorY) << kHalfwordShift) |
-           Word(kMainCursorX),
-       .size = PackXy(kIconSize, kIconSize),
-       .texture = PackUvClut(kCursorUvU, kCursorUvV, kCursorClut, kClutRow)});
+  EmitSprite(ctx, kOverlayFront,
+             {.brightness = CursorBrightness(ctx, step),
+              .position = (Word((position * kRowSpacing) + kMainCursorY)
+                           << kHalfwordShift) |
+                          Word(kMainCursorX),
+              .size = PackXy(kIconSize, kIconSize),
+              .texture = {.palette = InterfacePalette::kStatus,
+                          .uv = PackUv(kCursorUvU, kCursorUvV)}});
   return (step + 1) & static_cast<int>(kStepMask);
 }
 
@@ -2400,11 +2375,10 @@ constexpr std::array<std::uint32_t, 8> kLabelSizes{
     PackXy(0, 0),   PackXy(62, 10), PackXy(36, 10), PackXy(30, 10),
     PackXy(56, 10), PackXy(30, 10), PackXy(32, 10), PackXy(0, 0),
 };
-constexpr std::array<std::uint32_t, 7> kLabelUvs{
+constexpr std::array<std::uint16_t, 7> kLabelUvs{
     PackUv(0, 0),    PackUv(0, 64),   PackUv(64, 64), PackUv(100, 64),
     PackUv(132, 64), PackUv(188, 64), PackUv(0, 74),
 };
-constexpr int kLabelClutX = 848;
 
 // The action cost panel: the two headers over a gradient bar.
 constexpr std::uint8_t kCostPanelShown = 5;
@@ -2430,7 +2404,6 @@ constexpr std::uint32_t kButtonColumnMask = 3;
 constexpr std::uint32_t kButtonRowMask = 4;
 constexpr int kButtonRowStride = 4;
 constexpr int kButtonV = 128;
-constexpr int kButtonClutX = 944;
 constexpr int kCursorColorShift = 8;
 constexpr std::uint32_t kFeatherSteps = 16;
 constexpr int kFeatherBrightnessStep = 8;
@@ -2442,12 +2415,8 @@ constexpr int kMaterialCell = 8;
 constexpr int kMaterialU = 216;
 constexpr int kMaterialV = 200;
 constexpr int kGoldMaterial = 2;
-constexpr int kMaterialClutX = 912;
-constexpr int kGoldMaterialClutX = 928;
 constexpr int kOutsetIconU = 96;
 constexpr int kOutsetIconV = 128;
-constexpr int kOutsetIconClutX = 976;
-constexpr int kRowIconClutX = 992;
 constexpr int kRowIconFadeShift = 16;
 constexpr int kRowIconBrightShift = 8;
 constexpr std::uint32_t kRowIconMask = 0xFF;
@@ -2476,8 +2445,6 @@ constexpr std::uint32_t kPromptLineFade = 0x081010;
 constexpr std::uint8_t kTabArrowSteps = 12;
 constexpr int kAnimationShift = 2;
 constexpr std::uint32_t kDimColor = 0x404040;
-constexpr int kTabClutX = 896;
-constexpr int kTabIdleClutX = 912;
 constexpr std::array<std::string_view, 4> kTabControls{"1", "L", "1", "R"};
 constexpr std::array<std::uint32_t, 4> kTabControlPositions{
     PackXy(216, 8),
@@ -2492,13 +2459,8 @@ constexpr std::uint32_t kControlArrowLeft = PackXy(200, 5);
 constexpr std::uint32_t kControlArrowRight = PackXy(292, 6);
 
 // vs_mainMenu_renderRowLabel: a glyph drawn as twelve fading lines.
-constexpr std::uint32_t kGlyphIndexMask = 0x1FF;
 constexpr std::uint32_t kGlyphCell = 12;
-constexpr std::uint32_t kGlyphRowStep = 12U << kByteShift;
 constexpr int kGlyphLines = 12;
-constexpr int kGlyphClutX = 896;
-constexpr int kGlyphClutY = 222;
-constexpr int kPaletteStride = 16;
 constexpr int kFeatherInBrightness = 264;
 constexpr int kFeatherOutBrightness = 352;
 constexpr std::uint32_t kLineStep = 1U << kByteShift;
@@ -2509,7 +2471,6 @@ constexpr std::uint8_t kScrollArrowSteps = 12;
 constexpr int kScrollArrowRise = 5;
 constexpr int kScrollArrowX = 126;
 constexpr int kScrollArrowIndent = 14;
-constexpr int kArrowClutX = 912;
 constexpr int kScrollFadeBase = 32;
 constexpr int kScrollFadeTop = 120;
 constexpr std::int16_t kShadowGap = 2;
@@ -2547,8 +2508,9 @@ void DrawScrollArrow(Context& ctx, const MenuRow& row, int scroll, int bob) {
              {.brightness = kFullBrightness,
               .position = position,
               .size = PackXy(kIconSize, kIconSize),
-              .texture = PackUvClut(scroll * kIconSize, kCursorUvV, kArrowClutX,
-                                    kClutRow)});
+              .texture = {.palette = InterfacePalette::kStatusAlternate,
+                          .uv = static_cast<std::uint16_t>(
+                              PackUv(scroll * kIconSize, kCursorUvV))}});
 }
 
 void DrawScrollableGlyphs(Context& ctx, const MenuRow& row, int scroll) {
@@ -2585,13 +2547,6 @@ std::vector<Render::DrawPolygon> ScrollPanel(
   if (row.w == 0) return {};
   const bool entering = row.is_scrollable == 1;
   const auto gradient = row.gradient_state;
-  const auto corner = [](int x, int y, std::uint32_t color) {
-    return Render::DrawCorner{
-        static_cast<std::int16_t>(x), static_cast<std::int16_t>(y),
-        static_cast<std::uint8_t>(color),
-        static_cast<std::uint8_t>(color >> kByteShift),
-        static_cast<std::uint8_t>(color >> kHalfwordShift)};
-  };
   std::vector<Render::DrawPolygon> draws;
   draws.reserve(kRowHeight + 1);
   for (int i = 0; i < kRowHeight; ++i) {
@@ -2605,8 +2560,8 @@ std::vector<Render::DrawPolygon> ScrollPanel(
                                   .solid_blend = Render::BlendMode::kAdd,
                                   .dither = true},
                      .corner_count = Render::kFieldLineEndpoints,
-                     .corners = {corner(row.x, row.y + i, left),
-                                 corner(row.x + row.w - 1, row.y + i, right)}});
+                     .corners = {Corner(row.x, row.y + i, left),
+                                 Corner(row.x + row.w - 1, row.y + i, right)}});
   }
   if (entering) {
     draws.push_back(Render::SolidRectangle(
@@ -2686,14 +2641,14 @@ void DrawCommandLabel(Context& ctx) {
   }
   const std::uint32_t size = kLabelSizes[static_cast<std::size_t>(action)];
   EmitSprite(ctx, kOverlayFront,
-             {.draw_mode = kCommandLabelDrawMode,
-              .brightness = kLabelBrightness,
+             {.brightness = kLabelBrightness,
               .position =
                   Word(kLabelRight - static_cast<int>(size & kLabelWidthMask)) |
                   (Word(y - kLabelRaise) << kHalfwordShift),
               .size = size,
-              .texture = kLabelUvs[static_cast<std::size_t>(action)] |
-                         (PackClut(kLabelClutX, kClutRow) << kHalfwordShift)});
+              .texture = {.palette = InterfacePalette::kStatWord,
+                          .uv = kLabelUvs[static_cast<std::size_t>(action)],
+                          .blend = Render::BlendMode::kAdd}});
 }
 
 // decomp: MAINMENU.PRG vs_mainMenu_dismissInformationBox
@@ -2771,23 +2726,15 @@ void DrawActionCostPanel(Context& ctx) {
         LowHalf(Word(x1 + header.x)) | (Word(kCostPanelY) << kHalfwordShift),
         kGray >> (header.disabled & kDisabledShiftMask));
   }
-  const std::uint32_t x0 = LowHalf(Word(x1));
-  const std::uint32_t x_end = Word(x1 + kCostPanelWidth);
-  std::array<std::uint32_t, kGradientQuadWords> packet{
-      0,
-      kDrawModeDithered,
-      Command(kPolyG4, kCostPanelDark),
-      x0 | (Word(kCostPanelY) << kHalfwordShift),
-      kCostPanelLight,
-      x_end | (Word(kCostPanelY) << kHalfwordShift),
-      kCostPanelDark,
-      x0 | (Word(kCostPanelBottom) << kHalfwordShift),
-      kCostPanelLight,
-      x_end | (Word(kCostPanelBottom) << kHalfwordShift),
-      kDrawModePlain};
-  EmitPacket(ctx.host.Queue(kActionCostLayer), packet);
-  DrawTile(ctx, kActionCostLayer, x0 | (Word(kCostTileY) << kHalfwordShift),
-           PackXy(kCostTileWidth, kCostTileHeight));
+  ctx.host.DrawGeometry(
+      kActionCostLayer,
+      std::array{
+          Panel({x1, kCostPanelY, kCostPanelWidth,
+                 kCostPanelBottom - kCostPanelY},
+                kCostPanelDark, kCostPanelLight),
+          Render::SolidRectangle({static_cast<std::int16_t>(x1), kCostTileY,
+                                  kCostTileWidth, kCostTileHeight},
+                                 0)});
 }
 
 Render::ScreenRect ButtonIconRegion(ButtonIcon button) {
@@ -2803,12 +2750,13 @@ Render::ScreenRect ButtonIconRegion(ButtonIcon button) {
 void DrawButtonIcon(Context& ctx, ButtonIcon button, int x, int y,
                     Layer layer) {
   const auto region = ButtonIconRegion(button);
-  EmitSprite(
-      ctx, layer,
-      {.brightness = kFullBrightness,
-       .position = PackXy(x, y),
-       .size = PackXy(region.width, region.height),
-       .texture = PackUvClut(region.x, region.y, kButtonClutX, kClutRow)});
+  EmitSprite(ctx, layer,
+             {.brightness = kFullBrightness,
+              .position = PackXy(x, y),
+              .size = PackXy(region.width, region.height),
+              .texture = {.palette = InterfacePalette::kBadge,
+                          .uv = static_cast<std::uint16_t>(
+                              PackUv(region.x, region.y))}});
 }
 
 // decomp: MAINMENU.PRG vs_mainMenu_renderCursor
@@ -2819,13 +2767,14 @@ int DrawCursor(Context& ctx, std::uint32_t step, std::uint32_t position) {
   const auto cursor_step = static_cast<int>(
       step >>
       ((static_cast<unsigned>(color) * kCursorColorShift) & kShiftCountMask));
-  EmitSprite(ctx, kOverlayFront,
-             {.brightness = CursorBrightness(ctx, cursor_step),
-              .position = position,
-              .size = PackXy(kIconSize, kIconSize),
-              .texture = PackUvClut(
-                  kCursorUvU, kCursorUvV,
-                  color == 0 ? kCursorClut : kAlternateCursorClut, kClutRow)});
+  EmitSprite(
+      ctx, kOverlayFront,
+      {.brightness = CursorBrightness(ctx, cursor_step),
+       .position = position,
+       .size = PackXy(kIconSize, kIconSize),
+       .texture = {.palette = color == 0 ? InterfacePalette::kStatus
+                                         : InterfacePalette::kAlternateCursor,
+                   .uv = PackUv(kCursorUvU, kCursorUvV)}});
   color = 0;
   return (cursor_step + 1) & static_cast<int>(kStepMask);
 }
@@ -2879,10 +2828,11 @@ void DrawNeutralInteger(Context& ctx, std::int32_t value,
 // decomp: MAINMENU.PRG renderFeatheredIcon (src/MENU/MAINMENU.PRG/58EC.c:582;
 // was _renderFeatheredIcon)
 void DrawFeatheredRowIcon(Context& ctx, int direction, std::uint32_t position,
-                          std::uint32_t uv_clut, Layer layer) {
+                          std::uint16_t uv, Layer layer) {
   if (direction < 0) {
     position += Word(kFeatherFlipRows) << kHalfwordShift;
-    uv_clut += Word(kFeatherFlipRows) << kByteShift;
+    uv =
+        static_cast<std::uint16_t>(uv + (Word(kFeatherFlipRows) << kByteShift));
   }
   for (std::uint32_t i = 1; i <= kFeatherSteps; ++i) {
     EmitSprite(ctx, layer,
@@ -2890,9 +2840,9 @@ void DrawFeatheredRowIcon(Context& ctx, int direction, std::uint32_t position,
                               kSemiTransparent,
                 .position = position,
                 .size = PackXy(kIconSize, 1),
-                .texture = uv_clut});
+                .texture = {.palette = InterfacePalette::kRowIcon, .uv = uv}});
     position += Word(direction) << kHalfwordShift;
-    uv_clut += Word(direction) << kByteShift;
+    uv = static_cast<std::uint16_t>(uv + (Word(direction) << kByteShift));
   }
 }
 
@@ -2903,22 +2853,26 @@ void DrawMaterialIndicator(Context& ctx, int material, std::uint32_t position) {
       Word(((material / kMaterialsPerColumn) * kMaterialCell) + kMaterialU) |
       (Word(((material % kMaterialsPerColumn) * kMaterialCell) + kMaterialV)
        << kByteShift);
-  const int clut_x =
-      material == kGoldMaterial ? kGoldMaterialClutX : kMaterialClutX;
-  EmitSprite(ctx, kOverlayFront,
-             {.position = position,
-              .size = PackXy(kMaterialSize, kMaterialSize),
-              .texture = uv | (PackClut(clut_x, kClutRow) << kHalfwordShift)});
+  const auto palette = material == kGoldMaterial
+                           ? InterfacePalette::kAlternateCursor
+                           : InterfacePalette::kStatusAlternate;
+  EmitSprite(
+      ctx, kOverlayFront,
+      {.position = position,
+       .size = PackXy(kMaterialSize, kMaterialSize),
+       .texture = {.palette = palette, .uv = static_cast<std::uint16_t>(uv)}});
 }
 
 // decomp: MAINMENU.PRG renderOutsetIcon (src/MENU/MAINMENU.PRG/58EC.c:620; was
 // _renderOutsetIcon)
 void DrawEquipmentStateIcon(Context& ctx, int icon, std::uint32_t position) {
-  EmitSprite(ctx, kOverlayFront,
-             {.position = position,
-              .size = PackXy(kIconSize, kIconSize),
-              .texture = PackUvClut(kOutsetIconU - (icon * kIconSize),
-                                    kOutsetIconV, kOutsetIconClutX, kClutRow)});
+  EmitSprite(
+      ctx, kOverlayFront,
+      {.position = position,
+       .size = PackXy(kIconSize, kIconSize),
+       .texture = {.palette = InterfacePalette::kPointer,
+                   .uv = static_cast<std::uint16_t>(PackUv(
+                       kOutsetIconU - (icon * kIconSize), kOutsetIconV))}});
 }
 
 // decomp: MAINMENU.PRG vs_mainMenu_renderMenuRowIcon
@@ -2931,41 +2885,36 @@ void DrawRowIcon(Context& ctx, int icon, int x, int y) {
     ctx.host.Refuse(std::format("row icon {} outside the table", index + 1));
     return;
   }
-  const std::uint32_t uv = kRowIconUvs[index];
+  const auto uv = kRowIconUvs[index];
   if (fade != 0) {
     if (fade == kFadeUp) {
       fade = -1;
     }
-    DrawFeatheredRowIcon(
-        ctx, fade, PackXy(x, y),
-        uv | (PackClut(kRowIconClutX, kClutRow) << kHalfwordShift),
-        kRowIconLayer);
+    DrawFeatheredRowIcon(ctx, fade, PackXy(x, y), uv, kRowIconLayer);
     return;
   }
   const bool wide = index >= kFirstWideIcon;
-  EmitSprite(
-      ctx, kRowIconLayer,
-      {.brightness = kRowIconBrightness << bright,
-       .position = PackXy(x, y) - (wide ? kWideIconShift : 0),
-       .size = PackXy(kIconSize, kIconSize),
-       .texture =
-           uv | (PackClut(wide ? kOutsetIconClutX : kRowIconClutX, kClutRow)
-                 << kHalfwordShift)});
+  EmitSprite(ctx, kRowIconLayer,
+             {.brightness = kRowIconBrightness << bright,
+              .position = PackXy(x, y) - (wide ? kWideIconShift : 0),
+              .size = PackXy(kIconSize, kIconSize),
+              .texture = {.palette = wide ? InterfacePalette::kPointer
+                                          : InterfacePalette::kRowIcon,
+                          .uv = uv}});
 }
 
 // decomp: MAINMENU.PRG vs_mainmenu_renderButtonBackground
 // (src/MENU/MAINMENU.PRG/58EC.c:729)
 void DrawButtonPromptBackground(Context& ctx, const Box& box) {
   for (int i = 0; i < box.h; ++i) {
-    std::array<std::uint32_t, kGradientLineWords> packet{
-        0,
-        kDrawModeDithered,
-        Command(kLineG2, kPromptLineColor),
-        LowHalf(Word(box.x)) | (Word(box.y + i) << kHalfwordShift),
-        kPromptLineFade,
-        PackXy(box.x + box.w - i, box.y + i),
-        kDrawModePlain};
-    EmitPacket(ctx.host.Queue(kButtonPromptLayer), packet);
+    const Render::DrawPolygon line{
+        .material = {.gouraud = true,
+                     .solid_blend = Render::BlendMode::kAverage,
+                     .dither = true},
+        .corner_count = Render::kFieldLineEndpoints,
+        .corners = {Corner(box.x, box.y + i, kPromptLineColor),
+                    Corner(box.x + box.w - i, box.y + i, kPromptLineFade)}};
+    ctx.host.DrawGeometry(kButtonPromptLayer, std::span(&line, 1));
   }
 }
 
@@ -2973,10 +2922,10 @@ void DrawButtonPromptBackground(Context& ctx, const Box& box) {
 // (src/MENU/MAINMENU.PRG/58EC.c:1270)
 void DrawTabNavigation(Context& ctx, int mode) {
   std::uint8_t& step = ctx.state.main_menu.tab_arrow_step;
-  std::uint32_t clut = PackClut(kTabIdleClutX, kClutRow) << kHalfwordShift;
+  auto palette = InterfacePalette::kStatusAlternate;
   std::uint32_t color = kDimColor;
   if (ctx.host.TabArrowsFrozen() || step != kTabArrowAnimationStart) {
-    clut = PackClut(kTabClutX, kClutRow) << kHalfwordShift;
+    palette = InterfacePalette::kStatus;
     ++step;
     color = kGray;
     if (step >= kTabArrowSteps) {
@@ -2998,11 +2947,12 @@ void DrawTabNavigation(Context& ctx, int mode) {
   EmitSprite(ctx, kOverlayFront,
              {.position = left - bob,
               .size = size,
-              .texture = clut | PackUv(0, kCursorUvV)});
-  EmitSprite(ctx, kOverlayFront,
-             {.position = right + bob,
-              .size = size,
-              .texture = clut | PackUv(kIconSize, kCursorUvV)});
+              .texture = {.palette = palette, .uv = PackUv(0, kCursorUvV)}});
+  EmitSprite(
+      ctx, kOverlayFront,
+      {.position = right + bob,
+       .size = size,
+       .texture = {.palette = palette, .uv = PackUv(kIconSize, kCursorUvV)}});
 }
 
 // decomp: MAINMENU.PRG vs_mainMenu_renderRowLabel
@@ -3019,26 +2969,27 @@ int DrawFeatheredRowCharacter(Context& ctx, std::uint32_t character, int x,
     ctx.host.Refuse(std::format("glyph {} outside the width table", character));
     return x;
   }
-  int palette = row.font_color * kPaletteStride;
-  if (row.font_color == 0) {
-    palette = row.unselectable * kUnselectablePalette * kPaletteStride;
+  const int palette = row.font_color != 0
+                          ? row.font_color
+                          : row.unselectable * kUnselectablePalette;
+  auto sample = Render::VariableGlyphSample(
+      {.palette_offset =
+           static_cast<std::uint8_t>(kRowFontPaletteBase + palette)},
+      character);
+  if (!sample) {
+    ctx.host.Refuse("feathered glyph outside the font or palette");
+    return x;
   }
-  const std::uint32_t glyph = character & kGlyphIndexMask;
-  std::uint32_t uv_clut =
-      ((glyph % Render::kVariableFontGlyphsPerRow) * kGlyphCell) |
-      ((glyph / Render::kVariableFontGlyphsPerRow) * kGlyphRowStep) |
-      (PackClut(palette + kGlyphClutX, kGlyphClutY) << kHalfwordShift);
   for (int i = 0; i < kGlyphLines; ++i) {
     EmitSprite(
         ctx, layer,
-        {.draw_mode = kRowGlyphDrawMode,
-         .brightness =
+        {.brightness =
              reversed ? kFeatherOutBrightness - (i * kFeatherBrightnessStep)
                       : (i * kFeatherBrightnessStep) + kFeatherInBrightness,
          .position = PackXy(x, row.y + i),
          .size = PackXy(static_cast<int>(kGlyphCell), 1),
-         .texture = uv_clut});
-    uv_clut += kLineStep;
+         .texture = *sample});
+    sample->uv = static_cast<std::uint16_t>(sample->uv + kLineStep);
   }
   return x + widths[character];
 }
@@ -3061,7 +3012,8 @@ void DrawScrollableRow(Context& ctx, MenuRow& row) {
                   scroll == 0 ? phase - kScrollArrowRise : 1 - phase);
   DrawScrollableGlyphs(ctx, row, scroll);
   if (row.w != 0) {
-    ctx.host.DrawScrollPanel(
+    ctx.host.DrawGeometry(
+        kRowLayer,
         ScrollPanel(row, [&ctx](auto gradient, auto color, int level) {
           return GradientStopColor(ctx, gradient, color, level);
         }));
@@ -3209,13 +3161,16 @@ void DrawRowCounters(Context& ctx, const MenuRow& row) {
                                Render::kCompactTextGray);
     }
   } else if (row.count != 0) {
-    Render::DrawIntegerRightAligned(
-        ctx.host.Queue(kRowLayer),
-        {.font = 0,
-         .position = static_cast<std::int32_t>(
-             Word(row.x + row.w - kCountIndent) |
-             (Word(row.y + kCountDrop) << kHalfwordShift)),
-         .value = row.count});
+    const auto count =
+        Render::LayoutNumber({.font = 0,
+                              .position = static_cast<std::int32_t>(
+                                  Word(row.x + row.w - kCountIndent) |
+                                  (Word(row.y + kCountDrop) << kHalfwordShift)),
+                              .value = row.count});
+    for (const auto& glyph : std::span(count.glyphs).first(count.count)) {
+      const auto digit = Render::LayoutNumericGlyph(glyph);
+      ctx.host.DrawSprite(kRowLayer, {.uv = digit.uv}, digit.geometry);
+    }
   }
 }
 

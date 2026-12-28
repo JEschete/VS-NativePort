@@ -346,102 +346,49 @@ int CheckFeedbackEffectDialogueLinks(int framebuffer, int feedback_layer) {
   return passed;
 }
 
-int CheckMenuRowNativeLinks(int scrolling) {
-  enum {
-    kOrderingWords = 16,
-    kPacketWords = 256,
-    kRowPacketWords = 21,
-    kScrollingPackets = 13,  // Arrow and twelve glyph scanlines.
-    kScrollingPacketWords = kScrollingPackets * 6,
-    kFrameTableWords = 0x822
-  };
-  const std::uint32_t guard = 0xDEADBEEF;
-  const VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
-  const int saved_framebuffer = VS::Render::frameBuf;
-  void* const saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
-  void* const saved_table = VS::Render::legacyOrderingTables[0];
-  const VS::Render::FontStyle saved_style = VS::Render::LiveFontStyle();
+int CheckMenuRowLayers(int scrolling) {
+  namespace fw = VS::Menu::Framework;
+  namespace r = VS::Render;
+  hud_rendering_fixture::LiveFrame frame;
+  const auto before = frame.ordering;
+  const equipment_detail_tests::ValueRestore style(r::LiveFontStyle());
+  const menu_session_tests::SavedWorkspace saved;
   VS::Content::VariableFontAdvances widths{};
-  const VS::Render::ScopedLiveVariableFont binding(widths);
-  const auto saved_items = VS::Menu::Framework::SessionWorkspace().rows;
-  VS::Menu::Framework::MenuRow rows[40] = {};
-  // The Live menu links only into the current frame's ordering table, which
-  // holds the overlay and scene tables as in the game loop.
-  std::uint32_t frame_table[kFrameTableWords];
-  std::uint32_t* const overlay = frame_table;
-  std::uint32_t* const scene = frame_table + kOrderingWords;
-  std::uint32_t expected_scene[kOrderingWords];
-  std::uint32_t storage[kPacketWords];
-  VS::Menu::Framework::MenuRow row = {};
-  row.state = VS::Menu::Framework::RowState::kIdle;
+  const r::ScopedLiveVariableFont binding(widths);
+  std::array<fw::MenuRow, fw::kRowCount> rows{};
+  fw::SessionWorkspace().rows = rows;
+  fw::MenuRow row{};
+  row.state = fw::RowState::kIdle;
   row.x = 20;
   row.y = 30;
   row.w = 64;
   row.text[0] = 5;
   row.text[1] = 0xFF;
   row.is_scrollable = 1;
-  ClearOTagR(overlay, kOrderingWords);
-  ClearOTagR(scene, kOrderingWords);
-  memcpy(expected_scene, scene, sizeof expected_scene);
-  for (int index = 0; index < kPacketWords; ++index) {
-    storage[index] = guard;
-  }
-  hud_rendering_fixture::InterfaceScene field;
-  field.Open(frame_table);
-  VS::Render::FrameScratchpad().overlay_ordering_table = overlay + 2;
-  VS::Render::FrameScratchpad().ordering_table = scene + 2;
-  VS::Render::FrameScratchpad().primitive_cursor = storage + 1;
-  VS::Render::frameBuf = 0;
-  VS::Render::legacyPrimitiveBuffers[0] = storage + 1;
-  VS::Render::legacyOrderingTables[0] = frame_table;
   widths.at(5) = 7;
-  VS::Menu::Framework::SessionWorkspace().rows = rows;
-
   if (scrolling) {
-    VS::Menu::Framework::DrawLiveScrollableRow(&row);
+    fw::DrawLiveScrollableRow(&row);
   } else {
-    VS::Menu::Framework::DrawLiveMenuItem(&row);
+    fw::DrawLiveMenuItem(&row);
   }
-
-  std::uint32_t* glyph = storage + 1;
-  std::uint32_t* shadow = glyph + 6;
-  std::uint32_t* gradient = shadow + 4;
-  int passed = nextPrim(overlay + 4) == gradient &&
-               nextPrim(gradient) == glyph && nextPrim(glyph) == overlay + 3 &&
-               nextPrim(overlay + 5) == shadow &&
-               VS::Render::FrameScratchpad().primitive_cursor ==
-                   storage + 1 + kRowPacketWords &&
-               storage[0] == guard && storage[1 + kRowPacketWords] == guard &&
-               memcmp(scene, expected_scene, sizeof expected_scene) == 0;
-  if (scrolling) {
-    int count = 0;
-    void* packet = overlay + kOrderingWords - 1;
-    const int expected_packets = kOrderingWords + kScrollingPackets;
-    while (packet != nullptr && count <= expected_packets) {
-      ++count;
-      packet = nextPrim(packet);
-    }
-    const auto panel = render_tests::ListedItems();
-    passed =
-        panel.size() == 13 && panel.back().polygon.underlay &&
-        std::ranges::count_if(panel,
-                              [](const auto& item) {
-                                return item.slot == 4 &&
-                                       VS::Render::IsFieldLine(item.polygon);
-                              }) == 12 &&
-        count == expected_packets && packet == nullptr &&
-        VS::Render::FrameScratchpad().primitive_cursor ==
-            storage + 1 + kScrollingPacketWords &&
-        storage[0] == guard && storage[1 + kScrollingPacketWords] == guard &&
-        memcmp(scene, expected_scene, sizeof expected_scene) == 0;
+  if (frame.UsedWords() || frame.ordering != before) return 0;
+  const auto items = render_tests::ListedItems();
+  if (!scrolling) {
+    return items.size() == 3 && items[0].slot == 4 &&
+           items[0].polygon.material.textured && items[1].slot == 5 &&
+           items[1].polygon == r::SolidRectangle({22, 32, 64, 12}, 0) &&
+           items[2].slot == 4 && items[2].polygon.material.dither == true;
   }
-  VS::Render::FrameScratchpad() = saved_frame;
-  VS::Render::frameBuf = saved_framebuffer;
-  VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
-  VS::Render::legacyOrderingTables[0] = saved_table;
-  VS::Render::LiveFontStyle() = saved_style;
-  VS::Menu::Framework::SessionWorkspace().rows = saved_items;
-  return passed;
+  return items.size() == 26 && items.front().slot == 2 &&
+         items.back().polygon.underlay &&
+         std::ranges::count_if(items,
+                               [](const auto& item) {
+                                 return item.slot == 4 &&
+                                        r::IsFieldLine(item.polygon);
+                               }) == 12 &&
+         std::ranges::count_if(items, [](const auto& item) {
+           return item.slot == 4 && item.polygon.material.textured;
+         }) == 12;
 }
 
 int CheckMenuWorkspaceReset(void) {
@@ -565,22 +512,6 @@ int CheckMenuDiscStringsLoaded(void) {
          VS::Content::ValidateLootText(catalog);
 }
 
-// Points the frame scratchpad at guard-filled packet storage (packets start
-// one word in) and a cleared reverse ordering table, with the scene and
-// overlay tables at the menu's entries.
-static void PrepareMenuPacketCapture(std::span<std::uint32_t> ordering,
-                                     std::span<std::uint32_t> storage,
-                                     std::uint32_t guard) {
-  constexpr std::size_t kSceneEntry = 18;
-  constexpr std::size_t kOverlayEntry = 2;
-  ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-  std::ranges::fill(storage, guard);
-  VS::Render::FrameScratch& frame = VS::Render::FrameScratchpad();
-  frame.primitive_cursor = storage.data() + 1;
-  frame.ordering_table = ordering.data() + kSceneEntry;
-  frame.overlay_ordering_table = ordering.data() + kOverlayEntry;
-}
-
 int CheckStatusLayers(int background_first) {
   hud_rendering_fixture::LiveFrame frame;
   menu_session_tests::SavedWorkspace saved;
@@ -602,52 +533,27 @@ int CheckStatusLayers(int background_first) {
          frame.UsedWords() == 0 && frame.ordering == before;
 }
 
-int CheckMenuPromptPanelLinks(void) {
+int CheckMenuPromptLayers(void) {
   VS::test_support::CompactFontFixture font;
-  enum { kOrderingWords = 0x822, kPacketWords = 256, kAnimationFrames = 8 };
-  const std::uint32_t guard = 0xDEADBEEF;
-  const VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
-  const std::uint8_t saved_display =
-      VS::Menu::Framework::SessionState().main_menu.display_action_cost;
-  const auto saved_headers = VS::Menu::Framework::SessionState().text_headers;
-  std::uint32_t ordering[kOrderingWords];
-  std::uint32_t storage[kPacketWords];
-  PrepareMenuPacketCapture(ordering, storage, guard);
+  const menu_session_tests::SavedMenuState saved;
+  hud_rendering_fixture::LiveFrame frame;
+  const auto before = frame.ordering;
+  constexpr int kAnimationFrames = 8;
   VS::Menu::Framework::SessionState().main_menu.display_action_cost = 1;
   VS::Menu::Framework::SessionState().text_headers = {};
-  // The typed HUD packets reserve their words in the current frame's buffer
-  // and link only into the current frame's ordering table.
-  void* const saved_buffer =
-      VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1];
-  void* const saved_table =
-      VS::Render::legacyOrderingTables[VS::Render::frameBuf & 1];
-  VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] = storage + 1;
-  VS::Render::legacyOrderingTables[VS::Render::frameBuf & 1] = ordering;
-
   VS::Menu::Framework::DrawLiveButtonPromptBackground(20, 160, 80, 3);
-  for (int frame = 0; frame < kAnimationFrames; ++frame) {
+  for (int i = 0; i < kAnimationFrames; ++i) {
     VS::Menu::Framework::DrawLiveActionCostPanel();
   }
-
-  int count = 0;
-  void* packet = ordering + kOrderingWords - 1;
-  while (packet != nullptr && count < kOrderingWords + kPacketWords) {
-    ++count;
-    packet = nextPrim(packet);
-  }
-  const std::uint32_t* end = static_cast<const std::uint32_t*>(
-      VS::Render::FrameScratchpad().primitive_cursor);
-  int passed = packet == nullptr && count >= kOrderingWords + 5 &&
-               nextPrim(ordering + 15) == storage + 15 && end > storage + 1 &&
-               end < storage + kPacketWords && storage[0] == guard &&
-               *end == guard;
-  VS::Menu::Framework::SessionState().text_headers = saved_headers;
-  VS::Menu::Framework::SessionState().main_menu.display_action_cost =
-      saved_display;
-  VS::Render::FrameScratchpad() = saved_frame;
-  VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] = saved_buffer;
-  VS::Render::legacyOrderingTables[VS::Render::frameBuf & 1] = saved_table;
-  return passed;
+  const auto items = render_tests::ListedItems();
+  return items.size() >= 5 && items[2].polygon.corners[1].x == 98 &&
+         std::ranges::count_if(items,
+                               [](const auto& item) {
+                                 return item.slot == 15 &&
+                                        VS::Render::IsFieldLine(item.polygon);
+                               }) == 3 &&
+         items.back().slot == 17 && frame.UsedWords() == 0 &&
+         frame.ordering == before;
 }
 
 int CheckDefaultLoadoutNames(void) {

@@ -31,7 +31,6 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/Hud.hpp"
-#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Content/ActorAssets.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/ConvertedImages.hpp"
@@ -60,7 +59,6 @@
 #include "Render/ModelWorkspace.hpp"
 #include "Render/TexturePagesLive.hpp"
 #include "Render/Textures.hpp"
-#include "TestSupport/NativeGpu.hpp"
 
 namespace status_terminal_live_tests {
 namespace st = VS::Menu::Status;
@@ -295,8 +293,6 @@ struct Fixture {
   std::vector<std::uint32_t> primitives =
       std::vector<std::uint32_t>(kPrimitiveWords);
   std::array<std::uint32_t, kOrderingWords> ordering{};
-  VS::test_support::GpuFixture gpu;
-  hud_rendering_fixture::InterfaceScene scene{&gpu.renderer};
   VS::Battle::ActorStats stats{};
   VS::Battle::Actor actor{};
   void* workspace = nullptr;
@@ -327,9 +323,6 @@ struct Fixture {
                       fw::kRowTypeCount};
     VS::Content::overlayWorkspaceOwner = 6;
     BindText();
-    const auto images = hud_rendering_fixture::Artwork();
-    scene.field.BindFont(images.Get(VS::Content::SystemImage::kPrimaryFont),
-                         images.Get(VS::Content::SystemImage::kSecondaryFont));
     menu_session_tests::BindMenuBackdrop();
     BindFrame();
     BindPreview();
@@ -492,7 +485,7 @@ struct Fixture {
     BeginFrame();
   }
   void BeginFrame() {
-    scene.Open(ordering);
+    framework.scene.Open(ordering);
     VS::Render::FrameScratchpad().primitive_cursor = primitives.data();
     VS::Legacy::ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
   }

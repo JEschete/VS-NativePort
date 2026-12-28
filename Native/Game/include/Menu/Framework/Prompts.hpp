@@ -5,6 +5,13 @@
 // The prompt glyphs the menus draw from the interface texture: the command
 // label above the menu and the controller-button icons.
 namespace VS::Menu::Framework {
+enum class LayerBase : std::uint8_t { kScene, kOverlay };
+
+struct Layer {
+  LayerBase base = LayerBase::kOverlay;
+  int slot = 0;
+};
+
 // decomp: vs_mainMenu_menuCommands (src/MENU/MAINMENU.PRG/58EC.h:48), the
 // label vs_mainMenu_setMenuCommand (src/MENU/MAINMENU.PRG/58EC.c:412) shows
 // above the menu.

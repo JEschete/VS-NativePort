@@ -242,24 +242,16 @@ class LiveEquipmentDetailsHost final : public EquipmentDetailsHost {
 
   std::uint32_t DrawComparedInteger(int value, std::uint32_t xy, int threshold,
                                     int slot) override {
-    std::uint32_t* const chain = Entry(slot);
-    if (chain == nullptr) {
-      return xy;
-    }
     if (framework_ != nullptr) {
       return Framework::DrawComparedInteger(*framework_, value, xy, threshold,
                                             SceneLayer(slot));
     }
-    return static_cast<std::uint32_t>(
-        DrawLiveComparedInteger(value, static_cast<int>(xy), threshold, chain));
+    return static_cast<std::uint32_t>(DrawLiveComparedInteger(
+        value, static_cast<int>(xy), threshold, SceneLayer(slot)));
   }
 
   void DrawColoredInteger(int value, std::uint32_t xy, std::uint32_t color,
                           int slot) override {
-    std::uint32_t* const chain = Entry(slot);
-    if (chain == nullptr) {
-      return;
-    }
     if (framework_ != nullptr) {
       (void)Framework::DrawColoredInteger(
           *framework_, {.value = value, .position = xy, .color = color},
@@ -267,19 +259,15 @@ class LiveEquipmentDetailsHost final : public EquipmentDetailsHost {
       return;
     }
     DrawLiveColoredInteger(value, static_cast<int>(xy), static_cast<int>(color),
-                           chain);
+                           SceneLayer(slot));
   }
 
   void DrawNeutralInteger(int value, std::uint32_t xy, int slot) override {
-    std::uint32_t* const chain = Entry(slot);
-    if (chain == nullptr) {
-      return;
-    }
     if (framework_ != nullptr) {
       Framework::DrawNeutralInteger(*framework_, value, xy, SceneLayer(slot));
       return;
     }
-    DrawLiveNeutralInteger(value, static_cast<int>(xy), chain);
+    DrawLiveNeutralInteger(value, static_cast<int>(xy), SceneLayer(slot));
   }
 
   void DrawCompactText(const char* text, std::uint32_t xy, std::uint32_t color,
@@ -317,15 +305,11 @@ class LiveEquipmentDetailsHost final : public EquipmentDetailsHost {
   }
 
   void DrawButtonIcon(ButtonIcon button, int x, int y, int slot) override {
-    std::uint32_t* const chain = Entry(slot);
-    if (chain == nullptr) {
-      return;
-    }
     if (framework_ != nullptr) {
       Framework::DrawButtonIcon(*framework_, button, x, y, SceneLayer(slot));
       return;
     }
-    DrawLiveButtonIcon(button, x, y, chain);
+    DrawLiveButtonIcon(button, x, y, SceneLayer(slot));
   }
 
   void SetFontStyle(int palette_offset) override {

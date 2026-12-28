@@ -344,16 +344,9 @@ constexpr int kRowBackground = 9;
 constexpr int kSampleRow = 3;
 constexpr int kScreenWidth = 320;
 
-class FakeQueue final : public VS::Render::PacketQueue {
- public:
-  [[nodiscard]] std::uint32_t ChainLink() const override { return 0; }
-  bool Emit(std::span<const std::uint32_t> packet) override {
-    words += packet.size();
-    packets.emplace_back(packet.begin(), packet.end());
-    return true;
-  }
-  std::size_t words = 0;
-  std::vector<std::vector<std::uint32_t>> packets;
+struct MenuSprite {
+  VS::Render::InterfaceSample sample;
+  VS::Render::InterfaceSprite geometry;
 };
 
 struct CompactTextDraw {
@@ -471,19 +464,20 @@ class FakeHost final : public fw::Host {
   void SetBackgroundRaised(bool /*raised*/) override {}
   std::vector<std::uint8_t> field_shades;
   std::vector<std::uint8_t> panel_brightness;
-  std::vector<VS::Render::DrawPolygon> scroll_panel;
-  void DrawScrollPanel(
-      std::span<const VS::Render::DrawPolygon> draws) override {
-    scroll_panel.assign(draws.begin(), draws.end());
+  std::vector<VS::Render::DrawPolygon> geometry;
+  void DrawGeometry(fw::Layer,
+                    std::span<const VS::Render::DrawPolygon> draws) override {
+    geometry.insert(geometry.end(), draws.begin(), draws.end());
   }
   void DrawBackdrop(std::int32_t /*depth*/, std::uint8_t brightness,
                     std::optional<std::uint8_t> underlay) override {
     panel_brightness.push_back(brightness);
     if (underlay) field_shades.push_back(*underlay);
   }
-  VS::Render::PacketQueue& Queue(fw::Layer layer) override {
-    if (queue.packets.empty()) first_layer = layer;
-    return queue;
+  void DrawSprite(fw::Layer layer, VS::Render::InterfaceSample sample,
+                  const VS::Render::InterfaceSprite& sprite) override {
+    if (sprites.empty()) first_layer = layer;
+    sprites.push_back({sample, sprite});
   }
   fw::Layer first_layer{};
   VS::Render::FontStyle& FontStyle() override { return font; }
@@ -528,7 +522,7 @@ class FakeHost final : public fw::Host {
   int submenu_result = 0;
   int screens_destroyed = 0;
   int retired_page_sets = 0;
-  FakeQueue queue;
+  std::vector<MenuSprite> sprites;
   VS::Render::FontStyle font;
 };
 
@@ -561,7 +555,7 @@ TEST_CASE("Menu background shades the current field only during a fade",
   fw::DrawBackground(f.ctx, 2);
   CHECK(f.host.field_shades == std::vector<std::uint8_t>{112});
   CHECK(f.host.panel_brightness == std::vector<std::uint8_t>{100, 16});
-  CHECK(f.host.queue.packets.empty());
+  CHECK(f.host.geometry.empty());
 }
 
 TEST_CASE("A scrolling menu row dims behind its twelve additive lines",
@@ -575,10 +569,10 @@ TEST_CASE("A scrolling menu row dims behind its twelve additive lines",
   row.gradient_state = 4;
   row.text[0] = 0xFF;
   fw::DrawScrollableRow(f.ctx, row);
-  REQUIRE(f.host.scroll_panel.size() == 12);
-  CHECK(f.host.scroll_panel.front().corners[0].x == 194);
-  CHECK(f.host.scroll_panel.back().corners[1].x == 319);
-  CHECK(f.host.scroll_panel.back().underlay ==
+  REQUIRE(f.host.geometry.size() == 12);
+  CHECK(f.host.geometry.front().corners[0].x == 194);
+  CHECK(f.host.geometry.back().corners[1].x == 319);
+  CHECK(f.host.geometry.back().underlay ==
         VS::Render::UnderlayShade{
             32, 8, VS::Render::ScreenRect{194, 162, 126, 12}, 0});
   CHECK(row.gradient_state == 3);
@@ -618,7 +612,17 @@ TEST_CASE("Feathered rows reject missing glyphs before emitting scanlines",
   f.tables.glyph_widths = widths;
   CHECK(fw::DrawFeatheredRowCharacter(f.ctx, 1, 12, {}, {}) == 12);
   CHECK(f.host.refusals.size() == 1);
-  CHECK(f.host.queue.packets.empty());
+  CHECK(f.host.sprites.empty());
+}
+
+void CheckFeatheredGlyph(std::span<const MenuSprite> sprites, bool reversed) {
+  REQUIRE(sprites.size() == 12);
+  CHECK(sprites.front().sample.sheet == VS::Render::InterfaceSheet::kVariable);
+  CHECK(sprites.front().sample.blend == VS::Render::BlendMode::kAdd);
+  CHECK(sprites.front().geometry.brightness_transparency ==
+        (reversed ? 352 : 264));
+  CHECK(sprites.back().geometry.brightness_transparency ==
+        (reversed ? 264 : 352));
 }
 
 TEST_CASE("Feathered rows draw W and skip the game font space",
@@ -633,11 +637,11 @@ TEST_CASE("Feathered rows draw W and skip the game font space",
   f.tables.glyph_widths = widths;
   CHECK(fw::DrawFeatheredRowCharacter(f.ctx, *letter | direction, 12, {}, {}) ==
         21);
-  CHECK(f.host.queue.packets.size() == 12);
-  f.host.queue.packets.clear();
+  CheckFeatheredGlyph(f.host.sprites, direction != 0);
+  f.host.sprites.clear();
   CHECK(fw::DrawFeatheredRowCharacter(f.ctx, *space | direction, 21, {}, {}) ==
         21 + VS::Render::kVariableFontSpaceAdvance);
-  CHECK(f.host.queue.packets.empty());
+  CHECK(f.host.sprites.empty());
   CHECK(f.host.refusals.empty());
 }
 
@@ -995,7 +999,7 @@ TEST_CASE("Owned Map door labels draw on Context rows",
 
   CheckDoorLabelRow(fixture.host.rows[0], kLabelY);
   CheckDoorLeader();
-  CHECK(fixture.host.queue.words > 0);
+  CHECK(fixture.host.geometry.size() == 2);
   CHECK(fixture.host.refusals.empty());
   CHECK(VS::Menu::map::AreaMap().map_label_y == kLabelY - kLabelRowStep);
 }
@@ -1221,20 +1225,15 @@ void CheckLabelScroll(Fixture& f, const fw::RowPlacement& at) {
     auto* row = fw::SetMenuItemLabel(f.ctx, at, catalog, id);
     if (!row) FAIL("label refused");
     row->count = 100;
-    f.host.queue.packets.clear();
+    f.host.sprites.clear();
     fw::DrawMenuItem(f.ctx, *row);
-    for (const auto& packet : f.host.queue.packets) {
-      if (packet.size() != VS::Render::kSpritePacketWords ||
-          packet[VS::Render::kSpriteDrawModeWord] != 0xE100002D) {
+    for (const auto& sprite : f.host.sprites) {
+      if (sprite.sample.sheet != VS::Render::InterfaceSheet::kVariable) {
         continue;
       }
-      const int x =
-          static_cast<std::int16_t>(packet[VS::Render::kSpritePositionWord]);
+      const int x = static_cast<std::int16_t>(sprite.geometry.packed_position);
       clipped = clipped && x >= 30 && x + 12 <= 150;
-      const auto texture = packet[VS::Render::kSpriteTextureWord] & 0xFFFFU;
-      if (texture !=
-          (f.host.queue.packets.front()[VS::Render::kSpriteTextureWord] &
-           0xFFFFU)) {
+      if (sprite.sample.uv != f.host.sprites.front().sample.uv) {
         tail_frames.push_back(frame);
       }
     }
@@ -1298,7 +1297,7 @@ TEST_CASE("Native row labels reject unknown strings and unbound values",
   catalog.strings[id] = {{content::TextTokenKind::kArgument, "name"}};
   CHECK_FALSE(fw::SetMenuItemLabel(f.ctx, at, catalog, id));
   CHECK(f.host.refusals.size() == 2);
-  CHECK(f.host.queue.packets.empty());
+  CHECK(f.host.sprites.empty());
 }
 
 TEST_CASE("Long actor headers reveal their final glyph within the row",
@@ -1316,20 +1315,16 @@ TEST_CASE("Long actor headers reveal their final glyph within the row",
   bool inside = true;
   bool saw_tail = false;
   for (int frame = 0; frame < 400; ++frame) {
-    f.host.queue.packets.clear();
+    f.host.sprites.clear();
     fw::DrawMenuItem(f.ctx, row);
-    for (const auto& packet : f.host.queue.packets) {
-      if (packet.size() != VS::Render::kSpritePacketWords ||
-          packet[VS::Render::kSpriteDrawModeWord] != 0xE100002D) {
+    for (const auto& sprite : f.host.sprites) {
+      if (sprite.sample.sheet != VS::Render::InterfaceSheet::kVariable) {
         continue;
       }
-      const int x = static_cast<std::int16_t>(
-          packet[VS::Render::kSpritePositionWord] & 0xFFFF);
-      const int width =
-          static_cast<int>(packet[VS::Render::kSpriteSizeWord] & 0xFFFF);
+      const int x = static_cast<std::int16_t>(sprite.geometry.packed_position);
+      const int width = static_cast<std::uint16_t>(sprite.geometry.packed_size);
       inside = inside && x >= row.x && x + width <= row.x + row.w;
-      saw_tail =
-          saw_tail || (packet[VS::Render::kSpriteTextureWord] & 0xFFFF) == 216;
+      saw_tail = saw_tail || sprite.sample.uv == 216;
     }
   }
   CHECK(inside);

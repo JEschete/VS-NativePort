@@ -26,7 +26,7 @@ struct BattleLoot;
 }  // namespace VS::Items
 
 // Binds the menu framework (Framework.hpp) to its variables
-// (FrameworkLiveState.hpp), the frame ordering tables, the disc queue, the text
+// (FrameworkLiveState.hpp), native field layers, the disc queue, the text
 // boxes, the battle interface and the submenus, in the shapes the copied
 // menus and the battle flow call. Each entry runs the typed function on the
 // session's State (SessionState()).
@@ -66,7 +66,7 @@ class LiveWork {
 };
 
 // Runs `work` as one Live entry: on the session's State (SessionState())
-// through a host for the overlay ordering table.
+// through the live framework host.
 void RunInLiveContext(LiveWork& work);
 
 // A registered entry's body on one context over the session's State. The
@@ -203,15 +203,13 @@ void DismissLiveInformationBox();
 void InitializeLiveInformationBox();
 void SetLiveInformationMessage(char* message);
 void SetLiveInformationMessageText(std::span<const std::uint8_t> message);
-// A null `before` links into the overlay ordering table.
-void DrawLiveButtonIcon(ButtonIcon button, int x, int y, std::uint32_t* before);
+void DrawLiveButtonIcon(ButtonIcon button, int x, int y, Layer layer = {});
 int DrawLiveCursor(std::uint32_t step, int position);
-int DrawLiveColoredInteger(int value, int xy, int color, std::uint32_t* before);
-int DrawLiveComparedInteger(int value, int xy, int threshold,
-                            std::uint32_t* before);
-void DrawLiveNeutralInteger(int value, int xy, std::uint32_t* before);
-void DrawLiveFeatheredRowIcon(int direction, int xy, int uv_clut,
-                              std::uint32_t* before);
+int DrawLiveColoredInteger(int value, int xy, int color, Layer layer = {});
+int DrawLiveComparedInteger(int value, int xy, int threshold, Layer layer);
+void DrawLiveNeutralInteger(int value, int xy, Layer layer);
+void DrawLiveFeatheredRowIcon(int direction, int xy, std::uint16_t uv,
+                              Layer layer);
 void DrawLiveMaterialIndicator(int material, int xy);
 void DrawLiveEquipmentStateIcon(int icon, int xy);
 void DrawLiveRowIcon(int icon, int x, int y);
@@ -219,6 +217,8 @@ void SetLiveActionCostText(int index, char const* text, int x_offset,
                            int disabled);
 void DrawLiveActionCostPanel();
 void DrawLiveButtonPromptBackground(int x, int y, int w, int h);
+[[nodiscard]] bool DrawStatusPrompt(Context* context, int offset,
+                                    std::uint32_t color);
 void SetLiveBackgroundPriority(int ot_offset, int brightness);
 void CreateLiveMenuRows(int row_count, int row_info, char* strings[],
                         int row_types[]);
@@ -229,7 +229,7 @@ MenuRow* CreateLiveListRow(int row, int x);
 void UpdateLiveRowSelection();
 void DrawLiveBackground(int brightness);
 int DrawLiveFeatheredRowCharacter(std::uint32_t character, int x, MenuRow* row,
-                                  std::uint32_t* before);
+                                  Layer layer);
 void DrawLiveTabNavigation(int mode);
 void DrawLiveScrollableRow(MenuRow* row);
 void UpdateAndDrawLiveRows();

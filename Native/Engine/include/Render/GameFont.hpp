@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -48,6 +49,8 @@ void SetMenuFontStyle(FontStyle& style, std::uint8_t palette_offset) noexcept;
 [[nodiscard]] int VariableWidthGlyphAdvance(
     const FontStyle& style, std::span<const std::uint16_t> glyph_widths,
     std::uint32_t glyph) noexcept;
+[[nodiscard]] std::optional<InterfaceSample> VariableGlyphSample(
+    const FontStyle& style, std::uint32_t glyph) noexcept;
 
 // BATTLE.PRG vs_battle_printVariableWidthFontChar (5BF94.c:1678): queues the
 // glyph's sprite at (x, y) and returns the next pen x. Space advances six

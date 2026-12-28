@@ -15,6 +15,7 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/Feedback.hpp"
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Battle/StatusEffects.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Core/Memory/WordCopyLive.hpp"
@@ -63,6 +64,7 @@ struct ComparisonFixture {
 };
 
 struct EquipmentFixture {
+  hud_rendering_fixture::InterfaceScene scene;
   VS::Render::ScopedLiveCompactFont compact{
       VS::test_support::StockCompactFont()};
   VS::Render::ScopedLiveVariableFont variable{
@@ -79,6 +81,7 @@ struct EquipmentFixture {
   std::array<std::uint32_t, 32> ordering{};
 
   explicit EquipmentFixture(int page) {
+    scene.Open(ordering);
     auto& details = VS::Menu::Framework::SessionEquipmentDetails();
     details.stats.fill(0);
     details.page = static_cast<std::uint8_t>(page);
@@ -236,6 +239,7 @@ TEST_CASE("Equipment page headers interpret encoded font controls as controls",
   EquipmentFixture fixture(GENERATE(0, 1, 2));
   VS::Menu::Framework::DrawLiveEquipmentStatPage(0);
   CHECK(fixture.HeaderGlyphs() == 19);
+  CHECK_FALSE(render_tests::ListedItems().empty());
 }
 
 TEST_CASE("Weapon naming frame retains its grid name commands and backdrops",

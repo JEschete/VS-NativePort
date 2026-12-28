@@ -13,6 +13,8 @@
 #include "Menu/Container/ContainerListTransferLive.hpp"
 #include "Menu/Container/ItemView.hpp"
 #include "Menu/ContainerPendingRowsLiveFixture.hpp"
+#include "Render/FieldTextLive.hpp"
+#include "Render/NativeTextLayout.hpp"
 
 namespace {
 namespace tests = container_pending_rows_live_tests;
@@ -26,24 +28,6 @@ constexpr int kMiscCategory = 6;
 constexpr int kPendingCategory = 7;
 constexpr int kLastPendingPosition = 64;
 constexpr std::uint16_t kFirstListRowY = 50;
-constexpr std::uint32_t kNameGlyphCommand = 0x66;
-constexpr std::uint32_t kMenuGlyphSize = 0x000C000C;
-constexpr std::uint32_t kMenuGlyphDrawMode = 0xE100002D;
-
-std::vector<std::vector<std::uint32_t>> VariableGlyphs(
-    const LiveFixture& fixture) {
-  std::vector<std::vector<std::uint32_t>> result;
-  for (const auto& packet : fixture.Packets()) {
-    if (packet.size() == VS::Render::kSpritePacketWords &&
-        packet[VS::Render::kSpriteColorWord] >>
-                VS::Render::kPacketLengthShift ==
-            kNameGlyphCommand &&
-        packet[VS::Render::kSpriteDrawModeWord] == kMenuGlyphDrawMode) {
-      result.push_back(packet);
-    }
-  }
-  return result;
-}
 }  // namespace
 
 TEST_CASE("F02979 live searches the current workspace and all 64 entries",
@@ -316,27 +300,26 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "F02982 actual font output has bounded physical packet payloads and "
-    "ordering links",
+    "F02982 actual font output has bounded native glyphs and frame storage",
     "[container-pending-rows-live][F02982]") {
   LiveFixture fixture;
   fixture.AddMisc();
   fixture.Show(kMiscCategory, fixture.Build(kMiscCategory));
   fixture.Settle();
-  const auto glyphs = VariableGlyphs(fixture);
-  REQUIRE_FALSE(glyphs.empty());
-  REQUIRE(std::ranges::all_of(glyphs, [](const auto& packet) {
-    return packet[0] >> VS::Render::kPacketLengthShift ==
-               VS::Render::kSpritePacketWords - 1 &&
-           packet[VS::Render::kSpriteTextureWord] != 0 &&
-           packet[VS::Render::kSpriteSizeWord] == kMenuGlyphSize &&
-           packet[VS::Render::kSpriteDrawModeWord] == kMenuGlyphDrawMode;
-  }));
-  REQUIRE(std::ranges::any_of(glyphs, [](const auto& packet) {
-    return static_cast<std::uint16_t>(packet[VS::Render::kSpritePositionWord] >>
-                                      framework::kHalfwordShift) ==
-           kFirstListRowY;
-  }));
+  static_cast<void>(fixture.Packets());
+  bool first_row = false;
+  VS::Render::ForEachPendingRow(
+      [&](const VS::Render::TextLayout& layout, int, int y) {
+        first_row |= y == kFirstListRowY && !layout.glyphs.empty();
+        for (const auto& glyph : layout.glyphs) {
+          CHECK(glyph.source.width == VS::Render::kVariableFontCellSize);
+          CHECK(glyph.source.height == VS::Render::kVariableFontCellSize);
+          CHECK(VS::Render::VariableLayoutCell(glyph) <
+                VS::Render::kVariableFontGlyphCount);
+          CHECK(glyph.palette < 4);
+        }
+      });
+  REQUIRE(first_row);
 }
 
 TEST_CASE(

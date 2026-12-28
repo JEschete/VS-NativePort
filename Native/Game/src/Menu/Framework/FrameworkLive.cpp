@@ -1,7 +1,7 @@
 // Hand-maintained (tools/port/owned.csv).
 // Live binding for the menu framework (Framework.hpp): keeps the session's
 // State and the workspace variables (FrameworkLiveState.hpp) and implements
-// the Host over the workspace block, the frame ordering tables, the disc
+// the Host over the workspace block, native field layers, the disc
 // queue, the text boxes, the battle interface, the camera and the submenus.
 #include "Menu/Framework/FrameworkLive.hpp"
 
@@ -95,7 +95,7 @@
 #include "Menu/TextBoxTextLive.hpp"
 #include "Render/Camera.hpp"
 #include "Render/CameraViewLive.hpp"
-#include "Render/Display.hpp"
+#include "Render/DisplayControlLive.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/EncodedTextLive.hpp"
 #include "Render/FieldDraws.hpp"
@@ -167,7 +167,6 @@ constexpr std::uint32_t kByteMask = 0xFF;
 constexpr int kSubmenuStateMask = 0xF;
 // The words of the gradient window copied from the row animation steps.
 constexpr std::size_t kGradientRowStepWord = 5;
-constexpr Layer kCallerLayer{.base = LayerBase::kCaller, .slot = 0};
 
 [[nodiscard]] constexpr std::uint32_t SquashLba(std::uint32_t lba,
                                                 std::uint32_t size) {
@@ -552,9 +551,6 @@ void Flatten(const std::array<std::array<T, Columns>, Rows>& values,
 
 class LiveHost final : public Host {
  public:
-  explicit LiveHost(std::uint32_t* caller_chain = nullptr)
-      : caller_chain_(caller_chain) {}
-
   void Refuse(std::string_view what) override {
     VS::Core::LogWarn("menu.framework", "{}", what);
   }
@@ -1320,27 +1316,22 @@ class LiveHost final : public Host {
     }
   }
 
-  void DrawScrollPanel(std::span<const Render::DrawPolygon> draws) override {
-    if (!Render::SubmitFieldOverlay(Render::OverlayLayer::kMenuRow, draws)) {
-      Refuse("field refused scrolling panel");
+  void DrawGeometry(Layer layer,
+                    std::span<const Render::DrawPolygon> draws) override {
+    const auto target = ResolveLayer(layer);
+    if (!target || !Render::SubmitFieldOverlay(*target, draws)) {
+      Refuse("field refused menu geometry");
     }
   }
 
-  Render::PacketQueue& Queue(Layer layer) override {
-    for (QueueSlot& slot : queue_slots_) {
-      if (slot.queue && slot.layer.base == layer.base &&
-          slot.layer.slot == layer.slot) {
-        return *slot.queue;
-      }
+  void DrawSprite(Layer layer, Render::InterfaceSample sample,
+                  const Render::InterfaceSprite& sprite) override {
+    const auto* field = Render::LiveFieldText();
+    if (!field) {
+      Refuse("menu sprite requires interface artwork");
+      return;
     }
-    const auto empty = std::ranges::find_if(
-        queue_slots_, [](const QueueSlot& slot) { return !slot.queue; });
-    if (empty == queue_slots_.end()) {
-      Refuse("live menu requested too many packet queue layers in one call");
-      std::abort();
-    }
-    empty->layer = layer;
-    return empty->queue.emplace(Chain(layer));
+    DrawGeometry(layer, std::array{field->Art().Sprite(sample, sprite)});
   }
 
   Render::FontStyle& FontStyle() override {
@@ -1349,18 +1340,17 @@ class LiveHost final : public Host {
 
   void DrawCompactText(Layer layer, std::string_view text,
                        std::uint32_t position, std::uint32_t color) override {
-    std::uint32_t* const chain = Chain(layer);
-    if (chain == nullptr && layer.base != LayerBase::kCaller) {
-      Refuse("compact text outside the frame's ordering table");
-      return;
+    const auto target = ResolveLayer(layer);
+    const auto* field = Render::LiveFieldText();
+    const auto* font = Render::LiveCompactFont();
+    if (!target || !field || !font ||
+        !Render::SubmitCompactText(field->Art(), *target, *font, text,
+                                   static_cast<int>(position), color)) {
+      Refuse("field refused compact menu text");
     }
-    const std::string terminated(text);
-    VS::Render::DrawLiveCompactTextColor(terminated.c_str(),
-                                         static_cast<int>(position),
-                                         static_cast<int>(color), chain);
   }
 
-  int FrameBufferIndex() override { return VS::Render::frameBuf; }
+  int FrameBufferIndex() override { return Render::LiveFrameIndex(); }
 
   bool TabArrowsFrozen() override {
     return VS::Menu::Inventory::FreezeTabArrows() != 0;
@@ -1435,30 +1425,16 @@ class LiveHost final : public Host {
   }
 
  private:
-  struct QueueSlot {
-    Layer layer{};
-    std::optional<VS::Render::LivePacketQueue> queue;
-  };
-  static constexpr std::size_t kPacketQueueLayerCapacity = 16;
-
-  // The ordering table entry a layer links into; null when it lies outside
-  // the frame's table.
-  [[nodiscard]] std::uint32_t* Chain(Layer layer) const {
-    switch (layer.base) {
-      case LayerBase::kCaller:
-        return caller_chain_;
-      case LayerBase::kScene:
-        return VS::Render::LiveFrameOrderingEntry(
-            VS::Render::LiveOrderingBase::kScene, layer.slot);
-      case LayerBase::kOverlay:
-        return VS::Render::LiveFrameOrderingEntry(
-            VS::Render::LiveOrderingBase::kOverlay, layer.slot);
+  static std::optional<Render::OverlayLayer> ResolveLayer(Layer layer) {
+    if (layer.base == LayerBase::kScene) {
+      return Render::SceneOverlayLayer(layer.slot);
     }
-    return nullptr;
+    const auto slot =
+        static_cast<std::int64_t>(Render::OverlayLayer::kMenuFront) +
+        layer.slot;
+    if (slot < 0 || layer.base != LayerBase::kOverlay) return std::nullopt;
+    return static_cast<Render::OverlayLayer>(slot);
   }
-
-  std::uint32_t* caller_chain_;
-  std::array<QueueSlot, kPacketQueueLayerCapacity> queue_slots_{};
 };
 
 // A menu frame or submenu run: the screens it runs act on their contexts.
@@ -1485,14 +1461,10 @@ void CountBridgeCall() {
   }
 }
 
-// One Live entry: the typed call on the session's State through a host for
-// the caller's ordering table.
+// One Live entry on the session's State.
 class LiveCall {
  public:
-  explicit LiveCall(std::uint32_t* caller_chain = nullptr)
-      : host_(caller_chain), tables_(LiveTables()) {
-    CountBridgeCall();
-  }
+  LiveCall() : tables_(LiveTables()) { CountBridgeCall(); }
   ~LiveCall() = default;
   LiveCall(const LiveCall&) = delete;
   LiveCall& operator=(const LiveCall&) = delete;
@@ -1889,15 +1861,9 @@ void SetLiveInformationMessageText(std::span<const std::uint8_t> message) {
   SetInformationMessage(call.Ctx(), message);
 }
 
-void DrawLiveButtonIcon(ButtonIcon button, int x, int y,
-                        std::uint32_t* before) {
-  std::uint32_t* const chain =
-      before != nullptr
-          ? before
-          : static_cast<std::uint32_t*>(
-                VS::Render::FrameScratchpad().overlay_ordering_table);
-  LiveCall call(chain);
-  DrawButtonIcon(call.Ctx(), button, x, y, kCallerLayer);
+void DrawLiveButtonIcon(ButtonIcon button, int x, int y, Layer layer) {
+  LiveCall call;
+  DrawButtonIcon(call.Ctx(), button, x, y, layer);
 }
 
 int DrawLiveCursor(std::uint32_t step, int position) {
@@ -1905,36 +1871,32 @@ int DrawLiveCursor(std::uint32_t step, int position) {
   return DrawCursor(call.Ctx(), step, static_cast<std::uint32_t>(position));
 }
 
-int DrawLiveColoredInteger(int value, int xy, int color,
-                           std::uint32_t* before) {
-  LiveCall call(before);
+int DrawLiveColoredInteger(int value, int xy, int color, Layer layer) {
+  LiveCall call;
   return static_cast<int>(
       DrawColoredInteger(call.Ctx(),
                          {.value = value,
                           .position = static_cast<std::uint32_t>(xy),
                           .color = static_cast<std::uint32_t>(color)},
-                         kCallerLayer));
+                         layer));
 }
 
-int DrawLiveComparedInteger(int value, int xy, int threshold,
-                            std::uint32_t* before) {
-  LiveCall call(before);
-  return static_cast<int>(DrawComparedInteger(call.Ctx(), value,
-                                              static_cast<std::uint32_t>(xy),
-                                              threshold, kCallerLayer));
+int DrawLiveComparedInteger(int value, int xy, int threshold, Layer layer) {
+  LiveCall call;
+  return static_cast<int>(DrawComparedInteger(
+      call.Ctx(), value, static_cast<std::uint32_t>(xy), threshold, layer));
 }
 
-void DrawLiveNeutralInteger(int value, int xy, std::uint32_t* before) {
-  LiveCall call(before);
-  DrawNeutralInteger(call.Ctx(), value, static_cast<std::uint32_t>(xy),
-                     kCallerLayer);
+void DrawLiveNeutralInteger(int value, int xy, Layer layer) {
+  LiveCall call;
+  DrawNeutralInteger(call.Ctx(), value, static_cast<std::uint32_t>(xy), layer);
 }
 
-void DrawLiveFeatheredRowIcon(int direction, int xy, int uv_clut,
-                              std::uint32_t* before) {
-  LiveCall call(before);
+void DrawLiveFeatheredRowIcon(int direction, int xy, std::uint16_t uv,
+                              Layer layer) {
+  LiveCall call;
   DrawFeatheredRowIcon(call.Ctx(), direction, static_cast<std::uint32_t>(xy),
-                       static_cast<std::uint32_t>(uv_clut), kCallerLayer);
+                       uv, layer);
 }
 
 void DrawLiveMaterialIndicator(int material, int xy) {
@@ -1966,6 +1928,31 @@ void DrawLiveActionCostPanel() {
 void DrawLiveButtonPromptBackground(int x, int y, int w, int h) {
   LiveCall call;
   DrawButtonPromptBackground(call.Ctx(), {.x = x, .y = y, .w = w, .h = h});
+}
+
+bool DrawStatusPrompt(Context* context, int offset, std::uint32_t color) {
+  constexpr Box kBackground{16, 38, 88, 10};
+  constexpr int kButtonX = 8;
+  constexpr int kButtonY = 36;
+  constexpr int kTextX = 28;
+  constexpr std::string_view kLabel = "STATUS";
+  if (!Render::LiveFieldText() || !Render::LiveCompactFont() ||
+      Render::RemainingFieldDraws() < kBackground.h + 1 + kLabel.size()) {
+    return false;
+  }
+  const auto draw = [&](Context& ctx) {
+    auto box = kBackground;
+    box.x -= offset;
+    DrawButtonPromptBackground(ctx, box);
+    DrawButtonIcon(ctx, ButtonIcon::kSquare, kButtonX - offset, kButtonY, {});
+    ctx.host.DrawCompactText({}, kLabel, PackXy(kTextX - offset, box.y), color);
+  };
+  if (context) {
+    draw(*context);
+  } else {
+    WithLiveContext(draw);
+  }
+  return true;
 }
 
 void SetLiveBackgroundPriority(int ot_offset, int brightness) {
@@ -2013,14 +2000,13 @@ void DrawLiveBackground(int brightness) {
 }
 
 int DrawLiveFeatheredRowCharacter(std::uint32_t character, int x, MenuRow* row,
-                                  std::uint32_t* before) {
+                                  Layer layer) {
   if (row == nullptr) {
     VS::Core::LogWarn("menu.framework", "row character without a menu row");
     return x;
   }
-  LiveCall call(before);
-  return DrawFeatheredRowCharacter(call.Ctx(), character, x, *row,
-                                   kCallerLayer);
+  LiveCall call;
+  return DrawFeatheredRowCharacter(call.Ctx(), character, x, *row, layer);
 }
 
 void DrawLiveTabNavigation(int mode) {

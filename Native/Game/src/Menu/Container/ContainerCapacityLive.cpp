@@ -5,7 +5,6 @@
 #include <cstdlib>
 #include <optional>
 #include <span>
-#include <string>
 #include <string_view>
 #include <vector>
 
@@ -18,7 +17,6 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
-#include "Render/GameFontLive.hpp"
 
 namespace VS::Menu::container {
 namespace {
@@ -53,24 +51,26 @@ class LiveWorld final : public StorageCapacityWorld,
  public:
   explicit LiveWorld(Framework::Context* framework = nullptr)
       : framework_(framework) {}
-  // The Live entry's null `before` is the calling frame's chain.
   void DrawNumber(const Framework::NumberText& number) override {
     if (framework_ != nullptr) {
-      static_cast<void>(Framework::DrawColoredInteger(
-          *framework_, number,
-          Framework::Layer{.base = Framework::LayerBase::kCaller}));
+      static_cast<void>(Framework::DrawColoredInteger(*framework_, number,
+                                                      Framework::Layer{}));
       return;
     }
     Framework::DrawLiveColoredInteger(number.value,
                                       static_cast<int>(number.position),
-                                      static_cast<int>(number.color), nullptr);
+                                      static_cast<int>(number.color));
   }
   void DrawLabel(std::string_view text, std::uint32_t position,
                  std::uint32_t color) override {
-    const std::string terminated(text);
-    Render::DrawLiveCompactTextColor(terminated.c_str(),
-                                     static_cast<int>(position),
-                                     static_cast<int>(color), nullptr);
+    const auto draw = [&](Framework::Context& ctx) {
+      ctx.host.DrawCompactText({}, text, position, color);
+    };
+    if (framework_) {
+      draw(*framework_);
+    } else {
+      Framework::WithLiveContext(draw);
+    }
   }
   std::int32_t Occupied(StorageArea area,
                         Items::ItemCategory category) override {

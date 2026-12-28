@@ -55,10 +55,9 @@
 #include "Menu/TextBoxStateLive.hpp"
 #include "Menu/TextBoxTextLive.hpp"
 #include "Render/EncodedTextLive.hpp"
+#include "Render/FieldDraws.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/GameFontLive.hpp"
-#include "Render/Render.hpp"
-#include "Render/UiPacketsLive.hpp"
-#include "Render/UiPrimitives.hpp"
 #include "State/StateFlags.hpp"
 
 namespace menu3_menu_text = VS::Content::text::menu3_prg::menu_text;
@@ -76,13 +75,6 @@ constexpr std::uint32_t kTarnished = 0x80000;
 constexpr unsigned kDetailsShift = 4;
 constexpr std::uint32_t kStatusColor = 0x202020;
 constexpr std::uint32_t kShiftMask = 31;
-constexpr std::int32_t kStatusBackgroundX = 16;
-constexpr std::int32_t kStatusBackgroundY = 38;
-constexpr std::int32_t kStatusBackgroundWidth = 88;
-constexpr std::int32_t kStatusBackgroundHeight = 10;
-constexpr std::int32_t kStatusButtonX = 8;
-constexpr std::int32_t kStatusButtonY = 36;
-constexpr std::int32_t kStatusTextX = 28;
 
 enum class Controller : std::size_t {
   kSort,
@@ -149,9 +141,7 @@ void RequireRows() {
   }
 }
 void RequireFrame() {
-  if (VS::Render::FrameScratchpad().primitive_cursor == nullptr ||
-      Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kOverlay, 0) ==
-          nullptr) {
+  if (!Render::LiveFieldText() || !Render::RemainingFieldDraws()) {
     Refuse("missing inventory presentation frame");
   }
 }
@@ -493,14 +483,10 @@ class LiveTerminalHost final : public InventoryTerminalHost,
   }
   void DrawQuantityDigit(std::uint32_t digit, std::int32_t x) override {
     RequireFrame();
-    const auto widths = Render::LiveVariableFontGlyphWidths();
-    if (digit >= widths.size()) Refuse("quantity digit outside the font");
-    auto* foreground =
-        Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kOverlay, 0);
-    if (foreground == nullptr) Refuse("missing quantity foreground target");
-    Render::LivePacketQueue queue(foreground);
-    Render::DrawVariableWidthGlyph(queue, Render::LiveFontStyle(), widths,
-                                   digit, x, kQuantityY);
+    if (!Render::DrawLiveGlyphAt(Render::OverlayLayer::kMenuFront, digit, x,
+                                 kQuantityY)) {
+      Refuse("quantity digit outside the current font or field");
+    }
   }
   std::int32_t DrawQuantityCursor(std::uint8_t animation, std::int32_t x,
                                   std::int32_t y) override {
@@ -871,30 +857,12 @@ class LiveTerminalHost final : public InventoryTerminalHost,
   }
   void DrawStatusCommand(std::int32_t offset, std::uint8_t state) override {
     RequireFrame();
-    const Framework::Box box{.x = kStatusBackgroundX - offset,
-                             .y = kStatusBackgroundY,
-                             .w = kStatusBackgroundWidth,
-                             .h = kStatusBackgroundHeight};
-    Call([&] {
-      if (framework_ != nullptr) {
-        Framework::DrawButtonPromptBackground(*framework_, box);
-        // The Live entry's null `before` is the overlay table's head, which
-        // is the default Layer.
-        Framework::DrawButtonIcon(*framework_, Framework::ButtonIcon::kSquare,
-                                  kStatusButtonX - offset, kStatusButtonY,
-                                  Framework::Layer{});
-      } else {
-        Framework::DrawLiveButtonPromptBackground(box.x, box.y, box.w, box.h);
-        Framework::DrawLiveButtonIcon(Framework::ButtonIcon::kSquare,
-                                      kStatusButtonX - offset, kStatusButtonY,
-                                      nullptr);
-      }
-      Render::DrawLiveCompactTextColor(
-          "STATUS",
-          static_cast<int>(
-              Framework::PackXy(kStatusTextX - offset, kStatusBackgroundY)),
-          static_cast<int>(kStatusColor << (state & kShiftMask)), nullptr);
-    });
+    const auto color = kStatusColor << (state & kShiftMask);
+    if (!Call([&] {
+          return Framework::DrawStatusPrompt(framework_, offset, color);
+        })) {
+      Refuse("inventory Status prompt has no drawing target");
+    }
   }
   [[noreturn]] void Refuse(std::string_view reason) override {
     Inventory::Refuse(reason);

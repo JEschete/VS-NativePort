@@ -11,9 +11,12 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
+#include "Battle/HudRenderingFixture.hpp"
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Battle/TargetingState.hpp"
 #include "Content/DataStore.hpp"
 #include "Core/Memory/HeapLive.hpp"
@@ -44,6 +47,7 @@
 #include "Render/UiPrimitives.hpp"
 #include "TestSupport/CompactFontFixture.hpp"
 #include "TestSupport/Inventory.hpp"
+#include "TestSupport/NativeGpu.hpp"
 
 namespace equipment_detail_tests {
 namespace inventory = VS::Menu::Inventory;
@@ -117,6 +121,30 @@ struct DrawnSprite {
   friend bool operator==(DrawnSprite, DrawnSprite) = default;
 };
 
+inline DrawnSprite ObserveSprite(const VS::Render::DrawPolygon& draw) {
+  namespace r = VS::Render;
+  const auto& material = draw.material.native_texture;
+  if (!material) throw std::runtime_error("menu sprite has no image");
+  const auto& first = draw.corners.front();
+  const auto& last = draw.corners.back();
+  const auto palette = static_cast<r::InterfacePalette>(material->palette_row);
+  const auto tint = first.red | (first.green << fw::kByteShift) |
+                    (first.blue << fw::kHalfwordShift);
+  const auto uv = static_cast<std::uint16_t>(fw::PackUv(first.u, first.v));
+  const auto command =
+      r::kSpriteCommand |
+      (draw.material.semi_transparent ? r::kSemiTransparentSpriteFlag : 0U);
+  const auto mode = material->blend == r::BlendMode::kAdd
+                        ? 0xE100002DU
+                        : r::kDefaultSpriteDrawMode;
+  return {(command << r::kPacketLengthShift) | static_cast<std::uint32_t>(tint),
+          fw::PackXy(first.x, first.y),
+          hud_rendering_fixture::TextureWord({.palette = palette, .uv = uv}),
+          fw::PackXy(last.x - first.x, last.y - first.y),
+          mode,
+          palette == r::InterfacePalette::kCompact};
+}
+
 struct LiveFixture {
   ValueRestore<std::span<fw::MenuRow>> saved_rows{
       VS::Menu::Framework::SessionWorkspace().rows};
@@ -168,8 +196,13 @@ struct LiveFixture {
   std::vector<std::uint32_t> primitives =
       std::vector<std::uint32_t>(kPrimitiveBytes / sizeof(std::uint32_t) + 2);
   std::array<std::uint32_t, kOrderingEntries> ordering{};
+  test::GpuFixture gpu;
+  hud_rendering_fixture::InterfaceScene scene{&gpu.renderer};
 
   LiveFixture() {
+    const auto images = hud_rendering_fixture::Artwork();
+    scene.field.BindFont(images.Get(VS::Content::SystemImage::kPrimaryFont),
+                         images.Get(VS::Content::SystemImage::kSecondaryFont));
     inventory::ResetLiveEquipmentDetailControllers();
     fw::EndProgramState(fw::MenuProgram::kMainMenu);
     BuildText();
@@ -225,6 +258,7 @@ struct LiveFixture {
     return catalog;
   }
   void ResetFrame() {
+    scene.Open(ordering);
     VS::Render::frameBuf = 0;
     VS::Render::legacyPrimitiveBuffers[0] = primitives.data() + 1;
     VS::Render::FrameScratchpad().primitive_cursor = primitives.data() + 1;
@@ -334,29 +368,35 @@ struct LiveFixture {
     return (address >= first && address < end) ||
            (address >= table && address < table + sizeof ordering);
   }
-  std::vector<DrawnSprite> Sprites() const {
+  std::vector<DrawnSprite> Sprites(bool include_translucent = false) const {
     std::vector<DrawnSprite> sprites;
+    std::unordered_set<const void*> visited;
     const void* packet = &ordering.back();
     std::uint32_t draw_mode = 0;
     for (std::size_t count = 0; packet != nullptr && count < kPacketVisitLimit;
          ++count) {
-      if (!Owns(packet)) {
-        return {};
+      if (!Owns(packet) || !visited.insert(packet).second) {
+        throw std::runtime_error(
+            "menu sprite traversal left its frame or cycled");
       }
       const auto* words = static_cast<const std::uint32_t*>(packet);
       const auto length = static_cast<const VS::Legacy::P_TAG*>(packet)->len;
       if (length == 1 &&
           (words[1] >> VS::Render::kPacketLengthShift) == kDrawModeCommand) {
         draw_mode = words[1];
-      } else if (length == VS::Render::kSpritePacketWords - 1 &&
-                 (words[VS::Render::kSpriteColorWord] >>
-                  VS::Render::kPacketLengthShift) ==
-                     VS::Render::kSpriteCommand) {
-        sprites.push_back({words[VS::Render::kSpriteColorWord],
-                           words[VS::Render::kSpritePositionWord],
-                           words[VS::Render::kSpriteTextureWord],
-                           words[VS::Render::kSpriteSizeWord],
-                           words[VS::Render::kSpriteDrawModeWord], false});
+      } else if (length == VS::Render::kSpritePacketWords - 1) {
+        const auto command = words[VS::Render::kSpriteColorWord] >>
+                             VS::Render::kPacketLengthShift;
+        if (command == VS::Render::kSpriteCommand ||
+            (include_translucent &&
+             command == (VS::Render::kSpriteCommand |
+                         VS::Render::kSemiTransparentSpriteFlag))) {
+          sprites.push_back({words[VS::Render::kSpriteColorWord],
+                             words[VS::Render::kSpritePositionWord],
+                             words[VS::Render::kSpriteTextureWord],
+                             words[VS::Render::kSpriteSizeWord],
+                             words[VS::Render::kSpriteDrawModeWord], false});
+        }
       } else if (length == kCompactWords - 1 &&
                  (words[kCompactColor] >> VS::Render::kPacketLengthShift) ==
                      VS::Render::kSpriteCommand) {
@@ -365,8 +405,19 @@ struct LiveFixture {
                            words[kCompactTexture], words[kCompactSize],
                            draw_mode, true});
       }
+      VS::Render::GameFrameDrawList().ForEachItemBefore(
+          *words, visited,
+          [&](const VS::Render::DrawPolygon& draw, std::size_t, bool) {
+            if (draw.material.native_texture &&
+                (include_translucent || !draw.material.semi_transparent)) {
+              sprites.push_back(ObserveSprite(draw));
+            }
+          });
       packet = VS::Legacy::isendprim(packet) ? nullptr
                                              : VS::Legacy::nextPrim(packet);
+    }
+    if (packet) {
+      throw std::runtime_error("menu sprite traversal exceeded its frame");
     }
     return sprites;
   }

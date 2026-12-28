@@ -122,6 +122,28 @@ int VariableWidthGlyphAdvance(const FontStyle& style,
   return id < glyph_widths.size() ? glyph_widths[id] : 0;
 }
 
+std::optional<InterfaceSample> VariableGlyphSample(
+    const FontStyle& style, std::uint32_t glyph) noexcept {
+  const auto id = VariableGlyphIndex(style, glyph);
+  constexpr std::uint8_t kColorsPerBank = 4;
+  constexpr std::uint8_t kPaletteBanks = 3;
+  constexpr std::uint8_t kVariableRow = 8;
+  constexpr std::uint8_t kRowsPerBank = 16;
+  const auto bank = style.palette_offset / kColorsPerBank;
+  if (id >= kVariableFontGlyphCount || bank >= kPaletteBanks) {
+    return std::nullopt;
+  }
+  const auto palette = bank * kRowsPerBank + kVariableRow +
+                       style.palette_offset % kColorsPerBank;
+  return InterfaceSample{
+      .sheet = InterfaceSheet::kVariable,
+      .palette = static_cast<InterfacePalette>(palette),
+      .uv = static_cast<std::uint16_t>(
+          ((id % kVariableFontGlyphsPerRow) * kGlyphCellSize) |
+          ((id / kVariableFontGlyphsPerRow) * kGlyphRowTexels)),
+      .blend = BlendMode::kAdd};
+}
+
 int DrawVariableWidthGlyph(PacketQueue& queue, const FontStyle& style,
                            std::span<const std::uint16_t> glyph_widths,
                            std::uint32_t glyph, int x, int y) {

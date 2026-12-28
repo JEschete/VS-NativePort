@@ -19,6 +19,7 @@
 #include "Render/Display.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/EncodedTextLive.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/FieldText.hpp"
 #include "Render/FieldTextLive.hpp"
 #include "Render/Frame.hpp"
@@ -142,6 +143,21 @@ void DrawLiveCompactTextAt(OverlayLayer layer, const char* text,
                          PackScreenWord(position.x, position.y), color)) {
     RefuseText("field scene refused compact text");
   }
+}
+
+std::optional<int> DrawLiveGlyphAt(OverlayLayer layer, std::uint32_t glyph,
+                                   int x, int y) {
+  const auto* field = LiveFieldText();
+  const auto widths = LiveVariableFontGlyphWidths();
+  const auto& style = LiveFontStyle();
+  if (glyph == kTextSpaceGlyph) return x + kVariableFontSpaceAdvance;
+  const auto sample = VariableGlyphSample(style, glyph);
+  if (!field || !sample || glyph >= widths.size()) return std::nullopt;
+  const auto draw = field->Art().Sprite(
+      *sample, {static_cast<int>(style.color), PackScreenWord(x, y),
+                PackScreenWord(kVariableFontCellSize, kVariableFontCellSize)});
+  if (!SubmitFieldOverlay(layer, std::span(&draw, 1))) return std::nullopt;
+  return x + VariableWidthGlyphAdvance(style, widths, glyph);
 }
 
 void DrawLiveCompactTextColor(const char* text, int xy, int color,

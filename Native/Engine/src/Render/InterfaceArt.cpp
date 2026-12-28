@@ -54,7 +54,8 @@ std::expected<InterfaceArt, std::string> InterfaceArt::Create(
     colors.insert(colors.end(), font.palettes.begin(), font.palettes.end());
   }
   InterfaceArt art;
-  constexpr std::array kSheets{kHud, kMenu};
+  constexpr std::array kSheets{kHud, kMenu, kPrimaryFont};
+  static_assert(kSheets.size() == kSheetCount);
   for (std::size_t i = 0; i < kSheets.size(); ++i) {
     auto sheet =
         std::make_shared<Content::NativeImage>(images.Get(kSheets.at(i)));
@@ -111,10 +112,11 @@ DrawPolygon InterfaceArt::Rectangle(InterfaceSample sample, ScreenRect area,
                                     std::uint32_t tint,
                                     bool translucent) const {
   auto quad = SolidRectangle(area, tint);
-  quad.material = {.textured = true,
-                   .semi_transparent = translucent,
-                   .native_texture = Material(sample.sheet, sample.palette),
-                   .dither = false};
+  quad.material = {
+      .textured = true,
+      .semi_transparent = translucent,
+      .native_texture = Material(sample.sheet, sample.palette, sample.blend),
+      .dither = false};
   const auto left = static_cast<std::uint8_t>(sample.uv);
   const auto top = static_cast<std::uint8_t>(sample.uv >> kChannelBits);
   for (std::size_t i = 0; i < quad.corners.size(); ++i) {

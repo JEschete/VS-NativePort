@@ -132,15 +132,15 @@ TEST_CASE("Production statistics caller supplies the remaining time text span",
   score::CreateLiveStatisticRows();
   const auto refusals = score::LiveTimeTrialRefusals();
   score::RenderLiveStatistics(7);
-  const auto first = fixture.Packets();
+  const auto first = render_tests::ListedItems();
   REQUIRE_FALSE(first.empty());
   fixture.ResetFrame();
   score::RenderLiveStatistics(7);
-  CHECK(fixture.Packets() == first);
+  CHECK(render_tests::ListedItems() == first);
   VS::State::scoreData.completion_time_minutes = 60;
   fixture.ResetFrame();
   score::RenderLiveStatistics(7);
-  CHECK(fixture.Packets() != first);
+  CHECK(render_tests::ListedItems() != first);
   CHECK(fixture.GuardsIntact());
   CHECK(score::LiveTimeTrialRefusals() == refusals);
 }

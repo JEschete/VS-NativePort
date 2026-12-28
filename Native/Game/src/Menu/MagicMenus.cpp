@@ -241,13 +241,12 @@ void DrawRankColumn(RankPanel& panel, const RankTarget& target, int level,
       Render::PackScreenWord((locked ? kLockedTextX : kRankTextX) + offset,
                              kRankTextY));
   for (auto glyph = glyphs.rbegin(); glyph != glyphs.rend(); ++glyph) {
-    auto& draw = panel.labels.emplace_back(target.art.Sprite(
-        {.palette = Render::InterfacePalette::kStatWord, .uv = glyph->uv},
-        glyph->sprite));
+    auto& draw = panel.labels.emplace_back(
+        target.art.Sprite({.palette = Render::InterfacePalette::kStatWord,
+                           .uv = glyph->uv,
+                           .blend = Render::BlendMode::kAdd},
+                          glyph->sprite));
     draw.material.semi_transparent = true;
-    draw.material.native_texture = target.art.Material(
-        Render::InterfaceSheet::kHud, Render::InterfacePalette::kStatWord,
-        Render::BlendMode::kAdd);
   }
   const auto palette = highlighted ? Render::InterfacePalette::kPointer
                                    : Render::InterfacePalette::kRowIcon;

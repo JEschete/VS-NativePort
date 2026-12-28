@@ -178,18 +178,16 @@ class LiveCapacityHost final : public CapacityHost {
                               const LootRow& row) override {
     return Live::CountContainedCategory(category, LiveRow(row));
   }
-  // The Live entries' null `before` is the caller's chain for integers and
-  // the overlay table's head, the default Layer, for buttons.
   void DrawInteger(std::int32_t value, std::uint32_t xy,
                    std::uint32_t color) override {
     if (framework_ != nullptr) {
       (void)Framework::DrawColoredInteger(
           *framework_, {.value = value, .position = xy, .color = color},
-          Framework::Layer{.base = Framework::LayerBase::kCaller});
+          Framework::Layer{});
       return;
     }
     (void)Framework::DrawLiveColoredInteger(value, static_cast<int>(xy),
-                                            static_cast<int>(color), nullptr);
+                                            static_cast<int>(color));
   }
   void DrawButtonBackground(std::int32_t x, std::int32_t y, std::int32_t w,
                             std::int32_t h) override {
@@ -206,7 +204,7 @@ class LiveCapacityHost final : public CapacityHost {
       Framework::DrawButtonIcon(*framework_, button, x, y, Framework::Layer{});
       return;
     }
-    Framework::DrawLiveButtonIcon(button, x, y, nullptr);
+    Framework::DrawLiveButtonIcon(button, x, y);
   }
 
   LiveCapacityHost(std::span<const LootRow> rows, Framework::Context* framework)

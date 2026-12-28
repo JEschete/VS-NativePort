@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <fstream>
 #include <iterator>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -438,20 +439,32 @@ class Fixture {
                              std::string(expected));
   }
 
-  [[nodiscard]] Sprite Cursor() const {
-    constexpr std::uint32_t kCursorTexture = 0x37F83020;
-    for (const auto& packet : Packets()) {
-      if (packet.size() == VS::Render::kSpritePacketWords &&
-          (packet[VS::Render::kSpriteColorWord] >> 24) ==
-              VS::Render::kSpriteCommand &&
-          packet[VS::Render::kSpriteTextureWord] == kCursorTexture) {
-        return {packet[VS::Render::kSpriteColorWord],
-                packet[VS::Render::kSpritePositionWord],
-                packet[VS::Render::kSpriteTextureWord],
-                packet[VS::Render::kSpriteSizeWord]};
+  [[nodiscard]] std::optional<Sprite> FindCursor() const {
+    namespace r = VS::Render;
+    const auto texture = scene_.field.Art().Material(
+        r::InterfaceSheet::kHud, r::InterfacePalette::kStatus);
+    for (const auto& item : render_tests::ListedItems()) {
+      const auto& draw = item.polygon;
+      const auto& first = draw.corners.front();
+      if (item.slot == 2 && first.u == 32 && first.v == 48 &&
+          draw.material.native_texture == texture) {
+        const auto& last = draw.corners.back();
+        return Sprite{static_cast<std::uint32_t>(
+                          first.red | (first.green << 8) | (first.blue << 16)),
+                      fw::PackXy(first.x, first.y), 0x37F83020,
+                      fw::PackXy(last.x - first.x, last.y - first.y)};
       }
     }
+    return std::nullopt;
+  }
+
+  [[nodiscard]] Sprite Cursor() const {
+    if (const auto cursor = FindCursor()) return *cursor;
     throw std::runtime_error("Actual Gazette frame contains no menu cursor");
+  }
+
+  [[nodiscard]] const VS::Render::InterfaceArt& Art() const {
+    return scene_.field.Art();
   }
 
   [[nodiscard]] static EncodedText InformationText() {

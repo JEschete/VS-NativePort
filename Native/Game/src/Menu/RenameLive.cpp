@@ -69,9 +69,6 @@ class LiveHost final : public Host {
   }
 
   Render::PacketQueue& Queue(Framework::Layer layer) override {
-    if (ctx_ != nullptr) {
-      return ctx_->host.Queue(layer);
-    }
     return queue_.emplace(Chain(layer));
   }
   void DrawGlyph(std::uint8_t glyph, int x, int y,
@@ -104,7 +101,7 @@ class LiveHost final : public Host {
           {.base = Framework::LayerBase::kOverlay, .slot = 0});
       return;
     }
-    Framework::DrawLiveButtonIcon(button, x, y, nullptr);
+    Framework::DrawLiveButtonIcon(button, x, y);
   }
   std::uint32_t GradientStopColor(std::uint32_t gradient,
                                   std::uint32_t color_index,
@@ -280,8 +277,6 @@ class LiveHost final : public Host {
       case Framework::LayerBase::kOverlay:
         return Render::LiveFrameOrderingEntry(
             Render::LiveOrderingBase::kOverlay, layer.slot);
-      case Framework::LayerBase::kCaller:
-        break;
     }
     return nullptr;
   }

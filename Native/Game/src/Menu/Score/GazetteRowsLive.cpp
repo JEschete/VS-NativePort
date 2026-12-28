@@ -99,7 +99,7 @@ class LiveScrollableRow final : public ScrollableRowHost {
                                         brightness);
   }
   void DrawScrollPanel(std::span<const Render::DrawPolygon> draws) override {
-    framework_.host.DrawScrollPanel(draws);
+    framework_.host.DrawGeometry(kRowLayer, draws);
   }
   void Refuse(const char* reason) override { Score::Refuse(reason); }
 

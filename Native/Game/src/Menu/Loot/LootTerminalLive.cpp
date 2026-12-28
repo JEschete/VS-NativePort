@@ -54,10 +54,8 @@
 #include "Menu/TextBoxStateLive.hpp"
 #include "Menu/TextBoxTextLive.hpp"
 #include "Render/EncodedTextLive.hpp"
-#include "Render/GameFontLive.hpp"
-#include "Render/Render.hpp"
-#include "Render/UiPacketsLive.hpp"
-#include "Render/UiPrimitives.hpp"
+#include "Render/FieldDraws.hpp"
+#include "Render/FieldText.hpp"
 
 namespace menub_menu_text = VS::Content::text::menub_prg::menu_text;
 
@@ -67,13 +65,6 @@ constexpr std::size_t kControllerCount = 5;
 constexpr std::size_t kInformationBox = 7;
 constexpr std::uint32_t kStatusColor = 0x202020;
 constexpr unsigned kShiftMask = 31;
-constexpr std::int32_t kStatusBackgroundX = 16;
-constexpr std::int32_t kStatusBackgroundY = 38;
-constexpr std::int32_t kStatusBackgroundWidth = 88;
-constexpr std::int32_t kStatusBackgroundHeight = 10;
-constexpr std::int32_t kStatusButtonX = 8;
-constexpr std::int32_t kStatusButtonY = 36;
-constexpr std::int32_t kStatusTextX = 28;
 constexpr std::int32_t kSoundGroup = 126;
 constexpr std::int32_t kClaimSound = 13;
 constexpr std::int32_t kDisassembleSound = 25;
@@ -120,9 +111,7 @@ void RequireRows() {
   }
 }
 void RequireFrame() {
-  if (VS::Render::FrameScratchpad().primitive_cursor == nullptr ||
-      Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kOverlay, 0) ==
-          nullptr) {
+  if (!Render::LiveFieldText() || !Render::RemainingFieldDraws()) {
     Refuse("missing loot presentation frame");
   }
 }
@@ -558,29 +547,12 @@ class LiveTerminalHost final : public LootTerminalHost {
   }
   void DrawStatusCommand(std::int32_t offset, std::uint8_t state) override {
     RequireFrame();
-    const auto text_position =
-        Framework::PackXy(kStatusTextX - offset, kStatusBackgroundY);
     const auto color = kStatusColor << (state & kShiftMask);
-    const Framework::Box background{.x = kStatusBackgroundX - offset,
-                                    .y = kStatusBackgroundY,
-                                    .w = kStatusBackgroundWidth,
-                                    .h = kStatusBackgroundHeight};
-    Route(
-        [&](Framework::Context& ctx) {
-          Framework::DrawButtonPromptBackground(ctx, background);
-          Framework::DrawButtonIcon(ctx, Framework::ButtonIcon::kSquare,
-                                    kStatusButtonX - offset, kStatusButtonY,
-                                    Framework::Layer{});
-        },
-        [&] {
-          Framework::DrawLiveButtonPromptBackground(background.x, background.y,
-                                                    background.w, background.h);
-          Framework::DrawLiveButtonIcon(Framework::ButtonIcon::kSquare,
-                                        kStatusButtonX - offset, kStatusButtonY,
-                                        nullptr);
-        });
-    Render::DrawLiveCompactTextColor("STATUS", static_cast<int>(text_position),
-                                     static_cast<int>(color), nullptr);
+    if (!Call([&] {
+          return Framework::DrawStatusPrompt(framework_, offset, color);
+        })) {
+      Refuse("loot Status prompt has no drawing target");
+    }
   }
   void RefreshClaimableRows() override {
     static_cast<void>(Workspace());

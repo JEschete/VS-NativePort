@@ -29,6 +29,7 @@
 #include "Render/CameraViewLive.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/FieldDraws.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
 
@@ -220,11 +221,8 @@ bool ItemText() {
   return true;
 }
 bool RenderSpace() {
-  auto* chain =
-      Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kOverlay, 0);
-  Render::LivePacketQueue queue(chain);
-  if (chain == nullptr || !queue.CanEmit(1)) {
-    Refuse("missing active frame ordering table or primitive storage");
+  if (!Render::LiveFieldText() || !Render::RemainingFieldDraws()) {
+    Refuse("missing active field or drawing capacity");
     return false;
   }
   return true;

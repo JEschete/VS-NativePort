@@ -23,7 +23,7 @@
 #include "Menu/Status/ActorSwitchingLive.hpp"
 #include "Menu/Status/TerminalControllersLive.hpp"
 #include "Menu/TextBoxTextLive.hpp"
-#include "Render/UiPacketsLive.hpp"
+#include "Render/FieldDraws.hpp"
 
 // NOLINTNEXTLINE(readability-identifier-naming): the catalog's component.
 namespace VS::Menu::Status::terminal_live {
@@ -163,7 +163,7 @@ class HostBase : public Interface {
     if (!RenderSpace()) {
       return std::nullopt;
     }
-    const auto dropped = Render::DroppedLiveUiPacketCount();
+    const auto before = Render::FieldDrawCount();
     const auto result =
         framework_context != nullptr
             ? OnContext([&](Framework::Context& context) {
@@ -173,7 +173,7 @@ class HostBase : public Interface {
             : Invoke([&] {
                 return Framework::DrawLiveCursor(animation, position);
               });
-    if (Render::DroppedLiveUiPacketCount() != dropped) {
+    if (Render::FieldDrawCount() == before) {
       return std::nullopt;
     }
     return result;

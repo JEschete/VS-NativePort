@@ -19,7 +19,7 @@
 #include "Menu/Framework/Screen.hpp"
 #include "Menu/TextBoxState.hpp"
 #include "Render/GameFont.hpp"
-#include "Render/UiPackets.hpp"
+#include "Render/InterfaceArt.hpp"
 
 namespace VS::Content {
 struct NativeImage;
@@ -33,7 +33,7 @@ struct NativeTextCatalog;
 // background, the main menu and its submenu dispatch, the Ashley preview and
 // the item sort keys. Every function works on value records over a Context:
 // the framework State, the module Tables and a Host (FrameworkLive.hpp binds
-// it to the generated globals, the frame ordering tables, the disc queue and
+// it to the session globals, native field layers, the disc queue and
 // the submenus).
 namespace VS::Menu::Framework {
 inline constexpr std::size_t kRowCount = 40;
@@ -404,15 +404,6 @@ struct Tables {
   std::span<const std::uint16_t> glyph_widths;
 };
 
-// The frame ordering table a packet is linked into: the scene or overlay
-// table at a slot, or the caller's `before` link.
-enum class LayerBase : std::uint8_t { kScene, kOverlay, kCaller };
-
-struct Layer {
-  LayerBase base = LayerBase::kOverlay;
-  int slot = 0;
-};
-
 enum class MenuSound : std::uint8_t {
   kChange,
   kSelect,
@@ -582,10 +573,12 @@ class Host {
   virtual void ResetBattleInterface() = 0;
   virtual void SetBackgroundRaised(bool raised) = 0;
 
-  [[nodiscard]] virtual Render::PacketQueue& Queue(Layer layer) = 0;
+  virtual void DrawSprite(Layer layer, Render::InterfaceSample sample,
+                          const Render::InterfaceSprite& sprite) = 0;
+  virtual void DrawGeometry(Layer layer,
+                            std::span<const Render::DrawPolygon> draws) = 0;
   virtual void DrawBackdrop(std::int32_t depth, std::uint8_t brightness,
                             std::optional<std::uint8_t> underlay) = 0;
-  virtual void DrawScrollPanel(std::span<const Render::DrawPolygon> draws) = 0;
   [[nodiscard]] virtual Render::FontStyle& FontStyle() = 0;
   virtual void DrawCompactText(Layer layer, std::string_view text,
                                std::uint32_t position, std::uint32_t color) = 0;
@@ -798,7 +791,7 @@ std::uint32_t DrawComparedInteger(Context& ctx, std::int32_t value,
 void DrawNeutralInteger(Context& ctx, std::int32_t value,
                         std::uint32_t position, Layer layer);
 void DrawFeatheredRowIcon(Context& ctx, int direction, std::uint32_t position,
-                          std::uint32_t uv_clut, Layer layer);
+                          std::uint16_t uv, Layer layer);
 void DrawMaterialIndicator(Context& ctx, int material, std::uint32_t position);
 void DrawEquipmentStateIcon(Context& ctx, int icon, std::uint32_t position);
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.

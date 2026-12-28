@@ -133,8 +133,9 @@ markers and pulsing frame outside that clip. Area-map geometry, markers,
 compass and controls use the same native layers. Darkening and Paling average
 the displayed picture with the active target. The main menu and area map
 retain native backgrounds. Status samples the active picture for model fades
-and uses retained art, limb overlays and HUD vitals. Shared prompts, tabs and
-file presentation still need migration.
+and uses retained art, limb overlays and HUD vitals. Warlock ranks, shared
+rows, icons, cursors, prompts, tab arrows and quantity digits use explicit
+native layers. Stat pages, file presentation and screen-specific draws remain.
 
 **Remaining production ownership:**
 
