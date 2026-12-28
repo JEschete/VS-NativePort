@@ -15,22 +15,12 @@ using Core::Math::WrappingAdd;
 using Core::Math::WrappingSubtract;
 using Core::Math::WrapSigned16;
 
-// getTPage(0, 0, 768, 0).
-constexpr std::uint16_t kIconTexturePage = 0x0C;
-// getClut(848, 223), getClut(976, 223) and getClut(864, 223).
-constexpr std::uint16_t kFeatureIconClut = 0x37F5;
-constexpr std::uint16_t kDoorStateIconClut = 0x37FD;
-constexpr std::uint16_t kDoorStateCaptionClut = 0x37F6;
 constexpr std::int32_t kFeatureIconHeight = 8;
 
-constexpr std::int32_t kAshleyBrightness = 128;
-// vs_getWH(16, 16).
-constexpr std::int32_t kAshleySize = 0x00100010;
 constexpr std::uint32_t kAshleyFirstIcon = 4;
 constexpr unsigned kAshleyIconShift = 4;
-// getClut(976, 223) << 16 | v = 0x80.
-constexpr std::uint32_t kAshleyClutAndRow = 0x37FD8000U;
-constexpr std::uint32_t kAshleySpriteCommand = 0x64000000U;
+constexpr std::uint16_t kAshleyRow = 0x8000;
+constexpr std::uint32_t kTintMask = 0xFFFFFF;
 
 constexpr std::int32_t kLabelRowX = 194;
 constexpr std::int32_t kLabelLineDrop = 8;
@@ -60,7 +50,7 @@ constexpr std::uint8_t kHiddenStateFrom = 2;
 // edge rounds half the width toward zero and the right edge adds the width.
 [[nodiscard]] MarkerQuad QuadOf(const MarkerRect& rect, std::int32_t x,
                                 std::int32_t y, std::int32_t height,
-                                std::uint16_t clut) {
+                                Render::InterfacePalette palette) {
   const std::int32_t left = WrappingSubtract(x, rect.w / 2);
   const std::int32_t right = WrappingAdd(rect.w, left);
   const std::int32_t bottom = WrappingAdd(height, y);
@@ -73,8 +63,7 @@ constexpr std::uint8_t kHiddenStateFrom = 2;
                        {Wrap(left), Wrap(bottom)},
                        {Wrap(right), Wrap(bottom)}}},
           .texture = {{{u0, v0}, {u1, v0}, {u0, v1}, {u1, v1}}},
-          .clut = clut,
-          .texture_page = kIconTexturePage};
+          .palette = palette};
 }
 
 // The leader line's bend: a quarter of the way from `x` to `pivot_x`, or
@@ -103,12 +92,10 @@ void DrawAshleyMarker(MapMarkerHost& host, std::int32_t id,
                       SpriteList list) {
   const std::uint32_t icon = static_cast<std::uint32_t>(id) + kAshleyFirstIcon;
   host.AddAshleyMarker(
-      {.brightness_transparency = kAshleyBrightness,
-       .packed_position = position,
-       .packed_size = kAshleySize,
-       .texture_word = (icon << kAshleyIconShift) | kAshleyClutAndRow,
-       .color_word =
-           static_cast<std::uint32_t>(brightness) | kAshleySpriteCommand,
+      {.packed_position = position,
+       .uv =
+           static_cast<std::uint16_t>((icon << kAshleyIconShift) | kAshleyRow),
+       .tint = static_cast<std::uint32_t>(brightness) & kTintMask,
        .list = list});
 }
 
@@ -118,7 +105,8 @@ bool DrawFeatureMarker(MapMarkerHost& host, std::span<const MarkerRect> icons,
                        std::int32_t id, std::int32_t x, std::int32_t y) {
   if (id < 0 || static_cast<std::size_t>(id) >= icons.size()) return false;
   host.AddMarkerQuad(QuadOf(icons[static_cast<std::size_t>(id)], x, y,
-                            kFeatureIconHeight, kFeatureIconClut));
+                            kFeatureIconHeight,
+                            Render::InterfacePalette::kStatWord));
   return true;
 }
 
@@ -144,11 +132,12 @@ bool DrawDoorStateMarker(MapMarkerHost& host,
                          std::uint8_t state_flag) {
   const std::size_t variant = state_flag & 1U;
   const MarkerRect& icon = upper.at(variant);
-  host.AddMarkerQuad(QuadOf(icon, x, y, icon.h, kDoorStateIconClut));
+  host.AddMarkerQuad(
+      QuadOf(icon, x, y, icon.h, Render::InterfacePalette::kPointer));
   const std::int32_t caption_y = WrappingAdd(y, icon.h);
   const MarkerRect& caption = lower.at(variant);
-  host.AddMarkerQuad(
-      QuadOf(caption, x, caption_y, caption.h, kDoorStateCaptionClut));
+  host.AddMarkerQuad(QuadOf(caption, x, caption_y, caption.h,
+                            Render::InterfacePalette::kCompact));
   const std::int32_t door_name = WrappingSubtract(state_id, 1) & kDoorNameMask;
   return QueueLabel(labels, label_count, x, caption_y, kDoorLabelKind,
                     door_name);

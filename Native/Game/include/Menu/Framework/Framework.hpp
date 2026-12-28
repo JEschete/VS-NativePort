@@ -781,6 +781,7 @@ void SetActionCostText(Context& ctx, int index,
 void DrawActionCostPanel(Context& ctx);
 
 // Icons, cursors and numbers.
+[[nodiscard]] Render::ScreenRect ButtonIconRegion(ButtonIcon button);
 void DrawButtonIcon(Context& ctx, ButtonIcon button, int x, int y, Layer layer);
 int DrawCursor(Context& ctx, std::uint32_t step, std::uint32_t position);
 std::uint32_t DrawColoredInteger(Context& ctx, const NumberText& number,

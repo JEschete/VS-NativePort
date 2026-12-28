@@ -1,11 +1,9 @@
 #include "Menu/MapTerminalLive.hpp"
 
-#include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <cstring>
 #include <exception>
 #include <optional>
 #include <span>
@@ -33,14 +31,11 @@
 #include "Menu/MapSceneStorageLive.hpp"
 #include "Menu/TextBoxStateLive.hpp"
 #include "Render/DepthCueLive.hpp"
-#include "Render/Display.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomDrawLive.hpp"
-#include "Render/SpritesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
-#include "Render/UiPrimitives.hpp"
 #include "State/StateFlags.hpp"
 
 using VS::Core::Math::SVECTOR;
@@ -50,20 +45,7 @@ namespace {
 namespace memory = Core::Memory;
 constexpr std::size_t kBackgroundBytes = 0xB600;
 constexpr std::size_t kClutBytes = 0x200;
-constexpr std::size_t kStatePacketWords = 3;
-constexpr std::size_t kStripPacketWords = 5;
-constexpr std::size_t kStripUvWord = 3;
-constexpr std::size_t kStripSizeWord = 4;
-constexpr int kMaskSlot = 2047;
 constexpr int kSceneCountLive = kSceneCount;
-constexpr std::uint32_t kMaskCommand = 0xE6000001;
-constexpr std::uint32_t kRawSpriteCommand = 0x67000000;
-constexpr std::uint32_t kShadedSpriteCommand = 0x66808080;
-constexpr std::uint32_t kColorMask = 0xFFFFFF;
-constexpr std::uint32_t kClutMask = 0xFFFF0000;
-constexpr std::uint32_t kTagLengthMask = 0xFF000000;
-constexpr std::uint32_t kTexturePageCommand = 0xE1000200;
-constexpr unsigned kTextureRowShift = 8;
 constexpr int kMenuSound = 0x7E;
 constexpr int kRoomTextY = 224;
 constexpr int kRoomTextX = 60;
@@ -137,68 +119,17 @@ bool ShowRoomText(std::int32_t room, AreaScene* scene) {
   return true;
 }
 
-// AddPrim and the shared insertTPage macro preserve the chain head's upper
-// byte. LivePacketQueue otherwise replaces the entire head with its handle.
-class MapPacketQueue final : public Render::PacketQueue {
- public:
-  explicit MapPacketQueue(std::uint32_t* entry)
-      : entry_(entry), queue_(entry) {}
-  std::uint32_t ChainLink() const override { return queue_.ChainLink(); }
-  bool CanEmit(std::size_t words) const {
-    return entry_ != nullptr && queue_.CanEmit(words);
-  }
-  bool Emit(std::span<const std::uint32_t> words) override {
-    if (entry_ == nullptr) return false;
-    const auto length = *entry_ & kTagLengthMask;
-    if (!queue_.Emit(words)) return false;
-    *entry_ = length | (*entry_ & Render::kPacketLinkMask);
-    return true;
-  }
-
- private:
-  std::uint32_t* entry_;
-  Render::LivePacketQueue queue_;
-};
-
 class LiveFramebuffer final : public FramebufferHost {
  public:
-  bool TexturePage(std::int32_t slot, std::uint16_t page) override {
-    MapPacketQueue queue(
-        Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kScene, slot));
-    // insertTPage.h emits a trailing zero; the generic draw-mode helper's
-    // two-word packet has a different cursor and tag length.
-    return queue.Emit(std::array<std::uint32_t, kStatePacketWords>{
-        Render::PackTagWord(kStatePacketWords - 1, queue.ChainLink()),
-        kTexturePageCommand | page, 0});
-  }
-  bool Strip(std::int32_t slot, const FramebufferStrip& strip) override {
-    auto* entry =
-        Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kScene, slot);
-    MapPacketQueue queue(entry);
-    if (entry == nullptr || !queue.CanEmit(kStripPacketWords)) return false;
-    auto* destination = Render::ReserveLivePrimitiveWords(kStripPacketWords);
-    if (destination == nullptr) return false;
-    std::array<std::uint32_t, kStripPacketWords> words{};
-    std::memcpy(words.data(), destination, sizeof(words));
-    words[0] = Render::PackTagWord(kStripPacketWords - 1, queue.ChainLink());
-    words[1] = strip.raw_texture ? (words[1] & kColorMask) | kRawSpriteCommand
-                                 : kShadedSpriteCommand;
-    words[2] =
-        static_cast<std::uint32_t>(Render::PackScreenWord(strip.x, strip.y));
-    words[kStripUvWord] =
-        (strip.clear_clut ? 0U : words[kStripUvWord] & kClutMask) |
-        (static_cast<std::uint32_t>(strip.texture_y) << kTextureRowShift);
-    words[kStripSizeWord] = static_cast<std::uint32_t>(
-        Render::PackScreenWord(strip.width, strip.height));
-    return queue.Emit(words);
+  bool Composite(std::int32_t depth,
+                 std::span<const Render::DrawPolygon> draws) override {
+    return Render::SubmitSceneOverlay(depth, draws);
   }
 };
 
-void DrawPalingDistortionFrame(std::int32_t frame_counter) {
+bool DrawPalingDistortionFrame(std::int32_t frame_counter) {
   LiveFramebuffer host;
-  if (!DrawPalingDistortion(host, VS::Render::frameBuf != 0, frame_counter)) {
-    Refuse("DrawPalingDistortion", "packet capacity or ordering table");
-  }
+  return DrawPalingDistortion(host, frame_counter);
 }
 
 void ApplyCameraView(SceneMapView& view) {
@@ -214,18 +145,9 @@ class LiveFrame final : public MapFrameHost {
             const AreaScene* scene)
       : context_(context), view_(view), scene_(scene) {}
 
-  void DrawControls() override { LiveDrawControlsOwned(context_, view_); }
-  bool EnableMaskWrite() override {
-    auto* entry = Render::LiveFrameOrderingEntry(
-        Render::LiveOrderingBase::kScene, kMaskSlot);
-    MapPacketQueue queue(entry);
-    if (entry == nullptr) return false;
-    return queue.Emit(std::array<std::uint32_t, kStatePacketWords>{
-        Render::PackTagWord(kStatePacketWords - 1, queue.ChainLink()),
-        kMaskCommand, 0});
-  }
-  void DrawDistortion() override {
-    DrawPalingDistortionFrame(view_.menu_frames);
+  void DrawControls() override { LiveDrawControlsOwned(view_); }
+  bool DrawDistortion() override {
+    return DrawPalingDistortionFrame(view_.menu_frames);
   }
   void SetPalingCaption() override {
     if (auto shown = ShowLivePalingCaption(); !shown) {
@@ -233,7 +155,10 @@ class LiveFrame final : public MapFrameHost {
     }
   }
   void ApplyView() override { ApplyCameraView(view_); }
-  void Darken() override { LiveDarkenBackground(); }
+  bool Darken() override {
+    LiveFramebuffer host;
+    return DarkenBackground(host);
+  }
   void DrawRooms() override {
     if (scene_ != nullptr) {
       LiveDrawVisitedRoomsOwned(*scene_, view_, context_);
@@ -258,7 +183,7 @@ void DrawMapFrame(Framework::Context* context, SceneMapView& view,
   if (!DrawFrame(host,
                  VS::State::stateFlags.map_paling[view.current_scene] != 0,
                  view.is_paling != 0)) {
-    Refuse("DrawFrame", "mask command has no frame capacity");
+    Refuse("DrawFrame", "field refused map feedback");
   }
 }
 
@@ -631,14 +556,16 @@ void LiveApplyCamera() {
 // F02699: _darkenBackground, src/MENU/MENU5.PRG/4D8.c:1788.
 void LiveDarkenBackground() {
   LiveFramebuffer host;
-  if (!DarkenBackground(host, VS::Render::frameBuf != 0)) {
-    Refuse("DarkenBackground", "packet capacity or ordering table");
+  if (!DarkenBackground(host)) {
+    Refuse("DarkenBackground", "field refused map feedback");
   }
 }
 
 // F02702: _applyPalingScreenEffect, src/MENU/MENU5.PRG/4D8.c:1880.
 void LiveDrawPalingDistortion() {
-  DrawPalingDistortionFrame(AreaMap().menu_frames_counter);
+  if (!DrawPalingDistortionFrame(AreaMap().menu_frames_counter)) {
+    Refuse("DrawPalingDistortion", "field refused map feedback");
+  }
 }
 
 int LiveUpdateOwnedScreen(MapScreenInstance& instance) {

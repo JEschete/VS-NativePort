@@ -3731,8 +3731,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
     {"MENU/MENU5.PRG", 0x8010451Cu, 0u,
      reinterpret_cast<void*>(&VS::Menu::map::LiveUpdateAreaSelection), 0u, 0u,
      0u},
-    {"MENU/MENU5.PRG", 0x80102D1Cu, 0u,
-     reinterpret_cast<void*>(&VS::Menu::map::LiveDrawAshleyMarker), 0u, 0u, 0u},
     {"MENU/MENU5.PRG", 0x801074ACu, 0u,
      reinterpret_cast<void*>(&VS::Menu::map::LiveDrawFeatureMarker), 0u, 0u,
      0u},

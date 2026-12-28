@@ -129,7 +129,10 @@ the same map to unmigrated UI until #636 and #637.
 the HUD, timers, markers and floating labels use native field geometry. Targeting
 uses explicit wire and terrain blends, pitch arrows, label gradients, compact
 text and page hints. The minimap clips room geometry locally, leaving its door
-markers and pulsing frame outside that clip. Other screens still use the shared uploads.
+markers and pulsing frame outside that clip. Area-map geometry, markers,
+compass and controls use the same native layers. Darkening and Paling average
+the displayed picture with the active target; the shared background and
+menu rows still use compatibility storage.
 
 **Remaining production ownership:**
 

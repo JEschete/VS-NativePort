@@ -165,6 +165,7 @@ struct Geometry {
   std::size_t count;
   NativeRect clip;
   bool displayed = false;
+  bool average_displayed = false;
 };
 
 struct Feedback {
@@ -370,7 +371,8 @@ class Layers final : public PageSpace::FragmentObserver {
                            static_cast<unsigned>(top + kMargin),
                            static_cast<unsigned>(right - left),
                            static_cast<unsigned>(bottom - top)},
-                  .displayed = source.displayed_origin_x.has_value()};
+                  .displayed = source.displayed_origin_x.has_value(),
+                  .average_displayed = source.semi_transparent};
     for (std::size_t i = 0; i < draw.count; ++i) {
       const auto& v = polygon.corners.at(i);
       draw.vertices.at(i) = {
@@ -476,6 +478,8 @@ class Layers final : public PageSpace::FragmentObserver {
     const auto scale = TargetScale(gpu, target);
     const auto view = Physical(kView, scale);
     auto displayed = NativeMaterialHandle::kNone;
+    auto averaged = NativeMaterialHandle::kNone;
+    auto history = NativeTextureHandle::kNone;
     unsigned displayed_scale = 1;
     for (const auto& draw : draws_) {
       if (const auto* layer = std::get_if<Plane>(&draw)) {
@@ -486,13 +490,19 @@ class Layers final : public PageSpace::FragmentObserver {
              .translucent = layer->blend.has_value(),
              .raw_texture = true}));
       } else if (const auto* item = std::get_if<Geometry>(&draw);
-                 item && item->displayed &&
-                 displayed == NativeMaterialHandle::kNone) {
-        displayed_scale = TargetScale(gpu, previous);
-        const auto history = assets.textures.emplace_back(
-            Checked(gpu.Capture(previous, Physical(kView, displayed_scale))));
-        displayed = assets.Material(
-            {.texture = history, .shading = NativeShading::kGouraud});
+                 item && item->displayed) {
+        auto& material = item->average_displayed ? averaged : displayed;
+        if (material != NativeMaterialHandle::kNone) continue;
+        if (history == NativeTextureHandle::kNone) {
+          displayed_scale = TargetScale(gpu, previous);
+          history = assets.textures.emplace_back(
+              Checked(gpu.Capture(previous, Physical(kView, displayed_scale))));
+        }
+        material = assets.Material({.texture = history,
+                                    .blend = BlendMode::kAverage,
+                                    .blend_coverage = NativeBlendCoverage::kAll,
+                                    .shading = NativeShading::kGouraud,
+                                    .translucent = item->average_displayed});
       }
     }
     Checked(gpu.BeginFrame(
@@ -518,8 +528,9 @@ class Layers final : public PageSpace::FragmentObserver {
         const auto clip = Physical(item->clip, scale);
         if (item->displayed) {
           const auto vertices = CaptureUVs(item->vertices, displayed_scale);
-          Checked(gpu.Submit(displayed, std::span(vertices).first(item->count),
-                             key, clip));
+          Checked(gpu.Submit(item->average_displayed ? averaged : displayed,
+                             std::span(vertices).first(item->count), key,
+                             clip));
         } else {
           Checked(gpu.Submit(item->material,
                              std::span(item->vertices).first(item->count), key,

@@ -6,42 +6,30 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <span>
 #include <string_view>
 
 #include "Content/MapText.hpp"
 #include "Core/Log.hpp"
 #include "Field/RoomSwitchesLive.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Map.hpp"
 #include "Menu/MapMarkers.hpp"
-#include "Render/Render.hpp"
-#include "Render/Sprites.hpp"
-#include "Render/SpritesLive.hpp"
-#include "Render/UiPrimitives.hpp"
+#include "Render/FieldDraws.hpp"
+#include "Render/FieldText.hpp"
+#include "Render/InterfaceArt.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
-
-using VS::Legacy::AddPrim;
-using VS::Legacy::LINE_F2;
-using VS::Legacy::POLY_FT4;
-using VS::Legacy::setLineF2;
-using VS::Legacy::setPolyFT4;
-using VS::Legacy::setRGB0;
-using VS::Legacy::setShadeTex;
-using VS::Legacy::setUV4;
-using VS::Legacy::setXY2;
-using VS::Legacy::setXY4;
 
 namespace VS::Menu::map {
 namespace {
 // The state flags func_80107630 and func_8010839C index by door state.
 constexpr std::size_t kDoorStateFlagsOffset = 0x33F;
-// Ordering-table byte offset of the icon quads and word slot of the lines.
-constexpr std::size_t kMarkerQuadSlotBytes = 28;
-constexpr std::size_t kLabelLineSlot = 8;
+constexpr int kMarkerDepth = 7;
+constexpr int kLabelDepth = 8;
+constexpr int kAshleySize = 0x00100010;
 
 static_assert(offsetof(VS::State::StateFlags, door_lock_states) ==
               kDoorStateFlagsOffset);
@@ -72,14 +60,6 @@ void Refuse(std::string_view call, std::string_view reason) {
   return true;
 }
 
-template <typename Primitive>
-[[nodiscard]] Primitive* ReservePrimitive() {
-  constexpr std::size_t kWords =
-      (sizeof(Primitive) + sizeof(std::uint32_t) - 1) / sizeof(std::uint32_t);
-  return reinterpret_cast<Primitive*>(
-      Render::ReserveLivePrimitiveWords(kWords));
-}
-
 void DrawLabelOnContext(Framework::Context& context, const LabelText& text) {
   const auto* catalog = context.host.TextCatalog();
   if (!catalog) {
@@ -98,65 +78,45 @@ void DrawLabelOnContext(Framework::Context& context, const LabelText& text) {
 class LiveMapMarkerHost final : public MapMarkerHost {
  public:
   explicit LiveMapMarkerHost(std::string_view call,
-                             std::uint32_t* caller = nullptr,
                              Framework::Context* context = nullptr)
-      : call_(call), caller_(caller), context_(context) {}
+      : call_(call), context_(context) {}
 
   void AddMarkerQuad(const MarkerQuad& quad) override {
-    auto* poly = ReservePrimitive<POLY_FT4>();
-    if (poly == nullptr ||
-        VS::Render::FrameScratchpad().ordering_table == nullptr) {
-      Refuse(call_, "no room in the frame primitive buffer");
-      return;
-    }
-    setPolyFT4(poly);
-    setShadeTex(poly, 1);
-    const auto& corner = quad.corners;
-    setXY4(poly, corner[0].x, corner[0].y, corner[1].x, corner[1].y,
-           corner[2].x, corner[2].y, corner.back().x, corner.back().y);
-    const auto& texture = quad.texture;
-    setUV4(poly, texture[0].u, texture[0].v, texture[1].u, texture[1].v,
-           texture[2].u, texture[2].v, texture.back().u, texture.back().v);
-    poly->tpage = quad.texture_page;
-    poly->clut = quad.clut;
-    AddPrim(static_cast<std::uint8_t*>(
-                VS::Render::FrameScratchpad().ordering_table) +
-                kMarkerQuadSlotBytes,
-            poly);
-    VS::Render::FrameScratchpad().primitive_cursor = poly + 1;
+    DrawLiveMapQuad(quad, kMarkerDepth, false);
   }
 
   void AddLabelLine(const LabelLine& line) override {
-    auto* packet = ReservePrimitive<LINE_F2>();
-    if (packet == nullptr ||
-        VS::Render::FrameScratchpad().ordering_table == nullptr) {
-      Refuse(call_, "no room in the frame primitive buffer");
-      return;
+    const auto corner = [](ScreenPoint point) {
+      return Render::DrawCorner{point.x, point.y, kLabelLineShade,
+                                kLabelLineShade, kLabelLineShade};
+    };
+    const Render::DrawPolygon draw{
+        .material = {.solid_blend = Render::BlendMode::kAverage,
+                     .dither = false},
+        .corner_count = Render::kFieldLineEndpoints,
+        .corners = {corner(line.from), corner(line.to)}};
+    if (!Render::SubmitSceneOverlay(kLabelDepth, std::span(&draw, 1))) {
+      Refuse(call_, "field refused label line");
     }
-    setLineF2(packet);
-    setXY2(packet, line.from.x, line.from.y, line.to.x, line.to.y);
-    setRGB0(packet, kLabelLineShade, kLabelLineShade, kLabelLineShade);
-    AddPrim(static_cast<std::uint32_t*>(
-                VS::Render::FrameScratchpad().ordering_table) +
-                kLabelLineSlot,
-            packet);
-    VS::Render::FrameScratchpad().primitive_cursor = packet + 1;
   }
 
   void AddAshleyMarker(const AshleyMarkerSprite& sprite) override {
-    std::uint32_t* target =
-        sprite.list == SpriteList::kCaller
-            ? caller_
-            : static_cast<std::uint32_t*>(
-                  VS::Render::FrameScratchpad().overlay_ordering_table);
-    std::uint32_t* packet = Render::QueueLiveSpriteWithTexturePage(
-        sprite.brightness_transparency, sprite.packed_position,
-        sprite.packed_size, target);
-    // The original writes the colour through the cursor 16 bytes back, the
-    // linked packet's colour word; a dropped packet's discard storage keeps
-    // the write in bounds.
-    packet[Render::kSpriteTextureWord] = sprite.texture_word;
-    packet[Render::kSpriteColorWord] = sprite.color_word;
+    const auto* field = Render::LiveFieldText();
+    if (!field) {
+      Refuse(call_, "missing field");
+      return;
+    }
+    auto draw = field->Art().Sprite(
+        {.palette = Render::InterfacePalette::kPointer, .uv = sprite.uv},
+        {.packed_position = sprite.packed_position,
+         .packed_size = kAshleySize});
+    Render::TintRectangle(draw, sprite.tint);
+    const auto layer = sprite.list == SpriteList::kMap
+                           ? Render::SceneOverlayLayer(kLabelDepth)
+                           : std::optional{Render::OverlayLayer::kMapMarker};
+    if (!layer || !Render::SubmitFieldOverlay(*layer, std::span(&draw, 1))) {
+      Refuse(call_, "field refused player marker");
+    }
   }
 
   void DrawLabelText(const LabelText& text) override {
@@ -175,13 +135,12 @@ class LiveMapMarkerHost final : public MapMarkerHost {
 
  private:
   std::string_view call_;
-  std::uint32_t* caller_;
   Framework::Context* context_;
 };
 
 void DoorLabel(Framework::Context* context, int x, int y, int door_id) {
   constexpr std::string_view kCall = "DrawDoorLabel";
-  LiveMapMarkerHost host(kCall, nullptr, context);
+  LiveMapMarkerHost host(kCall, context);
   if (!DrawDoorLabel(host, Content::kMapDoorIds, AreaMap().map_label_y, x, y,
                      door_id)) {
     Refuse(kCall, "door has no map label");
@@ -195,7 +154,7 @@ void ConnectingAreaLabel(Framework::Context* context, int x, int y,
       flags{};
   std::memcpy(flags.data(), VS::State::roomVisitProgress.area_flags,
               sizeof(flags));
-  LiveMapMarkerHost host(kCall, nullptr, context);
+  LiveMapMarkerHost host(kCall, context);
   if (!DrawConnectingAreaLabel(host, Content::kMapExitIds, flags,
                                AreaMap().map_label_y, x, y, map_id)) {
     Refuse(kCall, "area outside the visit flags or exit labels");
@@ -203,14 +162,35 @@ void ConnectingAreaLabel(Framework::Context* context, int x, int y,
 }
 }  // namespace
 
+void DrawLiveMapQuad(const MarkerQuad& quad, int depth, bool translucent) {
+  const auto* field = Render::LiveFieldText();
+  if (!field) {
+    Refuse("DrawMapQuad", "missing field");
+    return;
+  }
+  Render::DrawPolygon draw{
+      .material = {.textured = true,
+                   .semi_transparent = translucent,
+                   .raw_texture = true,
+                   .native_texture = field->Art().Material(
+                       quad.sheet, quad.palette, quad.blend),
+                   .dither = false},
+      .corner_count = Render::kDrawQuadCorners};
+  for (std::size_t i = 0; i < quad.corners.size(); ++i) {
+    const auto& point = quad.corners.at(i);
+    const auto& uv = quad.texture.at(i);
+    draw.corners.at(i) = {.x = point.x, .y = point.y, .u = uv.u, .v = uv.v};
+  }
+  if (!Render::SubmitSceneOverlay(depth, std::span(&draw, 1))) {
+    Refuse("DrawMapQuad", "field refused map quad");
+  }
+}
+
 // decomp: MENU5.PRG renderDefaultIcon (src/MENU/MENU5.PRG/4D8.c:116; was
 // _renderDefaultIcon).
-void LiveDrawAshleyMarker(int id, int xy, int brightness,
-                          std::uint32_t* next_prim) {
-  LiveMapMarkerHost host("DrawAshleyMarker", next_prim);
-  DrawAshleyMarker(
-      host, id, xy, brightness,
-      next_prim == nullptr ? SpriteList::kOverlay : SpriteList::kCaller);
+void LiveDrawAshleyMarker(int id, int xy, int brightness, SpriteList list) {
+  LiveMapMarkerHost host("DrawAshleyMarker");
+  DrawAshleyMarker(host, id, xy, brightness, list);
 }
 
 // decomp: MENU5.PRG renderIcon (src/MENU/MENU5.PRG/4D8.c:2163; was

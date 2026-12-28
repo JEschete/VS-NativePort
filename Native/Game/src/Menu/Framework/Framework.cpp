@@ -2805,20 +2805,25 @@ void DrawActionCostPanel(Context& ctx) {
            PackXy(kCostTileWidth, kCostTileHeight));
 }
 
+Render::ScreenRect ButtonIconRegion(ButtonIcon button) {
+  const std::uint32_t id = std::to_underlying(button);
+  return {static_cast<std::int16_t>((id & kButtonColumnMask) * kIconSize),
+          static_cast<std::int16_t>((id & kButtonRowMask) * kButtonRowStride +
+                                    kButtonV),
+          kIconSize, kIconSize};
+}
+
 // decomp: MAINMENU.PRG vs_mainmenu_renderButton
 // (src/MENU/MAINMENU.PRG/58EC.c:494)
 void DrawButtonIcon(Context& ctx, ButtonIcon button, int x, int y,
                     Layer layer) {
-  const std::uint32_t id = std::to_underlying(button);
-  EmitSprite(ctx, layer,
-             {.brightness = kFullBrightness,
-              .position = PackXy(x, y),
-              .size = PackXy(kIconSize, kIconSize),
-              .texture = PackUvClut(
-                  static_cast<int>((id & kButtonColumnMask) * kIconSize),
-                  static_cast<int>((id & kButtonRowMask) * kButtonRowStride) +
-                      kButtonV,
-                  kButtonClutX, kClutRow)});
+  const auto region = ButtonIconRegion(button);
+  EmitSprite(
+      ctx, layer,
+      {.brightness = kFullBrightness,
+       .position = PackXy(x, y),
+       .size = PackXy(region.width, region.height),
+       .texture = PackUvClut(region.x, region.y, kButtonClutX, kClutRow)});
 }
 
 // decomp: MAINMENU.PRG vs_mainMenu_renderCursor

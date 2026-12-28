@@ -5,9 +5,11 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <vector>
 
 #include "Core/Math/ScalarMath.hpp"
 #include "Menu/Framework/Framework.hpp"
+#include "Render/InterfaceArt.hpp"
 
 namespace VS::Menu::map {
 namespace {
@@ -15,15 +17,9 @@ namespace math = Core::Math;
 constexpr std::int32_t kFixedOne = 4096;
 constexpr std::int32_t kBackgroundSlot = 2046;
 constexpr std::int32_t kDistortionSlot = 8;
-constexpr std::int16_t kLeftWidth = 192;
-constexpr std::int16_t kRightWidth = 128;
+constexpr std::int16_t kScreenWidth = 320;
 constexpr std::int16_t kScreenHeight = 240;
 constexpr std::int32_t kDistortionRows = 239;
-constexpr std::uint16_t kSubtractPage = 0x60;
-constexpr std::uint16_t kFrontLeftPage = 0x100;
-constexpr std::uint16_t kBackLeftPage = 0x105;
-constexpr std::uint16_t kFrontRightPage = 0x103;
-constexpr std::uint16_t kBackRightPage = 0x108;
 constexpr unsigned kDistortionPhaseShift = 6;
 constexpr std::int32_t kDistortionDivisor = 128;
 constexpr std::int32_t kStickCenter = kMapStickCenter;
@@ -299,65 +295,55 @@ MapCamera ApplyCamera(MapAngles angles, std::int32_t distance,
       .transform = {rotation, math::RotateTranslate({rotation, {}}, negative)}};
 }
 
+namespace {
+Render::DrawPolygon DisplayedBand(std::int16_t offset, std::int16_t y,
+                                  std::int16_t height) {
+  auto band = Render::SolidRectangle({offset, y, kScreenWidth, height},
+                                     Render::kInterfaceNeutralTint);
+  band.material = {.gouraud = true,
+                   .textured = true,
+                   .semi_transparent = true,
+                   .dither = false,
+                   .displayed_origin_x = 0};
+  for (auto& corner : band.corners) {
+    corner.u = static_cast<std::uint16_t>(corner.x - offset);
+    corner.v = static_cast<std::uint16_t>(corner.y);
+  }
+  return band;
+}
+}  // namespace
+
 // F02699: _darkenBackground, MENU5.PRG 0x8010625C..0x80106570.
-bool DarkenBackground(FramebufferHost& host, bool back_buffer) {
-  return host.TexturePage(kBackgroundSlot, kSubtractPage) &&
-         host.Strip(kBackgroundSlot, {.width = kLeftWidth,
-                                      .height = kScreenHeight,
-                                      .raw_texture = true}) &&
-         host.TexturePage(kBackgroundSlot,
-                          back_buffer ? kBackLeftPage : kFrontLeftPage) &&
-         host.Strip(kBackgroundSlot, {.x = kLeftWidth,
-                                      .width = kRightWidth,
-                                      .height = kScreenHeight,
-                                      .raw_texture = true}) &&
-         host.TexturePage(kBackgroundSlot,
-                          back_buffer ? kBackRightPage : kFrontRightPage);
+bool DarkenBackground(FramebufferHost& host) {
+  const auto picture = DisplayedBand(0, 0, kScreenHeight);
+  return host.Composite(kBackgroundSlot, std::span(&picture, 1));
 }
 
 // F02702: _applyPalingScreenEffect, MENU5.PRG 801066E0..80106AF4.
-bool DrawPalingDistortion(FramebufferHost& host, bool back_buffer,
-                          std::int32_t frame_counter) {
-  if (!host.TexturePage(kBackgroundSlot, kSubtractPage)) return false;
+bool DrawPalingDistortion(FramebufferHost& host, std::int32_t frame_counter) {
+  std::vector<Render::DrawPolygon> rows;
+  rows.reserve(kDistortionRows);
   for (std::int32_t row = 0; row < kDistortionRows; ++row) {
     const auto phase = static_cast<std::int32_t>(
         static_cast<std::uint32_t>(math::WrappingAdd(frame_counter, row))
         << kDistortionPhaseShift);
     const auto displacement = math::Sine(phase) / kDistortionDivisor;
     const auto offset = (row & 1) != 0 ? displacement : -displacement;
-    if (!host.Strip(kDistortionSlot,
-                    {.x = static_cast<std::int16_t>(offset),
-                     .y = static_cast<std::int16_t>(row),
-                     .width = kLeftWidth,
-                     .height = 1,
-                     .texture_y = static_cast<std::uint8_t>(row)}) ||
-        !host.TexturePage(kDistortionSlot,
-                          back_buffer ? kBackLeftPage : kFrontLeftPage) ||
-        !host.Strip(kDistortionSlot,
-                    {.x = static_cast<std::int16_t>(kLeftWidth + offset),
-                     .y = static_cast<std::int16_t>(row),
-                     .width = kRightWidth,
-                     .height = 1,
-                     .texture_y = static_cast<std::uint8_t>(row),
-                     .clear_clut = false}) ||
-        !host.TexturePage(kDistortionSlot,
-                          back_buffer ? kBackRightPage : kFrontRightPage)) {
-      return false;
-    }
+    rows.push_back(DisplayedBand(static_cast<std::int16_t>(offset),
+                                 static_cast<std::int16_t>(row), 1));
   }
-  return true;
+  return host.Composite(kDistortionSlot, rows);
 }
 
 // F02689: _renderScreen, MENU5.PRG 0x801042B0..0x80104384.
 bool DrawFrame(MapFrameHost& host, bool jammed, bool leaving_jammed_scene) {
   host.DrawControls();
-  if (!host.EnableMaskWrite()) return false;
   if (jammed) {
-    host.DrawDistortion();
+    if (!host.DrawDistortion()) return false;
     host.SetPalingCaption();
   } else {
     host.ApplyView();
-    host.Darken();
+    if (!host.Darken()) return false;
     if (!leaving_jammed_scene) host.DrawRooms();
   }
   return true;
@@ -449,6 +435,25 @@ std::optional<std::int32_t> UpdateMapMenu(
   return 0;
 }
 
+namespace {
+void RestoreField(MapScreenHost& host) {
+  host.RestoreMenuPriority();
+  host.SetHudHidden(false);
+  host.SetHudSlide(0);
+  host.SetFieldRendering(true);
+  host.ClearCommand();
+  host.ClearRows();
+}
+
+std::optional<std::int32_t> ReturnToMenu(MapScreenHost& host,
+                                         std::uint8_t& step) {
+  if (!host.ReleaseBackground()) return std::nullopt;
+  host.ShowMenu();
+  step = 0;
+  return 1;
+}
+}  // namespace
+
 // F04149: vs_menu5_exec, MENU5.PRG 0x801030F4..0x80103418.
 std::optional<std::int32_t> UpdateScreen(MapScreenHost& host,
                                          MapScreenState& state,
@@ -475,12 +480,8 @@ std::optional<std::int32_t> UpdateScreen(MapScreenHost& host,
     case kLoadBackground: {
       const auto loaded = host.LoadBackground(false);
       if (loaded < 0) {
-        if (!host.RestoreBackground() || !host.ReleaseBackground()) {
-          return std::nullopt;
-        }
-        host.ShowMenu();
-        step = 0;
-        return 1;
+        if (!host.RestoreBackground()) return std::nullopt;
+        return ReturnToMenu(host, step);
       }
       if (loaded == 0) break;
       step = kLoadScene;
@@ -508,12 +509,7 @@ std::optional<std::int32_t> UpdateScreen(MapScreenHost& host,
     case kManageMap:
       state.menu_result = host.UpdateMenu();
       if (state.menu_result != 0) {
-        host.RestoreMenuPriority();
-        host.SetHudHidden(false);
-        host.SetHudSlide(0);
-        host.SetFieldRendering(true);
-        host.ClearCommand();
-        host.ClearRows();
+        RestoreField(host);
         state.load_delay = kCloseDelay;
         step = kBeginFadeOut;
       }
@@ -532,10 +528,7 @@ std::optional<std::int32_t> UpdateScreen(MapScreenHost& host,
       if (state.menu_result == kSwitchMenuResult) {
         host.SetDestination(kAlternateMenu);
       }
-      if (!host.ReleaseBackground()) return std::nullopt;
-      host.ShowMenu();
-      step = 0;
-      return 1;
+      return ReturnToMenu(host, step);
     default:
       break;
   }

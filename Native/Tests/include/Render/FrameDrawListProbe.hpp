@@ -12,6 +12,8 @@ namespace render_tests {
 struct ListedItem {
   VS::Render::DrawPolygon polygon{};
   std::size_t slot = 0;
+
+  friend bool operator==(const ListedItem&, const ListedItem&) = default;
 };
 
 // The live items of the game frame draw list, in submission order.

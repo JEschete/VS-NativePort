@@ -1679,7 +1679,6 @@ NATIVE_HELPER_HEADERS = {
     "VS::Menu::map::LivePollMenuReady": r"Native\Game\include\Menu\MapLoadingLive.hpp",
     "VS::Menu::map::LiveLoadBackground": r"Native\Game\include\Menu\MapLoadingLive.hpp",
     "VS::Menu::map::LiveUpdateAreaSelection": r"Native\Game\include\Menu\MapLoadingLive.hpp",
-    "VS::Menu::map::LiveDrawAshleyMarker": r"Native\Game\include\Menu\MapMarkersLive.hpp",
     "VS::Menu::map::LiveDrawFeatureMarker": r"Native\Game\include\Menu\MapMarkersLive.hpp",
     "VS::Menu::map::LiveDrawDoorStateMarker": r"Native\Game\include\Menu\MapMarkersLive.hpp",
     "VS::Menu::map::LiveDrawDoorLabel": r"Native\Game\include\Menu\MapMarkersLive.hpp",
@@ -2887,7 +2886,6 @@ OWNED_CALL_BINDINGS["F02687"] = "VS::Menu::map::LiveShowAreaName"
 OWNED_CALL_BINDINGS["F04147"] = "VS::Menu::map::LivePollMenuReady"
 OWNED_CALL_BINDINGS["F04148"] = "VS::Menu::map::LiveLoadBackground"
 OWNED_CALL_BINDINGS["F02691"] = "VS::Menu::map::LiveUpdateAreaSelection"
-OWNED_CALL_BINDINGS["F02684"] = "VS::Menu::map::LiveDrawAshleyMarker"
 OWNED_CALL_BINDINGS["F02705"] = "VS::Menu::map::LiveDrawFeatureMarker"
 OWNED_CALL_BINDINGS["F02706"] = "VS::Menu::map::LiveDrawDoorStateMarker"
 OWNED_CALL_BINDINGS["F02707"] = "VS::Menu::map::LiveDrawDoorLabel"
@@ -4832,7 +4830,6 @@ MODULE_BINDING_ENTRIES = (
     ("MENU/MENU5.PRG", 0x80102FAC, "VS::Menu::map::LivePollMenuReady"),  # F04147
     ("MENU/MENU5.PRG", 0x80102FCC, "VS::Menu::map::LiveLoadBackground"),  # F04148
     ("MENU/MENU5.PRG", 0x8010451C, "VS::Menu::map::LiveUpdateAreaSelection"),  # F02691
-    ("MENU/MENU5.PRG", 0x80102D1C, "VS::Menu::map::LiveDrawAshleyMarker"),  # F02684
     ("MENU/MENU5.PRG", 0x801074AC, "VS::Menu::map::LiveDrawFeatureMarker"),  # F02705
     ("MENU/MENU5.PRG", 0x80107630, "VS::Menu::map::LiveDrawDoorStateMarker"),  # F02706
     ("MENU/MENU5.PRG", 0x801079B8, "VS::Menu::map::LiveDrawDoorLabel"),  # F02707

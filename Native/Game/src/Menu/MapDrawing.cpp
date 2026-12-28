@@ -28,36 +28,6 @@ using Core::Math::WrappingSubtract;
   return {.x = Half(x), .y = Half(y)};
 }
 
-// getTPage(tp, abr, x, y) and getClut(x, y).
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): libgpu's order.
-[[nodiscard]] constexpr std::uint16_t TexturePage(std::uint32_t depth,
-                                                  std::uint32_t blend,
-                                                  std::uint32_t x,
-                                                  std::uint32_t y) {
-  constexpr std::uint32_t kDepthShift = 7;
-  constexpr std::uint32_t kBlendShift = 5;
-  constexpr std::uint32_t kModeMask = 3;
-  constexpr std::uint32_t kPageRowBit = 0x100;
-  constexpr std::uint32_t kPageRowShift = 4;
-  constexpr std::uint32_t kPageColumnMask = 0x3FF;
-  constexpr std::uint32_t kPageColumnShift = 6;
-  constexpr std::uint32_t kPageRowHighBit = 0x200;
-  return static_cast<std::uint16_t>(
-      ((depth & kModeMask) << kDepthShift) |
-      ((blend & kModeMask) << kBlendShift) |
-      ((y & kPageRowBit) >> kPageRowShift) |
-      ((x & kPageColumnMask) >> kPageColumnShift) |
-      ((y & kPageRowHighBit) << 2));
-}
-
-[[nodiscard]] constexpr std::uint16_t Clut(std::uint32_t x, std::uint32_t y) {
-  constexpr std::uint32_t kRowShift = 6;
-  constexpr std::uint32_t kColumnShift = 4;
-  constexpr std::uint32_t kColumnMask = 0x3F;
-  return static_cast<std::uint16_t>((y << kRowShift) |
-                                    ((x >> kColumnShift) & kColumnMask));
-}
-
 // ----------------------------------------------------------------- rooms --
 
 constexpr std::int32_t kNearestDepth = 0x40;
@@ -466,12 +436,8 @@ constexpr std::uint8_t kTickRight = 45;
 constexpr std::uint8_t kTickMajorTop = 128;
 constexpr std::uint8_t kTickMinorTop = 132;
 constexpr std::uint8_t kTickHeight = 3;
-constexpr std::int32_t kTickSlotBytes = 28;
-constexpr std::int32_t kLetterSlotBytes = 24;
-constexpr std::uint32_t kAtlasX = 448;
-constexpr std::uint32_t kAtlasY = 256;
-constexpr std::uint32_t kClutColumn = 960;
-constexpr std::uint32_t kClutRow = 222;
+constexpr std::int32_t kTickDepth = 7;
+constexpr std::int32_t kLetterDepth = 6;
 using LetterColumns = std::array<std::uint8_t, kQuadCorners>;
 constexpr LetterColumns kLetterColumns{0x30, 0x40, 0x48, 0x38};
 constexpr std::uint8_t kLetterTop = 128;
@@ -523,11 +489,7 @@ constexpr std::uint8_t kNeedleBottom = 0x99;
 }
 
 void DrawLetters(CompassHost& host, const CompassCorners& corners) {
-  constexpr std::uint32_t kNorthClutColumn = 960;
-  constexpr std::uint32_t kNorthClutRow = 221;
-  constexpr std::uint32_t kLetterClutColumn = 1008;
-  constexpr std::uint32_t kLetterClutRow = 220;
-  constexpr std::uint32_t kNorthGlowClutColumn = 976;
+  using enum Render::InterfacePalette;
   for (std::size_t letter = 0; letter < kQuadCorners; ++letter) {
     const CompassPoint& center = corners.at(letter);
     const std::uint8_t column = kLetterColumns.at(letter);
@@ -538,21 +500,20 @@ void DrawLetters(CompassHost& host, const CompassCorners& corners) {
                       column, kLetterTop,
                       static_cast<std::uint8_t>(column + kLetterSize),
                       kLetterTop + kLetterSize),
-                  .clut = north ? Clut(kNorthClutColumn, kNorthClutRow)
-                                : Clut(kLetterClutColumn, kLetterClutRow),
-                  .texture_page = TexturePage(0, 0, kAtlasX, kAtlasY)},
+                  .sheet = Render::InterfaceSheet::kMenu,
+                  .palette = north ? kCompassNorth : kCompassLetter},
          .semi_transparent = false,
-         .slot_bytes = kLetterSlotBytes});
+         .depth = kLetterDepth});
     host.AddCompassQuad(
         {.quad = {.corners = SquareAbout(center, kGlowNear, kGlowFar),
                   .texture =
                       TextureBox(kGlowLeft, kGlowTop, kGlowLeft + kGlowSize,
                                  kGlowTop + kGlowSize),
-                  .clut = north ? Clut(kNorthGlowClutColumn, kClutRow)
-                                : Clut(kClutColumn, kClutRow),
-                  .texture_page = TexturePage(0, 1, kAtlasX, kAtlasY)},
+                  .sheet = Render::InterfaceSheet::kMenu,
+                  .palette = north ? kCompassNorthGlow : kCompassGlow,
+                  .blend = Render::BlendMode::kAdd},
          .semi_transparent = true,
-         .slot_bytes = kLetterSlotBytes});
+         .depth = kLetterDepth});
   }
 }
 }  // namespace
@@ -667,7 +628,6 @@ bool DrawControls(ControlsHost& host, ControlsState& state,
     host.DrawBackdrop(WrappingAdd(offset, kBackdropInset), y, width,
                       kBackdropHeight);
   }
-  host.AddTexturePage();
   host.DrawCompass(kCompassPlace.x, kCompassPlace.y, frame.compass_angle);
   return true;
 }
@@ -719,10 +679,11 @@ CompassCorners DrawCompass(CompassHost& host, std::int32_t x, std::int32_t y,
                   .texture =
                       TextureBox(kTickLeft, top, kTickRight,
                                  static_cast<std::uint8_t>(top + kTickHeight)),
-                  .clut = Clut(kClutColumn, kClutRow),
-                  .texture_page = TexturePage(0, 1, kAtlasX, kAtlasY)},
+                  .sheet = Render::InterfaceSheet::kMenu,
+                  .palette = Render::InterfacePalette::kCompassGlow,
+                  .blend = Render::BlendMode::kAdd},
          .semi_transparent = true,
-         .slot_bytes = kTickSlotBytes});
+         .depth = kTickDepth});
   }
   DrawLetters(host, Rotated(host, x, y, kLetterRadius, kLetterRadius,
                             WrappingAdd(angle, kQuarterTurn)));
@@ -731,15 +692,14 @@ CompassCorners DrawCompass(CompassHost& host, std::int32_t x, std::int32_t y,
                                      WrappingAdd(heading, kQuarterTurn));
   const CompassCorners needle =
       Rotated(host, hub[0].x, hub[0].y, kHubSize, kNeedleLength, heading);
-  constexpr std::uint32_t kNeedleClutColumn = 992;
   host.AddCompassQuad(
       {.quad = {.corners = CornersOf(needle),
                 .texture = TextureBox(kNeedleLeft, kNeedleTop, kNeedleRight,
                                       kNeedleBottom),
-                .clut = Clut(kNeedleClutColumn, kClutRow),
-                .texture_page = TexturePage(0, 0, kAtlasX, kAtlasY)},
+                .sheet = Render::InterfaceSheet::kMenu,
+                .palette = Render::InterfacePalette::kCompassNeedle},
        .semi_transparent = true,
-       .slot_bytes = kLetterSlotBytes});
+       .depth = kLetterDepth});
   return needle;
 }
 }  // namespace VS::Menu::map

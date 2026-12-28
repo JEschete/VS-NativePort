@@ -346,8 +346,6 @@ class ControlsHost {
                            std::uint32_t color) = 0;
   virtual void DrawBackdrop(std::int32_t x, std::int32_t y, std::int32_t width,
                             std::int32_t height) = 0;
-  // insertTPage(7, getTPage(2, 0, 192, 0)).
-  virtual void AddTexturePage() = 0;
   virtual void DrawCompass(std::int32_t x, std::int32_t y,
                            std::int32_t angle) = 0;
 };
@@ -355,7 +353,7 @@ class ControlsHost {
 // _drawUIControls: steps the legend's slide in from x = -128 and back out,
 // moving text box 0 with it, then unless hidden draws either the jammed
 // caption or the buttons, the captions shaded by the commands state, the
-// backdrops, the texture page and the compass. False when the jamming state
+// backdrops and the compass. False when the jamming state
 // is refused.
 [[nodiscard]] bool DrawControls(ControlsHost& host, ControlsState& state,
                                 const ControlsFrame& frame);
@@ -370,12 +368,11 @@ class ControlsHost {
     std::int32_t center_x, std::int32_t center_y, std::int32_t width,
     std::int32_t height, std::int32_t sine, std::int32_t cosine);
 
-// A compass sprite (POLY_FT4 with setShadeTex) linked into ordering-table
-// byte offset `slot_bytes`.
+// Compass ticks sit behind the letters and needle.
 struct CompassQuad {
   MarkerQuad quad;
   bool semi_transparent = false;
-  std::int32_t slot_bytes = 0;
+  std::int32_t depth = 0;
 
   friend bool operator==(const CompassQuad&, const CompassQuad&) = default;
 };

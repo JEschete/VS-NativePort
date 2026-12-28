@@ -9,6 +9,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Content/AreaMap.hpp"
 #include "Core/Math/Distance.hpp"
 #include "Core/Math/Matrix.hpp"
@@ -22,11 +23,14 @@
 #include "Menu/MapTerminalLive.hpp"
 #include "Render/DepthCueLive.hpp"
 #include "Render/Display.hpp"
+#include "Render/FieldDraws.hpp"
+#include "Render/FieldTextLive.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "TestSupport/AreaScenes.hpp"
 #include "TestSupport/LiveProjection.hpp"
+#include "TestSupport/NativeGpu.hpp"
 
 using VS::Core::Math::MATRIX;
 using VS::Core::Math::SVECTOR;
@@ -34,17 +38,12 @@ using VS::test_support::SetProjectionDistance;
 using VS::test_support::SetScreenOffset;
 
 using VS::Legacy::ClearOTagR;
-using VS::Legacy::DR_MODE;
-using VS::Legacy::getTPage;
 using VS::Legacy::isendprim;
-using VS::Legacy::LINE_G2;
 using VS::Legacy::nextPrim;
-using VS::Legacy::POLY_F4;
-using VS::Legacy::POLY_G3;
-using VS::Legacy::SPRT;
 
 namespace {
 struct MapFixture {
+  hud_rendering_fixture::InterfaceScene field;
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   std::array<void*, 2> saved_buffers{VS::Render::legacyPrimitiveBuffers[0],
                                      VS::Render::legacyPrimitiveBuffers[1]};
@@ -58,7 +57,9 @@ struct MapFixture {
       0x20000 / sizeof(std::uint32_t) + 2, 0xDEADBEEF);
   std::array<std::uint32_t, 2084> ordering{};
 
-  explicit MapFixture(int framebuffer = 0) {
+  explicit MapFixture(int framebuffer = 0,
+                      VS::Render::NativeRenderer* renderer = nullptr)
+      : field(renderer) {
     SetProjectionDistance(256);
     SetScreenOffset(160, 112);
     VS::Render::frameBuf = framebuffer;
@@ -68,6 +69,7 @@ struct MapFixture {
     VS::Render::FrameScratchpad().overlay_ordering_table = ordering.data() + 2;
     VS::Render::FrameScratchpad().ordering_table = ordering.data() + 18;
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
+    field.Open(ordering);
     VS::Menu::map::ResetMapDrawingLive();
   }
 
@@ -117,9 +119,17 @@ struct MapFixture {
   }
 };
 
-std::array<unsigned char, 9> TriangleRgb(const POLY_G3& triangle) {
-  return {triangle.r0, triangle.g0, triangle.b0, triangle.r1, triangle.g1,
-          triangle.b1, triangle.r2, triangle.g2, triangle.b2};
+std::array<unsigned char, 9> TriangleRgb(
+    const VS::Render::DrawPolygon& triangle) {
+  const auto& v = triangle.corners;
+  return {v[0].red,  v[0].green, v[0].blue,  v[1].red, v[1].green,
+          v[1].blue, v[2].red,   v[2].green, v[2].blue};
+}
+
+std::array<std::int16_t, 6> TriangleScreen(
+    const VS::Render::DrawPolygon& triangle) {
+  const auto& v = triangle.corners;
+  return {v[0].x, v[0].y, v[1].x, v[1].y, v[2].x, v[2].y};
 }
 
 using MapCorners = std::array<SVECTOR, 3>;
@@ -169,39 +179,83 @@ VS::Content::AreaMapRoom TriangleRoom(const MapCorners& corners) {
 }
 }  // namespace
 
-TEST_CASE("Map control backdrops retain native cursor and ordering pointers",
+TEST_CASE("Map control backdrops keep the shadow behind the shaded rows",
           "[render][map][links]") {
   MapFixture fixture(GENERATE(0, 1));
   const int height = GENERATE(1, 2, 12);
   VS::Menu::map::LiveDrawControlBackdrop(-20, 10, 40, height);
-  const size_t bytes =
-      static_cast<size_t>(height - 1) * sizeof(LINE_G2) + sizeof(POLY_F4);
+  const auto items = render_tests::ListedItems();
+  REQUIRE(items.size() == static_cast<std::size_t>(height));
+  CHECK(items.back().slot == 25);
+  CHECK_FALSE(items.back().polygon.material.gouraud);
+  CHECK(std::ranges::count_if(items, [](const auto& item) {
+          return VS::Render::IsFieldLine(item.polygon) &&
+                 item.polygon.material.gouraud;
+        }) == height - 1);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        reinterpret_cast<unsigned char*>(fixture.storage.data() + 1) + bytes);
+        fixture.storage.data() + 1);
   CHECK(fixture.CompleteChain());
   CHECK(fixture.storage.front() == 0xDEADBEEF);
   CHECK(fixture.storage.back() == 0xDEADBEEF);
 }
 
-TEST_CASE("Map framebuffer darkening preserves both native strip chains",
-          "[render][map][framebuffer]") {
-  const int framebuffer = GENERATE(0, 1);
-  MapFixture fixture(framebuffer);
-  VS::Menu::map::LiveDarkenBackground();
-  const auto* bytes =
-      reinterpret_cast<const unsigned char*>(fixture.storage.data() + 1);
-  const auto* first = reinterpret_cast<const SPRT*>(bytes + sizeof(DR_MODE));
-  const auto* first_page = reinterpret_cast<const std::uint32_t*>(first + 1);
-  const auto* second =
-      reinterpret_cast<const SPRT*>(bytes + 2 * sizeof(DR_MODE) + sizeof(SPRT));
-  const auto* second_page = reinterpret_cast<const std::uint32_t*>(second + 1);
-  const std::array<int, 6> strips{first->code,  first->x0,  first->w,
-                                  second->code, second->x0, second->w};
-  const std::array<int, 6> expected{0x67, 0, 192, 0x67, 192, 128};
-  CHECK(strips == expected);
-  CHECK((first_page[1] & 0x1FF) == getTPage(2, 0, framebuffer ? 320 : 0, 0));
-  CHECK((second_page[1] & 0x1FF) == getTPage(2, 0, framebuffer ? 512 : 192, 0));
-  CHECK(fixture.CompleteChain());
+namespace {
+namespace r = VS::Render;
+void PresentMap(MapFixture& fixture, int index) {
+  constexpr std::array<r::ScreenRect, 2> kAreas{
+      {{0, 0, 320, 224}, {320, 0, 320, 224}}};
+  const auto area = kAreas.at(index);
+  r::GamePages().SetDrawOffset(area.x, 0);
+  r::GamePages().SetDrawArea(area.x, 0, area.x + 319, 223);
+  r::ComposeFieldText(index, area, VS::Legacy::DrawOTag,
+                      &fixture.ordering.back());
+  CHECK(r::GameFrameDrawList().Close() == 0);
+  fixture.field.Open(fixture.ordering);
+}
+
+void CheckMapSeam(r::NativeRenderer& renderer, bool jammed) {
+  const auto picture = renderer.Presentation();
+  if (!picture) FAIL("missing map picture");
+  const auto pixels = renderer.Readback(picture->target);
+  if (!pixels) FAIL(pixels.error());
+  constexpr auto kFirstRow = std::size_t{8} * 320;
+  const auto seam = kFirstRow + 192 + (jammed ? 3 : 0);
+  CHECK(pixels->rgba.at(seam - 1) == 0xFF007B7BU);
+  CHECK(pixels->rgba.at(seam) == 0xFF7B7B00U);
+  CHECK(pixels->rgba.at(kFirstRow) == (jammed ? 0xFF00FF00U : 0xFF007B7BU));
+}
+}  // namespace
+
+TEST_CASE(
+    "Map feedback averages the previous picture on both sides of the seam",
+    "[render][map][framebuffer]") {
+  const int previous = GENERATE(0, 1);
+  const bool jammed = GENERATE(false, true);
+  VS::test_support::GpuFixture gpu;
+  struct RestorePages {
+    r::PageSpace saved = std::move(r::GamePages());
+    ~RestorePages() { r::GamePages() = std::move(saved); }
+  } restore;
+  r::GamePages() = {};
+  MapFixture fixture(previous, &gpu.renderer);
+  REQUIRE(r::SubmitSceneOverlay(
+      1, std::array{r::SolidRectangle({0, 0, 192, 224}, 0x0000FF),
+                    r::SolidRectangle({192, 0, 128, 224}, 0xFF0000)}));
+  PresentMap(fixture, previous);
+  REQUIRE(r::SubmitSceneOverlay(
+      2047, std::array{r::SolidRectangle({0, 0, 320, 224}, 0x00FF00)}));
+  if (jammed) {
+    auto& counter = VS::Menu::map::AreaMap().menu_frames_counter;
+    const auto saved = counter;
+    counter = -1;
+    VS::Menu::map::LiveDrawPalingDistortion();
+    counter = saved;
+  } else {
+    VS::Menu::map::LiveDarkenBackground();
+  }
+  PresentMap(fixture, 1 - previous);
+  PresentMap(fixture, previous);
+  CheckMapSeam(gpu.renderer, jammed);
 }
 
 TEST_CASE("Map projection handles rooms past 256 vertices off scratch",
@@ -213,11 +267,9 @@ TEST_CASE("Map projection handles rooms past 256 vertices off scratch",
   room.vertices[299].y = 16;
   room.triangles = {{0, 1, 299}};
   fixture.DrawRoom(std::move(room));
-  const auto* triangle =
-      reinterpret_cast<const POLY_G3*>(fixture.storage.data() + 1);
-  const std::array<int16_t, 6> coordinates{triangle->x0, triangle->y0,
-                                           triangle->x1, triangle->y1,
-                                           triangle->x2, triangle->y2};
+  const auto triangle = render_tests::ListedItemAt(0);
+  REQUIRE(triangle.polygon.corner_count == 3);
+  const auto coordinates = TriangleScreen(triangle.polygon);
   const std::array<int16_t, 6> expected{160, 112, 168, 112, 160, 120};
   CHECK(coordinates == expected);
   CHECK(fixture.CompleteChain());
@@ -233,19 +285,13 @@ TEST_CASE("Actual Map room triangles keep their color at the fog near plane",
   constexpr std::array<unsigned char, 9> kExpected{0,   64, 128, 0,  64,
                                                    128, 0,  64,  128};
   VS::Render::SetLiveFogNearDistance(0, 320);
-  auto* baseline = reinterpret_cast<POLY_G3*>(
-      VS::Render::FrameScratchpad().primitive_cursor);
   fixture.DrawRoom(TriangleRoom(corners));
-  REQUIRE(VS::Render::FrameScratchpad().primitive_cursor !=
-          static_cast<void*>(baseline));
-  CHECK(TriangleRgb(*baseline) == kExpected);
+  REQUIRE(VS::Render::FieldDrawCount() == 1);
+  CHECK(TriangleRgb(render_tests::ListedItemAt(0).polygon) == kExpected);
   VS::Render::SetLiveFogNearDistance(768, 320);
-  auto* fogged = reinterpret_cast<POLY_G3*>(
-      VS::Render::FrameScratchpad().primitive_cursor);
   fixture.DrawRoom(TriangleRoom(corners));
-  REQUIRE(VS::Render::FrameScratchpad().primitive_cursor !=
-          static_cast<void*>(fogged));
-  CHECK(TriangleRgb(*fogged) == kExpected);
+  REQUIRE(VS::Render::FieldDrawCount() == 2);
+  CHECK(TriangleRgb(render_tests::ListedItemAt(1).polygon) == kExpected);
   CHECK(fixture.CompleteChain());
 }
 
@@ -265,16 +311,11 @@ TEST_CASE("Map rooms project through the map camera, not the loaded view",
           (std::array<unsigned char, 9>{0, 64, 128, 0, 64, 128, 0, 64, 128}));
   LoadFrameView(math::TranslationTransform({.x = 300, .y = 200, .z = 2000}));
   fixture.camera = camera;
-  auto* const triangle = reinterpret_cast<POLY_G3*>(
-      VS::Render::FrameScratchpad().primitive_cursor);
   fixture.DrawRoom(TriangleRoom(corners));
-  REQUIRE(VS::Render::FrameScratchpad().primitive_cursor !=
-          static_cast<void*>(triangle));
-  const std::array<std::int16_t, 6> screen{triangle->x0, triangle->y0,
-                                           triangle->x1, triangle->y1,
-                                           triangle->x2, triangle->y2};
-  CHECK(screen == expected.screen);
-  CHECK(TriangleRgb(*triangle) == expected.rgb);
-  CHECK(nextPrim(fixture.ordering.data() + 18 + expected.slot) == triangle);
+  const auto item = render_tests::ListedItemAt(0);
+  REQUIRE(item.polygon.corner_count == 3);
+  CHECK(TriangleScreen(item.polygon) == expected.screen);
+  CHECK(TriangleRgb(item.polygon) == expected.rgb);
+  CHECK(item.slot == static_cast<std::size_t>(18 + expected.slot));
   CHECK(fixture.CompleteChain());
 }

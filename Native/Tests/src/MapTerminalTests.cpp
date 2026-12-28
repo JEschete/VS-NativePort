@@ -4,8 +4,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
-#include <ranges>
-#include <stdexcept>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -25,46 +24,34 @@ std::uint32_t Button(map::MapButton button) {
 class FrameHost final : public map::MapFrameHost {
  public:
   std::vector<std::string> calls;
-  bool mask = true;
+  bool feedback = true;
   void DrawControls() override { calls.emplace_back("controls"); }
-  bool EnableMaskWrite() override {
-    calls.emplace_back("mask");
-    return mask;
+  bool DrawDistortion() override {
+    calls.emplace_back("distort");
+    return feedback;
   }
-  void DrawDistortion() override { calls.emplace_back("distort"); }
   void SetPalingCaption() override { calls.emplace_back("caption"); }
   void ApplyView() override { calls.emplace_back("camera"); }
-  void Darken() override { calls.emplace_back("darken"); }
+  bool Darken() override {
+    calls.emplace_back("darken");
+    return feedback;
+  }
   void DrawRooms() override { calls.emplace_back("rooms"); }
-};
-
-struct FramebufferEvent {
-  std::int32_t slot = 0;
-  std::uint16_t page = 0;
-  std::optional<map::FramebufferStrip> strip;
 };
 
 class FramebufferHost final : public map::FramebufferHost {
  public:
-  std::vector<FramebufferEvent> events;
+  std::int32_t depth = 0;
+  std::vector<VS::Render::DrawPolygon> draws;
   std::size_t capacity = std::numeric_limits<std::size_t>::max();
-  bool TexturePage(std::int32_t slot, std::uint16_t page) override {
-    if (events.size() == capacity) return false;
-    events.push_back({slot, page, {}});
-    return true;
-  }
-  bool Strip(std::int32_t slot, const map::FramebufferStrip& strip) override {
-    if (events.size() == capacity) return false;
-    events.push_back({slot, 0, strip});
+  bool Composite(std::int32_t slot,
+                 std::span<const VS::Render::DrawPolygon> batch) override {
+    if (batch.size() > capacity - draws.size()) return false;
+    depth = slot;
+    draws.insert(draws.end(), batch.begin(), batch.end());
     return true;
   }
 };
-
-map::FramebufferStrip StripAt(const FramebufferHost& host, std::size_t index) {
-  const auto& strip = host.events.at(index).strip;
-  if (!strip) throw std::runtime_error("Expected a framebuffer strip");
-  return *strip;
-}
 
 class MenuHost final : public map::MapMenuHost {
  public:
@@ -284,12 +271,12 @@ void BeginScreenExit(ScreenHost& host, map::MapScreenState& state,
 }
 }  // namespace
 
-TEST_CASE("F02689 orders controls, mask, camera and the selected scene",
+TEST_CASE("F02689 orders controls, camera and the selected scene",
           "[map-terminal][F02689]") {
   FrameHost host;
   const bool leaving = GENERATE(false, true);
   REQUIRE(map::DrawFrame(host, false, leaving));
-  std::vector<std::string> expected{"controls", "mask", "camera", "darken"};
+  std::vector<std::string> expected{"controls", "camera", "darken"};
   if (!leaving) expected.emplace_back("rooms");
   CHECK(host.calls == expected);
 }
@@ -299,15 +286,18 @@ TEST_CASE("F02689 Paling replaces geometry and sets its original caption",
   FrameHost host;
   REQUIRE(map::DrawFrame(host, true, GENERATE(false, true)));
   CHECK(host.calls ==
-        std::vector<std::string>{"controls", "mask", "distort", "caption"});
+        std::vector<std::string>{"controls", "distort", "caption"});
 }
 
-TEST_CASE("F02689 missing mask capacity is a refusal, not a drawn frame",
+TEST_CASE("F02689 refuses rooms and captions after failed feedback",
           "[map-terminal][F02689]") {
   FrameHost host;
-  host.mask = false;
+  host.feedback = false;
   CHECK_FALSE(map::DrawFrame(host, false, false));
-  CHECK(host.calls == std::vector<std::string>{"controls", "mask"});
+  CHECK(host.calls == std::vector<std::string>{"controls", "camera", "darken"});
+  host.calls.clear();
+  CHECK_FALSE(map::DrawFrame(host, true, false));
+  CHECK(host.calls == std::vector<std::string>{"controls", "distort"});
 }
 
 TEST_CASE("F02690 preserves camera halfword padding and rotates around origin",
@@ -340,71 +330,69 @@ TEST_CASE("F02690 original ApplyMatrix returns MAC words beyond saturated IR",
   CHECK(camera.transform.translation == VS::Core::Math::Vec3{-1, 2, 39995});
 }
 
-TEST_CASE("F02699 retains reverse-linked framebuffer halves and page modes",
+TEST_CASE("F02699 averages the displayed picture across the former strip seam",
           "[map-terminal][F02699]") {
   FramebufferHost host;
-  const bool back = GENERATE(false, true);
-  REQUIRE(map::DarkenBackground(host, back));
-  REQUIRE(host.events.size() == 5);
-  CHECK(host.events[0].page == 0x60);
-  CHECK(host.events[1].strip ==
-        map::FramebufferStrip{0, 0, 192, 240, 0, true, true});
-  CHECK(host.events[2].page == (back ? 0x105 : 0x100));
-  CHECK(host.events[3].strip ==
-        map::FramebufferStrip{192, 0, 128, 240, 0, true, true});
-  CHECK(host.events[4].page == (back ? 0x108 : 0x103));
-  CHECK(std::ranges::all_of(
-      host.events, [](const auto& event) { return event.slot == 2046; }));
+  REQUIRE(map::DarkenBackground(host));
+  REQUIRE(host.draws.size() == 1);
+  CHECK(host.depth == 2046);
+  const auto& draw = host.draws.front();
+  CHECK(draw.material.displayed_origin_x == 0);
+  CHECK(draw.material.semi_transparent);
+  CHECK(draw.material.dither == false);
+  CHECK(draw.corners.front() ==
+        VS::Render::DrawCorner{0, 0, 128, 128, 128, 0, 0});
+  CHECK(draw.corners.back() ==
+        VS::Render::DrawCorner{320, 240, 128, 128, 128, 320, 240});
 }
 
-TEST_CASE("F02699 stops emitting after a bounded packet refusal",
+TEST_CASE("F02699 refuses darkening when the field is full",
           "[map-terminal][F02699]") {
   FramebufferHost host;
-  host.capacity = GENERATE(0, 1, 2, 3, 4);
-  CHECK_FALSE(map::DarkenBackground(host, false));
-  CHECK(host.events.size() == host.capacity);
+  host.capacity = 0;
+  CHECK_FALSE(map::DarkenBackground(host));
+  CHECK(host.draws.empty());
 }
 
-TEST_CASE(
-    "F02702 emits exactly 239 alternating scanlines without clearing right "
-    "CLUT",
-    "[map-terminal][F02702]") {
+TEST_CASE("F02702 shifts exactly 239 scanlines of one displayed picture",
+          "[map-terminal][F02702]") {
   FramebufferHost host;
-  REQUIRE(map::DrawPalingDistortion(host, true, 0));
-  REQUIRE(host.events.size() == 957);
-  CHECK(std::pair<int, int>{host.events[0].slot, host.events[0].page} ==
-        std::pair{2046, 0x60});
-  CHECK(host.events[1].strip ==
-        map::FramebufferStrip{0, 0, 192, 1, 0, false, true});
-  CHECK(host.events[3].strip ==
-        map::FramebufferStrip{192, 0, 128, 1, 0, false, false});
-  CHECK(std::pair<int, int>{StripAt(host, 5).x, StripAt(host, 7).x} ==
-        std::pair{3, 195});
-  const auto last = StripAt(host, 955);
-  CHECK(std::pair<int, int>{last.y, last.texture_y} == std::pair{238, 238});
-  CHECK(host.events[956].page == 0x108);
-  CHECK(std::ranges::all_of(host.events | std::views::drop(1),
-                            [](const auto& event) { return event.slot == 8; }));
+  REQUIRE(map::DrawPalingDistortion(host, 0));
+  REQUIRE(host.draws.size() == 239);
+  CHECK(host.depth == 8);
+  CHECK(host.draws[0].corners.front().x == 0);
+  CHECK(host.draws[1].corners.front().x == 3);
+  CHECK(host.draws[2].corners.front().x == -6);
+  for (std::size_t i = 0; i < host.draws.size(); ++i) {
+    const auto& v = host.draws.at(i).corners;
+    const auto y = static_cast<std::int16_t>(i);
+    CHECK(v.front() == VS::Render::DrawCorner{v.front().x, y, 128, 128, 128, 0,
+                                              static_cast<std::uint16_t>(i)});
+    CHECK(v.back() ==
+          VS::Render::DrawCorner{static_cast<std::int16_t>(v.front().x + 320),
+                                 static_cast<std::int16_t>(y + 1), 128, 128,
+                                 128, 320, static_cast<std::uint16_t>(i + 1)});
+  }
 }
 
 TEST_CASE("F02702 signed phase wrap keeps division toward zero",
           "[map-terminal][F02702]") {
   FramebufferHost host;
-  REQUIRE(map::DrawPalingDistortion(host, false, -1));
-  CHECK(StripAt(host, 1).x == 3);
-  CHECK(StripAt(host, 3).x == 195);
+  REQUIRE(map::DrawPalingDistortion(host, -1));
+  CHECK(host.draws.front().corners.front().x == 3);
+  CHECK(host.draws.front().corners.back().x == 323);
   FramebufferHost wrapped;
-  REQUIRE(map::DrawPalingDistortion(wrapped, false,
+  REQUIRE(map::DrawPalingDistortion(wrapped,
                                     std::numeric_limits<std::int32_t>::max()));
-  CHECK(wrapped.events[1].strip == host.events[1].strip);
+  CHECK(wrapped.draws == host.draws);
 }
 
 TEST_CASE("F02702 refuses capacity exhaustion without emitting a partial strip",
           "[map-terminal][F02702]") {
   FramebufferHost host;
-  host.capacity = GENERATE(0, 1, 4, 800);
-  CHECK_FALSE(map::DrawPalingDistortion(host, false, 1));
-  CHECK(host.events.size() == host.capacity);
+  host.capacity = GENERATE(0, 1, 4, 238);
+  CHECK_FALSE(map::DrawPalingDistortion(host, 1));
+  CHECK(host.draws.empty());
 }
 
 TEST_CASE("F04151 initial dimming and slide precede room text creation",

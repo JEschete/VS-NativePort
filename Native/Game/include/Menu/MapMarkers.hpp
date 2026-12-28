@@ -7,13 +7,15 @@
 #include <span>
 #include <string_view>
 
+#include "Render/InterfaceArt.hpp"
+
 // The area map's markers and labels (MENU5.PRG 4D8.c:106-117, 2158-2270 and
 // 2403-2479): Ashley's position sprite, the feature and door-state icons, the
 // door and connecting-area name labels with their leader lines, the label
 // queue the projected rooms fill, and whether a door's state marker is shown.
 // The rules take screen positions the room projection already produced and
 // hand typed quads, lines, sprites and text rows to a MapMarkerHost;
-// MapMarkersLive.hpp binds them to the frame's packet buffer, the menu rows
+// MapMarkersLive.hpp binds them to the field scene, the menu rows
 // and the copied map globals. Nothing here projects a vertex.
 namespace VS::Menu::map {
 // A RECT from _iconRects, D_80108D04 or D_80108D14: the icon's texture origin
@@ -25,7 +27,6 @@ struct MarkerRect {
   std::int16_t h = 0;
 };
 
-// A screen position as the packet's halfwords store it.
 struct ScreenPoint {
   std::int16_t x = 0;
   std::int16_t y = 0;
@@ -33,7 +34,6 @@ struct ScreenPoint {
   friend bool operator==(const ScreenPoint&, const ScreenPoint&) = default;
 };
 
-// A texture coordinate as the packet's bytes store it.
 struct TexturePoint {
   std::uint8_t u = 0;
   std::uint8_t v = 0;
@@ -43,19 +43,18 @@ struct TexturePoint {
 
 inline constexpr std::size_t kQuadCorners = 4;
 
-// A shade-free textured quad (POLY_FT4 with setShadeTex) for the icon
-// ordering-table slot: corners and texture points in top-left, top-right,
-// bottom-left, bottom-right order.
+// Raw texture, corners and image-local texels in triangle-strip order.
 struct MarkerQuad {
   std::array<ScreenPoint, kQuadCorners> corners{};
   std::array<TexturePoint, kQuadCorners> texture{};
-  std::uint16_t clut = 0;
-  std::uint16_t texture_page = 0;
+  Render::InterfaceSheet sheet = Render::InterfaceSheet::kHud;
+  Render::InterfacePalette palette = Render::InterfacePalette::kStatWord;
+  Render::BlendMode blend = Render::BlendMode::kAverage;
 
   friend bool operator==(const MarkerQuad&, const MarkerQuad&) = default;
 };
 
-// A flat grey line (LINE_F2, colour 128) for the label ordering-table slot.
+// A flat grey leader line.
 struct LabelLine {
   ScreenPoint from;
   ScreenPoint to;
@@ -77,22 +76,12 @@ struct LabelText {
   friend bool operator==(const LabelText&, const LabelText&) = default;
 };
 
-// Where _renderDefaultIcon links its sprite.
-enum class SpriteList : std::uint8_t {
-  // The frame's overlay ordering table (vs_scratch.unk8), for a null target.
-  kOverlay,
-  // The caller's primitive.
-  kCaller,
-};
+enum class SpriteList : std::uint8_t { kOverlay, kMap };
 
-// Ashley's position sprite: vs_battle_setSpriteDefaultTexPage's arguments and
-// the texture and colour words written into its packet afterwards.
 struct AshleyMarkerSprite {
-  std::int32_t brightness_transparency = 0;
   std::int32_t packed_position = 0;
-  std::int32_t packed_size = 0;
-  std::uint32_t texture_word = 0;
-  std::uint32_t color_word = 0;
+  std::uint16_t uv = 0;
+  std::uint32_t tint = 0;
   SpriteList list = SpriteList::kOverlay;
 
   friend bool operator==(const AshleyMarkerSprite&,
@@ -129,10 +118,7 @@ class MapMarkerHost {
   MapMarkerHost& operator=(MapMarkerHost&&) = delete;
   virtual ~MapMarkerHost() = default;
 
-  // Appends a quad at the primitive cursor, linked into ordering-table
-  // slot 7.
   virtual void AddMarkerQuad(const MarkerQuad& quad) = 0;
-  // Appends a line at the primitive cursor, linked into slot 8.
   virtual void AddLabelLine(const LabelLine& line) = 0;
   virtual void AddAshleyMarker(const AshleyMarkerSprite& sprite) = 0;
   // vs_battle_setMenuItem, the background width, vs_battle_renderMenuItem
@@ -144,8 +130,7 @@ class MapMarkerHost {
                                                  std::uint32_t kind) = 0;
 };
 
-// _renderDefaultIcon: Ashley's sprite `id` at packed `position`, 16x16 from
-// the default texture page with CLUT (976, 223), coloured by `brightness`.
+// _renderDefaultIcon: a 16x16 HUD sprite modulated by `brightness`.
 void DrawAshleyMarker(MapMarkerHost& host, std::int32_t id,
                       std::int32_t position, std::int32_t brightness,
                       SpriteList list);

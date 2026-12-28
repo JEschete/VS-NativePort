@@ -17,6 +17,7 @@
 #include "Audio/SoundPlaybackLive.hpp"
 #include "Battle/Feedback.hpp"
 #include "Battle/Hud.hpp"
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Battle/StatusEffects.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/CdDriveLive.hpp"
@@ -68,6 +69,7 @@
 #include "State/StateFlags.hpp"
 #include "TestSupport/CompactFontFixture.hpp"
 #include "TestSupport/LiveProjection.hpp"
+#include "TestSupport/NativeGpu.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
 using VS::Content::disc::Locate;
@@ -78,7 +80,6 @@ using VS::test_support::SetProjectionDistance;
 using VS::test_support::SetScreenOffset;
 
 using VS::Legacy::ClearOTagR;
-using VS::Legacy::nextPrim;
 
 namespace {
 namespace map = VS::Menu::map;
@@ -90,7 +91,6 @@ using equipment_detail_tests::ValueRestore;
 constexpr std::size_t kPrimitiveWords = 0x20000 / sizeof(std::uint32_t);
 constexpr std::size_t kSceneEntry = 18;
 constexpr std::uint32_t kUnwritten = 0xDEADBEEF;
-constexpr std::uint32_t kLinkMask = 0xFFFFFF;
 constexpr std::size_t kTickBudget = 128;
 constexpr std::uint8_t kMenuReturnTransition = 0x7F;
 constexpr int kMapScreen = static_cast<int>(framework::Submenu::kMap) + 1;
@@ -101,6 +101,8 @@ struct RestorePages {
 };
 
 struct LiveWorld {
+  VS::test_support::GpuFixture gpu;
+  hud_rendering_fixture::InterfaceScene scene{&gpu.renderer};
   VS::test_support::CompactFontFixture compact;
   ValueRestore<map::AreaMapState> saved_area_map{map::AreaMap()};
   VS::Render::ScopedLiveVariableFont variable{
@@ -160,6 +162,9 @@ struct LiveWorld {
        .program_data = {}}};
 
   explicit LiveWorld(bool data = false) {
+    const auto fonts = hud_rendering_fixture::Artwork();
+    scene.field.BindFont(fonts.Get(content::SystemImage::kPrimaryFont),
+                         fonts.Get(content::SystemImage::kSecondaryFont));
     if (data && !content::DataStore::OpenShared(R"(Native\data)")) {
       throw std::runtime_error(
           "Map terminal Live integration needs extracted data");
@@ -212,6 +217,7 @@ struct LiveWorld {
   }
 
   void ResetFrame() {
+    scene.Open(ordering);
     VS::Render::FrameScratchpad().primitive_cursor = primitives.data() + 1;
     VS::Render::FrameScratchpad().ordering_table =
         ordering.data() + kSceneEntry;
@@ -656,48 +662,45 @@ void CheckBackgroundReleased() {
 }
 }  // namespace
 
-TEST_CASE("F02699 Live packets preserve untouched RGB and native chain heads",
-          "[map-terminal][map-terminal-live][F02699]") {
+TEST_CASE(
+    "F02699 Live samples the displayed target without touching the old frame",
+    "[map-terminal][map-terminal-live][F02699]") {
   LiveWorld world;
   VS::Render::frameBuf = GENERATE(0, 1);
-  auto& head = world.ordering[kSceneEntry + 2046];
-  head = (head & kLinkMask) | 0x5A000000;
-  const auto initial = head;
+  const auto initial = world.ordering;
   map::LiveDarkenBackground();
-  const auto* packets = world.primitives.data() + 1;
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == packets + 19);
-  CHECK(packets[0] == (0x02000000 | (initial & kLinkMask)));
-  CHECK(std::to_array<std::uint32_t>(
-            {packets[4] & kLinkMask, packets[12] & kLinkMask}) ==
-        std::array{kUnwritten & kLinkMask, kUnwritten & kLinkMask});
-  CHECK(std::pair<std::uint32_t, std::uint32_t>{packets[6], packets[14]} ==
-        std::pair{0U, 0U});
-  CHECK(
-      std::to_array<std::uint32_t>({packets[9] & 0x1FF, packets[17] & 0x1FF}) ==
-      std::array{VS::Render::frameBuf ? 0x105U : 0x100U,
-                 VS::Render::frameBuf ? 0x108U : 0x103U});
-  CHECK((head & 0xFF000000) == 0x5A000000);
-  CHECK(nextPrim(&head) == packets + 16);
-  CHECK(std::to_array<std::uint32_t>(
-            {world.primitives.front(), world.primitives[20]}) ==
-        std::array{kUnwritten, kUnwritten});
+  const auto items = render_tests::ListedItems();
+  REQUIRE(items.size() == 1);
+  CHECK(items.front().slot == kSceneEntry + 2046);
+  CHECK(items.front().polygon.material.displayed_origin_x == 0);
+  CHECK(items.front().polygon.material.semi_transparent);
+  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+        world.primitives.data() + 1);
+  CHECK(world.ordering == initial);
+  CHECK(std::ranges::all_of(world.primitives,
+                            [](auto word) { return word == kUnwritten; }));
 }
 
-TEST_CASE("F02702 Live scanlines retain the second strip's prior CLUT",
+TEST_CASE("F02702 Live displaces whole rows and refuses an incomplete run",
           "[map-terminal][map-terminal-live][F02702]") {
   LiveWorld world;
   VS::Render::frameBuf = GENERATE(0, 1);
   map::AreaMap().menu_frames_counter = -1;
   map::LiveDrawPalingDistortion();
-  const auto* packets = world.primitives.data() + 1;
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == packets + 3827);
-  CHECK(packets[4] == 0x66808080);
-  CHECK(packets[5] == 3);
-  CHECK(packets[6] == 0);
-  CHECK(packets[12] == 0x66808080);
-  CHECK(packets[14] == 0xDEAD0000);
-  CHECK((packets[3813] >> 16) == 238);
-  CHECK(world.primitives[3828] == kUnwritten);
+  const auto items = render_tests::ListedItems();
+  REQUIRE(items.size() == 239);
+  CHECK(items.front().slot == kSceneEntry + 8);
+  CHECK(items.front().polygon.corners.front().x == 3);
+  CHECK(items.front().polygon.corners.back().x == 323);
+  CHECK(items.back().polygon.corners.front().v == 238);
+  const auto limit = VS::Render::FrameDrawList::kCapacity - 238;
+  const auto tile = VS::Render::SolidRectangle({0, 0, 1, 1}, 0);
+  REQUIRE(VS::Render::SubmitSceneOverlay(
+      1, std::vector<VS::Render::DrawPolygon>(limit - items.size(), tile)));
+  map::LiveDrawPalingDistortion();
+  CHECK(VS::Render::FieldDrawCount() == limit);
+  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+        world.primitives.data() + 1);
 }
 
 TEST_CASE(
@@ -825,11 +828,11 @@ TEST_CASE("Owned Map controls keep slide offsets on each screen view",
   second.legend_offset = -64;
   map::AreaMap().ui_animation_state = 9;
 
-  map::LiveDrawControlsOwned(nullptr, first);
+  map::LiveDrawControlsOwned(first);
   const auto first_offset = first.legend_offset;
-  map::LiveDrawControlsOwned(nullptr, second);
+  map::LiveDrawControlsOwned(second);
   const auto second_offset = second.legend_offset;
-  map::LiveDrawControlsOwned(nullptr, second);
+  map::LiveDrawControlsOwned(second);
 
   CHECK(first.ui_animation_state == 1);
   CHECK(second.ui_animation_state == 1);
@@ -1052,14 +1055,14 @@ struct RestoreRoomRuntime {
 };
 
 void CheckMapFrameEntries(LiveWorld& world) {
+  CHECK(content::ResolveModuleAddress(content::ModuleSymbols(),
+                                      "MENU/MENU5.PRG", 0x80102D1C) == nullptr);
   world.ResetFrame();
   MapModuleEntry(0x8010625C, &map::LiveDarkenBackground)();
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        world.primitives.data() + 20);
+  CHECK(VS::Render::FieldDrawCount() == 1);
   world.ResetFrame();
   MapModuleEntry(0x801066E0, &map::LiveDrawPalingDistortion)();
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        world.primitives.data() + 3828);
+  CHECK(VS::Render::FieldDrawCount() == 239);
 }
 }  // namespace
 
@@ -1105,10 +1108,7 @@ TEST_CASE("Owned Map room drawing uses its screen geometry offsets",
     view.geometry_offset_x = geometry_x;
     view.geometry_offset_y = geometry_y;
     map::LiveDrawVisitedRoomsOwned(scene, view);
-    const auto* const begin = world.primitives.data() + 1;
-    const auto* const end = static_cast<const std::uint32_t*>(
-        VS::Render::FrameScratchpad().primitive_cursor);
-    return std::vector<std::uint32_t>(begin, end);
+    return render_tests::ListedItems();
   };
 
   const auto first = draw(120, -90, 0, 0);
@@ -1131,10 +1131,7 @@ TEST_CASE("Owned Map rooms project through the screen camera, not registers",
   const auto draw = [&](const map::SceneMapView& view) {
     world.ResetFrame();
     map::LiveDrawVisitedRoomsOwned(scene, view);
-    const auto* const begin = world.primitives.data() + 1;
-    const auto* const end = static_cast<const std::uint32_t*>(
-        VS::Render::FrameScratchpad().primitive_cursor);
-    return std::vector<std::uint32_t>(begin, end);
+    return render_tests::ListedItems();
   };
 
   const auto view = screen.menu.view;

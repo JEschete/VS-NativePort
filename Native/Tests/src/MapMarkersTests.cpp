@@ -62,21 +62,18 @@ std::array<std::string_view, 40> NameTable() {
   return names;
 }
 
-TEST_CASE("Ashley's marker packs the icon texture and sprite colour",
+TEST_CASE("Ashley's marker selects icon texels and sprite colour",
           "[map-markers]") {
   FakeMapMarkerHost host;
-  map::DrawAshleyMarker(host, 2, 0x00400030, 0x101010,
-                        map::SpriteList::kCaller);
+  map::DrawAshleyMarker(host, 2, 0x00400030, 0x101010, map::SpriteList::kMap);
   map::DrawAshleyMarker(host, -4, 7, 0, map::SpriteList::kOverlay);
   REQUIRE(host.sprites.size() == 2);
   CHECK(host.sprites[0] ==
-        map::AshleyMarkerSprite{.brightness_transparency = 128,
-                                .packed_position = 0x00400030,
-                                .packed_size = 0x00100010,
-                                .texture_word = 0x37FD8060U,
-                                .color_word = 0x64101010U,
-                                .list = map::SpriteList::kCaller});
-  CHECK(host.sprites[1].texture_word == 0x37FD8000U);
+        map::AshleyMarkerSprite{.packed_position = 0x00400030,
+                                .uv = 0x8060U,
+                                .tint = 0x101010U,
+                                .list = map::SpriteList::kMap});
+  CHECK(host.sprites[1].uv == 0x8000U);
   CHECK(host.sprites[1].list == map::SpriteList::kOverlay);
 }
 
@@ -91,8 +88,8 @@ TEST_CASE("A feature marker centres its icon and rounds half an odd width",
         std::vector<MarkerQuad>{
             {.corners = {{{98, 50}, {103, 50}, {98, 58}, {103, 58}}},
              .texture = {{{10, 20}, {15, 20}, {10, 28}, {15, 28}}},
-             .clut = 0x37F5,
-             .texture_page = 0x0C}});
+             .sheet = VS::Render::InterfaceSheet::kHud,
+             .palette = VS::Render::InterfacePalette::kStatWord}});
 }
 
 TEST_CASE("A feature marker wraps a negative width and its texture bytes",
@@ -157,8 +154,8 @@ TEST_CASE("An odd door state flag draws the second variant", "[map-markers]") {
         std::array<ScreenPoint, 4>{{{35, 20}, {45, 20}, {35, 32}, {45, 32}}});
   CHECK(host.quads[1].corners ==
         std::array<ScreenPoint, 4>{{{37, 32}, {43, 32}, {37, 37}, {43, 37}}});
-  CHECK(host.quads[0].clut == 0x37FD);
-  CHECK(host.quads[1].clut == 0x37F6);
+  CHECK(host.quads[0].palette == VS::Render::InterfacePalette::kPointer);
+  CHECK(host.quads[1].palette == VS::Render::InterfacePalette::kCompact);
   CHECK(labels[0] == MapLabel{.x = 40, .y = 32, .kind = 0, .id = 0x7F});
 }
 

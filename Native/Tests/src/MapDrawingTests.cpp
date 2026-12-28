@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -13,6 +14,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Battle/HudRenderingFixture.hpp"
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Content/AreaMap.hpp"
 #include "Core/Math/Matrix.hpp"
 #include "Field/Doors.hpp"
@@ -23,12 +26,13 @@
 #include "Menu/MapDrawing.hpp"
 #include "Menu/MapDrawingLive.hpp"
 #include "Menu/MapLoading.hpp"
+#include "Menu/MapMarkersLive.hpp"
 #include "Menu/TextBoxStateLive.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomDrawLive.hpp"
-#include "Render/UiPrimitives.hpp"
+#include "Render/UiPackets.hpp"
 #include "State/StateFlags.hpp"
 #include "TestSupport/AreaScenes.hpp"
 #include "TestSupport/CompactFontFixture.hpp"
@@ -38,11 +42,8 @@ using VS::Core::Math::SVECTOR;
 using VS::test_support::SetProjectionDistance;
 using VS::test_support::SetScreenOffset;
 
-using VS::Legacy::ClearOTagR;
-using VS::Legacy::isendprim;
-using VS::Legacy::nextPrim;
-
 namespace map = VS::Menu::map;
+namespace r = VS::Render;
 
 namespace {
 using Entry = std::array<std::uint8_t, 4>;
@@ -660,7 +661,6 @@ class FakeControlsHost final : public map::ControlsHost {
     log.push_back("backdrop " + std::to_string(x) + " " + std::to_string(y) +
                   " " + std::to_string(width) + " " + std::to_string(height));
   }
-  void AddTexturePage() override { log.emplace_back("tpage"); }
   void DrawCompass(std::int32_t x, std::int32_t y,
                    std::int32_t angle) override {
     log.push_back("compass " + std::to_string(x) + " " + std::to_string(y) +
@@ -749,7 +749,7 @@ TEST_CASE("The commands state shades the legend's captions", "[map-drawing]") {
   }
   for (const auto* backdrop :
        {"backdrop 12 18 114 12", "backdrop 12 36 96 12", "backdrop 12 54 78 12",
-        "backdrop 12 72 60 12", "tpage", "compass 62 184 77"}) {
+        "backdrop 12 72 60 12", "compass 62 184 77"}) {
     expected.emplace_back(backdrop);
   }
   CHECK(host.log == expected);
@@ -800,7 +800,8 @@ TEST_CASE("The compass draws its ticks letters and needle", "[map-drawing]") {
   CHECK(host.angles == expected);
   REQUIRE(host.quads.size() == 17);
   const auto& drawn = host.quads.back();
-  CHECK(drawn.quad.clut == ((222U << 6U) | (992U >> 4U)));
+  CHECK(drawn.quad.palette == r::InterfacePalette::kCompassNeedle);
+  CHECK(drawn.quad.blend == r::BlendMode::kAverage);
   CHECK(drawn.semi_transparent);
   CHECK(needle ==
         map::CompassCorners{{{48, 169}, {62, 169}, {48, 185}, {62, 185}}});
@@ -814,10 +815,11 @@ TEST_CASE("The compass ticks mark every quarter as major", "[map-drawing]") {
   for (std::size_t tick = 0; tick < 8; ++tick) {
     const auto& quad = host.quads[tick];
     CHECK(quad.semi_transparent);
-    CHECK(quad.slot_bytes == 28);
+    CHECK(quad.depth == 7);
     CHECK(quad.quad.texture[0].v == (tick % 4 == 0 ? 128 : 132));
-    CHECK(quad.quad.clut == ((222U << 6U) | (960U >> 4U)));
-    CHECK(quad.quad.texture_page == ((1U << 5U) | (448U >> 6U) | 0x10U));
+    CHECK(quad.quad.palette == r::InterfacePalette::kCompassGlow);
+    CHECK(quad.quad.sheet == r::InterfaceSheet::kMenu);
+    CHECK(quad.quad.blend == r::BlendMode::kAdd);
   }
 }
 
@@ -830,11 +832,13 @@ TEST_CASE("The compass letters use their own palettes", "[map-drawing]") {
     const auto& glow = host.quads[9 + (letter * 2)];
     CHECK_FALSE(glyph.semi_transparent);
     CHECK(glow.semi_transparent);
-    CHECK(glyph.slot_bytes == 24);
-    CHECK(glyph.quad.clut == (letter == 0 ? (221U << 6U) | (960U >> 4U)
-                                          : (220U << 6U) | (1008U >> 4U)));
-    CHECK(glow.quad.clut == (letter == 0 ? (222U << 6U) | (976U >> 4U)
-                                         : (222U << 6U) | (960U >> 4U)));
+    CHECK(glyph.depth == 6);
+    CHECK(glyph.quad.palette == (letter == 0
+                                     ? r::InterfacePalette::kCompassNorth
+                                     : r::InterfacePalette::kCompassLetter));
+    CHECK(glow.quad.palette == (letter == 0
+                                    ? r::InterfacePalette::kCompassNorthGlow
+                                    : r::InterfacePalette::kCompassGlow));
   }
 }
 
@@ -858,7 +862,6 @@ class Restore {
 
 constexpr std::size_t kOrderingWords = 0x2088 / sizeof(std::uint32_t);
 constexpr std::size_t kSceneHead = 4;
-constexpr std::size_t kChainLimit = 0x10000;
 constexpr std::uint32_t kTagLengthShift = 24;
 
 // A packet linked into the frame: the ordering-table entry it hangs off, its
@@ -872,11 +875,57 @@ struct ChainedPacket {
   friend bool operator==(const ChainedPacket&, const ChainedPacket&) = default;
 };
 
-// A frame buffer, ordering table, GTE view and the map globals the drawing
-// reads, restored after. An empty font keeps legend captions to draw-mode
-// packets regardless of earlier font bindings.
+// Convert the submitted geometry back to the pre-migration records for the
+// unchanged room, backdrop and compass comparisons below.
+std::uint32_t Position(const r::DrawCorner& vertex) {
+  return static_cast<std::uint32_t>(r::PackScreenWord(vertex.x, vertex.y));
+}
+
+std::vector<std::uint32_t> ReferenceCompass(const r::DrawPolygon& draw) {
+  const auto& binding = draw.material.native_texture;
+  if (!binding || !binding->texture) FAIL("missing compass texture");
+  REQUIRE(binding->texture->Image().height == 240);
+  REQUIRE(draw.material.raw_texture);
+  std::vector<std::uint32_t> body{draw.material.semi_transparent ? 0x2F000000U
+                                                                 : 0x2D000000U};
+  for (const auto& corner : draw.corners) {
+    body.push_back(Position(corner));
+    body.push_back(corner.u | (std::uint32_t{corner.v} << 8));
+  }
+  body.at(2) |= hud_rendering_fixture::TextureWord(
+      {.palette = static_cast<r::InterfacePalette>(binding->palette_row)});
+  body.at(4) |= (0x17U | (std::to_underlying(binding->blend) << 5)) << 16;
+  return body;
+}
+
+std::vector<std::uint32_t> ReferenceBody(const render_tests::ListedItem& item) {
+  const auto& draw = item.polygon;
+  if (draw.material.textured) return ReferenceCompass(draw);
+  const auto& [a, b, c, d] = draw.corners;
+  if (!draw.material.gouraud) {
+    if (item.slot == kSceneHead + 7) {
+      return {r::PackColorCommand(0x28, a.red, a.green, a.blue), Position(a),
+              Position(b), Position(c), Position(d)};
+    }
+    return {
+        r::PackColorCommand(0x60, a.red, a.green, a.blue), Position(a),
+        static_cast<std::uint32_t>(r::PackScreenWord(d.x - a.x, d.y - a.y))};
+  }
+  const auto code = draw.corner_count == 2   ? 0x50U
+                    : draw.corner_count == 3 ? 0x30U
+                                             : 0x38U;
+  std::vector<std::uint32_t> body;
+  for (const auto& point : std::span(draw.corners).first(draw.corner_count)) {
+    body.push_back(r::PackColorCommand(0, point.red, point.green, point.blue));
+    body.push_back(Position(point));
+  }
+  body.front() |= (code | (draw.material.semi_transparent ? 2U : 0U)) << 24;
+  return body;
+}
+
 class LiveMap {
  public:
+  hud_rendering_fixture::InterfaceScene scene;
   std::vector<std::uint32_t> ordering =
       std::vector<std::uint32_t>(kOrderingWords);
   std::vector<std::uint32_t> primitives =
@@ -923,46 +972,27 @@ class LiveMap {
   // entry ending the chain.
   void Reset() {
     std::ranges::fill(primitives, 0);
-    ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
+    scene.Open(ordering);
     VS::Render::FrameScratchpad().primitive_cursor = primitives.data();
     VS::Render::FrameScratchpad().ordering_table = ordering.data() + kSceneHead;
     VS::Render::FrameScratchpad().overlay_ordering_table = ordering.data();
   }
 
-  [[nodiscard]] std::size_t UsedWords() const {
-    return static_cast<std::size_t>(
-        static_cast<std::uint32_t*>(
-            VS::Render::FrameScratchpad().primitive_cursor) -
-        primitives.data());
+  [[nodiscard]] std::size_t DrawCount() const {
+    CHECK(r::FrameScratchpad().primitive_cursor == primitives.data());
+    return r::GameFrameDrawList().LiveCount();
   }
 
-  // The packets in drawing order: walks the ordering table from its last
-  // entry, recording each packet's entry, buffer offset and tagged words.
-  // Empty when the chain leaves the frame.
   [[nodiscard]] std::vector<ChainedPacket> Chain() const {
     std::vector<ChainedPacket> chain;
-    const auto* table = ordering.data();
-    const auto* buffer = primitives.data();
-    const auto* end = buffer + UsedWords();
-    auto* at = const_cast<std::uint32_t*>(&ordering.back());
-    std::size_t entry = ordering.size() - 1;
-    for (std::size_t steps = 0; steps < kChainLimit; ++steps) {
-      if (at >= table && at < table + ordering.size()) {
-        entry = static_cast<std::size_t>(at - table);
-      } else if (at >= buffer && at < end) {
-        const std::uint32_t length = *at >> kTagLengthShift;
-        chain.push_back({.entry = entry,
-                         .offset = static_cast<std::size_t>(at - buffer),
-                         .body = {at + 1, at + 1 + length}});
-      } else {
-        return {};
-      }
-      if (isendprim(at)) {
-        return at == table ? chain : std::vector<ChainedPacket>{};
-      }
-      at = static_cast<std::uint32_t*>(nextPrim(at));
+    std::size_t offset = 0;
+    for (const auto& item : render_tests::ListedItems()) {
+      chain.push_back({item.slot, offset, ReferenceBody(item)});
+      offset += chain.back().body.size() + 1;
     }
-    return {};
+    std::ranges::reverse(chain);
+    std::ranges::stable_sort(chain, std::greater{}, &ChainedPacket::entry);
+    return chain;
   }
 
  private:
@@ -973,8 +1003,7 @@ class LiveMap {
   Restore<map::AreaMapState> area_{map::AreaMap()};
   Restore<std::int16_t> door_{VS::Field::enteredDoorId};
   VS::State::StateFlags saved_flags_{};
-  const VS::Content::CompactFont empty_font_{};
-  VS::Render::ScopedLiveCompactFont font_{empty_font_};
+  VS::test_support::CompactFontFixture font_;
   VS::Menu::TextBoxState saved_box_{};
 };
 
@@ -1252,12 +1281,34 @@ std::vector<ChainedPacket> CompassChain() {
 }
 }  // namespace
 
+TEST_CASE("The map binds feature, door and player markers independently",
+          "[map-drawing-live][map-markers]") {
+  LiveMap frame;
+  map::LiveDrawFeatureMarker(0, 80, 42);
+  map::LiveDrawDoorStateMarker(70, 30, 1);
+  map::LiveDrawAshleyMarker(2, 0x400030, 0x643210, map::SpriteList::kMap);
+  map::LiveDrawAshleyMarker(0, 0x400030, 0x808080, map::SpriteList::kOverlay);
+  const auto items = render_tests::ListedItems();
+  REQUIRE(items.size() == 5);
+  CHECK(items[0].polygon.corners[0] ==
+        r::DrawCorner{71, 42, 0, 0, 0, 104, 144});
+  const auto& art = frame.scene.field.Art();
+  CHECK(items[1].polygon.material.native_texture ==
+        art.Material(r::InterfaceSheet::kHud, r::InterfacePalette::kPointer));
+  CHECK(items[2].polygon.material.native_texture ==
+        art.Material(r::InterfaceSheet::kHud, r::InterfacePalette::kCompact));
+  CHECK(items[3].slot == kSceneHead + 8);
+  CHECK(items[3].polygon.corners[0] ==
+        r::DrawCorner{48, 64, 16, 50, 100, 96, 128});
+  CHECK(items[4].slot == 2);
+}
+
 TEST_CASE("The live current room links glowing polygons and its marker",
           "[map-drawing-live]") {
   LiveMap frame;
   const map::AreaScene scene = OneRoomArea(1);
   map::LiveDrawVisitedRoomsOwned(scene, LiveView());
-  CHECK(frame.UsedWords() == 54);
+  CHECK(frame.DrawCount() == 10);
   const auto chain = frame.Chain();
   CHECK(chain == CurrentRoomChain());
   // The quad (POLY_G4, 0x38) and triangle (POLY_G3, 0x30) sit on entry 132,
@@ -1275,7 +1326,7 @@ TEST_CASE("The live room outside the current one draws no marker",
   map::SceneMapView view = LiveView();
   view.current_room = 1;
   map::LiveDrawVisitedRoomsOwned(scene, view);
-  CHECK(frame.UsedWords() == 46);
+  CHECK(frame.DrawCount() == 8);
   CHECK(frame.Chain() == OtherRoomChain());
 }
 
@@ -1288,7 +1339,7 @@ TEST_CASE("The live room refuses a plan naming no vertex",
   room.outlines = {{0, 3}};
   const map::AreaScene scene = OneRoomArea(1, std::move(room));
   map::LiveDrawVisitedRoomsOwned(scene, LiveView());
-  CHECK(frame.UsedWords() == 0);
+  CHECK(frame.DrawCount() == 0);
 }
 
 TEST_CASE("Live visited rooms draw centred and clear the label queue",
@@ -1309,10 +1360,10 @@ TEST_CASE("Live visited rooms draw centred and clear the label queue",
   CHECK(after.x == before.x);
   CHECK(after.y == before.y);
   if (visited == 0) {
-    CHECK(frame.UsedWords() == 0);
+    CHECK(frame.DrawCount() == 0);
   } else {
     // The room projects about (0x90 - 20, 0x88 - 8) = (124, 128).
-    CHECK(frame.UsedWords() == 54);
+    CHECK(frame.DrawCount() == 10);
     CHECK(frame.Chain() == VisitedRoomChain());
   }
 }
@@ -1322,10 +1373,10 @@ TEST_CASE("The live backdrop links its rows and shadow into entry 11",
   const std::int32_t height = GENERATE(1, 12);
   map::LiveDrawControlBackdrop(-20, 10, 40, height);
   if (height == 1) {
-    CHECK(frame.UsedWords() == 6);
+    CHECK(frame.DrawCount() == 1);
     CHECK(frame.Chain() == OneRowBackdropChain());
   } else {
-    CHECK(frame.UsedWords() == 61);
+    CHECK(frame.DrawCount() == 12);
     CHECK(frame.Chain() == TwelveRowBackdropChain());
   }
 }
@@ -1334,14 +1385,14 @@ TEST_CASE("The live backdrop refuses more rows than it draws",
           "[map-drawing-live]") {
   LiveMap frame;
   map::LiveDrawControlBackdrop(0, 0, 40, 300);
-  CHECK(frame.UsedWords() == 0);
+  CHECK(frame.DrawCount() == 0);
 }
 
 TEST_CASE("The live compass draws its quads and leaves the needle bounds",
           "[map-drawing-live]") {
   LiveMap frame;
   map::LiveDrawCompass(62, 184, 0);
-  CHECK(frame.UsedWords() == 170);
+  CHECK(frame.DrawCount() == 17);
   CHECK(frame.Chain() == CompassChain());
   CHECK(CompassBounds() ==
         std::array<std::int32_t, 8>{55, 166, 69, 166, 55, 182, 69, 182});
@@ -1381,26 +1432,27 @@ TEST_CASE("The live compass corners store the rotated rectangle",
   map::AreaMap().compass_bounds = {};
   map::LiveComputeCompassCorners(30, 40, 15, 17, angle);
   CHECK(CompassBounds() == expected);
-  CHECK(frame.UsedWords() == 0);
+  CHECK(frame.DrawCount() == 0);
 }
 
 namespace {
-// The five button sprites (0x64) are the first packets on entry 10, each
-// after its texture page word, at their places shifted by the legend's slide.
-void CheckLegendButtons(const std::vector<ChainedPacket>& chain,
+void CheckLegendButtons(const std::vector<render_tests::ListedItem>& draws,
                         std::int32_t slide) {
   constexpr std::array<std::array<std::int32_t, 2>, 5> kButtons{
       {{-120, 15}, {-64, 15}, {-120, 33}, {-120, 52}, {-120, 70}}};
-  REQUIRE(chain.size() >= kButtons.size());
+  REQUIRE(draws.size() >= kButtons.size());
   for (std::size_t button = 0; button < kButtons.size(); ++button) {
-    const auto& sprite = chain[chain.size() - 1 - button];
-    CHECK(sprite.entry == 10);
-    REQUIRE(sprite.body.size() == 5);
-    CHECK(sprite.body[1] == 0x64808080);
+    const auto& sprite = draws.at(button);
+    CHECK(sprite.slot == 10);
+    const auto& material = sprite.polygon.material.native_texture;
+    if (!material) FAIL("unbound legend button");
+    CHECK(material->palette_row == 31);
+    CHECK(material->texture->Image().height == 224);
     const std::int32_t x = kButtons[button][0] + slide;
-    CHECK(sprite.body[2] ==
-          ((static_cast<std::uint32_t>(kButtons[button][1]) << 16U) |
-           (static_cast<std::uint32_t>(x) & 0xFFFFU)));
+    const auto& corner = sprite.polygon.corners.front();
+    CHECK(corner.x == x);
+    CHECK(corner.y == kButtons[button][1]);
+    CHECK(corner.red == 128);
   }
 }
 }  // namespace
@@ -1422,13 +1474,8 @@ TEST_CASE("The live legend slides in 16 pixels a frame with text box 0",
     CHECK(map::AreaMap().ui_animation_state == 1);
     CHECK(box->y == -8 * step);
     CHECK(box->y_indent == -8 * step);
-    CHECK(frame.UsedWords() == 457);
-    const auto chain = frame.Chain();
-    REQUIRE(chain.size() == 76);
-    CheckLegendButtons(chain, 16 * step);
-    // The legend's texture page is drawn between the backdrops and the
-    // compass ticks on entry 11.
-    CHECK(chain[8].body == std::vector<std::uint32_t>{0xE1000303, 0});
+    CHECK(frame.DrawCount() == 5 + 24 + 48 + 17);
+    CheckLegendButtons(render_tests::ListedItems(), 16 * step);
   }
 }
 
@@ -1438,7 +1485,7 @@ TEST_CASE("The live legend refuses a scene outside the paling flags",
   map::AreaMap().ui_animation_state = 3;
   map::AreaMap().current_scene = GENERATE(32, -1);
   map::LiveDrawControls();
-  CHECK(frame.UsedWords() == 0);
+  CHECK(frame.DrawCount() == 0);
 }
 
 TEST_CASE("The live legend shows the jamming caption alone",
@@ -1448,12 +1495,12 @@ TEST_CASE("The live legend shows the jamming caption alone",
   map::AreaMap().current_scene = 4;
   VS::State::stateFlags.map_paling[4] = 1;
   map::LiveDrawControls();
-  const std::size_t jammed = frame.UsedWords();
+  const std::size_t jammed = frame.DrawCount();
   frame.Reset();
   VS::State::stateFlags.map_paling[4] = 0;
   map::LiveDrawControls();
-  CHECK(jammed > 0);
-  CHECK(jammed < frame.UsedWords());
+  CHECK(jammed == 7);
+  CHECK(jammed < frame.DrawCount());
 }
 
 TEST_CASE("Resetting the live drawing restarts the legend's slide",
@@ -1477,5 +1524,5 @@ TEST_CASE("The live label drain draws nothing past a hidden legend",
   map::AreaMap().menu_commands_state = 5;
   map::AreaMap().map_label_count = 9;
   map::LiveDrawLabels();
-  CHECK(frame.UsedWords() == 0);
+  CHECK(frame.DrawCount() == 0);
 }

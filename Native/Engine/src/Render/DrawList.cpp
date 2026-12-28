@@ -105,6 +105,13 @@ std::optional<std::size_t> FrameDrawList::Submit(const DrawPolygon& polygon,
   return Append(polygon, slot, false);
 }
 
+namespace {
+bool ValidHistory(const DrawMaterial& style) {
+  return style.textured && style.gouraud && !style.native_texture &&
+         !style.solid_blend && !style.raw_texture && style.dither == false;
+}
+}  // namespace
+
 std::optional<std::size_t> FrameDrawList::Append(const DrawPolygon& polygon,
                                                  std::size_t slot, bool field) {
   if (!open_) {
@@ -120,9 +127,7 @@ std::optional<std::size_t> FrameDrawList::Append(const DrawPolygon& polygon,
     return std::nullopt;
   }
   const auto& style = polygon.material;
-  if (style.displayed_origin_x &&
-      (!field || !style.textured || !style.gouraud || style.native_texture ||
-       style.semi_transparent || style.raw_texture || style.dither != false)) {
+  if (style.displayed_origin_x && (!field || !ValidHistory(style))) {
     Refuse("invalid displayed-frame material", slot);
     return std::nullopt;
   }
@@ -352,8 +357,11 @@ bool SubmitOverlayAt(std::size_t slot, std::span<const DrawPolygon> polygons) {
   }
   for (const auto& polygon : polygons) {
     const auto& style = polygon.material;
+    if (style.displayed_origin_x) {
+      if (!polygon.HasValidCornerCount() || !ValidHistory(style)) return false;
+      continue;
+    }
     if ((!polygon.HasValidCornerCount() && !IsFieldLine(polygon)) ||
-        style.displayed_origin_x ||
         style.textured != style.native_texture.has_value() ||
         style.textured == style.solid_blend.has_value() ||
         (style.native_texture && !style.native_texture->Validate())) {
@@ -370,6 +378,12 @@ bool SubmitOverlayAt(std::size_t slot, std::span<const DrawPolygon> polygons) {
 bool SubmitFieldOverlay(OverlayLayer layer,
                         std::span<const DrawPolygon> polygons) {
   return SubmitOverlayAt(std::to_underlying(layer), polygons);
+}
+
+std::optional<OverlayLayer> SceneOverlayLayer(std::int32_t depth) {
+  const auto slot = FieldSlot(depth);
+  if (!slot) return std::nullopt;
+  return static_cast<OverlayLayer>(*slot);
 }
 
 bool SubmitSceneOverlay(std::int32_t depth,

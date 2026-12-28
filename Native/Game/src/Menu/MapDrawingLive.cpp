@@ -17,10 +17,8 @@
 #include "Core/Math/ScalarMath.hpp"
 #include "Field/Doors.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/AreaScene.hpp"
 #include "Menu/Framework/Framework.hpp"
-#include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
 #include "Menu/Map.hpp"
 #include "Menu/MapDrawing.hpp"
@@ -28,64 +26,23 @@
 #include "Menu/MapMarkersLive.hpp"
 #include "Menu/TextBoxStateLive.hpp"
 #include "Render/DepthCueLive.hpp"
+#include "Render/FieldDraws.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/GameFontLive.hpp"
+#include "Render/InterfaceArt.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomDrawLive.hpp"
-#include "Render/SpritesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
-#include "Render/UiPrimitives.hpp"
 #include "State/StateFlags.hpp"
 
 using VS::Core::Math::CVECTOR;
-
-using VS::Legacy::AddPrim;
-using VS::Legacy::LINE_G2;
-using VS::Legacy::POLY_F4;
-using VS::Legacy::POLY_FT4;
-using VS::Legacy::POLY_G3;
-using VS::Legacy::POLY_G4;
-using VS::Legacy::setlen;
-using VS::Legacy::setLineG2;
-using VS::Legacy::setPolyF4;
-using VS::Legacy::setPolyFT4;
-using VS::Legacy::setPolyG3;
-using VS::Legacy::setPolyG4;
-using VS::Legacy::setRGB0;
-using VS::Legacy::setRGB1;
-using VS::Legacy::setRGB2;
-using VS::Legacy::setRGB3;
-using VS::Legacy::setSemiTrans;
-using VS::Legacy::setShadeTex;
-using VS::Legacy::setTile;
-using VS::Legacy::setUV4;
-using VS::Legacy::setWH;
-using VS::Legacy::setXY0;
-using VS::Legacy::setXY2;
-using VS::Legacy::setXY3;
-using VS::Legacy::setXY4;
-using VS::Legacy::TILE;
 
 namespace VS::Menu::map {
 namespace {
 // The state flags' map_paling bytes.
 constexpr int kMapPalingScenes = 32;
-// The ordering-table words the original links into.
 constexpr int kBackdropSlot = 7;
 constexpr int kLegendSlot = 6;
-constexpr int kAshleySlot = 8;
-constexpr int kTexturePageSlot = 7;
-// getTPage(2, 0, 192, 0).
-constexpr std::uint32_t kLegendTexturePage = 0x103;
-// insertTPage's draw-mode command with dithering enabled.
-constexpr std::uint32_t kTexturePageCommand = 0xE1000200;
-constexpr int kTexturePageWords = 2;
-
-struct LegendTexturePage {
-  std::uint32_t tag;
-  std::uint32_t mode;
-  std::uint32_t padding;
-};
 // The legend's slide starts and stops here (uiXOffset).
 constexpr int kHiddenLegendOffset = -128;
 
@@ -102,36 +59,37 @@ void Refuse(std::string_view call, std::string_view reason) {
   }
 }
 
-template <typename Primitive>
-[[nodiscard]] Primitive* ReservePrimitive() {
-  constexpr std::size_t kWords =
-      (sizeof(Primitive) + sizeof(std::uint32_t) - 1) / sizeof(std::uint32_t);
-  return reinterpret_cast<Primitive*>(
-      Render::ReserveLivePrimitiveWords(kWords));
+void Emit(std::string_view call, int depth, const Render::DrawPolygon& draw) {
+  if (!Render::SubmitSceneOverlay(depth, std::span(&draw, 1))) {
+    Refuse(call, "field scene refused geometry");
+  }
 }
 
-// Reserves a packet for ordering-table word `slot`; null, and refused, when
-// the entry lies outside the frame's table or the buffer is full.
-template <typename Primitive>
-[[nodiscard]] Primitive* PacketFor(std::string_view call, int slot,
-                                   std::uint32_t*& entry) {
-  entry =
-      Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kScene, slot);
-  if (entry == nullptr) {
-    Refuse(call, "ordering-table entry outside the frame's table");
-    return nullptr;
-  }
-  auto* packet = ReservePrimitive<Primitive>();
-  if (packet == nullptr) {
-    Refuse(call, "no room in the frame primitive buffer");
-  }
-  return packet;
+Render::DrawCorner Corner(ScreenPoint point, Rgb color) {
+  return {point.x, point.y, color.r, color.g, color.b};
 }
 
-template <typename Primitive>
-void Link(std::uint32_t* entry, Primitive* packet) {
-  AddPrim(entry, packet);
-  VS::Render::FrameScratchpad().primitive_cursor = packet + 1;
+template <typename Face>
+Render::DrawPolygon ShadedFace(const Face& face) {
+  Render::DrawPolygon draw{
+      .material = {.gouraud = true,
+                   .solid_blend = Render::BlendMode::kAverage,
+                   .dither = true},
+      .corner_count = static_cast<std::uint8_t>(face.corners.size())};
+  for (std::size_t i = 0; i < face.corners.size(); ++i) {
+    draw.corners.at(i) = Corner(face.corners.at(i), face.colors.at(i));
+  }
+  return draw;
+}
+
+Render::DrawPolygon ShadedEdge(const RoomEdge& edge) {
+  return {.material = {.gouraud = true,
+                       .semi_transparent = edge.semi_transparent,
+                       .solid_blend = Render::BlendMode::kAddQuarter,
+                       .dither = true},
+          .corner_count = Render::kFieldLineEndpoints,
+          .corners = {Corner(edge.from, edge.from_color),
+                      Corner(edge.to, edge.to_color)}};
 }
 
 [[nodiscard]] std::span<const MapLabel> Labels() {
@@ -165,55 +123,25 @@ class LiveRoomHost final : public RoomDrawHost {
   }
 
   void AddTriangle(const RoomTriangle& triangle, std::int32_t depth) override {
-    std::uint32_t* entry = nullptr;
-    auto* poly = PacketFor<POLY_G3>(kCall, depth, entry);
-    if (poly == nullptr) return;
-    setPolyG3(poly);
-    const auto& [a, b, c] = triangle.corners;
-    setXY3(poly, a.x, a.y, b.x, b.y, c.x, c.y);
-    const auto& [ca, cb, cc] = triangle.colors;
-    setRGB0(poly, ca.r, ca.g, ca.b);
-    setRGB1(poly, cb.r, cb.g, cb.b);
-    setRGB2(poly, cc.r, cc.g, cc.b);
-    Link(entry, poly);
+    Emit(kCall, depth, ShadedFace(triangle));
   }
 
   void AddQuad(const RoomQuad& quad, std::int32_t depth) override {
-    std::uint32_t* entry = nullptr;
-    auto* poly = PacketFor<POLY_G4>(kCall, depth, entry);
-    if (poly == nullptr) return;
-    setPolyG4(poly);
-    const auto& [a, b, c, d] = quad.corners;
-    setXY4(poly, a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y);
-    const auto& [ca, cb, cc, cd] = quad.colors;
-    setRGB0(poly, ca.r, ca.g, ca.b);
-    setRGB1(poly, cb.r, cb.g, cb.b);
-    setRGB2(poly, cc.r, cc.g, cc.b);
-    setRGB3(poly, cd.r, cd.g, cd.b);
-    Link(entry, poly);
+    Emit(kCall, depth, ShadedFace(quad));
   }
 
   void AddEdge(const RoomEdge& edge, std::int32_t depth) override {
-    std::uint32_t* entry = nullptr;
-    auto* line = PacketFor<LINE_G2>(kCall, depth, entry);
-    if (line == nullptr) return;
-    setLineG2(line);
-    setSemiTrans(line, edge.semi_transparent ? 1 : 0);
-    setXY2(line, edge.from.x, edge.from.y, edge.to.x, edge.to.y);
-    setRGB0(line, edge.from_color.r, edge.from_color.g, edge.from_color.b);
-    setRGB1(line, edge.to_color.r, edge.to_color.g, edge.to_color.b);
-    Link(entry, line);
+    Emit(kCall, depth, ShadedEdge(edge));
   }
 
   void AddTile(const RoomTile& tile, std::int32_t depth) override {
-    std::uint32_t* entry = nullptr;
-    auto* packet = PacketFor<TILE>(kCall, depth, entry);
-    if (packet == nullptr) return;
-    setTile(packet);
-    setXY0(packet, tile.position.x, tile.position.y);
-    setWH(packet, tile.width, tile.height);
-    setRGB0(packet, tile.color.r, tile.color.g, tile.color.b);
-    Link(entry, packet);
+    constexpr unsigned kGreen = 8;
+    constexpr unsigned kBlue = 16;
+    const auto rgb = tile.color.r | (std::uint32_t{tile.color.g} << kGreen) |
+                     (std::uint32_t{tile.color.b} << kBlue);
+    Emit(kCall, depth,
+         Render::SolidRectangle(
+             {tile.position.x, tile.position.y, tile.width, tile.height}, rgb));
   }
 
   bool ShouldDrawDoorState(std::int32_t state_id, std::int32_t zone_id,
@@ -236,13 +164,7 @@ class LiveRoomHost final : public RoomDrawHost {
   }
 
   void DrawAshley(std::int32_t position, std::int32_t brightness) override {
-    std::uint32_t* entry = Render::LiveFrameOrderingEntry(
-        Render::LiveOrderingBase::kScene, kAshleySlot);
-    if (entry == nullptr) {
-      Refuse(kCall, "ordering-table entry outside the frame's table");
-      return;
-    }
-    LiveDrawAshleyMarker(0, position, brightness, entry);
+    LiveDrawAshleyMarker(0, position, brightness, SpriteList::kMap);
   }
 
  private:
@@ -352,28 +274,22 @@ void DrawLabelsWith(Framework::Context* context) {
 class LiveBackdropHost final : public BackdropHost {
  public:
   void AddBackdropLine(const BackdropLine& line) override {
-    std::uint32_t* entry = nullptr;
-    auto* packet = PacketFor<LINE_G2>(kCall, kBackdropSlot, entry);
-    if (packet == nullptr) return;
-    setLineG2(packet);
-    setXY2(packet, line.from.x, line.from.y, line.to.x, line.to.y);
-    setRGB0(packet, kBackdropLeftColor.r, kBackdropLeftColor.g,
-            kBackdropLeftColor.b);
-    setRGB1(packet, kBackdropRightColor.r, kBackdropRightColor.g,
-            kBackdropRightColor.b);
-    Link(entry, packet);
+    Emit(kCall, kBackdropSlot,
+         ShadedEdge(
+             {line.from, line.to, kBackdropLeftColor, kBackdropRightColor}));
   }
 
   void AddBackdropShadow(
       const std::array<ScreenPoint, kQuadCorners>& corners) override {
-    std::uint32_t* entry = nullptr;
-    auto* poly = PacketFor<POLY_F4>(kCall, kBackdropSlot, entry);
-    if (poly == nullptr) return;
-    setPolyF4(poly);
+    const auto point = [](ScreenPoint p) {
+      return Render::DrawCorner{p.x, p.y};
+    };
     const auto& [a, b, c, d] = corners;
-    setXY4(poly, a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y);
-    setRGB0(poly, 0, 0, 0);
-    Link(entry, poly);
+    Emit(kCall, kBackdropSlot,
+         {.material = {.solid_blend = Render::BlendMode::kAverage,
+                       .dither = false},
+          .corner_count = Render::kDrawQuadCorners,
+          .corners = {point(a), point(b), point(c), point(d)}});
   }
 
  private:
@@ -391,35 +307,16 @@ class LiveCompassHost final : public CompassHost {
   }
 
   void AddCompassQuad(const CompassQuad& compass) override {
-    std::uint32_t* entry = nullptr;
-    auto* poly = PacketFor<POLY_FT4>(
-        "DrawCompass",
-        compass.slot_bytes / static_cast<std::int32_t>(sizeof(std::uint32_t)),
-        entry);
-    if (poly == nullptr) return;
-    setPolyFT4(poly);
-    setSemiTrans(poly, compass.semi_transparent ? 1 : 0);
-    setShadeTex(poly, 1);
-    const MarkerQuad& quad = compass.quad;
-    const auto& [a, b, c, d] = quad.corners;
-    setXY4(poly, a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y);
-    const auto& [ta, tb, tc, td] = quad.texture;
-    setUV4(poly, ta.u, ta.v, tb.u, tb.v, tc.u, tc.v, td.u, td.v);
-    poly->tpage = quad.texture_page;
-    poly->clut = quad.clut;
-    Link(entry, poly);
+    DrawLiveMapQuad(compass.quad, compass.depth, compass.semi_transparent);
   }
 };
 
 class LiveControlsHost final : public ControlsHost {
  public:
   explicit LiveControlsHost(
-      Framework::Context* context = nullptr,
       std::optional<std::int32_t> current_scene = std::nullopt,
       std::optional<std::int32_t> camera_angle_z = std::nullopt)
-      : context_(context),
-        current_scene_(current_scene),
-        camera_angle_z_(camera_angle_z) {}
+      : current_scene_(current_scene), camera_angle_z_(camera_angle_z) {}
 
   void ShiftTextBox(std::int32_t delta) override {
     TextBoxState* box = LiveTextBox(0);
@@ -441,44 +338,44 @@ class LiveControlsHost final : public ControlsHost {
 
   void DrawButton(Framework::ButtonIcon button, std::int32_t x,
                   std::int32_t y) override {
-    if (std::uint32_t* entry = LegendEntry(); entry != nullptr) {
-      if (context_ != nullptr) {
-        Framework::DrawButtonIcon(
-            *context_, button, x, y,
-            {.base = Framework::LayerBase::kScene, .slot = kLegendSlot});
-      } else {
-        Framework::DrawLiveButtonIcon(button, x, y, entry);
-      }
+    const auto* field = Render::LiveFieldText();
+    if (!field) {
+      Refuse(kCall, "missing interface scene");
+      return;
     }
+    constexpr int kByteBits = 8;
+    const auto region = Framework::ButtonIconRegion(button);
+    const auto uv =
+        static_cast<std::uint16_t>(region.x | (region.y << kByteBits));
+    Emit(kCall, kLegendSlot,
+         field->Art().Rectangle(
+             {.palette = Render::InterfacePalette::kBadge, .uv = uv},
+             {Core::Math::WrapSigned16(static_cast<std::uint32_t>(x)),
+              Core::Math::WrapSigned16(static_cast<std::uint32_t>(y)),
+              region.width, region.height}));
   }
 
   void DrawCaption(ControlCaption caption, std::int32_t packed_xy,
                    std::uint32_t color) override {
     constexpr std::array<const char*, 6> kTexts{"BACK", "NEXT", "ROTATION",
                                                 "ZOOM", "MENU", "JAMMING"};
-    if (std::uint32_t* entry = LegendEntry(); entry != nullptr) {
-      Render::DrawLiveCompactTextColor(
-          kTexts.at(static_cast<std::size_t>(caption)), packed_xy,
-          static_cast<int>(color), entry);
+    const auto layer = Render::SceneOverlayLayer(kLegendSlot);
+    if (!layer) {
+      Refuse(kCall, "missing legend layer");
+      return;
     }
+    constexpr unsigned kHalfBits = 16;
+    const auto xy = static_cast<std::uint32_t>(packed_xy);
+    Render::DrawLiveCompactTextAt(*layer,
+                                  kTexts.at(static_cast<std::size_t>(caption)),
+                                  {Core::Math::WrapSigned16(xy),
+                                   Core::Math::WrapSigned16(xy >> kHalfBits)},
+                                  color);
   }
 
   void DrawBackdrop(std::int32_t x, std::int32_t y, std::int32_t width,
                     std::int32_t height) override {
     LiveDrawControlBackdrop(x, y, width, height);
-  }
-
-  // The original's inline insertTPage: a two-word packet whose second word
-  // is zero, not AppendLiveTexturePage's one-word DR_TPAGE.
-  void AddTexturePage() override {
-    std::uint32_t* entry = nullptr;
-    auto* packet =
-        PacketFor<LegendTexturePage>("DrawControls", kTexturePageSlot, entry);
-    if (packet == nullptr) return;
-    packet->mode = kTexturePageCommand | kLegendTexturePage;
-    packet->padding = 0;
-    setlen(packet, kTexturePageWords);
-    Link(entry, packet);
   }
 
   void DrawCompass(std::int32_t x, std::int32_t y,
@@ -491,18 +388,8 @@ class LiveControlsHost final : public ControlsHost {
 
  private:
   static constexpr std::string_view kCall = "DrawControls";
-  Framework::Context* context_;
   std::optional<std::int32_t> current_scene_;
   std::optional<std::int32_t> camera_angle_z_;
-
-  [[nodiscard]] static std::uint32_t* LegendEntry() {
-    std::uint32_t* entry = Render::LiveFrameOrderingEntry(
-        Render::LiveOrderingBase::kScene, kLegendSlot);
-    if (entry == nullptr) {
-      Refuse(kCall, "ordering-table entry outside the frame's table");
-    }
-    return entry;
-  }
 };
 }  // namespace
 
@@ -542,26 +429,13 @@ void LiveDrawControls() {
   area.legend_offset = state.x_offset;
 }
 
-void LiveDrawControlsContext(Framework::Context& context) {
-  AreaMapState& area = AreaMap();
-  ControlsState state{.animation_state = area.ui_animation_state,
-                      .x_offset = area.legend_offset};
-  const ControlsFrame frame{.hide_ui = area.trigger_hide_ui != 0,
-                            .commands_state = area.menu_commands_state,
-                            .compass_angle = area.camera_angles.vy};
-  LiveControlsHost host(&context);
-  static_cast<void>(DrawControls(host, state, frame));
-  area.ui_animation_state = state.animation_state;
-  area.legend_offset = state.x_offset;
-}
-
-void LiveDrawControlsOwned(Framework::Context* context, SceneMapView& view) {
+void LiveDrawControlsOwned(SceneMapView& view) {
   ControlsState state{.animation_state = view.ui_animation_state,
                       .x_offset = view.legend_offset};
   const ControlsFrame frame{.hide_ui = view.trigger_hide_ui != 0,
                             .commands_state = view.menu_commands_state,
                             .compass_angle = view.camera_angles.y};
-  LiveControlsHost host(context, view.current_scene, view.camera_angles.z);
+  LiveControlsHost host(view.current_scene, view.camera_angles.z);
   static_cast<void>(DrawControls(host, state, frame));
   view.ui_animation_state = state.animation_state;
   view.legend_offset = state.x_offset;

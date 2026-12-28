@@ -31,7 +31,12 @@ enum class InterfacePalette : std::uint8_t {
   kFadingStatus = 32,
   kShortcut = 33,
   kMarker = 34,
+  kCompassLetter = 35,
   kTimingCue = 36,
+  kCompassNorth = 36,
+  kCompassGlow = 40,
+  kCompassNorthGlow = 41,
+  kCompassNeedle = 42,
   kPointer = 45,
   kStatusMark = 47,
 };

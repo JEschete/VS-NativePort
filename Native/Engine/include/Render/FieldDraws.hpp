@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 
 #include "Render/DrawPolygon.hpp"
@@ -59,6 +60,7 @@ enum class OverlayLayer : std::size_t {
   kVignette = 2,
   kShortcut = 2,
   kTargetLink = 2,
+  kMapMarker = 2,
   kFloatingLabel = 13,
   kHudNumber = 14,
   kHudGauge = 15,
@@ -66,6 +68,7 @@ enum class OverlayLayer : std::size_t {
   kHudStatus = 17,
   kEquipmentLabel = 20,
 };
+[[nodiscard]] std::optional<OverlayLayer> SceneOverlayLayer(std::int32_t depth);
 [[nodiscard]] bool SubmitFieldOverlay(OverlayLayer layer,
                                       std::span<const DrawPolygon> polygons);
 [[nodiscard]] bool SubmitSceneOverlay(std::int32_t depth,

@@ -6,6 +6,7 @@
 
 #include "Core/Math/Matrix.hpp"
 #include "Menu/MapLoading.hpp"
+#include "Render/DrawPolygon.hpp"
 
 namespace VS::Menu::map {
 // MENU5.PRG 4D8.c:905-971, 1788-1832, 1880-1963.
@@ -17,40 +18,25 @@ struct MapCamera {
 [[nodiscard]] MapCamera ApplyCamera(MapAngles angles, std::int32_t distance,
                                     MapAngles previous_position);
 
-struct FramebufferStrip {
-  std::int16_t x = 0;
-  std::int16_t y = 0;
-  std::int16_t width = 0;
-  std::int16_t height = 0;
-  std::uint8_t texture_y = 0;
-  bool raw_texture = false;
-  // The second Paling strip deliberately leaves its old CLUT untouched.
-  bool clear_clut = true;
-
-  friend bool operator==(const FramebufferStrip&,
-                         const FramebufferStrip&) = default;
-};
-
 class FramebufferHost {
  public:
   virtual ~FramebufferHost() = default;
-  virtual bool TexturePage(std::int32_t slot, std::uint16_t page) = 0;
-  virtual bool Strip(std::int32_t slot, const FramebufferStrip& strip) = 0;
+  virtual bool Composite(std::int32_t depth,
+                         std::span<const Render::DrawPolygon> draws) = 0;
 };
 
-[[nodiscard]] bool DarkenBackground(FramebufferHost& host, bool back_buffer);
-[[nodiscard]] bool DrawPalingDistortion(FramebufferHost& host, bool back_buffer,
+[[nodiscard]] bool DarkenBackground(FramebufferHost& host);
+[[nodiscard]] bool DrawPalingDistortion(FramebufferHost& host,
                                         std::int32_t frame_counter);
 
 class MapFrameHost {
  public:
   virtual ~MapFrameHost() = default;
   virtual void DrawControls() = 0;
-  virtual bool EnableMaskWrite() = 0;
-  virtual void DrawDistortion() = 0;
+  virtual bool DrawDistortion() = 0;
   virtual void SetPalingCaption() = 0;
   virtual void ApplyView() = 0;
-  virtual void Darken() = 0;
+  virtual bool Darken() = 0;
   virtual void DrawRooms() = 0;
 };
 
