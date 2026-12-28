@@ -3,14 +3,15 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 #include "Menu/Framework/Prompts.hpp"
 #include "Menu/MagicSpellMenu.hpp"
 #include "Render/GameFont.hpp"
+#include "Render/InterfaceArt.hpp"
 
 // NOLINTNEXTLINE(readability-identifier-naming): established subsystem API.
 namespace VS::Menu::Magic {
@@ -61,10 +62,14 @@ struct RankInput {
 enum class MenuSound : std::uint8_t { kLeave, kSelect, kInvalid, kChange };
 
 struct RankTarget {
-  std::reference_wrapper<Render::PacketQueue> text;
-  std::reference_wrapper<Render::PacketQueue> icons;
+  const Render::InterfaceArt& art;
   const Content::CompactFont* font;
   std::span<const std::uint8_t> brightness;
+};
+
+struct RankPanel {
+  std::vector<Render::DrawPolygon> labels;
+  std::vector<Render::DrawPolygon> icons;
 };
 
 // Implementations publish each write immediately, rather than committing a
@@ -98,6 +103,7 @@ class MenuHost {
   virtual RankInput ReadRankInput() = 0;
   virtual void PlaySound(MenuSound sound) = 0;
   virtual std::optional<RankTarget> RankDrawing() = 0;
+  virtual bool SubmitRanks(const RankPanel& panel) = 0;
 
   virtual bool SchoolUnlocked(School school) = 0;
   virtual std::uint8_t TeleportAvailability() = 0;

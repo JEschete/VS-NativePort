@@ -30,8 +30,9 @@
 #include "Menu/MagicTerminal.hpp"
 #include "Menu/MagicTerminalLive.hpp"
 #include "Menu/Sounds.hpp"
+#include "Render/FieldDraws.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/GameFontLive.hpp"
-#include "Render/UiPacketsLive.hpp"
 #include "State/StateFlags.hpp"
 
 namespace VS::Menu::Magic {
@@ -222,12 +223,19 @@ class LiveHost final : public MenuHost {
     if (brightness.size() < kBlinkSteps) {
       return std::nullopt;
     }
-    auto& text_queue = context_.host.Queue(
-        {.base = Framework::LayerBase::kOverlay, .slot = 0});
-    auto& icon_queue =
-        context_.host.Queue({.base = Framework::LayerBase::kScene, .slot = -1});
-    return RankTarget{text_queue, icon_queue, Render::LiveCompactFont(),
+    const auto* field = Render::LiveFieldText();
+    if (!field) return std::nullopt;
+    return RankTarget{field->Art(), Render::LiveCompactFont(),
                       brightness.first(kBlinkSteps)};
+  }
+  bool SubmitRanks(const RankPanel& panel) override {
+    if (panel.labels.size() + panel.icons.size() >
+        Render::RemainingFieldDraws()) {
+      return false;
+    }
+    return Render::SubmitSceneOverlay(-1, panel.icons) &&
+           Render::SubmitFieldOverlay(Render::OverlayLayer::kMenuFront,
+                                      panel.labels);
   }
   bool SchoolUnlocked(School school) override {
     return VS::Battle::LiveHasUnlockedSpellClass(static_cast<int>(school)) != 0;

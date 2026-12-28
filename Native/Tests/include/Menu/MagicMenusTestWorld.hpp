@@ -8,32 +8,18 @@
 #include <initializer_list>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Menu/MagicCosts.hpp"
 #include "Menu/MagicMenus.hpp"
 #include "TestSupport/CompactFontFixture.hpp"
 
 namespace VS::Menu::Magic::test {
-class Packets final : public Render::PacketQueue {
- public:
-  std::vector<std::vector<std::uint32_t>> records;
-  std::size_t capacity = 256;
-  std::uint32_t ChainLink() const override {
-    return static_cast<std::uint32_t>(records.size());
-  }
-  bool Emit(std::span<const std::uint32_t> packet) override {
-    if (records.size() >= capacity) {
-      return false;
-    }
-    records.emplace_back(packet.begin(), packet.end());
-    return true;
-  }
-};
-
 class World final : public MenuHost {
  public:
   World() {
@@ -86,8 +72,8 @@ class World final : public MenuHost {
   Content::CompactFont font = test_support::FixedCompactFont(5);
   std::array<std::uint8_t, 16> brightness{};
   bool missing_font = false;
-  Packets text;
-  Packets icons;
+  RankPanel panel;
+  std::size_t rank_capacity = 256;
 
   void Record(std::initializer_list<std::int64_t> values) {
     calls.emplace_back(values);
@@ -176,7 +162,15 @@ class World final : public MenuHost {
     if (refuse_drawing) {
       return std::nullopt;
     }
-    return RankTarget{text, icons, missing_font ? nullptr : &font, brightness};
+    static const auto art =
+        Render::InterfaceArt::Create(hud_rendering_fixture::Artwork());
+    if (!art) throw std::runtime_error(art.error());
+    return RankTarget{*art, missing_font ? nullptr : &font, brightness};
+  }
+  bool SubmitRanks(const RankPanel& draws) override {
+    if (draws.labels.size() + draws.icons.size() > rank_capacity) return false;
+    panel = draws;
+    return true;
   }
   bool SchoolUnlocked(School school) override {
     Record({13, static_cast<int>(school)});

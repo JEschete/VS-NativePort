@@ -9,7 +9,7 @@
 #include <span>
 
 #include "Content/MagicText.hpp"
-#include "Render/Sprites.hpp"
+#include "Render/InterfaceArt.hpp"
 #include "Render/UiPackets.hpp"
 
 namespace VS::Menu::Magic {
@@ -39,9 +39,6 @@ constexpr int kRankIconY = 100;
 constexpr int kRankHeight = 16;
 constexpr int kRankIconU = 192;
 constexpr int kRankIconV = 112;
-constexpr int kSelectedClutX = 976;
-constexpr int kUnselectedClutX = 992;
-constexpr int kRankClutY = 223;
 constexpr int kArrowX = 80;
 constexpr int kArrowU = 80;
 constexpr int kArrowV = 48;
@@ -50,15 +47,9 @@ constexpr int kFirstRankRow = 20;
 constexpr int kRankRows = 10;
 constexpr int kDimBrightness = 64;
 constexpr std::uint8_t kBlinkMask = 15;
-constexpr std::uint32_t kRankTextClut = 0x37F50000;
-constexpr std::uint32_t kTextSemiTransparency = 0x02000000;
-constexpr std::uint32_t kRankTextPage = 0xE100002C;
-constexpr std::uint32_t kLockedIconMode = 0x64602000;
-constexpr std::size_t kCompactGlyphWords = 5;
-constexpr std::size_t kCompactModeWords = 2;
-constexpr std::size_t kCompactColor = 1;
-constexpr std::size_t kCompactTexture = 3;
-constexpr std::uint32_t kLowHalf = 0xFFFF;
+constexpr std::uint32_t kLockedTint = 0x602000;
+constexpr std::uint32_t kGrayScale = 0x010101;
+constexpr unsigned kUvShift = 8;
 
 std::optional<int> Refuse(MenuHost& host, std::string_view reason) {
   host.Refuse(reason);
@@ -239,92 +230,50 @@ std::optional<int> InitializeRanks(SpellMenuState& state, MenuHost& host) {
   return 0;
 }
 
-// Style emitted glyphs, not words behind a later allocation. The native
-// compact font deliberately has a different physical packet layout (#413).
-class RankTextQueue final : public Render::PacketQueue {
- public:
-  explicit RankTextQueue(Render::PacketQueue& target) : target_(target) {}
-  std::uint32_t ChainLink() const override { return target_.ChainLink(); }
-  bool Emit(std::span<const std::uint32_t> packet) override {
-    if (packet.size() == kCompactGlyphWords) {
-      std::array<std::uint32_t, kCompactGlyphWords> glyph{};
-      std::ranges::copy(packet, glyph.begin());
-      glyph[kCompactColor] |= kTextSemiTransparency;
-      glyph[kCompactTexture] =
-          (glyph[kCompactTexture] & kLowHalf) | kRankTextClut;
-      return target_.Emit(glyph);
-    }
-    if (packet.size() == kCompactModeWords) {
-      const std::array mode{packet[0], kRankTextPage};
-      return target_.Emit(mode);
-    }
-    return false;
+void DrawRankColumn(RankPanel& panel, const RankTarget& target, int level,
+                    RankCursor cursor, std::uint8_t blink) {
+  const bool locked = level >= cursor.count;
+  const bool highlighted = level <= cursor.selected;
+  const auto label = kRankLabels.at(locked ? kRankColumns : level);
+  const int offset = level * kRankSpacing;
+  const auto glyphs = Render::LayoutCompactText(
+      *target.font, label,
+      Render::PackScreenWord((locked ? kLockedTextX : kRankTextX) + offset,
+                             kRankTextY));
+  for (auto glyph = glyphs.rbegin(); glyph != glyphs.rend(); ++glyph) {
+    auto& draw = panel.labels.emplace_back(target.art.Sprite(
+        {.palette = Render::InterfacePalette::kStatWord, .uv = glyph->uv},
+        glyph->sprite));
+    draw.material.semi_transparent = true;
+    draw.material.native_texture = target.art.Material(
+        Render::InterfaceSheet::kHud, Render::InterfacePalette::kStatWord,
+        Render::BlendMode::kAdd);
   }
-
- private:
-  Render::PacketQueue& target_;
-};
-
-bool DrawRankColumn(RankTarget& target, int level, int selected, int count,
-                    std::uint8_t& blink) {
-  const bool locked = level > selected && level >= count;
-  RankTextQueue text(target.text);
-  const auto label = kRankLabels[locked ? kRankColumns : level];
-  if (!Render::DrawCompactText(
-          text, *target.font, label,
-          Render::PackScreenWord(
-              (locked ? kLockedTextX : kRankTextX) + level * kRankSpacing,
-              kRankTextY),
-          Render::kCompactTextGray)) {
-    return false;
-  }
-  const int brightness = level <= selected ? target.brightness[blink]
-                                           : (locked ? 0 : kDimBrightness);
-  auto icon = Render::BuildSpritePacket(
-      {.draw_mode = locked ? kLockedIconMode : Render::kDefaultSpriteDrawMode,
-       .brightness_transparency = brightness,
-       .packed_position = Render::PackScreenWord(
-           kRankIconX + level * kRankSpacing, kRankIconY),
-       .packed_size = Render::PackScreenWord(kRankSpacing, kRankHeight)},
-      target.icons.get().ChainLink());
-  icon[Render::kSpriteTextureWord] =
-      static_cast<std::uint32_t>(Render::PackUvClutWord(
-          kRankIconU, kRankIconV,
-          level <= selected ? kSelectedClutX : kUnselectedClutX, kRankClutY));
-  if (!target.icons.get().Emit(icon)) {
-    return false;
-  }
-  if (level <= selected) {
-    blink = static_cast<std::uint8_t>((blink + (level == selected ? 1U : 0U)) &
-                                      kBlinkMask);
-  }
-  return true;
+  const auto palette = highlighted ? Render::InterfacePalette::kPointer
+                                   : Render::InterfacePalette::kRowIcon;
+  const auto brightness =
+      highlighted ? target.brightness[blink] : kDimBrightness;
+  panel.icons.push_back(target.art.Rectangle(
+      {.palette = palette, .uv = kRankIconU | (kRankIconV << kUvShift)},
+      {static_cast<std::int16_t>(kRankIconX + offset), kRankIconY, kRankSpacing,
+       kRankHeight},
+      locked ? kLockedTint
+             : static_cast<std::uint32_t>(brightness) * kGrayScale));
 }
 
-bool DrawRankArrows(Render::PacketQueue& queue) {
-  auto left = Render::BuildSpritePacket(
-      {.draw_mode = Render::kDefaultSpriteDrawMode,
-       .brightness_transparency = Render::kDefaultSpriteBrightness,
-       .packed_position = Render::PackScreenWord(kArrowX, kRankIconY),
-       .packed_size = Render::PackScreenWord(kArrowSize, kArrowSize)},
-      queue.ChainLink());
-  left[Render::kSpriteTextureWord] = static_cast<std::uint32_t>(
-      Render::PackUvClutWord(kArrowU, kArrowV, kSelectedClutX, kRankClutY));
-  if (!queue.Emit(left)) {
-    return false;
+void DrawRankArrows(RankPanel& panel, const Render::InterfaceArt& art) {
+  constexpr Render::InterfaceSample kArrow{
+      .palette = Render::InterfacePalette::kPointer,
+      .uv = kArrowU | (kArrowV << kUvShift)};
+  panel.icons.push_back(
+      art.Rectangle(kArrow, {kArrowX, kRankIconY, kArrowSize, kArrowSize}));
+  constexpr int kRightX = kRankIconX + kRankColumns * kRankSpacing;
+  auto& right = panel.icons.emplace_back(
+      art.Rectangle(kArrow, {kRightX, kRankIconY, kArrowSize, kArrowSize}));
+  for (auto& corner : right.corners) {
+    corner.u = static_cast<std::uint16_t>(kArrowU + kArrowSize - 1 -
+                                          (corner.x - kRightX));
   }
-  const std::array<std::uint32_t, 10> right{
-      Render::PackTagWord(9, queue.ChainLink()),
-      0x2C808080,
-      0x006400E0,
-      0x37FD305F,
-      0x006400F0,
-      0x000C304F,
-      0x007400E0,
-      0x405F,
-      0x007400F0,
-      0x404F};
-  return queue.Emit(right);
 }
 
 std::optional<int> HandleRanks(SpellMenuState& state, MenuHost& host) {
@@ -384,15 +333,17 @@ std::optional<int> HandleRanks(SpellMenuState& state, MenuHost& host) {
   if (!target || target->brightness.size() <= kBlinkMask || !target->font) {
     return Refuse(host, "Magic rank drawing target or font tables are missing");
   }
+  RankPanel panel;
+  panel.icons.reserve(kRankColumns + 2);
+  panel.labels.reserve(kRankColumns * kRankLabels.front().size());
   for (int level = 0; level < kRankColumns; ++level) {
-    if (!DrawRankColumn(*target, level, cursor.selected, cursor.count,
-                        state.blink)) {
-      return Refuse(host, "Magic rank text or icon packet was refused");
-    }
+    DrawRankColumn(panel, *target, level, cursor, state.blink);
   }
-  if (!DrawRankArrows(target->icons)) {
-    return Refuse(host, "Magic rank arrow packet was refused");
+  DrawRankArrows(panel, target->art);
+  if (!host.SubmitRanks(panel)) {
+    return Refuse(host, "Magic rank layers refused");
   }
+  state.blink = static_cast<std::uint8_t>((state.blink + 1U) & kBlinkMask);
   return 0;
 }
 

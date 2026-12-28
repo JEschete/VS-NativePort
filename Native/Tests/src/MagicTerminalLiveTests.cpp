@@ -13,6 +13,7 @@
 #include "Battle/AbilityState.hpp"
 #include "Battle/ActionCatalogLive.hpp"
 #include "Battle/Actor.hpp"
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/MagicText.hpp"
@@ -30,15 +31,11 @@
 #include "Menu/MenuSessionRestore.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
 #include "Menu/TextBoxTextLive.hpp"
-#include "Render/UiPacketsLive.hpp"
+#include "Render/FrameDrawListProbe.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
 
 using VS::Content::disc::Locate;
-
-using VS::Legacy::isendprim;
-using VS::Legacy::nextPrim;
-using VS::Legacy::P_TAG;
 
 namespace {
 namespace magic = VS::Menu::Magic;
@@ -50,11 +47,6 @@ constexpr std::size_t kRetainedCursor = 31;
 constexpr std::size_t kSavePoint = 3;
 constexpr std::size_t kRankSelected = 12;
 constexpr std::size_t kRankCount = 13;
-constexpr std::size_t kPacketLimit = 128;
-constexpr std::size_t kGlyphWords = 4;
-constexpr std::size_t kArrowWords = 9;
-constexpr std::uint32_t kRankGlyphCommand = 0x66;
-constexpr std::uint32_t kRankClut = 0x37F5;
 constexpr std::size_t kExpectedGlyphs = 10;
 
 int RunFrameworkMagicFrame();
@@ -204,41 +196,51 @@ struct MagicLiveFixture : equipment_detail_tests::LiveFixture {
   }
 };
 
-struct RankPacketCounts {
-  std::size_t glyphs = 0;
-  std::size_t arrows = 0;
+struct RankFixture : MagicLiveFixture {
+  hud_rendering_fixture::InterfaceScene scene;
+  void BeginRankFrame() {
+    ResetFrame();
+    scene.Open(ordering);
+  }
 };
 
-RankPacketCounts CountRankPackets(const MagicLiveFixture& fixture,
-                                  const void* first_packet) {
-  const void* packet = first_packet;
-  RankPacketCounts counts;
-  for (std::size_t visits = 0; packet != nullptr && visits < kPacketLimit;
-       ++visits) {
-    if (!fixture.Owns(packet)) {
-      FAIL("rank drawing linked outside the active frame");
-      return counts;
-    }
-    const auto* words = static_cast<const std::uint32_t*>(packet);
-    const auto length = static_cast<const P_TAG*>(packet)->len;
-    if (length == kGlyphWords &&
-        (words[1] >> VS::Render::kPacketLengthShift) == kRankGlyphCommand) {
-      ++counts.glyphs;
-      CHECK((words[3] >> framework::kHalfwordShift) == kRankClut);
-    }
-    if (length == kArrowWords) {
-      ++counts.arrows;
-    }
-    packet = isendprim(packet) ? nullptr : nextPrim(packet);
+void CheckRankLayers(const RankFixture& fixture) {
+  const auto items = render_tests::ListedItems();
+  REQUIRE(items.size() == kExpectedGlyphs + 6);
+  for (const auto& glyph : std::span(items).subspan(6)) {
+    CHECK(glyph.slot == 2);
+    CHECK(glyph.polygon.material.semi_transparent);
+    CHECK(glyph.polygon.material.native_texture ==
+          fixture.scene.field.Art().Material(
+              VS::Render::InterfaceSheet::kHud,
+              VS::Render::InterfacePalette::kStatWord,
+              VS::Render::BlendMode::kAdd));
   }
-  CHECK(packet == nullptr);
-  return counts;
+  for (const auto& icon : std::span(items).first(6)) {
+    CHECK(icon.slot == 17);
+  }
+  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+        fixture.primitives.data() + 1);
 }
 
-void CheckRankPackets(const MagicLiveFixture& fixture) {
-  const auto counts = CountRankPackets(fixture, &fixture.ordering.back());
-  CHECK(counts.glyphs == kExpectedGlyphs);
-  CHECK(counts.arrows == 1);
+void CheckLockedColumns(const RankFixture& fixture) {
+  const auto items = render_tests::ListedItems();
+  REQUIRE(items.size() == kExpectedGlyphs + 6);
+  for (std::size_t column : {2U, 3U}) {
+    const auto& icon = items.at(column).polygon;
+    const auto x = static_cast<std::int16_t>(96 + 32 * column);
+    CHECK(icon.corners.front() ==
+          VS::Render::DrawCorner{x, 100, 0, 32, 96, 192, 112});
+    CHECK(icon.corners.back() ==
+          VS::Render::DrawCorner{static_cast<std::int16_t>(x + 32), 116, 0, 32,
+                                 96, 224, 128});
+    CHECK(icon.material.native_texture ==
+          fixture.scene.field.Art().Material(
+              VS::Render::InterfaceSheet::kHud,
+              VS::Render::InterfacePalette::kRowIcon));
+  }
+  CHECK(items[5].polygon.corners[1].u == 79);
+  CHECK(items[5].polygon.corners[0].u == 95);
 }
 
 int RunFrameworkMagicFrame() {
@@ -294,22 +296,6 @@ void EnterFrameworkRanks(MagicLiveFixture& fixture) {
   REQUIRE(framework::LiveMenuCursorMemory()[kRankCount] == 2);
 }
 
-// The rank glyphs go to the overlay text and scene icon layers; only the
-// icon layer carries the arrow.
-void CheckRankLayers(const MagicLiveFixture& fixture) {
-  const auto* text_layer = VS::Render::LiveFrameOrderingEntry(
-      VS::Render::LiveOrderingBase::kOverlay, 0);
-  const auto* icon_layer = VS::Render::LiveFrameOrderingEntry(
-      VS::Render::LiveOrderingBase::kScene, -1);
-  REQUIRE(text_layer != nullptr);
-  REQUIRE(icon_layer != nullptr);
-  const auto text_counts = CountRankPackets(fixture, text_layer);
-  const auto icon_counts = CountRankPackets(fixture, icon_layer);
-  CHECK(text_counts.glyphs == kExpectedGlyphs);
-  CHECK(text_counts.arrows == 0);
-  CHECK(icon_counts.glyphs == kExpectedGlyphs);
-  CHECK(icon_counts.arrows == 1);
-}
 }  // namespace
 
 TEST_CASE(
@@ -477,28 +463,29 @@ TEST_CASE("Magic framework teleport uses the typed menu context",
 
 TEST_CASE("Magic framework rank drawing uses the owned screen context",
           "[magic-terminal-live][menu-screen]") {
-  MagicLiveFixture fixture;
+  RankFixture fixture;
   EnterFrameworkRanks(fixture);
-  fixture.ResetFrame();
+  fixture.BeginRankFrame();
   REQUIRE(RunFrameworkMagicFrame() == 0);
-  CheckRankPackets(fixture);
+  CheckLockedColumns(fixture);
   CheckRankLayers(fixture);
 }
 
-TEST_CASE("Warlock rank drawing preserves native packet chains and glyph style",
+TEST_CASE("Warlock rank drawing preserves native layers and glyph style",
           "[magic-terminal-live][F02604]") {
-  MagicLiveFixture fixture;
+  RankFixture fixture;
   const auto refusals = magic::RefusedMagicMenuCount();
   fixture.EnterRanks();
-  fixture.ResetFrame();
+  fixture.BeginRankFrame();
   REQUIRE(RunFrameworkMagicFrame() == 0);
-  CheckRankPackets(fixture);
+  CheckRankLayers(fixture);
+  CheckLockedColumns(fixture);
   CHECK(magic::RefusedMagicMenuCount() == refusals);
 }
 
 TEST_CASE("MENU0 reload and cold entry restart visible rank blinking",
           "[magic-terminal-live][magic-reload-blink]") {
-  MagicLiveFixture fixture;
+  RankFixture fixture;
   const bool cold = GENERATE(false, true);
   for (std::size_t step = 0;
        step < std::size(VS::Menu::Framework::cursorBrightnessAnimation);
@@ -507,16 +494,16 @@ TEST_CASE("MENU0 reload and cold entry restart visible rank blinking",
         static_cast<char>(step + 1);
   }
   fixture.EnterRanks();
-  fixture.ResetFrame();
+  fixture.BeginRankFrame();
   REQUIRE(RunFrameworkMagicFrame() == 0);
-  const auto initial = fixture.Sprites();
+  const auto initial = render_tests::ListedItems();
   REQUIRE_FALSE(initial.empty());
-  fixture.ResetFrame();
+  fixture.BeginRankFrame();
   REQUIRE(RunFrameworkMagicFrame() == 0);
-  CHECK(fixture.Sprites() != initial);
+  CHECK(render_tests::ListedItems() != initial);
   fixture.ResetThroughBoundary(cold);
   fixture.EnterRanks();
-  fixture.ResetFrame();
+  fixture.BeginRankFrame();
   REQUIRE(RunFrameworkMagicFrame() == 0);
-  CHECK(fixture.Sprites() == initial);
+  CHECK(render_tests::ListedItems() == initial);
 }

@@ -2,18 +2,20 @@
 
 ## Current work
 
-`main` revision `f30afb876`: [shared UI](https://github.com/JEschete/VS-NativePort/issues/636)
+`main` revision `8fe002e5c`: [shared UI](https://github.com/JEschete/VS-NativePort/issues/636)
 is in progress. Native field draws cover the [HUD, floating labels and actor markers](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8160832046),
 [targeting](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8161532920),
 [minimap](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8162352741),
-[area geometry and feedback](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8163358464)
-and [retained menu backgrounds, scrolling edges and preview shading](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8165482675).
+[area geometry and feedback](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8163358464),
+[retained menu backgrounds, scrolling edges and preview shading](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8165482675)
+and [Status model fades, limb overlays and vitals](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8166629558).
 
 ## Next step
 
 Continue [EC-01](plan/EC_REGISTER.md#ec-01-gpu-packet-interpreter-and-page-image-renderer)
-with Status model fades, limbs and vitals. Migrate the remaining menus,
-prompts, fonts, text boxes, results and file screens before
+with [Warlock rank selection](https://github.com/JEschete/VS-NativePort/issues/702)
+and shared menu rows, prompts and equipment details. Migrate the remaining
+menus, fonts, text boxes, results and file screens before
 [host integration and retirement](https://github.com/JEschete/VS-NativePort/issues/637).
 
 ## Open limits

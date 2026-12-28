@@ -62,6 +62,7 @@ enum class OverlayLayer : std::size_t {
   kTargetLink = 2,
   kMapMarker = 2,
   kStatusLimb = 2,
+  kMenuFront = 2,
   kMenuArrow = 3,
   kMenuRow = 4,
   kFloatingLabel = 13,

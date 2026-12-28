@@ -16,6 +16,7 @@
 
 namespace {
 namespace magic = VS::Menu::Magic;
+namespace render = VS::Render;
 using magic::SpellMenuState;
 using magic::SpellMenuStep;
 using magic::test::World;
@@ -284,6 +285,19 @@ TEST_CASE(
   CHECK(state.step == SpellMenuStep::kRanks);
 }
 
+namespace {
+void CheckRankLabels(const magic::RankPanel& panel) {
+  REQUIRE(panel.labels.size() == 10);
+  const auto& glyph = panel.labels.front();
+  if (!glyph.material.native_texture) FAIL("unbound rank glyph");
+  CHECK(glyph.material.native_texture->palette_row == 13);
+  CHECK(glyph.material.native_texture->blend == render::BlendMode::kAdd);
+  CHECK(glyph.material.semi_transparent);
+  CHECK(glyph.corners[3].x - glyph.corners[0].x == 5);
+  CHECK(glyph.corners[3].y - glyph.corners[0].y == 10);
+}
+}  // namespace
+
 TEST_CASE(
     "F02604 ranks draw styled glyphs and complete arrow geometry without "
     "backpatches",
@@ -293,13 +307,17 @@ TEST_CASE(
   state.blink = 15;
   CHECK(magic::UpdateWarlockMenu(0, state, world) == 0);
   CHECK(state.blink == 0);
-  REQUIRE(world.text.records.size() == 14);
-  CHECK(world.text.records.front()[1] == 0x66808080);
-  CHECK(world.text.records.front()[4] == 0x000A0005);
-  REQUIRE(world.icons.records.size() == 6);
-  CHECK(world.icons.records[2][1] == 0x64602000);
-  CHECK(world.icons.records.back()[5] == 0x000C304F);
-  CHECK(world.icons.records.back()[9] == 0x404F);
+  CheckRankLabels(world.panel);
+  const auto& icons = world.panel.icons;
+  REQUIRE(icons.size() == 6);
+  CHECK(icons[2].corners[0] ==
+        render::DrawCorner{160, 100, 0, 32, 96, 192, 112});
+  CHECK(icons[2].corners[3] ==
+        render::DrawCorner{192, 116, 0, 32, 96, 224, 128});
+  CHECK(icons.back().corners[0] ==
+        render::DrawCorner{224, 100, 128, 128, 128, 95, 48});
+  CHECK(icons.back().corners[3] ==
+        render::DrawCorner{240, 116, 128, 128, 128, 79, 64});
 }
 
 TEST_CASE(
@@ -325,7 +343,7 @@ TEST_CASE("F02604 rank quit has priority and clears the cost before returning",
   CHECK(state.selection == -2);
   CHECK(state.step == SpellMenuStep::kReturn);
   CHECK_FALSE(world.display_cost);
-  CHECK(world.icons.records.empty());
+  CHECK(world.panel.icons.empty());
 }
 
 TEST_CASE(
@@ -365,11 +383,13 @@ TEST_CASE(
   state.blink = failure == 2 ? 16 : 0;
   world.refuse_drawing = failure == 3;
   world.missing_font = failure == 4;
-  world.icons.capacity = failure == 5 ? 1 : 256;
+  world.rank_capacity = failure == 5 ? 1 : 256;
   CHECK_FALSE(magic::UpdateWarlockMenu(0, state, world));
   CHECK(world.refusals.size() == 1);
   CHECK(state.step == SpellMenuStep::kRanks);
-  CHECK(world.icons.records.size() <= world.icons.capacity);
+  CHECK(world.panel.icons.empty());
+  CHECK(world.panel.labels.empty());
+  CHECK(state.blink == (failure == 2 ? 16 : 0));
 }
 
 TEST_CASE("F02600 inactive and unknown state bytes do not dispatch",
