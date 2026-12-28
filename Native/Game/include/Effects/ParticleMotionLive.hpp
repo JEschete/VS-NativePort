@@ -12,11 +12,6 @@ namespace VS::Effects {
 struct LiveEffectInstance;
 struct LiveParticle;
 struct LiveParticleEmitterScratch;
-struct LiveParticleLinePacket;
-
-// func_800CFAAC (5BF94.c:5770): steps a linked line packet's second point
-// toward its first.
-void LiveStepParticleEndpointTowardStart(LiveParticleLinePacket* packet);
 // func_800D2A38 (5BF94.c:6915).
 void LiveSetParticleSpawnPosition(LiveParticleEmitterScratch* scratch,
                                   LiveParticle* particle);

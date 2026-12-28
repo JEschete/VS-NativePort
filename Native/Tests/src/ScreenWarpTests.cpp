@@ -362,6 +362,34 @@ void CheckWarpedItems(std::initializer_list<bool> warped) {
 }
 }  // namespace
 
+TEST_CASE("Native radial warp uses scene depth without following UI links",
+          "[effects][screen-warp][field-geometry]") {
+  WarpFixture fixture;
+  constexpr std::size_t kOrigin = 18;
+  std::array<std::uint32_t, kOrigin + 2048> table{};
+  VS::Legacy::ClearOTagR(table.data(), static_cast<int>(table.size()));
+  VS::Render::FrameScratchpad().ordering_table = table.data() + kOrigin;
+  auto& list = VS::Render::GameFrameDrawList();
+  struct Guard {
+    ~Guard() { static_cast<void>(VS::Render::GameFrameDrawList().Abandon()); }
+  } guard;
+  REQUIRE(list.OpenField(table));
+  for (const int depth : {-16, 0, 1, 1000, 2046, 2047}) {
+    REQUIRE(
+        list.SubmitField(WarpTriangle(), static_cast<std::size_t>(18 + depth)));
+  }
+  auto line = WarpTriangle();
+  line.corner_count = 2;
+  line.material.solid_blend = VS::Render::BlendMode::kAdd;
+  REQUIRE(list.SubmitField(line, kOrigin + 5));
+  table[kOrigin + 500] = 0xFFFFFF;
+  const auto before = table;
+  VS::Effects::ScreenDistortion::DrawLiveScreenOverlay();
+  CheckWarpedItems({false, false, true, true, true, false});
+  CHECK(render_tests::ListedItemAt(6).polygon == line);
+  CHECK(table == before);
+}
+
 // #50: typed scene items are warped where their equivalent packets were: in
 // the slots the walk passes through (1..2046), after any packets added to the
 // slot later, and not past a link that ends the list.

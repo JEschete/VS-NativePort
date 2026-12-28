@@ -26,7 +26,6 @@
 #include "Effects/Runtime.hpp"
 #include "Effects/Transforms.hpp"
 #include "Effects/TransformsLiveState.hpp"
-#include "Legacy/Psx.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
 

@@ -119,12 +119,16 @@ secondary bodies, per-hand equipment, gimmicks, shadows and menu previews use na
 Model passes carry their own depth bias. [Resource bindings](../pipeline/MODEL_GEOMETRY.md)
 retain image-local texels and animated palettes. Shared UI around the previews belongs to #636.
 
+**Effects and transitions ([#639](https://github.com/JEschete/VS-NativePort/issues/639)):**
+weather, particles, rings, surfaces, grids, trails and distortion use native field draws.
+The field owns framebuffer snapshots, isolated feedback, vignette and transition geometry.
+Radial warp maps field polygons at scene depths 1-2046. The mixed scheduler still applies
+the same map to unmigrated UI until #636 and #637.
+
 **Remaining production ownership:**
 
 | Family | Remaining boundary | Owner |
 |---|---|---|
-| Effects, particles, trails/rings/surfaces | Weather, sprites, templates and bone trails use native field primitives, owned sheets and palettes or a captured displayed frame. | [#639](https://github.com/JEschete/VS-NativePort/issues/639) |
-| Framebuffer-dependent effects and transitions | Feedback tiles composite an isolated scene. Vignettes, fades and wipes use native foreground geometry. Strips sample the active or displayed target. Warp traversal and shared boundaries remain. | #639 with the shared integration gate #637 |
 | HUD, targeting/labels, menus, text/fonts, maps, save/file UI | `HudRenderingLive`, `UiPacketsLive`, `MapTerminalLive` and other screen adapters | [#636](https://github.com/JEschete/VS-NativePort/issues/636); reuse converted fonts/layouts/images |
 | Shared frame/display and host presentation; incidental legacy-header dependencies | `DrawList`, `Frame`, `Display`, `LegacyPackets`, `GameplayLoopLive`, Desktop and CombatLab | [#637](https://github.com/JEschete/VS-NativePort/issues/637) |
 

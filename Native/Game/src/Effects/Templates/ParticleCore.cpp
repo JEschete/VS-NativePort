@@ -11,7 +11,7 @@
 #include "Core/Math/Interpolation.hpp"
 #include "Core/Math/ScalarMath.hpp"
 
-// The sampling, clamping, depth and packet rules shared by the particle-set
+// The sampling, clamping and depth rules shared by the particle-set
 // dispatcher (src/EFFECT/particleDispatch.h:3), its setup stages
 // (src/EFFECT/particleSetup.h) and its two render stages
 // (src/EFFECT/particleRender.h:17 and particleLineRender.h:13).

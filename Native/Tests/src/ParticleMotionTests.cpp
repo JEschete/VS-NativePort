@@ -9,6 +9,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Content/EffectPackage.hpp"
+#include "Content/ModuleData.hpp"
 #include "Core/Math/Distance.hpp"
 #include "Core/Math/Projection.hpp"
 #include "Core/Math/Records.hpp"
@@ -20,7 +21,7 @@
 #include "Effects/ParticleTextureAnimationLive.hpp"
 #include "Effects/Particles.hpp"
 #include "Effects/Runtime.hpp"
-#include "Legacy/Psx.hpp"
+#include "Effects/Templates/ParticleLineRender.hpp"
 
 using VS::Core::Math::SVECTOR;
 using VS::Core::Math::VECTOR;
@@ -193,19 +194,16 @@ TEST_CASE("A line endpoint wraps within its halfwords",
   CHECK(fx::StepScreenPointToward(Point(0, 0), Point(0, -3)) == Point(0, -1));
 }
 
-TEST_CASE("The live line step moves the packet's second point",
+TEST_CASE("The native line step moves only the second endpoint",
           "[particle-motion][F01453]") {
-  fx::LiveParticleLinePacket packet{};
-  packet.line.x0 = 0;
-  packet.line.y0 = 0;
-  packet.line.x1 = 10;
-  packet.line.y1 = 8;
-  fx::LiveStepParticleEndpointTowardStart(&packet);
-  CHECK(packet.line.x1 == 9);
-  CHECK(packet.line.y1 == 7);
-  CHECK(packet.line.x0 == 0);
-  CHECK(packet.line.y0 == 0);
-  fx::LiveStepParticleEndpointTowardStart(nullptr);
+  const auto draw = fx::Templates::ParticleLineDraw(
+      {.screens = {Point(0, 0), Point(10, 8)}, .color = {5, 10, 15}});
+  CHECK(draw.corner_count == 2);
+  CHECK(draw.corners[0] == VS::Render::DrawCorner{0, 0, 5, 10, 15});
+  CHECK(draw.corners[1] == VS::Render::DrawCorner{9, 7, 5, 10, 15});
+  CHECK(VS::Content::ResolveModuleAddress(VS::Content::ModuleSymbols(),
+                                          "BATTLE/BATTLE.PRG",
+                                          0x800CFAACu) == nullptr);
 }
 
 TEST_CASE("A spawn adds the unrotated offset in Q12 units",

@@ -34,7 +34,6 @@
 #include "Effects/Transforms.hpp"
 #include "Effects/TransformsLive.hpp"
 #include "Effects/TransformsLiveState.hpp"
-#include "Legacy/Psx.hpp"
 
 static_assert(
     std::tuple_size_v<decltype(VS::Effects::LiveEffectInstance::transforms)> ==

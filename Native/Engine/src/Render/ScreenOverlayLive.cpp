@@ -15,13 +15,10 @@
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/TransitionsLiveState.hpp"
-#include "Render/Display.hpp"
-#include "Render/DrawList.hpp"
+#include "Render/DisplayControlLive.hpp"
 #include "Render/FieldDraws.hpp"
-#include "Render/FieldTextLive.hpp"
-#include "Render/Frame.hpp"
+#include "Render/FrameCaptureLive.hpp"
 #include "Render/FramebufferEffects.hpp"
-#include "Render/Render.hpp"
 #include "Render/ScreenTransition.hpp"
 
 using VS::Core::Math::CVECTOR;
@@ -49,7 +46,7 @@ void ReportRefusal(const char* what) {
 }
 
 [[nodiscard]] std::size_t CurrentBuffer() {
-  return static_cast<std::size_t>(frameBuf & 1);
+  return static_cast<std::size_t>(LiveFrameIndex() & 1);
 }
 
 // The strip transform held by the draw rather than loaded into the shared GTE
@@ -92,12 +89,10 @@ class LiveEffectTarget final : public FramebufferEffectTarget {
   }
   void Forget() override { livePlans = nullptr; }
   bool Submit(const FramebufferEffectFrame& frame) override {
-    const auto* boundary = GameFrameDrawList().BoundaryAt(frame.depth);
-    if (!livePlans || !boundary || !LiveFieldText()) return false;
+    if (!livePlans) return false;
     auto& plan = livePlans->at(CurrentBuffer());
     plan = frame;
-    QueueFieldHistory(boundary, plan);
-    return true;
+    return SubmitFieldHistory(plan);
   }
 };
 
@@ -148,12 +143,7 @@ bool AbandonLiveFrameBeforeHeapReset() {
       return false;
     }
   }
-  static_cast<void>(GameFrameDrawList().Abandon());
-  ClearLegacyFrameMemory();
-  legacyCurrentOrderingTable = nullptr;
-  FrameScratchpad().ordering_table = nullptr;
-  FrameScratchpad().overlay_ordering_table = nullptr;
-  FrameScratchpad().primitive_cursor = nullptr;
+  AbandonFieldFrame();
   LiveEffectTarget target;
   target.Release();
   ResetFramebufferEffect(liveEffect);

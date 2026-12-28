@@ -10843,7 +10843,7 @@
       "The live legend refuses a scene outside the paling flags",
       "The live legend shows the jamming caption alone",
       "The live legend slides in 16 pixels a frame with text box 0",
-      "The live line step moves the packet's second point",
+      "The native line step moves only the second endpoint",
       "The live map binding marks visits while counting completion",
       "The live map binding updates the minimap",
       "The live map centers on an open area's room",

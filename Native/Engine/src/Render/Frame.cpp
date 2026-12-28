@@ -7,6 +7,8 @@
 
 #include "Core/Log.hpp"
 #include "Legacy/Psx.hpp"
+#include "Render/DrawList.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/FieldText.hpp"
 #include "Render/Render.hpp"
 
@@ -70,6 +72,16 @@ void ClearLegacyFrameMemory() {
     SetLegacyFrameMemory(FrameMemory::kPrimitives, buffer, nullptr, 0);
     SetLegacyFrameMemory(FrameMemory::kOrderingTable, buffer, nullptr, 0);
   }
+}
+
+void AbandonFieldFrame() {
+  static_cast<void>(GameFrameDrawList().Abandon());
+  static_cast<void>(GameFrameTextureCopies().Abandon());
+  ClearLegacyFrameMemory();
+  legacyCurrentOrderingTable = nullptr;
+  FrameScratchpad().ordering_table = nullptr;
+  FrameScratchpad().overlay_ordering_table = nullptr;
+  FrameScratchpad().primitive_cursor = nullptr;
 }
 
 void BeginLegacyFrame(std::size_t buffer) {

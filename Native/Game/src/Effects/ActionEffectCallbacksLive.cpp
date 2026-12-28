@@ -13,7 +13,6 @@
 #include "Field/GameModeLive.hpp"
 #include "Field/Interactions.hpp"
 #include "Field/MapLive.hpp"
-#include "Legacy/Psx.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "State/Timers.hpp"
 

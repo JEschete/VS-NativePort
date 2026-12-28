@@ -13,18 +13,12 @@
 #include "Effects/ParticleRenderLive.hpp"
 #include "Effects/Particles.hpp"
 #include "Effects/Runtime.hpp"
-#include "Legacy/Psx.hpp"
-
-using VS::Legacy::LINE_F2;
 
 namespace VS::Effects {
 namespace {
 using Core::Math::Vec3;
 using Particle = LiveParticle;
 using Instance = LiveEffectInstance;
-
-constexpr std::uint32_t kHalfwordBits = 16;
-constexpr std::uint32_t kHalfwordMask = 0xFFFF;
 
 std::uint64_t refusedCalls = 0;
 
@@ -34,12 +28,6 @@ void Refuse(std::string_view call, std::string_view reason) {
                       "particle motion: {} refused: {} ({} refusals)", call,
                       reason, refusedCalls);
   }
-}
-
-[[nodiscard]] std::uint32_t PackPoint(std::int16_t x, std::int16_t y) {
-  return (static_cast<std::uint32_t>(static_cast<std::uint16_t>(x))) |
-         (static_cast<std::uint32_t>(static_cast<std::uint16_t>(y))
-          << kHalfwordBits);
 }
 
 template <typename Vector>
@@ -113,19 +101,6 @@ class LiveTickHost final : public ParticleTickHost {
   Instance* instance_;
 };
 }  // namespace
-
-// decomp: BATTLE.PRG func_800CFAAC (src/BATTLE/BATTLE.PRG/5BF94.c:5335)
-void LiveStepParticleEndpointTowardStart(LiveParticleLinePacket* packet) {
-  if (packet == nullptr) {
-    Refuse("step endpoint", "no line");
-    return;
-  }
-  LINE_F2& line = packet->line;
-  const std::uint32_t stepped = StepScreenPointToward(
-      PackPoint(line.x1, line.y1), PackPoint(line.x0, line.y0));
-  line.x1 = static_cast<std::int16_t>(stepped & kHalfwordMask);
-  line.y1 = static_cast<std::int16_t>(stepped >> kHalfwordBits);
-}
 
 // decomp: BATTLE.PRG func_800D2A38 (src/BATTLE/BATTLE.PRG/5BF94.c:6483)
 void LiveSetParticleSpawnPosition(LiveParticleEmitterScratch* scratch,

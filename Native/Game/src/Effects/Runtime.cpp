@@ -6,7 +6,6 @@
 #include "Effects/Behaviors.hpp"
 #include "Effects/Particles.hpp"
 #include "Effects/TransformsLiveState.hpp"
-#include "Legacy/Psx.hpp"
 
 // decomp: D_800EC2E4 (D_800EC2E4@BATTLE/BATTLE.PRG)
 std::uint8_t VS::Effects::effectBufferIndex;

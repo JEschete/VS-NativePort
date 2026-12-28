@@ -1,8 +1,8 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 
+#include "Core/Math/Records.hpp"
 #include "Field/Camera.hpp"
-#include "Legacy/Psx.hpp"
 
 namespace VS::Actors {
 struct TileTarget;

@@ -17,6 +17,7 @@
 #include "Render/TextureInstance.hpp"
 
 namespace VS::Render {
+class ScreenPointWarp;
 
 // Where a frame's typed items are drawn: the surface and the part of it they
 // may write. Items are also clipped to the draw area current when each one is
@@ -73,6 +74,7 @@ class FrameDrawList {
   [[nodiscard]] std::optional<std::size_t> SlotOf(
       const std::uint32_t* entry) const;
   [[nodiscard]] const void* BoundaryAt(std::size_t slot) const;
+  void WarpFieldItems(const ScreenPointWarp& warp, std::size_t origin);
 
   // Adds `polygon` at the head of scene `slot`. Returns its item index, or
   // nothing when the list is closed, the slot is outside the table, the
@@ -102,7 +104,7 @@ class FrameDrawList {
                          const std::unordered_set<const void*>& walked,
                          Fn&& fn) {
     VisitBefore(link, walked,
-                [&fn](Item& item) { fn(item.polygon, item.slot); });
+                [&fn](Item& item) { fn(item.polygon, item.slot, item.field); });
   }
 
   // Draws the live items anchored at `link`, which the walk is about to

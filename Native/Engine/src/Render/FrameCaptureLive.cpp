@@ -7,6 +7,7 @@
 #include "Render/DrawList.hpp"
 #include "Render/FieldTextLive.hpp"
 #include "Render/Render.hpp"
+#include "Render/ScreenOverlay.hpp"
 
 namespace VS::Render {
 const void* FrameDrawList::BoundaryAt(std::size_t slot) const {
@@ -25,6 +26,13 @@ bool SubmitFieldCapture(int depth,
   const auto* last = list.BoundaryAt(*scene);
   if (!first || !last) return false;
   QueueFieldCapture(first, last, composites);
+  return true;
+}
+
+bool SubmitFieldHistory(const FramebufferEffectFrame& frame) {
+  const auto* boundary = GameFrameDrawList().BoundaryAt(frame.depth);
+  if (!boundary || !LiveFieldText()) return false;
+  QueueFieldHistory(boundary, frame);
   return true;
 }
 }  // namespace VS::Render

@@ -1,7 +1,6 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 #include "Actors/Location.hpp"
-#include "Legacy/Psx.hpp"
 
 namespace VS::Field {
 

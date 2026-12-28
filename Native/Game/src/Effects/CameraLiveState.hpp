@@ -7,7 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "Legacy/Psx.hpp"
+#include "Core/Math/Records.hpp"
 
 namespace VS::Effects {
 // decomp: D_800F54B8_t (src/BATTLE/BATTLE.PRG/5BF94.c:249): one shake

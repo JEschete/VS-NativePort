@@ -2,7 +2,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -22,6 +24,7 @@
 #include "Render/DrawList.hpp"
 #include "Render/FieldText.hpp"
 #include "Render/Frame.hpp"
+#include "Render/TextureInstance.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
 #include "TestSupport/NativeGpu.hpp"
@@ -161,11 +164,29 @@ struct CountdownScene {
 
   ~CountdownScene() {
     static_cast<void>(render::GameFrameDrawList().Abandon());
+    static_cast<void>(render::GameFrameTextureCopies().Abandon());
+  }
+
+  static std::shared_ptr<render::TextureInstance> OverlayTexture() {
+    auto source = std::make_shared<content::NativeImage>();
+    source->width = source->height = 1;
+    source->depth = content::ImageDepth::kDirect16;
+    source->texels = {0x801F};
+    auto target = render::TextureInstance::Create(std::move(source));
+    if (!target) FAIL(target.error());
+    return std::make_shared<render::TextureInstance>(std::move(*target));
   }
 
   void Queue(tests::Fixture& fixture) {
     auto& list = render::GameFrameDrawList();
     REQUIRE(list.OpenField(fixture.frame.ordering));
+    auto& copies = render::GameFrameTextureCopies();
+    auto& entry = fixture.frame.ordering.back();
+    REQUIRE(copies.Open(&entry, entry));
+    const auto texture = OverlayTexture();
+    REQUIRE(copies.Submit({.target = texture,
+                           .patch = {.width = 1, .height = 1},
+                           .source_instance = texture}));
     VS::Legacy::SetDrawStp(&mask, 0);
     VS::Legacy::AddPrim(fixture.frame.ordering.data(), &mask);
     const auto refused = render::RefusedLiveScreenOverlayCount();
@@ -209,11 +230,7 @@ void BeginOwnedCountdown(tests::OwnedResultsFixture& run) {
                  [&run] { return run.Frame(); });
 }
 
-void CheckAbandonedFrame() {
-  CHECK_FALSE(render::GameFrameDrawList().IsOpen());
-  CHECK_FALSE(render::HasLiveFramebufferEffectWorkspace());
-  CHECK(render::LiveFramebufferEffect().phase ==
-        render::FramebufferEffectPhase::kOff);
+void CheckReleasedBindings() {
   CHECK(VS::Render::legacyCurrentOrderingTable == nullptr);
   CHECK(VS::Render::FrameScratchpad().ordering_table == nullptr);
   CHECK(VS::Render::FrameScratchpad().overlay_ordering_table == nullptr);
@@ -225,6 +242,15 @@ void CheckAbandonedFrame() {
                             [](const void* data) { return data == nullptr; }));
 }
 
+void CheckAbandonedFrame() {
+  CHECK_FALSE(render::GameFrameDrawList().IsOpen());
+  CHECK(render::GameFrameTextureCopies().Count() == 0);
+  CHECK_FALSE(render::HasLiveFramebufferEffectWorkspace());
+  CHECK(render::LiveFramebufferEffect().phase ==
+        render::FramebufferEffectPhase::kOff);
+  CheckReleasedBindings();
+}
+
 void CheckForeignAllocation(void* foreign) {
   CHECK(memory::LivePayloadCapacity(foreign).has_value());
   memory::FreeLiveFromLowEnd(foreign);
@@ -234,6 +260,7 @@ void CheckForeignAllocation(void* foreign) {
 void CheckFrameBindings(const VS::Render::FrameScratch& before,
                         std::span<void* const> tables,
                         std::span<void* const> buffers) {
+  CHECK(render::GameFrameTextureCopies().Count() == 1);
   CHECK(VS::Render::FrameScratchpad().ordering_table == before.ordering_table);
   CHECK(VS::Render::FrameScratchpad().overlay_ordering_table ==
         before.overlay_ordering_table);

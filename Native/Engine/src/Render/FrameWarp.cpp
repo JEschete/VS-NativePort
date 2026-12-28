@@ -6,6 +6,7 @@
 #include <cstdlib>
 
 #include "Core/Log.hpp"
+#include "Render/FrameWarpLive.hpp"
 
 namespace VS::Render {
 namespace {

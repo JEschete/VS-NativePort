@@ -11,9 +11,9 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Effects/EffectScript.hpp"
-#include "Legacy/Psx.hpp"
 
 namespace VS::Content {
 struct EffectSpriteFrame;
@@ -237,15 +237,6 @@ struct LiveParticleQuadSet {
   LiveParticleTextureAnimation texture_animation;
 };
 
-// decomp: func_800CFAAC_t (src/BATTLE/BATTLE.PRG/battleEffect.h:106): a
-// linked line packet. func_800CFAAC steps the line's second point (x1, y1)
-// toward its first (x0, y0).
-struct LiveParticleLinePacket {
-  std::uint32_t tag;
-  VS::Legacy::LINE_F2 line;
-  std::uint32_t draw_mode;
-};
-
 namespace layout {
 inline constexpr std::size_t kFixedVectorBytes = 0xC;
 static_assert(sizeof(LiveFixedVector) == kFixedVectorBytes);
@@ -263,8 +254,6 @@ static_assert(offsetof(LiveParticleEmitterScratch, aim_matrix) ==
               kEmitterScratchAimMatrixOffset);
 inline constexpr std::size_t kEmitterScratchBytes = 0x18C;
 static_assert(sizeof(LiveParticleEmitterScratch) == kEmitterScratchBytes);
-inline constexpr std::size_t kParticleLinePacketBytes = 0x18;
-static_assert(sizeof(LiveParticleLinePacket) == kParticleLinePacketBytes);
 }  // namespace layout
 
 // decomp: D_800EC328 (BATTLE.PRG): the emission counter func_800D2ADC

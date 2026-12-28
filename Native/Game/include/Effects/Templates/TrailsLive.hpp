@@ -17,7 +17,7 @@ struct LiveRendererSlot;
 // and trail buffer into the typed records, run a stage over them with the
 // host bound to the current effect package and instance, the GTE, the BIOS
 // generator, the emitter's texture animation and transparency samples and the
-// frame's ordering table and primitive buffer, and store the scratch and
+// native field scene, and store the scratch and
 // trails back. Curves and textures are read only within what the current
 // package binds; a stage whose data the package lacks samples 0 or draws
 // nothing, with a diagnostic, instead of indexing past it.

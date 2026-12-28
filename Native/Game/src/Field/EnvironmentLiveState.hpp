@@ -8,7 +8,6 @@
 #include <stdint.h>
 
 #include "Field/Weather.hpp"
-#include "Legacy/Psx.hpp"
 
 namespace VS::Field {
 // decomp: D_800F1D98 (BATTLE/BATTLE.PRG

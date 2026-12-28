@@ -731,7 +731,6 @@ NATIVE_HELPER_HEADERS = {
     "VS::Effects::LiveReleaseAllEffectParticles": r"Native\Game\include\Effects\ParticlePoolLive.hpp",
     "VS::Effects::LiveSetParticleGravity": r"Native\Game\include\Effects\ParticlePoolLive.hpp",
     "VS::Effects::LiveSetParticleDrag": r"Native\Game\include\Effects\ParticlePoolLive.hpp",
-    "VS::Effects::LiveStepParticleEndpointTowardStart": r"Native\Game\include\Effects\ParticleMotionLive.hpp",
     "VS::Effects::LiveSetParticleSpawnPosition": r"Native\Game\include\Effects\ParticleMotionLive.hpp",
     "VS::Effects::LiveTickEffectParticles": r"Native\Game\include\Effects\ParticleMotionLive.hpp",
     "VS::Effects::LiveIntegrateParticleMotion": r"Native\Game\include\Effects\ParticleMotionLive.hpp",
@@ -2831,7 +2830,6 @@ OWNED_CALL_BINDINGS["F01508"] = "VS::Effects::LiveReleaseEffectParticle"
 OWNED_CALL_BINDINGS["F01509"] = "VS::Effects::LiveReleaseAllEffectParticles"
 OWNED_CALL_BINDINGS["F01552"] = "VS::Effects::LiveSetParticleGravity"
 OWNED_CALL_BINDINGS["F01553"] = "VS::Effects::LiveSetParticleDrag"
-OWNED_CALL_BINDINGS["F01453"] = "VS::Effects::LiveStepParticleEndpointTowardStart"
 OWNED_CALL_BINDINGS["F01514"] = "VS::Effects::LiveSetParticleSpawnPosition"
 OWNED_CALL_BINDINGS["F01535"] = "VS::Effects::LiveTickEffectParticles"
 OWNED_CALL_BINDINGS["F01554"] = "VS::Effects::LiveIntegrateParticleMotion"
@@ -4642,7 +4640,6 @@ MODULE_BINDING_ENTRIES = (
     ("BATTLE/BATTLE.PRG", 0x800D2904, "VS::Effects::LiveReleaseAllEffectParticles"),  # F01509
     ("BATTLE/BATTLE.PRG", 0x800D5260, "VS::Effects::LiveSetParticleGravity"),  # F01552
     ("BATTLE/BATTLE.PRG", 0x800D5294, "VS::Effects::LiveSetParticleDrag"),  # F01553
-    ("BATTLE/BATTLE.PRG", 0x800CFAAC, "VS::Effects::LiveStepParticleEndpointTowardStart"),  # F01453
     ("BATTLE/BATTLE.PRG", 0x800D2A38, "VS::Effects::LiveSetParticleSpawnPosition"),  # F01514
     ("BATTLE/BATTLE.PRG", 0x800D4C18, "VS::Effects::LiveTickEffectParticles"),  # F01535
     ("BATTLE/BATTLE.PRG", 0x800D52A4, "VS::Effects::LiveIntegrateParticleMotion"),  # F01554

@@ -118,7 +118,7 @@ class ParticleRenderer {
   virtual void Finish(std::size_t particles, std::size_t quads) = 0;
 };
 
-// Ordering-table bucket for a projected depth; empty when depth-clipped.
+// Scene layer for a projected depth; empty when depth-clipped.
 [[nodiscard]] std::optional<int> ParticleOrderingBucket(
     ParticleDepthMode mode, std::int32_t projected_depth,
     std::int32_t near_clip);

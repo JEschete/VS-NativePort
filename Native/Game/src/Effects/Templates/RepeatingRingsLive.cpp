@@ -15,7 +15,6 @@
 #include "Effects/Templates/RingsLive.hpp"
 #include "Effects/Templates/TemplateLiveState.hpp"
 #include "Effects/TransformsLiveState.hpp"
-#include "Legacy/Psx.hpp"
 
 namespace VS::Effects::Templates {
 namespace {

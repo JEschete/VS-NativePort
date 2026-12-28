@@ -32,7 +32,6 @@
 #include "Field/ChestInteractionsLive.hpp"
 #include "Field/InteractionTargetLive.hpp"
 #include "Field/PlatformPlacementLive.hpp"
-#include "Legacy/Psx.hpp"
 
 using VS::Core::Math::SVECTOR;
 

@@ -118,8 +118,10 @@ TEST_CASE(
   std::size_t remaining = items.size();
   VS::Render::GameFrameDrawList().ForEachItemBefore(
       fixture.ordering[2], {&fixture.ordering[2]},
-      [&](const VS::Render::DrawPolygon& polygon, std::size_t slot) {
+      [&](const VS::Render::DrawPolygon& polygon, std::size_t slot,
+          bool field) {
         REQUIRE(remaining != 0);
+        CHECK(field);
         CHECK(slot == 2);
         --remaining;
         CHECK(polygon == items.at(remaining).polygon);

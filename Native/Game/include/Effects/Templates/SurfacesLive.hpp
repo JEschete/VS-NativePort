@@ -17,8 +17,8 @@ struct LiveRendererSlot;
 // instance with its overlay's profile or model (the behavior catalog,
 // Behaviors.hpp, binds each overlay) and binds the slot state, the current
 // effect package and instance, the emitter scratch block, the GTE, the BIOS
-// generator, the high-end heap and the frame's ordering table and primitive
-// buffer to SurfaceHost. Definitions, curves, transforms and particle events
+// generator, the high-end heap and native field draws to SurfaceHost.
+// Definitions, curves, transforms and particle events
 // are read only within what the current package binds; a surface whose data
 // the package lacks is refused with a diagnostic instead of indexing past it.
 // Each returns false once the surface has finished.

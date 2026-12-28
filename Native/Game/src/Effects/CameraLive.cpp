@@ -17,7 +17,6 @@
 #include "Effects/Runtime.hpp"
 #include "Effects/TransformsLiveState.hpp"
 #include "Field/CameraLive.hpp"
-#include "Legacy/Psx.hpp"
 #include "Render/Camera.hpp"
 #include "Render/CameraViewLive.hpp"
 #include "Render/Render.hpp"

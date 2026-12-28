@@ -13,7 +13,7 @@
 
 // The tick shared by vs_ring (src/EFFECT/rings.h:26), vs_closedRing
 // (src/EFFECT/closedRings.h:41) and vs_tiledRing (src/EFFECT/tiledRings.h:35).
-// All three compile to the same sampling, motion, colour, depth-test, packet
+// All three compile to the same sampling, motion, colour, depth-test
 // and lifetime code; only the points, texture coordinates and quad corners
 // differ (Ring.cpp, ClosedRing.cpp and TiledRing.cpp).
 namespace VS::Effects::Templates {

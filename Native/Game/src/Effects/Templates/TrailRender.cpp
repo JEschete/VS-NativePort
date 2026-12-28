@@ -274,8 +274,7 @@ void TrailRender(const TrailDefinition& definition, TrailScratch& scratch,
 // (src/EFFECT/trailEffect.h:495; was func_800FAA70). decomp: PLG232.BIN
 // vs_effect_plg232_0_render (src/EFFECT/trailEffect.h:495; was func_800FAA70).
 // The plugin instances are byte-identical; each overlay's renderer-slot entry
-// (TrailsLive.cpp) binds this one definition. The same packet and bounds notes
-// as TrailRender apply.
+// (TrailsLive.cpp) binds this definition with TrailRender's bounds.
 void TrailNineRender(const TrailDefinition& definition, TrailScratch& scratch,
                      std::span<TrailNineRecord> trails, std::int32_t distance,
                      TrailNineHost& host) {

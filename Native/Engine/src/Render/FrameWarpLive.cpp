@@ -5,9 +5,11 @@
 #include <cstdint>
 #include <cstdlib>
 #include <span>
+#include <unordered_set>
 
 #include "Core/Log.hpp"
 #include "Legacy/Psx.hpp"
+#include "Render/DrawList.hpp"
 #include "Render/Render.hpp"
 
 using VS::Legacy::GpuPointer;
@@ -47,7 +49,25 @@ std::uint32_t* NextPacket(std::uint32_t* packet, const std::uint32_t* base) {
   }
   return next;
 }
-}  // namespace
+class LiveScenePackets final : public PrimitivePacketCursor {
+ public:
+  explicit LiveScenePackets(const ScreenPointWarp& item_warp);
+  [[nodiscard]] bool Advance() override;
+  [[nodiscard]] std::size_t WordCount() const override;
+  [[nodiscard]] std::uint32_t Word(std::size_t index) const override;
+  void SetWord(std::size_t index, std::uint32_t value) override;
+
+ private:
+  [[nodiscard]] std::span<std::uint32_t> Payload() const;
+  void WarpItemsBefore(std::uint32_t link);
+  std::uint32_t* base_;
+  std::uint32_t* packet_{};
+  std::uint32_t* fast_{};
+  const ScreenPointWarp& item_warp_;
+  FrameDrawList& items_;
+  std::unordered_set<const void*> walked_;
+  bool started_{};
+};
 
 LiveScenePackets::LiveScenePackets(const ScreenPointWarp& item_warp)
     : base_(FrameOrderingTable()),
@@ -91,9 +111,31 @@ std::span<std::uint32_t> LiveScenePackets::Payload() const {
 }
 
 void LiveScenePackets::WarpItemsBefore(std::uint32_t link) {
-  items_.ForEachItemBefore(link, walked_,
-                           [this](DrawPolygon& polygon, std::size_t /*slot*/) {
-                             WarpPolygon(item_warp_, polygon);
-                           });
+  items_.ForEachItemBefore(
+      link, walked_,
+      [this](DrawPolygon& polygon, std::size_t /*slot*/, bool field) {
+        if (!field) WarpPolygon(item_warp_, polygon);
+      });
+}
+}  // namespace
+
+void FrameDrawList::WarpFieldItems(const ScreenPointWarp& warp,
+                                   std::size_t origin) {
+  for (auto& item : items_) {
+    if (item.live && item.field && item.slot > origin &&
+        item.slot - origin <= kLastSceneBucket) {
+      WarpPolygon(warp, item.polygon);
+    }
+  }
+}
+
+void WarpFieldScene(const ScreenPointWarp& warp) {
+  auto& list = GameFrameDrawList();
+  if (const auto origin = list.SlotOf(FrameOrderingTable())) {
+    list.WarpFieldItems(warp, *origin);
+  }
+  // Unmigrated UI still shares this pass. Never warp a native draw twice.
+  LiveScenePackets packets(warp);
+  while (packets.Advance()) WarpPacketPolygon(warp, packets);
 }
 }  // namespace VS::Render

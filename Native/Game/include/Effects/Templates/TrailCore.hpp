@@ -20,7 +20,7 @@
 // runs the emitter's lifecycle; the target, control, init, update and render
 // stages (TrailTarget.cpp ... TrailRender.cpp) work on the value records here.
 // The effect package, the emitter scratch, the GTE, the texture animation and
-// the frame's ordering table are reached through TrailHost or TrailNineHost
+// native field draws are reached through TrailHost or TrailNineHost
 // (TrailsLive.hpp binds them).
 namespace VS::Effects::Templates {
 inline constexpr std::size_t kTrailSplinePoints = 4;

@@ -4,7 +4,9 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 
 #include "Core/Math/FixedPoint.hpp"
 #include "Core/Math/ScalarMath.hpp"
@@ -18,28 +20,19 @@ constexpr unsigned kFixedFractionBits = 12;
 constexpr unsigned kInitialScaleShift = 4;
 constexpr unsigned kStoredScaleShift = 3;
 constexpr unsigned kVertexScaleShift = 13;
-using RadialScales = std::array<std::uint16_t, kRadialWarpScaleEntries>;
+constexpr std::size_t kRadialWarpScaleEntries = 444;
 
 std::int32_t SignedWord(std::uint32_t value) {
   return std::bit_cast<std::int32_t>(value);
 }
 
-RadialScales BuildScales(RadialWarpSettings settings) {
-  RadialScales scales{};
-  std::int32_t amplitude = static_cast<std::int32_t>(settings.scale)
-                           << kInitialScaleShift;
-  const std::int32_t factor = settings.growth + kFixedOne;
-  for (auto& scale : scales) {
-    scale = static_cast<std::uint16_t>(amplitude >> kStoredScaleShift);
-    const auto low_product =
-        static_cast<std::uint32_t>(std::int64_t{amplitude} * factor);
-    amplitude = SignedWord(low_product) >> kFixedFractionBits;
-  }
-  return scales;
-}
+struct RadialWarpField final : Render::ScreenPointWarp {
+  std::array<std::uint16_t, kRadialWarpScaleEntries> scales{};
+  [[nodiscard]] Render::ScreenVertex Warp(
+      Render::ScreenVertex point) const override;
+};
 
-Render::ScreenVertex WarpPoint(Render::ScreenVertex point,
-                               const RadialScales& scales) {
+Render::ScreenVertex RadialWarpField::Warp(Render::ScreenVertex point) const {
   const std::int32_t x = std::int32_t{point.x} - kCenterX;
   const std::int32_t y = std::int32_t{point.y} - kCenterY;
   const auto radius = Core::Math::MaskedVectorLength(
@@ -59,16 +52,20 @@ Render::ScreenVertex WarpPoint(Render::ScreenVertex point,
 }
 }  // namespace
 
-RadialWarpField::RadialWarpField(RadialWarpSettings settings)
-    : scales_(BuildScales(settings)) {}
-
-Render::ScreenVertex RadialWarpField::Warp(Render::ScreenVertex point) const {
-  return ScreenDistortion::WarpPoint(point, scales_);
-}
-
 // decomp: SCREFF2.PRG func_800F9BD8 (src/GIM/SCREFF2.PRG/0.c:126).
-void WarpPolygonVertices(const RadialWarpField& field,
-                         Render::PrimitivePacketCursor& packets) {
-  while (packets.Advance()) Render::WarpPacketPolygon(field, packets);
+void WarpPolygonVertices(
+    RadialWarpSettings settings,
+    const std::function<void(const Render::ScreenPointWarp&)>& apply) {
+  RadialWarpField field;
+  std::int32_t amplitude = static_cast<std::int32_t>(settings.scale)
+                           << kInitialScaleShift;
+  const std::int32_t factor = settings.growth + kFixedOne;
+  for (auto& scale : field.scales) {
+    scale = static_cast<std::uint16_t>(amplitude >> kStoredScaleShift);
+    const auto low_product =
+        static_cast<std::uint32_t>(std::int64_t{amplitude} * factor);
+    amplitude = SignedWord(low_product) >> kFixedFractionBits;
+  }
+  apply(field);
 }
 }  // namespace VS::Effects::ScreenDistortion

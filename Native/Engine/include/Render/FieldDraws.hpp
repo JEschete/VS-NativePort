@@ -37,6 +37,7 @@ struct TextureCopy {
 // Geometry is mutable until the frame is presented: tint and projection
 // passes operate on the draws emitted by one producer, not on source data.
 [[nodiscard]] bool FieldDrawsReady();
+void AbandonFieldFrame();
 [[nodiscard]] bool FieldTraceEnabled();
 [[nodiscard]] std::uint64_t FieldTraceId(std::size_t index);
 

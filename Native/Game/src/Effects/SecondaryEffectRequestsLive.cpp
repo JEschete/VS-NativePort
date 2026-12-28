@@ -23,7 +23,6 @@
 #include "Effects/EffectRuntimeLive.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/SecondaryEffectRequests.hpp"
-#include "Legacy/Psx.hpp"
 
 using VS::Battle::ActionRequestRecord;
 

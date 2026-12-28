@@ -7,7 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "Legacy/Psx.hpp"
+#include "Core/Math/Records.hpp"
 
 namespace VS::Effects {
 // decomp: TRAIL_SAMPLE_COUNT (src/EFFECT/trails5.h:3 and trails9.h:3)

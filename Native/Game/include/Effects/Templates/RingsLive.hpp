@@ -15,8 +15,8 @@ struct LiveRendererSlot;
 // of an instance with its overlay's colour palette (the behavior catalog,
 // Behaviors.hpp, binds each overlay) and binds the slot state, the current
 // effect package and instance, the emitter scratch block, the GTE, the BIOS
-// generator, the high-end heap and the frame's ordering table and primitive
-// buffer to RingHost. Definitions, transforms and particle events are read
+// generator, the high-end heap and native field draws to RingHost.
+// Definitions, transforms and particle events are read
 // only within what the current package binds; a ring whose data the package
 // lacks is refused with a diagnostic instead of indexing past it.
 namespace VS::Effects::Templates {

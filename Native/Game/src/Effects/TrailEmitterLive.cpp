@@ -35,7 +35,6 @@
 #include "Effects/TrailEmitter.hpp"
 #include "Effects/Trails.hpp"
 #include "Effects/TransformsLiveState.hpp"
-#include "Legacy/Psx.hpp"
 
 using VS::Core::Math::MATRIX;
 using VS::Core::Math::SVECTOR;

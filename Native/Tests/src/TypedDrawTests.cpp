@@ -20,6 +20,7 @@
 #include "Render/DrawList.hpp"
 #include "Render/DrawPolygon.hpp"
 #include "Render/FrameWarp.hpp"
+#include "Render/FrameWarpLive.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/PolygonPackets.hpp"
 #include "Render/TextureInstance.hpp"

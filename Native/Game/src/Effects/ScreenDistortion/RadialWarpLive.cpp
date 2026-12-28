@@ -7,7 +7,7 @@
 #include "Core/Log.hpp"
 #include "Effects/ScreenDistortion/RadialWarp.hpp"
 #include "Effects/ScreenEffectState.hpp"
-#include "Render/FrameWarpLive.hpp"
+#include "Render/FrameWarp.hpp"
 
 namespace VS::Effects::ScreenDistortion {
 
@@ -23,8 +23,6 @@ void WarpLivePolygonVertices() {
           static_cast<std::uint16_t>(screenEffectOverlay->radial_warp_scale),
       .growth = screenEffectOverlay->radial_warp_growth,
   };
-  const RadialWarpField field(settings);
-  VS::Render::LiveScenePackets packets(field);
-  WarpPolygonVertices(field, packets);
+  WarpPolygonVertices(settings, Render::WarpFieldScene);
 }
 }  // namespace VS::Effects::ScreenDistortion
