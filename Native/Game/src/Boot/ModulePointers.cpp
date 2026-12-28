@@ -291,7 +291,6 @@
 // Pointer tables in the module images and the symbol map that relocates them
 // (splat_symbols.csv).
 #include "Content/ModuleData.hpp"
-#include "Effects/TrailEmitterLive.hpp"
 
 static const VS::Content::ModuleSymbol kResidentLfoSamplesSource = {
     "SLUS_010.40",
@@ -4041,9 +4040,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      0u},
     {"BATTLE/BATTLE.PRG", 0x800CB83Cu, 0u,
      reinterpret_cast<void*>(&VS::Menu::UpdateLiveTextBoxes), 0u, 0u, 0u},
-    {"EFFECT/PLG074.BIN", 0x800FEF7Cu, 4u,
-     VS::Content::plg074TrailEmissionCounter,
-     sizeof VS::Content::plg074TrailEmissionCounter, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x800E9A68u, 72u, VS::Content::battleShadowVertices,
      sizeof VS::Content::battleShadowVertices, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x800E9AD4u, 96u, VS::Content::battleShadowFaces,

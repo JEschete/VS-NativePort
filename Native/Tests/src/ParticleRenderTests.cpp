@@ -2169,6 +2169,10 @@ TEST_CASE("PLG074 promoted trail functions no longer resolve as module code",
                                             "EFFECT/PLG074.BIN",
                                             address) == nullptr);
   }
+  // The independent emission cursor is native state, not an overlay address.
+  CHECK(VS::Content::ResolveModuleAddress(VS::Content::ModuleSymbols(),
+                                          "EFFECT/PLG074.BIN",
+                                          0x800FEF7Cu) == nullptr);
 }
 
 TEST_CASE("PLG074 trail emitter refuses definitions the package lacks",

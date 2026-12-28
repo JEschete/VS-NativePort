@@ -13,7 +13,7 @@ struct LiveRendererSlot;
 }  // namespace VS::Effects
 
 namespace VS::Content {
-// PLG074's emission cursor in the overlay module image (ModuleData.cpp).
+// Reset independently of PLG073 even though the source images match.
 extern int plg074TrailEmissionCounter[1];
 }  // namespace VS::Content
 
