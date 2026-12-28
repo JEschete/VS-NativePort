@@ -2,35 +2,39 @@
 
 ## Current work
 
-`main` code revision `ee3632aba`: [#501](https://github.com/JEschete/VS-NativePort/issues/501)
-uses owned native tracks for music and for shared, selected, model, effect-package
-and room sounds. See [production adoption](https://github.com/JEschete/VS-NativePort/issues/501#issuecomment-8130169715),
-[embedded conversions](https://github.com/JEschete/VS-NativePort/issues/501#issuecomment-8129501120)
-and [shutdown lifetime](https://github.com/JEschete/VS-NativePort/issues/674#issuecomment-8130635879).
+`main` code revision `c85fb4355`: [#502](https://github.com/JEschete/VS-NativePort/issues/502)
+replaces the startup copies for effect plugins and shared battle styles with
+native definitions. See [state and slot timing](https://github.com/JEschete/VS-NativePort/issues/502#issuecomment-8138438985),
+[renderer templates](https://github.com/JEschete/VS-NativePort/issues/502#issuecomment-8139024826),
+[engine rules](https://github.com/JEschete/VS-NativePort/issues/502#issuecomment-8139579494)
+and [battle styles and controller comparisons](https://github.com/JEschete/VS-NativePort/issues/502#issuecomment-8139956764).
 No other workstream is active.
 
 ## Next step
 
-For an extraction current through [#500](https://github.com/JEschete/VS-NativePort/issues/500),
-run the [sequence upgrades](pipeline/AUDIO_SEQUENCE_CONTROL.md#upgrading-embedded-banks)
-in order: `VS.Extract audio-sequences <datadir>`, then `model-sounds`, `effects`
-and `rooms` on the same root. Do not force overwrites; resolve any ownership or
-validation error first. A fresh extraction runs the converters directly.
+On a root current through [#501](https://github.com/JEschete/VS-NativePort/issues/501),
+run `VS.Extract effect-templates <datadir>` once, including on roots with only
+the plugin library. Earlier roots need the [sequence upgrades](pipeline/AUDIO_SEQUENCE_CONTROL.md#upgrading-embedded-banks)
+first. Fresh extraction includes both [effect documents](pipeline/EFFECTS.md#renderer-templates).
+Run without `--force` to preserve edits. Missing schemas are
+[repaired independently](https://github.com/JEschete/VS-NativePort/issues/675#issuecomment-8139956725);
+resolve ownership or validation errors before continuing.
 
 When another work item is requested, [the approved order](https://github.com/JEschete/VS-NativePort/issues/217#issuecomment-7878235171)
-puts [#502](https://github.com/JEschete/VS-NativePort/issues/502) next, with
+puts [#498 (UI and embedded images)](https://github.com/JEschete/VS-NativePort/issues/498) next, with
 [#520](https://github.com/JEschete/VS-NativePort/issues/520) applied throughout.
 
 ## Open limits
 
-- The byte reader is a comparison control, not a publication path. Offline
-  reconstruction needs the original import sidecars. Unsupported reachable
-  instructions stop import rather than guessing their widths or meanings.
-- Keep the shared menu bank's loading boundary before BATTLE. Selected slots
-  use game-clock updates, not poll counts. Mixer voice budgets, sample banks,
-  original script selectors and unrelated [EC-04](plan/EC_REGISTER_2.md)
-  module data are separate from the sequence program format. Control-tick
-  equivalence is not a claim of identical physical audio output.
+- Filter [the module inventory](ledgers/MODULE_DATA.csv) by `load=module-copy`
+  for remaining BATTLE and SLUS reads. The pointer tables are separate.
+  Neither this work nor the earlier slot-3 change retires all of
+  [EC-04](plan/EC_REGISTER_2.md): the asset catalog still checks PLG file
+  metadata, and other catalogs still check BATTLE source hashes.
+- Plugin and BATTLE effect tables reconstruct offline only. Do not gate
+  native editing on byte-sized definition indices or a sixteen-face mesh.
+  The procedural vertex roles, UV anchors and script register roles remain
+  renderer and gameplay rules.
 - Keep [ordered field layers](https://github.com/JEschete/VS-NativePort/issues/667#issuecomment-8118465794)
   live through the display swap. Software inputs still belong to
   [EC-01](plan/EC_REGISTER.md#ec-01-gpu-packet-interpreter-and-page-image-renderer).
