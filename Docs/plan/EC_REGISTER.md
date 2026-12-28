@@ -132,7 +132,9 @@ text and page hints. The minimap clips room geometry locally, leaving its door
 markers and pulsing frame outside that clip. Area-map geometry, markers,
 compass and controls use the same native layers. Darkening and Paling average
 the displayed picture with the active target. The main menu and area map
-retain native backgrounds; Status and file screens still use the shared uploads.
+retain native backgrounds. Status samples the active picture for model fades
+and uses retained art, limb overlays and HUD vitals. Shared prompts, tabs and
+file presentation still need migration.
 
 **Remaining production ownership:**
 

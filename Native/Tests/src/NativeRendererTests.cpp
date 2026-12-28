@@ -595,14 +595,17 @@ TEST_CASE(
             .material = {.gouraud = true,
                          .textured = true,
                          .dither = false,
-                         .displayed_origin_x = 64},
+                         .picture =
+                             render::PictureSample{render::Picture::kDisplayed,
+                                                   64}},
             .corner_count = 4,
             .corners = {{{10, 10, 128, 128, 128, 2, 2},
                          {18, 10, 128, 128, 128, 10, 2},
                          {10, 18, 128, 128, 128, 2, 10},
                          {18, 18, 128, 128, 128, 10, 10}}}};
         render::VisitFieldPolygon(trail);
-        trail.material.displayed_origin_x = 0;
+        trail.material.picture =
+            render::PictureSample{render::Picture::kDisplayed};
         for (auto& corner : trail.corners) corner.x += 10;
         render::VisitFieldPolygon(trail);
       },
@@ -640,15 +643,18 @@ TEST_CASE("Missing field history refuses the sample, not the new picture",
           if (*next == 0) {
             render::VisitFieldTextBoundary(next);
           } else {
-            render::VisitFieldPolygon({.material = {.gouraud = true,
-                                                    .textured = true,
-                                                    .dither = false,
-                                                    .displayed_origin_x = 0},
-                                       .corner_count = 4,
-                                       .corners = {{{0, 0, 128, 128, 128},
-                                                    {8, 0, 128, 128, 128},
-                                                    {0, 8, 128, 128, 128},
-                                                    {8, 8, 128, 128, 128}}}});
+            render::VisitFieldPolygon(
+                {.material = {.gouraud = true,
+                              .textured = true,
+                              .dither = false,
+                              .picture =
+                                  render::PictureSample{
+                                      render::Picture::kDisplayed}},
+                 .corner_count = 4,
+                 .corners = {{{0, 0, 128, 128, 128},
+                              {8, 0, 128, 128, 128},
+                              {0, 8, 128, 128, 128},
+                              {8, 8, 128, 128, 128}}}});
           }
         },
         &fixture.boundary);
@@ -778,6 +784,53 @@ TEST_CASE(
       CheckReleased(fixture.gpu.renderer);
     }
   }
+}
+
+TEST_CASE("An active picture strip samples earlier draws through its own clip",
+          "[native-renderer][gpu][field-geometry][active-strip]") {
+  FieldFixture fixture;
+  render::FieldText field(fixture.gpu.renderer);
+  const int index = GENERATE(0, 1);
+  const std::array<render::ScreenRect, 2> targets{
+      {{0, 0, 320, 224}, {320, 0, 320, 224}}};
+  const auto area = targets.at(index);
+  auto& pages = render::GamePages();
+  pages.SetDrawOffset(area.x, 0);
+  pages.SetDrawArea(area.x, 0, area.x + 319, 223);
+  field.Begin();
+  render::ComposeFieldText(
+      index, area,
+      [](std::uint32_t*) {
+        render::VisitFieldPolygon(render::SolidRectangle({0, 0, 20, 20}, 0xFF));
+        auto panel = render::SolidRectangle({4, 0, 8, 20}, 0);
+        panel.material = {
+            .gouraud = true,
+            .textured = true,
+            .dither = false,
+            .picture = render::PictureSample{render::Picture::kActive}};
+        panel.clip = render::ScreenRect{4, 0, 6, 20};
+        for (auto& vertex : panel.corners) {
+          vertex.u = static_cast<std::uint16_t>(vertex.x);
+          vertex.v = static_cast<std::uint16_t>(vertex.y);
+          if (vertex.x == 12) vertex.red = 128;
+        }
+        render::VisitFieldPolygon(panel);
+        render::VisitFieldPolygon(
+            render::SolidRectangle({7, 0, 1, 20}, 0xFF00));
+      },
+      &fixture.boundary);
+  field.Begin();
+  render::ComposeFieldText(
+      1 - index, targets.at(1 - index), [](std::uint32_t*) {},
+      &fixture.boundary);
+  const auto image = fixture.Displayed();
+  CHECK(Pixel(image, 3, 10) == 0xFF0000FFU);
+  CHECK(Pixel(image, 4, 10) == 0xFF000000U);
+  CHECK(Pixel(image, 7, 10) == 0xFF00FF00U);
+  CHECK(Pixel(image, 8, 10) == 0xFF00007BU);
+  CHECK(Pixel(image, 10, 10) == 0xFF0000FFU);
+  field.Reset();
+  CheckReleased(fixture.gpu.renderer);
 }
 
 TEST_CASE("Model slide shading captures and modulates just the selected strip",

@@ -75,12 +75,12 @@ TEST_CASE("Menu reloads restore the original five-tick closing delay",
   REQUIRE(CheckMenuReloadClosingDelay() == 1);
 }
 
-int CheckStatusPacketLinks(int background_first);
+int CheckStatusLayers(int background_first);
 
-TEST_CASE("Status background and limb packets preserve the complete UI chain",
+TEST_CASE("Status background and limb layers preserve both scene priorities",
           "[render][menu][status]") {
-  REQUIRE(CheckStatusPacketLinks(0) == 1);
-  REQUIRE(CheckStatusPacketLinks(1) == 1);
+  REQUIRE(CheckStatusLayers(0) == 1);
+  REQUIRE(CheckStatusLayers(1) == 1);
 }
 
 int CheckMenuPromptPanelLinks(void);

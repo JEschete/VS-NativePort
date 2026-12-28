@@ -13,8 +13,9 @@
 #include <utility>
 #include <vector>
 
+#include "Menu/MenuSessionRestore.hpp"
 #include "Menu/Status/TerminalControllers.hpp"
-#include "Menu/StatusLimbControllersWorld.hpp"
+#include "Render/UiPackets.hpp"
 
 namespace status_terminal_tests {
 namespace status = VS::Menu::Status;
@@ -151,7 +152,8 @@ class World final : public status::EquipmentTerminalHost,
   std::array<Text, status::kInspectableActorSlots> weapon_names{};
   std::vector<Text> descriptions;
   std::vector<Text> component_text;
-  status_limb_tests::PacketStore packets;
+  std::optional<status::StatusBackground> background;
+  std::optional<VS::Render::DrawPolygon> slide;
   std::vector<std::vector<std::uint32_t>> events;
   bool services = true;
   bool actors_present = true;
@@ -172,7 +174,6 @@ class World final : public status::EquipmentTerminalHost,
   std::int32_t cursor_result = 7;
   std::int32_t projection = 256;
   status::TerminalModelCamera model{10, 4};
-  bool framebuffer = false;
 
   void Record(Event kind, std::initializer_list<std::int64_t> arguments = {}) {
     std::vector<std::uint32_t> event{static_cast<std::uint32_t>(kind)};
@@ -464,13 +465,12 @@ class World final : public status::EquipmentTerminalHost,
     return services;
   }
   bool Background() override {
-    status_limb_tests::PacketChannel queue(packets,
-                                           frame.background_first != 0 ? 0 : 1);
-    return status::DrawBackground(queue, framebuffer);
+    background = status::DrawBackground(menu_session_tests::TestBackdrop());
+    return background.has_value();
   }
   bool Fade() override {
-    status_limb_tests::PacketChannel queue(packets, 0);
-    return status::DrawModelSlideFade(queue, frame.fade != 0, framebuffer);
+    slide = status::DrawModelSlideFade(frame.fade != 0);
+    return slide.has_value() == (frame.fade != 0);
   }
   bool LimbPanel() override { return LimbPanel(0).has_value(); }
 

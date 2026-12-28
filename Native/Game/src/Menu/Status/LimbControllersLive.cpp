@@ -31,9 +31,10 @@
 #include "Menu/Sounds.hpp"
 #include "Menu/Status/ActorStatus.hpp"
 #include "Menu/TextBoxTextLive.hpp"
+#include "Render/FieldDraws.hpp"
+#include "Render/FieldText.hpp"
+#include "Render/GameFont.hpp"
 #include "Render/GameFontLive.hpp"
-#include "Render/Sprites.hpp"
-#include "Render/UiPacketsLive.hpp"
 
 using VS::Battle::LimbStats;
 
@@ -42,8 +43,8 @@ namespace menu4_status = VS::Content::text::menu4_prg::status;
 // NOLINTNEXTLINE(readability-identifier-naming): the catalog's component.
 namespace VS::Menu::Status {
 namespace {
-constexpr int kStatusIconChain = -2;  // original byte offset -8
-constexpr int kLeaderChain = -1;
+constexpr int kStatusIconDepth = -2;
+constexpr int kLeaderDepth = -1;
 constexpr int kPreviewActor = 1;
 // decomp: limbStatuses (src/MENU/MENU4.PRG/120.c:290), the condition labels
 // indexed by LiveLimbCondition (120.c:1213, 1258, 1288). The original's
@@ -116,16 +117,12 @@ void Report(std::string_view call, const LimbControllerResult& result) {
 class LiveIcons final : public StatusIconHost {
  public:
   bool QueueStatusSprite(const VitalsSprite& sprite) override {
-    Render::LivePacketQueue queue(Render::LiveFrameOrderingEntry(
-        Render::LiveOrderingBase::kScene, kStatusIconChain));
-    auto packet =
-        Render::BuildSpritePacket({.draw_mode = Render::kDefaultSpriteDrawMode,
-                                   .brightness_transparency = sprite.brightness,
-                                   .packed_position = sprite.xy,
-                                   .packed_size = sprite.wh},
-                                  queue.ChainLink());
-    packet[Render::kSpriteTextureWord] = sprite.uv_clut;
-    return queue.Emit(packet);
+    const auto* field = Render::LiveFieldText();
+    return field &&
+           Render::SubmitSceneOverlay(
+               kStatusIconDepth,
+               std::array{field->Art().Sprite(
+                   sprite.texture, {sprite.brightness, sprite.xy, sprite.wh})});
   }
 };
 [[nodiscard]] LimbControllerResult DrawLiveIcons(VS::Battle::ActorStats* actor,
@@ -139,25 +136,31 @@ class LiveIcons final : public StatusIconHost {
 }
 [[nodiscard]] LimbControllerResult DrawLiveIndicator(
     const LimbIndicatorRequest& request) {
-  Render::LivePacketQueue queue(
-      Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kOverlay, 0));
-  return DrawLimbConditionIndicator(queue, VS::Battle::limbStatusColors,
-                                    request);
+  const auto draws =
+      DrawLimbConditionIndicator(VS::Battle::limbStatusColors, request);
+  if (!draws) return std::unexpected(draws.error());
+  if (!Render::SubmitFieldOverlay(Render::OverlayLayer::kStatusLimb, *draws)) {
+    return std::unexpected(LimbControllerError::kUnavailableService);
+  }
+  return {};
 }
 [[nodiscard]] LimbControllerResult DrawLiveLeader(
     const LimbLeaderRequest& request) {
-  Render::LivePacketQueue queue(Render::LiveFrameOrderingEntry(
-      Render::LiveOrderingBase::kScene, kLeaderChain));
-  return DrawLimbLeaderLine(queue, request);
-}
-void DrawLabel(const char* label, std::int32_t position,
-               std::optional<std::uint32_t> color) {
-  if (color) {
-    Render::DrawLiveCompactTextColor(
-        label, position, std::bit_cast<std::int32_t>(*color), nullptr);
-  } else {
-    Render::DrawLiveCompactText(label, position, nullptr);
+  const auto draws = DrawLimbLeaderLine(request);
+  if (!draws) return std::unexpected(draws.error());
+  if (!Render::SubmitSceneOverlay(kLeaderDepth, *draws)) {
+    return std::unexpected(LimbControllerError::kUnavailableService);
   }
+  return {};
+}
+bool DrawLabel(std::string_view label, std::int32_t position,
+               std::optional<std::uint32_t> color) {
+  const auto* field = Render::LiveFieldText();
+  const auto* font = Render::LiveCompactFont();
+  return field && font &&
+         Render::SubmitCompactText(
+             field->Art(), Render::OverlayLayer::kStatusLimb, *font, label,
+             position, color.value_or(Render::kCompactTextGray));
 }
 
 class LivePanel final : public LimbPanelHost {
@@ -185,15 +188,13 @@ class LivePanel final : public LimbPanelHost {
                 std::optional<std::uint32_t> color) override {
     if (!name.encoded.empty()) {
       if (name.compact.empty()) return false;
-      DrawLabel(name.compact.c_str(), position, color);
-      return true;
+      return DrawLabel(name.compact, position, color);
     }
     if (name.legacy_index >= std::size(VS::Battle::limbNames) ||
         VS::Battle::limbNames[name.legacy_index] == nullptr) {
       return false;
     }
-    DrawLabel(VS::Battle::limbNames[name.legacy_index], position, color);
-    return true;
+    return DrawLabel(VS::Battle::limbNames[name.legacy_index], position, color);
   }
   std::optional<std::uint8_t> Condition(std::uint8_t actor_slot,
                                         std::size_t limb) override {
@@ -211,8 +212,7 @@ class LivePanel final : public LimbPanelHost {
   bool DrawCondition(std::uint8_t condition, std::int32_t position,
                      std::optional<std::uint32_t> color) override {
     if (condition >= kLimbConditionCount) return false;
-    DrawLabel(kLimbStatuses[condition], position, color);
-    return true;
+    return DrawLabel(kLimbStatuses[condition], position, color);
   }
   bool DrawIndicator(const LimbIndicatorRequest& request) override {
     return DrawLiveIndicator(request).has_value();

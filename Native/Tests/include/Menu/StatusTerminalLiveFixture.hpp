@@ -31,6 +31,7 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/Hud.hpp"
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Content/ActorAssets.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/ConvertedImages.hpp"
@@ -59,6 +60,7 @@
 #include "Render/ModelWorkspace.hpp"
 #include "Render/TexturePagesLive.hpp"
 #include "Render/Textures.hpp"
+#include "TestSupport/NativeGpu.hpp"
 
 namespace status_terminal_live_tests {
 namespace st = VS::Menu::Status;
@@ -249,12 +251,7 @@ struct Fixture {
   ValueRestore<decltype(VS::Field::isFieldRenderingEnabled)> saved_field{
       VS::Field::isFieldRenderingEnabled};
   menu_session_tests::SavedMenuControl saved_control;
-  ValueRestore<std::span<fw::MenuRow>> saved_rows{
-      VS::Menu::Framework::SessionWorkspace().rows};
-  ValueRestore<std::span<char>> saved_strings{
-      VS::Menu::Framework::SessionWorkspace().strings};
-  ValueRestore<std::span<int>> saved_types{
-      VS::Menu::Framework::SessionWorkspace().row_types};
+  menu_session_tests::SavedWorkspace saved_workspace;
   ValueRestore<VS::Menu::Framework::TrackedItems> saved_list_text{
       VS::Menu::Framework::SessionItemRows()};
   ValueRestore<VS::Menu::Framework::MenuMemory> saved_memory{
@@ -298,6 +295,8 @@ struct Fixture {
   std::vector<std::uint32_t> primitives =
       std::vector<std::uint32_t>(kPrimitiveWords);
   std::array<std::uint32_t, kOrderingWords> ordering{};
+  VS::test_support::GpuFixture gpu;
+  hud_rendering_fixture::InterfaceScene scene{&gpu.renderer};
   VS::Battle::ActorStats stats{};
   VS::Battle::Actor actor{};
   void* workspace = nullptr;
@@ -328,6 +327,10 @@ struct Fixture {
                       fw::kRowTypeCount};
     VS::Content::overlayWorkspaceOwner = 6;
     BindText();
+    const auto images = hud_rendering_fixture::Artwork();
+    scene.field.BindFont(images.Get(VS::Content::SystemImage::kPrimaryFont),
+                         images.Get(VS::Content::SystemImage::kSecondaryFont));
+    menu_session_tests::BindMenuBackdrop();
     BindFrame();
     BindPreview();
     BindFrame();
@@ -489,6 +492,7 @@ struct Fixture {
     BeginFrame();
   }
   void BeginFrame() {
+    scene.Open(ordering);
     VS::Render::FrameScratchpad().primitive_cursor = primitives.data();
     VS::Legacy::ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
   }

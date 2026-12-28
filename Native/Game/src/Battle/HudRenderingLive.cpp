@@ -28,6 +28,33 @@
 #include "Render/UiPrimitives.hpp"
 
 namespace VS::Battle {
+bool SubmitHudGauge(Render::OverlayLayer layer,
+                    const Render::StatGaugeRequest& gauge) {
+  std::array<std::uint32_t, kHudGaugeCount> palette{};
+  if (gauge.color_index >= palette.size()) return false;
+  palette.at(gauge.color_index) = static_cast<std::uint32_t>(
+      std::span(VS::Render::kStatGaugeColors)[gauge.color_index]);
+  const auto layout = Render::LayoutStatGauge(palette, gauge);
+  return layout &&
+         Render::SubmitFieldOverlay(layer, Render::GaugePolygons(*layout));
+}
+
+bool SubmitHudNumber(Render::OverlayLayer layer,
+                     const Render::NumberLayout& layout) {
+  const auto* field = Render::LiveFieldText();
+  if (!field || layout.result.truncated ||
+      layout.count > layout.glyphs.size()) {
+    return false;
+  }
+  std::array<Render::DrawPolygon, Render::kMaxDecimalDigits> digits;
+  for (std::size_t i = 0; i < layout.count; ++i) {
+    const auto digit = Render::LayoutNumericGlyph(layout.glyphs.at(i));
+    digits.at(i) = field->Art().Sprite({.uv = digit.uv}, digit.geometry);
+  }
+  return Render::SubmitFieldOverlay(layer,
+                                    std::span(digits).first(layout.count));
+}
+
 namespace {
 using Render::OverlayLayer;
 constexpr int kSeparatorFont = 2;
@@ -63,16 +90,10 @@ class LiveHudGaugeWorld final : public HudGaugeWorld {
   std::int32_t SlideOffset() override { return VS::Battle::hudSlideOffset; }
 
   bool DrawGauge(const Render::StatGaugeRequest& gauge) override {
-    std::array<std::uint32_t, kHudGaugeCount> palette{};
-    if (gauge.color_index >= palette.size()) {
+    if (gauge.color_index >= kHudGaugeCount) {
       Refuse("Gauge colour is outside the HUD palette");
     }
-    // Only the selected palette entry is used by this gauge.
-    palette.at(gauge.color_index) = static_cast<std::uint32_t>(
-        std::span(VS::Render::kStatGaugeColors)[gauge.color_index]);
-    const auto layout = Render::LayoutStatGauge(palette, gauge);
-    return layout && Render::SubmitFieldOverlay(OverlayLayer::kHudGauge,
-                                                Render::GaugePolygons(*layout));
+    return SubmitHudGauge(OverlayLayer::kHudGauge, gauge);
   }
 
   std::optional<std::int32_t> DrawNumber(
@@ -81,15 +102,8 @@ class LiveHudGaugeWorld final : public HudGaugeWorld {
     if (layout.result.truncated) {
       Refuse("HUD number does not terminate its decimal digit loop");
     }
-    const auto* field = Render::LiveFieldText();
-    if (!field) Refuse("HUD number requires a field scene");
-    std::array<Render::DrawPolygon, Render::kMaxDecimalDigits> digits;
-    for (std::size_t i = 0; i < layout.count; ++i) {
-      const auto digit = Render::LayoutNumericGlyph(layout.glyphs.at(i));
-      digits.at(i) = field->Art().Sprite({.uv = digit.uv}, digit.geometry);
-    }
-    if (!Render::SubmitFieldOverlay(OverlayLayer::kHudNumber,
-                                    std::span(digits).first(layout.count))) {
+    if (!Render::LiveFieldText()) Refuse("HUD number requires a field scene");
+    if (!SubmitHudNumber(OverlayLayer::kHudNumber, layout)) {
       return std::nullopt;
     }
     return layout.result.next_position;

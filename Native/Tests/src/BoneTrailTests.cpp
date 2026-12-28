@@ -321,7 +321,11 @@ struct LiveTrailFrame {
                            const SubmittedQuad& expected) {
     const auto& draw = actual.polygon;
     CHECK(actual.slot == 16 + static_cast<std::size_t>(expected.depth));
-    CHECK(draw.material.displayed_origin_x == expected.displayed_origin_x);
+    CHECK(draw.material.picture ==
+          expected.displayed_origin_x.transform([](auto x) {
+            return VS::Render::PictureSample{VS::Render::Picture::kDisplayed,
+                                             x};
+          }));
     CHECK(draw.material.semi_transparent == !expected.displayed_origin_x);
     CHECK(draw.material.gouraud);
     if (!expected.displayed_origin_x) {

@@ -106,7 +106,7 @@ std::optional<std::size_t> FrameDrawList::Submit(const DrawPolygon& polygon,
 }
 
 namespace {
-bool ValidHistory(const DrawMaterial& style) {
+bool ValidPicture(const DrawMaterial& style) {
   return style.textured && style.gouraud && !style.native_texture &&
          !style.solid_blend && !style.raw_texture && style.dither == false;
 }
@@ -127,8 +127,8 @@ std::optional<std::size_t> FrameDrawList::Append(const DrawPolygon& polygon,
     return std::nullopt;
   }
   const auto& style = polygon.material;
-  if (style.displayed_origin_x && (!field || !ValidHistory(style))) {
-    Refuse("invalid displayed-frame material", slot);
+  if (style.picture && (!field || !ValidPicture(style))) {
+    Refuse("invalid picture material", slot);
     return std::nullopt;
   }
   if (polygon.material.textured && polygon.material.native_texture) {
@@ -306,8 +306,7 @@ bool SubmitFieldDraw(const DrawPolygon& polygon, std::int64_t depth) {
   std::size_t mode_words = 0;
   if (style.solid_blend) {
     mode_words = style.gouraud ? 1U : 2U;
-  } else if ((style.native_texture || style.displayed_origin_x) &&
-             style.dither == false) {
+  } else if ((style.native_texture || style.picture) && style.dither == false) {
     // The two template state changes, plus three unused words on flat grids.
     constexpr std::size_t kGridPadding = 3;
     mode_words = 2 + (style.gouraud ? 0 : kGridPadding);
@@ -357,8 +356,8 @@ bool SubmitOverlayAt(std::size_t slot, std::span<const DrawPolygon> polygons) {
   }
   for (const auto& polygon : polygons) {
     const auto& style = polygon.material;
-    if (style.displayed_origin_x) {
-      if (!polygon.HasValidCornerCount() || !ValidHistory(style)) return false;
+    if (style.picture) {
+      if (!polygon.HasValidCornerCount() || !ValidPicture(style)) return false;
       continue;
     }
     if ((!polygon.HasValidCornerCount() && !IsFieldLine(polygon)) ||

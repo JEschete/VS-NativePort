@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -12,7 +13,7 @@
 #include "Core/Math/ScalarMath.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Status/ActorSwitching.hpp"
-#include "Render/UiPackets.hpp"
+#include "Render/DrawPolygon.hpp"
 
 // NOLINTNEXTLINE(readability-identifier-naming): the catalog's component.
 namespace VS::Menu::Status {
@@ -208,13 +209,15 @@ struct StatusTerminalState {
 
 // decomp: fadeScreenLeft (MENU4.PRG src/MENU/MENU4.PRG/120.c:2083; was
 // _fadeScreenLeft, 80105E94..80105F60).
-[[nodiscard]] bool DrawModelSlideFade(Render::PacketQueue& queue, bool enabled,
-                                      bool framebuffer);
+[[nodiscard]] std::optional<Render::DrawPolygon> DrawModelSlideFade(
+    bool enabled);
 // decomp: drawMenuBackground (MENU4.PRG src/MENU/MENU4.PRG/120.c:2123; was
 // _drawMenuBackground, 80105F60..80106150). The caller chooses scene[-1] when
 // background_first, scene[2045] otherwise.
-[[nodiscard]] bool DrawBackgroundArt(Render::PacketQueue& queue);
-[[nodiscard]] bool DrawBackground(Render::PacketQueue& queue, bool framebuffer);
+inline constexpr std::size_t kBackdropDraws = 4;
+using StatusBackground = std::array<Render::DrawPolygon, kBackdropDraws>;
+[[nodiscard]] std::optional<StatusBackground> DrawBackground(
+    const std::shared_ptr<const Render::TextureInstance>& backdrop);
 
 struct TerminalModelCamera {
   std::uint16_t distance = 0;  // original LHU +0x656

@@ -12,13 +12,13 @@
 #include "Menu/Status/LimbControllers.hpp"
 #include "Menu/StatusLimbControllersWorld.hpp"
 #include "Render/EncodedText.hpp"
+#include "Render/FieldDraws.hpp"
 
 namespace {
 namespace status = VS::Menu::Status;
 namespace render = VS::Render;
 using status_limb_tests::Event;
 using status_limb_tests::EventKind;
-using status_limb_tests::PacketChannel;
 using status_limb_tests::World;
 constexpr std::array<std::uint8_t, 3> kName{0x10, 0x11, 0xE7};
 constexpr std::array<std::uint8_t, 2> kCondition{0x30, 0xE7};
@@ -29,50 +29,41 @@ TEST_CASE("F02662 draws nested tiles with packed carry and masked shifts",
           "[status-limbs][F02662]") {
   World world;
   world.palette[4] = 0xF1234567;
-  PacketChannel queue(world.packets, 0);
   const auto result = status::DrawLimbConditionIndicator(
-      queue, world.palette,
-      {.condition = 4, .position = 0x1234FFFF, .dimming = 33});
-  CHECK(result.has_value());
-  CHECK(world.packets.words ==
-        std::vector<std::uint32_t>{0x06123456, 0x7891A2B3, 0x1234FFFF,
-                                   0x00070007, 0xF1234566, 0x12360000,
-                                   0x00050005});
-  CHECK(world.packets.heads[0] == 0x700000);
+      world.palette, {.condition = 4, .position = 0x1234FFFF, .dimming = 33});
+  if (!result) FAIL("missing limb tiles");
+  CHECK(result->back() == render::SolidRectangle({-1, 0x1234, 7, 7}, 0x91A2B3));
+  CHECK(result->front() == render::SolidRectangle({0, 0x1236, 5, 5}, 0x234566));
 }
 
-TEST_CASE("F02662 refuses out of range palette and unavailable packets",
+TEST_CASE("F02662 refuses out of range palettes and unavailable layers",
           "[status-limbs][F02662]") {
   World world;
-  PacketChannel queue(world.packets, 0);
-  CHECK_FALSE(status::DrawLimbConditionIndicator(queue, world.palette,
-                                                 {.condition = -1})
-                  .has_value());
-  CHECK_FALSE(status::DrawLimbConditionIndicator(queue, world.palette,
-                                                 {.condition = 10})
-                  .has_value());
-  world.packets.available = false;
   CHECK_FALSE(
-      status::DrawLimbConditionIndicator(queue, world.palette, {}).has_value());
-  CHECK(world.packets.words.empty());
-  CHECK(world.packets.heads[0] == 0x123456);
+      status::DrawLimbConditionIndicator(world.palette, {.condition = -1})
+          .has_value());
+  CHECK_FALSE(
+      status::DrawLimbConditionIndicator(world.palette, {.condition = 10})
+          .has_value());
+  world.services_available = false;
+  CHECK_FALSE(world.DrawIndicator({}));
+  CHECK(world.indicators.empty());
 }
 
-TEST_CASE("F02663 uses signed anchors and both original chain tags",
+TEST_CASE("F02663 joins both signed leader segments at the original elbow",
           "[status-limbs][F02663]") {
-  World world;
-  PacketChannel queue(world.packets, 1);
-  CHECK(status::DrawLimbLeaderLine(queue,
-                                   {.limb = 1,
-                                    .position = render::PackScreenWord(-12, 55),
-                                    .opacity = 1})
-            .has_value());
-  CHECK(world.packets.words ==
-        std::vector<std::uint32_t>{0x08234567, 0xE1000000, 0x40D0E030,
-                                   0x0037FFF4, 0x003AFFF6, 0x03234567,
-                                   0x40D0E030, 0x003AFFF6, 0x003A00D8});
-  CHECK_FALSE(status::DrawLimbLeaderLine(queue, {.limb = 6}).has_value());
-  CHECK(world.packets.words.size() == 9);
+  const auto draws = status::DrawLimbLeaderLine(
+      {.limb = 1, .position = render::PackScreenWord(-12, 55), .opacity = 1});
+  if (!draws) FAIL("missing leader");
+  const auto& first = draws->back();
+  const auto& last = draws->front();
+  CHECK((render::IsFieldLine(first) && render::IsFieldLine(last)));
+  CHECK_FALSE(first.material.semi_transparent);
+  CHECK(first.corners[0] == render::DrawCorner{-12, 55, 0x30, 0xE0, 0xD0});
+  CHECK(first.corners[1] == render::DrawCorner{-10, 58, 0x30, 0xE0, 0xD0});
+  CHECK(last.corners[0] == first.corners[1]);
+  CHECK(last.corners[1] == render::DrawCorner{216, 58, 0x30, 0xE0, 0xD0});
+  CHECK_FALSE(status::DrawLimbLeaderLine({.limb = 6}).has_value());
 }
 
 TEST_CASE("F02664 places elemental markers before icons and wraps x",
@@ -83,13 +74,18 @@ TEST_CASE("F02664 places elemental markers before icons and wraps x",
   const auto result = status::DrawStatusEffectIcons(world, 0x10001, 0x10010,
                                                     world.texture_offsets);
   CHECK(result.has_value());
-  REQUIRE(world.packets.words.size() == 18);
-  CHECK(world.packets.words[3] == 0x00900000);
-  CHECK(world.packets.words[4] == 0x37F88123);
-  CHECK(world.packets.words[9] == 0x00900018);
-  CHECK(world.packets.words[10] == 0x37FF3068);
-  CHECK(world.packets.words[15] == 0x00900010);
-  CHECK(world.packets.words[16] == 0x37F94567);
+  REQUIRE(world.icons.size() == 3);
+  CHECK(world.icons[0].xy == 0x00900000);
+  CHECK((world.icons[0].texture.palette == render::InterfacePalette::kStatus &&
+         world.icons[0].texture.uv == 0x8123));
+  CHECK(world.icons[1].xy == 0x00900018);
+  CHECK((world.icons[1].texture.palette ==
+             render::InterfacePalette::kStatusMark &&
+         world.icons[1].texture.uv == 0x3068));
+  CHECK(world.icons[2].xy == 0x00900010);
+  CHECK((world.icons[2].texture.palette ==
+             render::InterfacePalette::kStatusAlternate &&
+         world.icons[2].texture.uv == 0x4567));
 }
 
 TEST_CASE("F02664 covers all rows and empty or unavailable render targets",
@@ -97,13 +93,13 @@ TEST_CASE("F02664 covers all rows and empty or unavailable render targets",
   World world;
   CHECK(status::DrawStatusEffectIcons(world, 0, 0, world.texture_offsets)
             .has_value());
-  CHECK(world.packets.words.empty());
+  CHECK(world.icons.empty());
   CHECK(
       status::DrawStatusEffectIcons(world, 0xFFFFFFFF, 0, world.texture_offsets)
           .has_value());
-  CHECK(world.packets.words.size() == 48 * render::kSpritePacketWords);
-  CHECK(world.packets.words[world.packets.words.size() - 3] == 0x00C00080);
-  world.packets.available = false;
+  REQUIRE(world.icons.size() == 48);
+  CHECK(world.icons.back().xy == 0x00C00080);
+  world.services_available = false;
   CHECK_FALSE(status::DrawStatusEffectIcons(world, 1, 0, world.texture_offsets)
                   .has_value());
 }
@@ -245,7 +241,9 @@ TEST_CASE("F02668 entering completion follows the last named limb only",
   CHECK(world.panel.phase == 2);
   CHECK(world.panel.animation_steps[0] == 3);
   CHECK(world.panel.animation_steps[2] == 19);
-  CHECK(world.packets.words.size() == 32);
+  CHECK(world.indicators.size() == 2);
+  REQUIRE(world.leaders.size() == 2);
+  CHECK(world.leaders[0].front().material.semi_transparent);
   CHECK(world.events.size() == 6);
 }
 
@@ -264,7 +262,7 @@ TEST_CASE("F02668 refuses zero limbs and invalid animation before drawing",
                   .has_value());
   CHECK(world.panel.phase == 1);
   CHECK(world.events.empty());
-  CHECK(world.packets.words.empty());
+  CHECK((world.indicators.empty() && world.leaders.empty()));
 }
 
 TEST_CASE("F02668 dimming suppresses lines but not projection",
@@ -274,7 +272,8 @@ TEST_CASE("F02668 dimming suppresses lines but not projection",
   world.panel.phase = 2;
   world.panel_frame.selection_and_dimming = 0x81;
   CHECK(status::UpdateLimbPanel(world.panel, world.panel_frame, 0, world) == 0);
-  CHECK(world.packets.words.size() == 14);
+  CHECK(world.indicators.size() == 2);
+  CHECK(world.leaders.empty());
   REQUIRE(world.events.size() == 6);
   CHECK(world.events[0][3] == 0x404040);
   CHECK(world.events[3][3] == 0x808080);
@@ -294,7 +293,8 @@ TEST_CASE("F02668 leaving becomes idle when any limb already reached eight",
   CHECK(world.panel.phase == 0);
   CHECK(world.panel.animation_steps ==
         std::array<std::int32_t, 6>{8, 8, 1, 12, 13, 14});
-  CHECK(world.packets.words.size() == 14);
+  CHECK(world.indicators.size() == 2);
+  CHECK(world.leaders.empty());
   CHECK(world.events.size() == 4);
 }
 

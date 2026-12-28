@@ -17,6 +17,7 @@
 #include "Input/Settings.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
 #include "Menu/Framework/EquipmentDetailsLiveState.hpp"
+#include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/ItemRows.hpp"
 #include "Menu/Framework/ItemRowsLive.hpp"
 #include "Menu/Framework/Program.hpp"
@@ -26,11 +27,9 @@
 #include "Menu/Status/TerminalControllersLiveInternal.hpp"
 #include "Render/Camera.hpp"
 #include "Render/CameraViewLive.hpp"
-#include "Render/Display.hpp"
 #include "Render/EncodedText.hpp"
-#include "Render/FieldText.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/Render.hpp"
-#include "Render/SpritesLive.hpp"
 #include "Render/UiPrimitives.hpp"
 
 using VS::Core::Math::MATRIX;
@@ -45,8 +44,7 @@ std::uint64_t refused = 0;
 constexpr int kWorkspaceOwner = 6;
 constexpr int kPreviewSlot = 1;
 constexpr int kBackgroundEntry = 2045;
-constexpr std::size_t kGradientWords = 14;
-constexpr std::size_t kBackgroundWords = 37;
+constexpr int kForeground = -1;
 
 [[nodiscard]] bool InPayload(const void* pointer, std::size_t bytes) {
   if (pointer == nullptr) {
@@ -277,38 +275,20 @@ std::span<const std::uint8_t> Encoded(std::span<const std::uint8_t> bytes) {
   return {};
 }
 bool DrawFadeChecked() {
-  if (StatusScreen().fade_screen == 0) {
-    return true;
-  }
-  auto* chain =
-      Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kScene, -1);
-  if (chain && Render::LiveFieldText()) {
-    Render::QueueFieldGradient(VS::Legacy::GpuPointer(*chain), 0, 96, 0, 128);
-    return true;
-  }
-  Render::LivePacketQueue queue(chain);
-  return chain != nullptr && queue.CanEmit(kGradientWords) &&
-         DrawModelSlideFade(queue, true, VS::Render::frameBuf != 0);
+  const auto fade = DrawModelSlideFade(StatusScreen().fade_screen != 0);
+  return !fade || Render::SubmitSceneOverlay(kForeground, std::span(&*fade, 1));
 }
 bool DrawBackgroundChecked() {
-  auto* chain = Render::LiveFrameOrderingEntry(
-      Render::LiveOrderingBase::kScene,
-      StatusScreen().draw_background_first != 0 ? -1 : kBackgroundEntry);
-  Render::LivePacketQueue queue(chain);
-  if (chain && Render::LiveFieldText()) {
-    if (!queue.CanEmit(kBackgroundWords - kGradientWords) ||
-        !DrawBackgroundArt(queue))
-      return false;
-    Render::QueueFieldGradient(VS::Legacy::GpuPointer(*chain), 64, 96, 128, 0);
-    return true;
-  }
-  return chain != nullptr && queue.CanEmit(kBackgroundWords) &&
-         DrawBackground(queue, VS::Render::frameBuf != 0);
+  const auto draws = DrawBackground(Framework::SessionWorkspace().backdrop);
+  const auto depth = StatusScreen().draw_background_first != 0
+                         ? kForeground
+                         : kBackgroundEntry;
+  return draws && Render::SubmitSceneOverlay(depth, *draws);
 }
 bool VitalsChecked() {
   const StatusScreenState& screen = StatusScreen();
   const auto selected = Core::Math::WrappingSubtract(screen.selected_actor, 1);
-  if (Stats(selected) == nullptr || !RenderSpace()) {
+  if (Stats(selected) == nullptr) {
     return false;
   }
   const auto phase = screen.render_basic_stats_state;
@@ -318,11 +298,7 @@ bool VitalsChecked() {
           nullptr) {
     return false;
   }
-  const auto dropped = Render::DroppedLiveUiPacketCount();
-  const auto sprites = Render::DroppedLiveSpriteCount();
-  LiveDrawVitals();
-  return Render::DroppedLiveUiPacketCount() == dropped &&
-         Render::DroppedLiveSpriteCount() == sprites;
+  return TryDrawLiveVitals();
 }
 namespace {
 class FrameHost final : public TerminalFrameHost {

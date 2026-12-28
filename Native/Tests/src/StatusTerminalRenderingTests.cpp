@@ -6,54 +6,51 @@
 
 namespace {
 namespace st = VS::Menu::Status;
+namespace r = VS::Render;
 using status_terminal_tests::Event;
 using status_terminal_tests::World;
+
+void CheckModelShade(const r::DrawPolygon& shade) {
+  CHECK(shade.material.picture == r::PictureSample{r::Picture::kActive});
+  CHECK(shade.corners[0] == r::DrawCorner{64, 0, 128, 128, 128, 64, 0});
+  CHECK(shade.corners[3] == r::DrawCorner{160, 240, 0, 0, 0, 160, 240});
+}
 }  // namespace
 
-TEST_CASE("F02677 disabled fade requires no queue space",
+TEST_CASE("F02677 disabled fade takes no active picture sample",
           "[status-terminal][F02677]") {
-  World world;
-  world.packets.available = false;
-  status_limb_tests::PacketChannel queue(world.packets, 0);
-  REQUIRE(st::DrawModelSlideFade(queue, false, false));
-  CHECK(world.packets.words.empty());
-  CHECK_FALSE(st::DrawModelSlideFade(queue, true, false));
+  CHECK_FALSE(st::DrawModelSlideFade(false));
 }
 
-TEST_CASE("F02677 complete gradient switches framebuffer and preserves links",
+TEST_CASE("F02677 slide fades the left strip of the active picture",
           "[status-terminal][F02677]") {
-  World world;
-  status_limb_tests::PacketChannel queue(world.packets, 0);
-  REQUIRE(st::DrawModelSlideFade(queue, true, false));
-  REQUIRE(world.packets.words.size() == 14);
-  CHECK(world.packets.words[0] == 0x0D123456);
-  CHECK(world.packets.words[7] == 0x01050060);
-  CHECK(world.packets.words[13] == 0x0000F060);
-  REQUIRE(st::DrawModelSlideFade(queue, true, true));
-  CHECK(world.packets.words[14] == 0x0D700000);
-  CHECK(world.packets.words[21] == 0x01000060);
+  const auto fade = st::DrawModelSlideFade(true);
+  if (!fade) FAIL("missing model fade");
+  CHECK(fade->material.picture == r::PictureSample{r::Picture::kActive});
+  CHECK(fade->material.gouraud);
+  CHECK(fade->corners[0] == r::DrawCorner{});
+  CHECK(fade->corners[3] == r::DrawCorner{96, 240, 128, 128, 128, 96, 240});
 }
 
-TEST_CASE("F02678 emits three linked background packets",
+TEST_CASE("F02678 blends the retained menu art over the active model strip",
           "[status-terminal][F02678]") {
-  World world;
-  status_limb_tests::PacketChannel queue(world.packets, 1);
-  REQUIRE(st::DrawBackground(queue, true));
-  REQUIRE(world.packets.words.size() == 37);
-  CHECK(world.packets.words[0] == 0x0D234567);
-  CHECK(world.packets.words[14] == 0x08700000);
-  CHECK(world.packets.words[23] == 0x0D700038);
-  CHECK(world.packets.words[30] == 0x010000A0);
-  CHECK(world.packets.heads[0] == 0x123456);
-  CHECK(world.packets.heads[1] == 0x70005C);
+  const auto art = menu_session_tests::TestBackdrop();
+  const auto draws = st::DrawBackground(art);
+  if (!draws) FAIL("missing Status strips");
+  const auto& [edge, margin, fill, shade] = *draws;
+  CheckModelShade(shade);
+  CHECK(fill.corners[3] == r::DrawCorner{256, 240, 128, 128, 128, 256, 240});
+  CHECK(margin == r::SolidRectangle({256, 0, 64, 240}, 0));
+  CHECK(edge.material.native_texture ==
+        r::NativeTextureMaterial{art, 0, r::BlendMode::kAdd});
+  CHECK(edge.material.semi_transparent);
+  CHECK(edge.corners[0] == r::DrawCorner{64, 0, 16, 16, 16, 64, 0});
+  CHECK(edge.corners[3] == r::DrawCorner{160, 240, 144, 144, 144, 160, 240});
 }
 
-TEST_CASE("F02678 refuses a full packet owner", "[status-terminal][F02678]") {
-  World world;
-  world.packets.available = false;
-  status_limb_tests::PacketChannel queue(world.packets, 0);
-  CHECK_FALSE(st::DrawBackground(queue, false));
-  CHECK(world.packets.words.empty());
+TEST_CASE("F02678 refuses a missing background owner",
+          "[status-terminal][F02678]") {
+  CHECK_FALSE(st::DrawBackground(nullptr));
 }
 
 TEST_CASE("F02679 camera uses unsigned model dimensions and leaves padding",
@@ -81,7 +78,8 @@ TEST_CASE("F02679 delay byte skips preview but still emits frame",
   REQUIRE(st::DrawFrame(world).has_value());
   CHECK(world.frame.model_delay == 254);
   CHECK(world.Count(Event::kPreview) == 0);
-  CHECK(world.packets.words.size() == 51);
+  CHECK(world.background.has_value());
+  CHECK(world.slide.has_value());
   CHECK(world.Count(Event::kLimb) == 1);
   world.model_present = false;
   CHECK_FALSE(st::DrawFrame(world).has_value());

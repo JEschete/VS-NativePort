@@ -426,11 +426,9 @@ TEST_CASE(
   const auto refused = st::RefusedLiveTerminalControllerCount();
   st::StatusScreen().fade_screen = 1;
   ModuleEntry(0x80105E94, &st::LiveDrawModelSlideFade)();
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        fixture.primitives.data() + 14);
+  CHECK(render_tests::ListedItems().size() == 1);
   ModuleEntry(0x80105F60, &st::LiveDrawBackground)();
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        fixture.primitives.data() + 51);
+  CHECK(render_tests::ListedItems().size() == 5);
   fixture.BindFrame();
   st::StatusScreen().fade_screen = 0;
   st::StatusScreen().delay_screen_update = 2;
@@ -439,7 +437,8 @@ TEST_CASE(
   CHECK(VS::Render::FrameScratchpad().camera.look_at.vy == -67108864);
   CHECK(st::StatusScreen().delay_screen_update == 1);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        fixture.primitives.data() + 37);
+        fixture.primitives.data());
+  CHECK(render_tests::ListedItems().size() == 4);
   CHECK(st::RefusedLiveTerminalControllerCount() == refused);
 }
 

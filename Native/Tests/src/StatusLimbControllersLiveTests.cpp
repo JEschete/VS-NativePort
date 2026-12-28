@@ -13,6 +13,7 @@
 
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/ModuleData.hpp"
@@ -26,8 +27,6 @@
 #include "Render/NativeTextLayout.hpp"
 
 using VS::Content::disc::Locate;
-
-using VS::Legacy::nextPrim;
 
 namespace {
 namespace status = VS::Menu::Status;
@@ -280,28 +279,22 @@ TEST_CASE(
 
 TEST_CASE("Limb module render entries emit into the real frame owners",
           "[status-limbs][status-limbs-live][F02662][F02663][F02664]") {
-  equipment_detail_tests::LiveFixture frame;
+  hud_rendering_fixture::LiveFrame frame;
   LiveLimbFixture fixture;
   const auto refused = status::RefusedLiveLimbControllerCount();
-  auto* before = static_cast<std::uint32_t*>(
-      VS::Render::FrameScratchpad().primitive_cursor);
+  const auto before = frame.ordering;
   ModuleEntry(0x80103E58, &status::LiveDrawLimbConditionIndicator)(0, 0, 0);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == before + 7);
-  CHECK(nextPrim(VS::Render::FrameScratchpad().overlay_ordering_table) ==
-        before);
-  before = static_cast<std::uint32_t*>(
-      VS::Render::FrameScratchpad().primitive_cursor);
   ModuleEntry(0x80103EF8, &status::LiveDrawLimbLeaderLine)(0, 0, 0, 0);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == before + 9);
-  CHECK(nextPrim(frame.ordering.data() +
-                 equipment_detail_tests::kSceneOrderingEntry - 1) == before);
-  const auto sprites_before = frame.Sprites().size();
-  before = static_cast<std::uint32_t*>(
-      VS::Render::FrameScratchpad().primitive_cursor);
   ModuleEntry(0x80103FEC, &status::LiveDrawStatusEffectIcons)(&fixture.stats,
                                                               0);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor > before);
-  CHECK(frame.Sprites().size() == sprites_before + 2);
+  const auto items = render_tests::ListedItems();
+  REQUIRE(items.size() == 6);
+  CHECK((items[0].slot == 2 && items[1].slot == 2));
+  CHECK((items[2].slot == 17 && items[3].slot == 17));
+  CHECK((items[4].slot == 16 && items[5].slot == 16));
+  CHECK(items.back().polygon.material.native_texture.has_value());
+  CHECK(frame.UsedWords() == 0);
+  CHECK(frame.ordering == before);
   CHECK(status::RefusedLiveLimbControllerCount() == refused);
 }
 

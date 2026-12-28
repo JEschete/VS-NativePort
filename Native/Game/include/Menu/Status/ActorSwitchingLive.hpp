@@ -27,13 +27,12 @@ int LiveFindNextInspectableActor(int current_actor, int target_actor);
 int LiveAnimateActorSwitch(int init);
 // The switch on a screen's framework context.
 int AnimateOwnedActorSwitch(Framework::Context& framework, int init);
-// _renderUnknownValue (120.c:692).
-void LiveDrawUnanalyzedValue(int xy, int with_max, std::uint32_t* before);
 // _renderStatBar (120.c:721).
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
 void LiveDrawVitalBar(int color_index, int current, int max, int xy);
 // _renderBasicStats (120.c:741).
 void LiveDrawVitals();
+[[nodiscard]] bool TryDrawLiveVitals();
 // _getLimbCount (120.c:1114): 0 when refused.
 int LiveLimbCount(int actor);
 // _getEquipmentListRowCount (120.c:1132): 0 when refused.

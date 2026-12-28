@@ -1697,7 +1697,6 @@ NATIVE_HELPER_HEADERS = {
     "VS::Menu::Status::LiveBeginVitalsTransition": r"Native\Game\include\Menu\Status\ActorSwitchingLive.hpp",
     "VS::Menu::Status::LiveFindNextInspectableActor": r"Native\Game\include\Menu\Status\ActorSwitchingLive.hpp",
     "VS::Menu::Status::LiveAnimateActorSwitch": r"Native\Game\include\Menu\Status\ActorSwitchingLive.hpp",
-    "VS::Menu::Status::LiveDrawUnanalyzedValue": r"Native\Game\include\Menu\Status\ActorSwitchingLive.hpp",
     "VS::Menu::Status::LiveDrawVitalBar": r"Native\Game\include\Menu\Status\ActorSwitchingLive.hpp",
     "VS::Menu::Status::LiveDrawVitals": r"Native\Game\include\Menu\Status\ActorSwitchingLive.hpp",
     "VS::Menu::Status::LiveLimbCount": r"Native\Game\include\Menu\Status\ActorSwitchingLive.hpp",
@@ -2904,7 +2903,6 @@ OWNED_CALL_BINDINGS["F02702"] = "VS::Menu::map::LiveDrawPalingDistortion"
 OWNED_CALL_BINDINGS["F02656"] = "VS::Menu::Status::LiveBeginVitalsTransition"
 OWNED_CALL_BINDINGS["F02657"] = "VS::Menu::Status::LiveFindNextInspectableActor"
 OWNED_CALL_BINDINGS["F02658"] = "VS::Menu::Status::LiveAnimateActorSwitch"
-OWNED_CALL_BINDINGS["F02659"] = "VS::Menu::Status::LiveDrawUnanalyzedValue"
 OWNED_CALL_BINDINGS["F02660"] = "VS::Menu::Status::LiveDrawVitalBar"
 OWNED_CALL_BINDINGS["F02661"] = "VS::Menu::Status::LiveDrawVitals"
 OWNED_CALL_BINDINGS["F02666"] = "VS::Menu::Status::LiveLimbCount"
@@ -4848,7 +4846,6 @@ MODULE_BINDING_ENTRIES = (
     ("MENU/MENU4.PRG", 0x80103608, "VS::Menu::Status::LiveBeginVitalsTransition"),  # F02656
     ("MENU/MENU4.PRG", 0x80103688, "VS::Menu::Status::LiveFindNextInspectableActor"),  # F02657
     ("MENU/MENU4.PRG", 0x80103744, "VS::Menu::Status::LiveAnimateActorSwitch"),  # F02658
-    ("MENU/MENU4.PRG", 0x8010399C, "VS::Menu::Status::LiveDrawUnanalyzedValue"),  # F02659
     ("MENU/MENU4.PRG", 0x80103A6C, "VS::Menu::Status::LiveDrawVitalBar"),  # F02660
     ("MENU/MENU4.PRG", 0x80103AC8, "VS::Menu::Status::LiveDrawVitals"),  # F02661
     ("MENU/MENU4.PRG", 0x80104514, "VS::Menu::Status::LiveLimbCount"),  # F02666

@@ -8,13 +8,15 @@
 #include <span>
 #include <string>
 
+#include "Render/InterfaceArt.hpp"
+
 // The status screen's inspected actor (MENU4.PRG 120.c:528-843 and
 // 1114-1142): the vitals panel's slide between actors, the L1/R1 search for
 // the next inspectable actor, the model slide and reload when the inspected
 // actor changes, the HP/MP/Risk panel with its analyzed and unanalyzed
 // values, and the limb and equipment row counts. The rules work on typed
 // state and actor views and reach the HUD, the actor preview model, the menu
-// rows and the UI packets only through the host interfaces below.
+// rows and the interface artwork only through the host interfaces below.
 // ActorSwitchingLive.hpp binds them to the copied MENU4.PRG globals.
 // NOLINTNEXTLINE(readability-identifier-naming): the catalog's component.
 namespace VS::Menu::Status {
@@ -75,19 +77,14 @@ struct VitalsLabelLayout {
   std::array<std::uint8_t, kVitalsLabels> texture_u{};
 };
 
-// One textured sprite (vs_battle_setSprite and
-// vs_battle_setSpriteDefaultTexPage): the brightness/transparency word, the
-// packed position and size, and the texture/CLUT word stored in its fourth
-// word.
 struct VitalsSprite {
   std::int32_t brightness = 0;
   std::int32_t xy = 0;
   std::int32_t wh = 0;
-  std::uint32_t uv_clut = 0;
+  Render::InterfaceSample texture{};
 };
 
-// The panel's side effects. The host owns the ordering-table position the
-// packets go in front of.
+// The host owns the panel's layer.
 class VitalsHost {
  public:
   VitalsHost() = default;

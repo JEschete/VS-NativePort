@@ -1,7 +1,19 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 
+#include <cstddef>
+
+namespace VS::Render {
+enum class OverlayLayer : std::size_t;
+struct StatGaugeRequest;
+struct NumberLayout;
+}  // namespace VS::Render
+
 namespace VS::Battle {
+[[nodiscard]] bool SubmitHudGauge(Render::OverlayLayer layer,
+                                  const Render::StatGaugeRequest& gauge);
+[[nodiscard]] bool SubmitHudNumber(Render::OverlayLayer layer,
+                                   const Render::NumberLayout& layout);
 // Original module entry signatures. Missing used state, a bad used index or
 // an unavailable packet target is diagnosed on battle.hud and refused.
 // decomp: F01354 renderStatBar (src/BATTLE/BATTLE.PRG/5BF94.c:2639; was

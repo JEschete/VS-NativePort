@@ -337,7 +337,8 @@ TEST_CASE("F02699 averages the displayed picture across the former strip seam",
   REQUIRE(host.draws.size() == 1);
   CHECK(host.depth == 2046);
   const auto& draw = host.draws.front();
-  CHECK(draw.material.displayed_origin_x == 0);
+  CHECK(draw.material.picture ==
+        VS::Render::PictureSample{VS::Render::Picture::kDisplayed});
   CHECK(draw.material.semi_transparent);
   CHECK(draw.material.dither == false);
   CHECK(draw.corners.front() ==

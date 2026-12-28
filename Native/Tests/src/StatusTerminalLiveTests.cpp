@@ -606,24 +606,26 @@ TEST_CASE("Live equipment list names an equipped weapon from the actor",
   CHECK(labels.front().detail.hands == "text.equipment.hands.one");
 }
 
-TEST_CASE("F02677 and F02678 Live draw into the registered frame storage",
-          "[status-terminal][status-terminal-live][F02677][F02678]") {
+TEST_CASE(
+    "F02677 and F02678 Live layer fades without touching primitive storage",
+    "[status-terminal][status-terminal-live][F02677][F02678]") {
   Fixture fixture;
   st::StatusScreen().fade_screen = 1;
   st::StatusScreen().draw_background_first = 0;
   const auto refused = st::RefusedLiveTerminalControllerCount();
   st::LiveDrawModelSlideFade();
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        fixture.primitives.data() + 14);
-  CHECK(fixture.primitives[7] == 0x01050060);
+  CHECK(render_tests::ListedItemAt(0).slot == 17);
   st::LiveDrawBackground();
+  const auto draws = render_tests::ListedItems();
+  REQUIRE(draws.size() == 5);
+  CHECK(draws.back().slot == 2063);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        fixture.primitives.data() + 51);
-  CHECK(fixture.primitives[44] == 0x010500A0);
+        fixture.primitives.data());
   CHECK(st::RefusedLiveTerminalControllerCount() == refused);
-  VS::Render::legacyOrderingTables[0] = nullptr;
+  static_cast<void>(VS::Render::GameFrameDrawList().Abandon());
   st::LiveDrawBackground();
   CHECK(st::RefusedLiveTerminalControllerCount() == refused + 1);
+  CHECK(render_tests::ListedItems().empty());
 }
 
 TEST_CASE(
@@ -638,7 +640,8 @@ TEST_CASE(
   CHECK(st::StatusScreen().delay_screen_update == 1);
   CHECK(VS::Render::FrameScratchpad().camera.look_at.vy == -67108864);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        fixture.primitives.data() + 37);
+        fixture.primitives.data());
+  CHECK(render_tests::ListedItems().size() == 4);
   {
     equipment_detail_tests::ValueRestore<VS::Actors::ActorRecord*> preview{
         VS::Actors::actorRecords[1]};

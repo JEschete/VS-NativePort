@@ -690,7 +690,8 @@ TEST_CASE(
   const auto items = render_tests::ListedItems();
   REQUIRE(items.size() == 1);
   CHECK(items.front().slot == kSceneEntry + 2046);
-  CHECK(items.front().polygon.material.displayed_origin_x == 0);
+  CHECK(items.front().polygon.material.picture ==
+        VS::Render::PictureSample{VS::Render::Picture::kDisplayed});
   CHECK(items.front().polygon.material.semi_transparent);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
         world.primitives.data() + 1);

@@ -581,48 +581,25 @@ static void PrepareMenuPacketCapture(std::span<std::uint32_t> ordering,
   frame.overlay_ordering_table = ordering.data() + kOverlayEntry;
 }
 
-int CheckStatusPacketLinks(int background_first) {
-  enum {
-    kOrderingWords = 0x822,
-    kPacketWords = 64,
-    kWrittenWords = 53,
-    kInsertedPackets = 5
-  };
-  const std::uint32_t guard = 0xDEADBEEF;
-  const VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
-  const std::int32_t saved_background =
-      VS::Menu::Status::StatusScreen().draw_background_first;
-  std::uint32_t ordering[kOrderingWords];
-  std::uint32_t storage[kPacketWords];
-  PrepareMenuPacketCapture(ordering, storage, guard);
-  VS::Menu::Status::StatusScreen().draw_background_first = background_first;
-  void* const saved_buffer =
-      VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1];
-  void* const saved_table =
-      VS::Render::legacyOrderingTables[VS::Render::frameBuf & 1];
-  VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] = storage + 1;
-  VS::Render::legacyOrderingTables[VS::Render::frameBuf & 1] = ordering;
-
+int CheckStatusLayers(int background_first) {
+  hud_rendering_fixture::LiveFrame frame;
+  menu_session_tests::SavedWorkspace saved;
+  VS::Menu::Framework::SessionWorkspace().backdrop =
+      menu_session_tests::TestBackdrop();
+  auto& priority = VS::Menu::Status::StatusScreen().draw_background_first;
+  const equipment_detail_tests::ValueRestore restore(priority);
+  priority = background_first;
+  const auto before = frame.ordering;
   VS::Menu::Status::LiveDrawBackground();
   VS::Menu::Status::LiveDrawLimbConditionIndicator(0, 0, 0);
   VS::Menu::Status::LiveDrawLimbLeaderLine(0, 0, 0, 0);
-
-  int count = 0;
-  void* packet = ordering + kOrderingWords - 1;
-  const int expected_packets = kOrderingWords + kInsertedPackets;
-  while (packet != nullptr && count <= expected_packets) {
-    ++count;
-    packet = nextPrim(packet);
-  }
-  int passed = packet == nullptr && count == expected_packets &&
-               VS::Render::FrameScratchpad().primitive_cursor ==
-                   storage + 1 + kWrittenWords &&
-               storage[0] == guard && storage[1 + kWrittenWords] == guard;
-  VS::Menu::Status::StatusScreen().draw_background_first = saved_background;
-  VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] = saved_buffer;
-  VS::Render::legacyOrderingTables[VS::Render::frameBuf & 1] = saved_table;
-  VS::Render::FrameScratchpad() = saved_frame;
-  return passed;
+  const auto items = render_tests::ListedItems();
+  const std::size_t background = background_first ? 17 : 2063;
+  const std::array<std::size_t, 8> layers{
+      background, background, background, background, 2, 2, 17, 17};
+  return std::ranges::equal(items, layers, {},
+                            &render_tests::ListedItem::slot) &&
+         frame.UsedWords() == 0 && frame.ordering == before;
 }
 
 int CheckMenuPromptPanelLinks(void) {

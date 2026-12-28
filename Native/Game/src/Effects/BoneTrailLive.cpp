@@ -114,7 +114,8 @@ class LiveTrailSegmentHost final : public TrailSegmentHost {
     }
     auto draw = Templates::EffectFace(quad, true);
     draw.material.semi_transparent = false;
-    draw.material.displayed_origin_x = displayed_origin_x;
+    draw.material.picture =
+        Render::PictureSample{Render::Picture::kDisplayed, *displayed_origin_x};
     if (!Render::SubmitFieldDraw(draw, depth)) {
       Refuse("distortion", "invalid depth or field draw capacity");
     }

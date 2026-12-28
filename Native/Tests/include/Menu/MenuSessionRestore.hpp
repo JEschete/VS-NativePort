@@ -1,5 +1,6 @@
 #pragma once
 
+#include <memory>
 #include <stdexcept>
 #include <utility>
 
@@ -7,6 +8,7 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Render/TextureInstance.hpp"
 
 namespace menu_session_tests {
 
@@ -61,6 +63,18 @@ inline void BindMenuBackdrop() {
       throw std::runtime_error("menu fixture failed to bind its backdrop");
     }
   });
+}
+
+inline std::shared_ptr<const VS::Render::TextureInstance> TestBackdrop() {
+  auto image = std::make_shared<VS::Content::NativeImage>();
+  image->depth = VS::Content::ImageDepth::kIndexed8;
+  image->width = 320;
+  image->height = 240;
+  image->indices.assign(std::size_t{320} * 240, 1);
+  image->palettes.emplace_back(256, 0x801F);
+  auto texture = VS::Render::TextureInstance::Create(std::move(image));
+  if (!texture) throw std::runtime_error(texture.error());
+  return std::make_shared<VS::Render::TextureInstance>(*std::move(texture));
 }
 
 // Restores the session's borrowed workspace views and owned background.

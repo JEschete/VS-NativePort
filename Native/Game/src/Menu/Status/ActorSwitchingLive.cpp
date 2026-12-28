@@ -15,9 +15,9 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/Hud.hpp"
+#include "Battle/HudRenderingLive.hpp"
 #include "Battle/HudStateLive.hpp"
 #include "Core/Log.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
@@ -25,19 +25,14 @@
 #include "Menu/Sounds.hpp"
 #include "Menu/Status/ActorStatus.hpp"
 #include "Menu/Status/ActorSwitching.hpp"
-#include "Render/Render.hpp"
-#include "Render/SpritesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
-#include "Render/UiPrimitives.hpp"
+#include "Render/FieldDraws.hpp"
+#include "Render/FieldText.hpp"
+#include "Render/UiPackets.hpp"
 
 // NOLINTNEXTLINE(readability-identifier-naming): the catalog's component.
 namespace VS::Menu::Status {
 namespace {
-// The ordering-table offset the vitals packets go in front of
-// (vs_scratch.unk4 - 0xC).
-constexpr std::ptrdiff_t kVitalsChainBytes = 0xC;
-// The sprite packet word holding the packed uv and CLUT.
-constexpr std::size_t kSpriteUvClutWord = 4;
+constexpr int kVitalsDepth = -3;
 
 // _switchCurrentActor's function-local state word, in the MENU4.PRG image: its
 // reload restarts it.
@@ -94,40 +89,42 @@ void Refuse(std::string_view call, std::string_view reason) {
   return names;
 }
 
-[[nodiscard]] std::uint32_t* VitalsChain() {
-  auto* const table =
-      static_cast<std::uint8_t*>(VS::Render::FrameScratchpad().ordering_table);
-  if (table == nullptr) return nullptr;
-  return reinterpret_cast<std::uint32_t*>(table - kVitalsChainBytes);
-}
-
 class LiveVitalsHost final : public VitalsHost {
  public:
-  explicit LiveVitalsHost(std::uint32_t* chain) : chain_(chain) {}
+  [[nodiscard]] bool Accepted() const { return accepted_; }
 
   void SetHudHidden(std::int32_t hidden) override {
     Battle::SetLiveHudHidden(hidden);
   }
   std::int32_t DrawValue(std::int32_t font, std::int32_t xy,
                          std::int32_t value) override {
-    return Render::DrawLiveIntegerRightAligned(font, xy, value, chain_);
+    const auto layout = Render::LayoutNumber({font, xy, value});
+    const auto layer = Render::SceneOverlayLayer(kVitalsDepth);
+    accepted_ = accepted_ && layer && Battle::SubmitHudNumber(*layer, layout);
+    return layout.result.next_position;
   }
   void QueueSprite(const VitalsSprite& sprite) override {
-    Render::QueueLiveSprite(sprite.brightness, sprite.xy, sprite.wh,
-                            chain_)[kSpriteUvClutWord] = sprite.uv_clut;
+    const auto* field = Render::LiveFieldText();
+    accepted_ =
+        accepted_ && field &&
+        Render::SubmitSceneOverlay(
+            kVitalsDepth,
+            std::array{field->Art().Sprite(
+                sprite.texture, {sprite.brightness, sprite.xy, sprite.wh})});
   }
   void QueueLabelSprite(const VitalsSprite& sprite) override {
-    Render::QueueLiveSpriteWithTexturePage(
-        sprite.brightness, sprite.xy, sprite.wh, chain_)[kSpriteUvClutWord] =
-        sprite.uv_clut;
+    QueueSprite(sprite);
   }
   void DrawGauge(std::int32_t color, std::int32_t fill,
                  std::int32_t xy) override {
-    Render::DrawLiveStatGauge(color, fill, chain_, xy);
+    const auto layer = Render::SceneOverlayLayer(kVitalsDepth);
+    accepted_ = accepted_ && layer &&
+                Battle::SubmitHudGauge(
+                    *layer, {static_cast<std::uint32_t>(color), fill, xy});
   }
 
  private:
-  std::uint32_t* chain_;
+  bool accepted_ = true;
 };
 
 class LiveRoster final : public InspectableActorRoster {
@@ -245,7 +242,7 @@ void StoreSwitchState(const ActorSwitchState& state) {
 // _initEquipmentScreen).
 void LiveBeginVitalsTransition(int actor) {
   VitalsPanelState state = LoadVitalsState();
-  LiveVitalsHost host(VitalsChain());
+  LiveVitalsHost host;
   BeginVitalsTransition(state, actor, host);
   StoreVitalsState(state);
 }
@@ -279,23 +276,23 @@ int AnimateOwnedActorSwitch(Framework::Context& framework, int init) {
   return complete ? 1 : 0;
 }
 
-// decomp: MENU4.PRG renderUnknownValue (src/MENU/MENU4.PRG/120.c:696; was
-// _renderUnknownValue).
-void LiveDrawUnanalyzedValue(int xy, int with_max, std::uint32_t* before) {
-  LiveVitalsHost host(before);
-  DrawUnanalyzedValue(host, xy, with_max != 0);
-}
-
 // decomp: MENU4.PRG renderStatBar (src/MENU/MENU4.PRG/120.c:725; was
 // _renderStatBar).
 void LiveDrawVitalBar(int color_index, int current, int max, int xy) {
-  LiveVitalsHost host(VitalsChain());
+  LiveVitalsHost host;
   DrawVitalBar(host, color_index, current, max, xy);
+  if (!host.Accepted()) Refuse("DrawVitalBar", "field refused gauge");
 }
 
 // decomp: MENU4.PRG renderBasicStats (src/MENU/MENU4.PRG/120.c:745; was
 // _renderBasicStats).
 void LiveDrawVitals() {
+  if (!TryDrawLiveVitals()) {
+    Refuse("DrawVitals", "missing actor or unavailable field");
+  }
+}
+
+bool TryDrawLiveVitals() {
   VitalsPanelState state = LoadVitalsState();
   const VitalsFrame frame{
       .selected = VitalsOf(SelectedSlot()),
@@ -303,10 +300,10 @@ void LiveDrawVitals() {
           static_cast<std::uint32_t>(StatusScreen().previous_actor) - 1U)),
       .hud_slide_offset = VS::Battle::hudSlideOffset,
       .labels = LiveLabelLayout()};
-  LiveVitalsHost host(VitalsChain());
-  const bool drawn = DrawVitals(state, frame, host);
+  LiveVitalsHost host;
+  if (!DrawVitals(state, frame, host) || !host.Accepted()) return false;
   StoreVitalsState(state);
-  if (!drawn) Refuse("DrawVitals", "no stats record for the shown actor");
+  return true;
 }
 
 // decomp: MENU4.PRG getLimbCount (src/MENU/MENU4.PRG/120.c:1117; was

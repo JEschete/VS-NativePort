@@ -300,11 +300,12 @@ Render::DrawPolygon DisplayedBand(std::int16_t offset, std::int16_t y,
                                   std::int16_t height) {
   auto band = Render::SolidRectangle({offset, y, kScreenWidth, height},
                                      Render::kInterfaceNeutralTint);
-  band.material = {.gouraud = true,
-                   .textured = true,
-                   .semi_transparent = true,
-                   .dither = false,
-                   .displayed_origin_x = 0};
+  band.material = {
+      .gouraud = true,
+      .textured = true,
+      .semi_transparent = true,
+      .dither = false,
+      .picture = Render::PictureSample{Render::Picture::kDisplayed}};
   for (auto& corner : band.corners) {
     corner.u = static_cast<std::uint16_t>(corner.x - offset);
     corner.v = static_cast<std::uint16_t>(corner.y);

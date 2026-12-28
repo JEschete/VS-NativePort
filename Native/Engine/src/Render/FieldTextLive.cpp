@@ -101,6 +101,18 @@ struct Resources {
   NativeMaterialHandle Material(const NativeMaterial& material) {
     return materials.emplace_back(Checked(gpu.CreateMaterial(material)));
   }
+  NativeMaterialHandle Snapshot(NativeTargetHandle target,
+                                NativeTargetHandle source,
+                                NativeMaterial material) {
+    Checked(gpu.EndFrame());
+    material.texture = textures.emplace_back(Checked(
+        gpu.Capture(source, Physical(kView, TargetScale(gpu, source)))));
+    const auto binding = Material(material);
+    const auto view = Physical(kView, TargetScale(gpu, target));
+    Checked(gpu.BeginFrame(
+        target, {.clear = std::nullopt, .viewport = view, .clip = view}));
+    return binding;
+  }
   NativeRenderer& gpu;
   std::vector<NativeMaterialHandle> materials;
   std::vector<NativeTextureHandle> textures;
@@ -164,8 +176,8 @@ struct Geometry {
   NativeQuad vertices;
   std::size_t count;
   NativeRect clip;
-  bool displayed = false;
-  bool average_displayed = false;
+  std::optional<Picture> picture = std::nullopt;
+  bool average_picture = false;
 };
 
 struct Feedback {
@@ -214,23 +226,17 @@ void DrawFeedback(Resources& assets, NativeTargetHandle target,
                   NativeTargetHandle previous, const Feedback& feedback,
                   NativeSortKey key) {
   auto& gpu = assets.gpu;
-  Checked(gpu.EndFrame());
   const auto source =
       feedback.history && !feedback.history->samples_drawing_buffer ? previous
                                                                     : target;
   const auto scale = TargetScale(gpu, source);
-  const auto view = Physical(kView, TargetScale(gpu, target));
-  const auto texture = assets.textures.emplace_back(
-      Checked(gpu.Capture(source, Physical(kView, scale))));
   const auto material =
-      assets.Material({.texture = texture,
-                       .blend = feedback.blend,
+      assets.Snapshot(target, source,
+                      {.blend = feedback.blend,
                        .blend_coverage = NativeBlendCoverage::kAll,
                        .shading = NativeShading::kGouraud,
                        .translucent = feedback.history.has_value(),
                        .dither = feedback.dither});
-  Checked(gpu.BeginFrame(
-      target, {.clear = std::nullopt, .viewport = view, .clip = view}));
   if (feedback.history) {
     DrawHistory(gpu, material, *feedback.history, key, scale);
   } else if (!feedback.rows.empty()) {
@@ -394,27 +400,26 @@ class Layers final : public PageSpace::FragmentObserver {
     }
     const auto& source = polygon.material;
     const bool dither = FieldDither(source, pages.DitherEnabled());
-    Geometry draw{.material = source.displayed_origin_x
-                                  ? NativeMaterialHandle::kNone
-                                  : assets.Bind(source, dither),
+    Geometry draw{.material = source.picture ? NativeMaterialHandle::kNone
+                                             : assets.Bind(source, dither),
                   .vertices = {},
                   .count = polygon.corner_count,
                   .clip = {static_cast<unsigned>(left),
                            static_cast<unsigned>(top + kMargin),
                            static_cast<unsigned>(right - left),
                            static_cast<unsigned>(bottom - top)},
-                  .displayed = source.displayed_origin_x.has_value(),
-                  .average_displayed = source.semi_transparent};
+                  .average_picture = source.semi_transparent};
+    if (source.picture) draw.picture = source.picture->source;
+    const int origin = source.picture ? source.picture->origin_x : 0;
     for (std::size_t i = 0; i < draw.count; ++i) {
       const auto& v = polygon.corners.at(i);
-      draw.vertices.at(i) = {
-          static_cast<float>(ScreenCoordinate(v.x) + pages.DrawOffsetX() -
-                             area_.x),
-          static_cast<float>(ScreenCoordinate(v.y) + pages.DrawOffsetY() -
-                             area_.y),
-          static_cast<float>(v.u + source.displayed_origin_x.value_or(0)),
-          static_cast<float>(v.v),
-          {v.red, v.green, v.blue}};
+      draw.vertices.at(i) = {static_cast<float>(ScreenCoordinate(v.x) +
+                                                pages.DrawOffsetX() - area_.x),
+                             static_cast<float>(ScreenCoordinate(v.y) +
+                                                pages.DrawOffsetY() - area_.y),
+                             static_cast<float>(v.u + origin),
+                             static_cast<float>(v.v),
+                             {v.red, v.green, v.blue}};
     }
     const auto vertices = std::span(draw.vertices);
     if (IsFieldLine(polygon)) {
@@ -522,8 +527,8 @@ class Layers final : public PageSpace::FragmentObserver {
              .translucent = layer->blend.has_value(),
              .raw_texture = true}));
       } else if (const auto* item = std::get_if<Geometry>(&draw);
-                 item && item->displayed) {
-        auto& material = item->average_displayed ? averaged : displayed;
+                 item && item->picture == Picture::kDisplayed) {
+        auto& material = item->average_picture ? averaged : displayed;
         if (material != NativeMaterialHandle::kNone) continue;
         if (history == NativeTextureHandle::kNone) {
           displayed_scale = TargetScale(gpu, previous);
@@ -534,7 +539,7 @@ class Layers final : public PageSpace::FragmentObserver {
                                     .blend = BlendMode::kAverage,
                                     .blend_coverage = NativeBlendCoverage::kAll,
                                     .shading = NativeShading::kGouraud,
-                                    .translucent = item->average_displayed});
+                                    .translucent = item->average_picture});
       }
     }
     Checked(gpu.BeginFrame(
@@ -558,9 +563,19 @@ class Layers final : public PageSpace::FragmentObserver {
         DrawFeedback(assets, target, previous, *feedback, key);
       } else if (const auto* item = std::get_if<Geometry>(&draw)) {
         const auto clip = Physical(item->clip, scale);
-        if (item->displayed) {
+        if (item->picture == Picture::kActive) {
+          const auto material =
+              assets.Snapshot(target, target,
+                              {.blend = BlendMode::kAverage,
+                               .blend_coverage = NativeBlendCoverage::kAll,
+                               .shading = NativeShading::kGouraud,
+                               .translucent = item->average_picture});
+          const auto vertices = CaptureUVs(item->vertices, scale);
+          Checked(gpu.Submit(material, std::span(vertices).first(item->count),
+                             key, clip));
+        } else if (item->picture == Picture::kDisplayed) {
           const auto vertices = CaptureUVs(item->vertices, displayed_scale);
-          Checked(gpu.Submit(item->average_displayed ? averaged : displayed,
+          Checked(gpu.Submit(item->average_picture ? averaged : displayed,
                              std::span(vertices).first(item->count), key,
                              clip));
         } else {
@@ -967,7 +982,9 @@ void VisitFieldPolygon(const DrawPolygon& polygon) {
   if (!session->layers) {
     session->layers = std::make_unique<Layers>(*session->drawing_area);
   }
-  if (polygon.material.displayed_origin_x && !session->CanSampleDisplayed()) {
+  if (polygon.material.picture &&
+      polygon.material.picture->source == Picture::kDisplayed &&
+      !session->CanSampleDisplayed()) {
     return;
   }
   session->layers->Add(polygon, session->geometry);

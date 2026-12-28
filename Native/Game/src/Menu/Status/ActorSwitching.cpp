@@ -65,15 +65,12 @@ constexpr std::int32_t kSpriteBrightness = 128;
 constexpr std::int32_t kLabelBrightness = 384;
 constexpr std::int32_t kLabelSlideShift = 19;
 constexpr std::int32_t kLabelHeight = 0x90000;
-constexpr std::uint32_t kLabelClut = 0x37F60000;
-// vs_getWH(6, 9) and vs_getUV0Clut(228, 0, 832, 223): the small "?".
 constexpr std::int32_t kSmallGlyphSize = 0x90006;
-constexpr std::uint32_t kSmallGlyphTexture = 0x37F400E4;
+constexpr std::uint16_t kSmallGlyphTexture = 228;
 constexpr std::int32_t kSmallGlyphAdvance = 5;
 constexpr std::int32_t kSeparatorAdvance = 7;
-// vs_getWH(7, 10) and vs_getUV0Clut(234, 0, 832, 223): the large "?".
 constexpr std::int32_t kLargeGlyphSize = 0xA0007;
-constexpr std::uint32_t kLargeGlyphTexture = 0x37F400EA;
+constexpr std::uint16_t kLargeGlyphTexture = 234;
 constexpr std::int32_t kLargeGlyphAdvance = 6;
 constexpr int kUnknownDigits = 3;
 
@@ -295,7 +292,7 @@ void DrawUnanalyzedValue(VitalsHost& host, std::int32_t xy, bool with_max) {
       host.QueueSprite({.brightness = kSpriteBrightness,
                         .xy = xy,
                         .wh = kSmallGlyphSize,
-                        .uv_clut = kSmallGlyphTexture});
+                        .texture = {.uv = kSmallGlyphTexture}});
       xy = WrappingSubtract(xy, kSmallGlyphAdvance);
     }
     host.DrawValue(kSeparatorFont, xy, 0);
@@ -306,7 +303,7 @@ void DrawUnanalyzedValue(VitalsHost& host, std::int32_t xy, bool with_max) {
     host.QueueSprite({.brightness = kSpriteBrightness,
                       .xy = xy,
                       .wh = kLargeGlyphSize,
-                      .uv_clut = kLargeGlyphTexture});
+                      .texture = {.uv = kLargeGlyphTexture}});
     xy = WrappingSubtract(xy, kLargeGlyphAdvance);
   }
 }
@@ -351,7 +348,8 @@ bool DrawVitals(VitalsPanelState& state, const VitalsFrame& frame,
         {.brightness = kLabelBrightness,
          .xy = WrappingAdd(frame.labels.positions[label], label_slide),
          .wh = frame.labels.widths[label] | kLabelHeight,
-         .uv_clut = frame.labels.texture_u[label] | kLabelClut});
+         .texture = {.palette = Render::InterfacePalette::kCompact,
+                     .uv = frame.labels.texture_u[label]}});
   }
   y = WrappingAdd(y, Row(kBarRow));
   const std::int32_t analyzed = actor.analyzed ? kAnalyzedBit : 0;

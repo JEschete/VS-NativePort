@@ -47,6 +47,13 @@ struct PaletteId {
   friend bool operator==(const PaletteId&, const PaletteId&) = default;
 };
 
+enum class Picture : std::uint8_t { kDisplayed, kActive };
+struct PictureSample {
+  Picture source;
+  std::int16_t origin_x = 0;
+  friend bool operator==(const PictureSample&, const PictureSample&) = default;
+};
+
 struct DrawMaterial {
   // Colours interpolate across the polygon; otherwise corner 0's colour fills
   // it.
@@ -62,9 +69,9 @@ struct DrawMaterial {
   std::optional<NativeTextureMaterial> native_texture = std::nullopt;
   std::optional<BlendMode> solid_blend = std::nullopt;
   std::optional<bool> dither = std::nullopt;
-  // A distortion pass samples local U coordinates from this strip of the
-  // displayed frame. The scene, not the effect, owns the capture.
-  std::optional<std::int16_t> displayed_origin_x = std::nullopt;
+  // Displayed samples share one snapshot. Active samples capture the picture
+  // at their own layer, after any preceding draws.
+  std::optional<PictureSample> picture = std::nullopt;
 
   friend bool operator==(const DrawMaterial&, const DrawMaterial&) = default;
 };

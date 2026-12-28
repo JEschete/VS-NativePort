@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <format>
@@ -10,6 +11,8 @@
 
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
+#include "Battle/HudRenderingFixture.hpp"
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/Program.hpp"
@@ -36,12 +39,14 @@ class FakeVitalsHost final : public st::VitalsHost {
     return xy - value_width;
   }
   void QueueSprite(const st::VitalsSprite& sprite) override {
-    calls.push_back(std::format("Sprite {:#x} {:#x} {:#x}", Bits(sprite.xy),
-                                sprite.wh, sprite.uv_clut));
+    calls.push_back(
+        std::format("Sprite {:#x} {:#x} {:#x}", Bits(sprite.xy), sprite.wh,
+                    hud_rendering_fixture::TextureWord(sprite.texture)));
   }
   void QueueLabelSprite(const st::VitalsSprite& sprite) override {
-    calls.push_back(std::format("Label {} {:#x} {:#x} {:#x}", sprite.brightness,
-                                Bits(sprite.xy), sprite.wh, sprite.uv_clut));
+    calls.push_back(std::format(
+        "Label {} {:#x} {:#x} {:#x}", sprite.brightness, Bits(sprite.xy),
+        sprite.wh, hud_rendering_fixture::TextureWord(sprite.texture)));
   }
   void DrawGauge(std::int32_t color, std::int32_t fill,
                  std::int32_t xy) override {
@@ -468,6 +473,35 @@ TEST_CASE("Live actor headers keep an empty imported name blank",
   const auto text = fw::MenuRowText(fw::SessionState(), scene.rows[4]);
   REQUIRE_FALSE(text.empty());
   CHECK(text[0] == 0xFF);
+}
+
+TEST_CASE("Live vitals use HUD art and gauge layers for both visibility states",
+          "[status-switching-live][F02661]") {
+  LiveSwitchScene scene;
+  const LiveActorSlot actor(0);
+  hud_rendering_fixture::LiveFrame frame;
+  st::StatusScreen().selected_actor = 1;
+  st::StatusScreen().render_basic_stats_state = vp::kIdle;
+  st::StatusScreen().basic_stats_anim_state = 4;
+  actor.stats->max_hp = actor.stats->current_hp = 42;
+  actor.stats->max_mp = actor.stats->current_mp = 9;
+  for (int analyzed : {0, 1}) {
+    actor.stats->is_analyzed = static_cast<std::uint8_t>(analyzed);
+    frame.scene.Open(frame.ordering);
+    REQUIRE(st::TryDrawLiveVitals());
+    const auto items = render_tests::ListedItems();
+    REQUIRE_FALSE(items.empty());
+    CHECK(std::ranges::all_of(
+        items, [](const auto& item) { return item.slot == 15; }));
+    CHECK(items.front().polygon.corners[0].u == (analyzed ? 12 : 228));
+    CHECK(std::ranges::count_if(items, [](const auto& item) {
+            return item.polygon.material.textured &&
+                   item.polygon.material.semi_transparent;
+          }) == 3);
+    CHECK(frame.UsedWords() == 0);
+  }
+  frame.Disconnect();
+  CHECK_FALSE(st::TryDrawLiveVitals());
 }
 
 TEST_CASE("Live vitals refuse a selected actor without a record",

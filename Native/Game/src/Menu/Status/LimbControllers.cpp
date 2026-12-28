@@ -14,6 +14,8 @@
 #include "Core/Math/ScalarMath.hpp"
 #include "Input/Controller.hpp"
 #include "Input/Pad.hpp"
+#include "Render/FieldDraws.hpp"
+#include "Render/UiPackets.hpp"
 
 // NOLINTNEXTLINE(readability-identifier-naming): the catalog's component.
 namespace VS::Menu::Status {
@@ -21,11 +23,10 @@ namespace {
 using Core::Math::WrappingAdd;
 using Core::Math::WrappingSubtract;
 constexpr std::uint32_t kShiftMask = 31;
-constexpr std::uint32_t kTileCommand = 0x60000000;
 constexpr std::uint32_t kLeaderColor = 0x687018;
-constexpr std::uint32_t kLeaderMode = 0xE1000000;
-constexpr std::uint32_t kLeaderCommandBase = 33;
-constexpr int kLeaderCommandShift = 25;
+constexpr unsigned kChannelBits = 8;
+constexpr std::int16_t kIndicatorSize = 7;
+constexpr std::int16_t kInsetSize = 5;
 constexpr std::int32_t kRowPitch = 16;
 constexpr std::int32_t kLeaderTop = 42;
 constexpr std::int32_t kLabelTop = 34;
@@ -45,9 +46,6 @@ constexpr std::int32_t kMaxPitch = 896;
 constexpr std::int32_t kIconTop = 144;
 constexpr std::int32_t kCursorTop = 136;
 constexpr std::uint32_t kIconPaletteMask = 0x0F0F906A;
-constexpr std::uint32_t kIconPalette = 0x37F80000;
-constexpr std::uint32_t kAlternateIconPalette = 0x37F90000;
-constexpr std::uint32_t kElementPalette = 0x37FF0000;
 constexpr std::uint32_t kElementUv = 0x3068;
 constexpr std::size_t kAffinityStart = 16;
 constexpr std::size_t kTypeStart = 32;
@@ -318,9 +316,8 @@ std::string_view LimbControllerErrorText(LimbControllerError error) noexcept {
 
 // decomp: drawStatusIndicator (MENU4.PRG src/MENU/MENU4.PRG/120.c:851; was
 // _drawStatusIndicator, 80103E58-80103EF7).
-LimbControllerResult DrawLimbConditionIndicator(
-    Render::PacketQueue& queue, std::span<const std::uint32_t> palette,
-    const LimbIndicatorRequest& request) {
+LimbDraws DrawLimbConditionIndicator(std::span<const std::uint32_t> palette,
+                                     const LimbIndicatorRequest& request) {
   if (request.condition < 0 ||
       static_cast<std::size_t>(request.condition) >= palette.size()) {
     return std::unexpected(LimbControllerError::kInvalidCondition);
@@ -329,29 +326,29 @@ LimbControllerResult DrawLimbConditionIndicator(
       palette[static_cast<std::size_t>(request.condition)] >>
       (static_cast<std::uint32_t>(request.dimming) & kShiftMask);
   const auto position = static_cast<std::uint32_t>(request.position);
-  const std::array packet{
-      Render::PackTagWord(6, queue.ChainLink()),
-      color | kTileCommand,
-      position,
-      static_cast<std::uint32_t>(Render::PackScreenWord(7, 7)),
-      (color * 2U) | kTileCommand,
-      position + static_cast<std::uint32_t>(Render::PackScreenWord(1, 1)),
-      static_cast<std::uint32_t>(Render::PackScreenWord(5, 5))};
-  return ServiceResult(queue.Emit(packet));
+  const auto square = [](std::uint32_t xy, std::int16_t size,
+                         std::uint32_t tint) {
+    return Render::SolidRectangle(
+        {Core::Math::WrapSigned16(xy),
+         Core::Math::WrapSigned16(xy >> Render::kPackedWordHighShift), size,
+         size},
+        tint);
+  };
+  const auto inset =
+      position + static_cast<std::uint32_t>(Render::PackScreenWord(1, 1));
+  return std::array{square(inset, kInsetSize, color * 2U),
+                    square(position, kIndicatorSize, color)};
 }
 
 // decomp: drawLimbLeaderLine (MENU4.PRG src/MENU/MENU4.PRG/120.c:874; was
 // _drawLimbLeaderLine, 80103EF8-80103FEB).
-LimbControllerResult DrawLimbLeaderLine(Render::PacketQueue& queue,
-                                        const LimbLeaderRequest& request) {
+LimbDraws DrawLimbLeaderLine(const LimbLeaderRequest& request) {
   if (request.limb < 0 ||
       static_cast<std::size_t>(request.limb) >= kStatusLimbSlots) {
     return std::unexpected(LimbControllerError::kInvalidLimb);
   }
   const auto opacity = static_cast<std::uint32_t>(request.opacity);
-  const std::uint32_t color =
-      (kLeaderColor << (opacity & kShiftMask)) |
-      ((kLeaderCommandBase - opacity) << kLeaderCommandShift);
+  const std::uint32_t color = kLeaderColor << (opacity & kShiftMask);
   const int row_y = request.limb * kRowPitch + kLeaderTop;
   const auto x =
       std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(request.position));
@@ -359,18 +356,27 @@ LimbControllerResult DrawLimbLeaderLine(Render::PacketQueue& queue,
   const int distance = ((delta < 0 ? -delta : delta) * 3) >> 1;
   const auto elbow = static_cast<std::uint32_t>(
       Render::PackScreenWord(x + (distance * 2) / 3, row_y));
-  const std::uint32_t link = queue.ChainLink();
-  const std::array packet{
-      Render::PackTagWord(8, link),
-      kLeaderMode,
-      color,
-      static_cast<std::uint32_t>(request.position),
-      elbow,
-      Render::PackTagWord(3, link),
-      color,
-      elbow,
-      static_cast<std::uint32_t>(Render::PackScreenWord(kLabelX, row_y))};
-  return ServiceResult(queue.Emit(packet));
+  const auto corner = [color](std::uint32_t xy) {
+    return Render::DrawCorner{
+        Core::Math::WrapSigned16(xy),
+        Core::Math::WrapSigned16(xy >> Render::kPackedWordHighShift),
+        static_cast<std::uint8_t>(color),
+        static_cast<std::uint8_t>(color >> kChannelBits),
+        static_cast<std::uint8_t>(color >> Render::kPackedWordHighShift)};
+  };
+  const auto segment = [&](std::uint32_t from, std::uint32_t to) {
+    return Render::DrawPolygon{
+        .material = {.semi_transparent = (opacity & 1U) == 0,
+                     .solid_blend = Render::BlendMode::kAverage,
+                     .dither = false},
+        .corner_count = Render::kFieldLineEndpoints,
+        .corners = {corner(from), corner(to)}};
+  };
+  const auto end =
+      static_cast<std::uint32_t>(Render::PackScreenWord(kLabelX, row_y));
+  return std::array{
+      segment(elbow, end),
+      segment(static_cast<std::uint32_t>(request.position), elbow)};
 }
 
 // decomp: renderStatusIcons (MENU4.PRG src/MENU/MENU4.PRG/120.c:916; was
@@ -391,20 +397,21 @@ LimbControllerResult DrawStatusEffectIcons(
           .brightness = 128,
           .xy = Render::PackScreenWord(WrappingAdd(x, 8), y),
           .wh = Render::PackScreenWord(8, 8),
-          .uv_clut =
-              kElementPalette |
-              (kElementUv + (static_cast<std::uint32_t>(effect) & 3U) * 8U)};
+          .texture = {.palette = Render::InterfacePalette::kStatusMark,
+                      .uv = static_cast<std::uint16_t>(kElementUv +
+                                                       (effect & 3U) * 8U)}};
       if (!host.QueueStatusSprite(element)) {
         return std::unexpected(LimbControllerError::kUnavailableService);
       }
     }
-    const VitalsSprite icon{.brightness = 128,
-                            .xy = Render::PackScreenWord(x, y),
-                            .wh = Render::PackScreenWord(kRowPitch, kRowPitch),
-                            .uv_clut = texture_offsets[effect] |
-                                       (((kIconPaletteMask >> effect) & 1U) != 0
-                                            ? kAlternateIconPalette
-                                            : kIconPalette)};
+    const auto palette = ((kIconPaletteMask >> effect) & 1U) != 0
+                             ? Render::InterfacePalette::kStatusAlternate
+                             : Render::InterfacePalette::kStatus;
+    const VitalsSprite icon{
+        .brightness = 128,
+        .xy = Render::PackScreenWord(x, y),
+        .wh = Render::PackScreenWord(kRowPitch, kRowPitch),
+        .texture = {.palette = palette, .uv = texture_offsets[effect]}};
     if (!host.QueueStatusSprite(icon)) {
       return std::unexpected(LimbControllerError::kUnavailableService);
     }

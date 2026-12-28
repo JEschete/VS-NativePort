@@ -12,7 +12,7 @@
 #include "Battle/HudState.hpp"
 #include "Menu/Status/LimbControllers.hpp"
 #include "Render/EncodedText.hpp"
-#include "Render/Sprites.hpp"
+#include "Render/UiPackets.hpp"
 
 namespace status_limb_tests {
 namespace status = VS::Menu::Status;
@@ -25,8 +25,6 @@ inline constexpr std::size_t kNameSlots = 20;
 inline constexpr std::size_t kEquipmentStats = 64;
 inline constexpr std::size_t kTextBytes = 96;
 inline constexpr std::uint32_t kActorStatSalt = 257;
-inline constexpr std::uint32_t kPrimitiveBase = 0x80700000;
-inline constexpr std::uint32_t kLinkMask = 0xFFFFFF;
 enum class EventKind : std::int64_t {
   kName,
   kCondition,
@@ -35,31 +33,6 @@ enum class EventKind : std::int64_t {
   kSound,
   kInformation,
   kCursor,
-};
-
-struct PacketStore {
-  std::array<std::uint32_t, 3> heads{0x123456, 0x234567, 0x345678};
-  std::vector<std::uint32_t> words;
-  bool available = true;
-};
-class PacketChannel final : public render::PacketQueue {
- public:
-  PacketChannel(PacketStore& store, std::size_t channel)
-      : store_(store), channel_(channel) {}
-  std::uint32_t ChainLink() const override { return store_.heads[channel_]; }
-  bool Emit(std::span<const std::uint32_t> packet) override {
-    if (!store_.available) return false;
-    store_.heads[channel_] =
-        (kPrimitiveBase + static_cast<std::uint32_t>(store_.words.size() *
-                                                     sizeof(std::uint32_t))) &
-        kLinkMask;
-    store_.words.insert(store_.words.end(), packet.begin(), packet.end());
-    return true;
-  }
-
- private:
-  PacketStore& store_;
-  std::size_t channel_;
 };
 
 // Only the renderer, bone projection, comparison panel, audio and cursor
@@ -94,15 +67,9 @@ class World final : public status::StatusIconHost,
     panel_frame.row_offsets = row_offsets;
   }
   bool QueueStatusSprite(const status::VitalsSprite& sprite) override {
-    PacketChannel queue(packets, 2);
-    auto packet =
-        render::BuildSpritePacket({.draw_mode = render::kDefaultSpriteDrawMode,
-                                   .brightness_transparency = sprite.brightness,
-                                   .packed_position = sprite.xy,
-                                   .packed_size = sprite.wh},
-                                  queue.ChainLink());
-    packet[render::kSpriteTextureWord] = sprite.uv_clut;
-    return queue.Emit(packet);
+    if (!services_available) return false;
+    icons.push_back(sprite);
+    return true;
   }
   void PlayChangeSound() override {
     events.push_back({static_cast<std::int64_t>(EventKind::kSound)});
@@ -167,9 +134,10 @@ class World final : public status::StatusIconHost,
     return services_available;
   }
   bool DrawIndicator(const status::LimbIndicatorRequest& request) override {
-    PacketChannel queue(packets, 0);
-    return status::DrawLimbConditionIndicator(queue, palette, request)
-        .has_value();
+    const auto indicator = status::DrawLimbConditionIndicator(palette, request);
+    if (!indicator || !services_available) return false;
+    indicators.push_back(*indicator);
+    return true;
   }
   std::optional<std::int32_t> ProjectAnchor(std::uint8_t slot,
                                             std::size_t limb) override {
@@ -180,8 +148,10 @@ class World final : public status::StatusIconHost,
     return projections[bone];
   }
   bool DrawLeader(const status::LimbLeaderRequest& request) override {
-    PacketChannel queue(packets, 1);
-    return status::DrawLimbLeaderLine(queue, request).has_value();
+    const auto line = status::DrawLimbLeaderLine(request);
+    if (!line || !services_available) return false;
+    leaders.push_back(*line);
+    return true;
   }
   VS::Content::NativeText information;
   bool ShowInformation(const VS::Content::NativeText& text) override {
@@ -223,7 +193,9 @@ class World final : public status::StatusIconHost,
     events.push_back(std::move(event));
   }
 
-  PacketStore packets;
+  std::vector<status::LimbPair> indicators;
+  std::vector<status::LimbPair> leaders;
+  std::vector<status::VitalsSprite> icons;
   std::array<std::uint32_t, kPaletteSize> palette{};
   std::array<std::uint16_t, status::kStatusEffectSlots> texture_offsets{};
   status::LimbNameIndices names;

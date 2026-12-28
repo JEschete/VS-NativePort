@@ -11,10 +11,10 @@
 
 #include "Content/NativeText.hpp"
 #include "Menu/Status/ActorSwitching.hpp"
-#include "Render/UiPackets.hpp"
+#include "Render/DrawPolygon.hpp"
 
 // MENU4.PRG 120.c:847-1294,2228-2259. The host owns actors, text, frame
-// packets and the shared MAINMENU workspace; these controllers own no leases.
+// layers and the shared MAINMENU workspace; these controllers own no leases.
 // NOLINTNEXTLINE(readability-identifier-naming): the catalog's component.
 namespace VS::Menu::Status {
 inline constexpr std::size_t kStatusEffectSlots = 32;
@@ -47,18 +47,19 @@ struct LimbLeaderRequest {
   std::int32_t position = 0;
   std::int32_t opacity = 0;
 };
+using LimbPair = std::array<Render::DrawPolygon, 2>;
+using LimbDraws = std::expected<LimbPair, LimbControllerError>;
 
 // decomp: drawStatusIndicator (MENU4.PRG src/MENU/MENU4.PRG/120.c:851; was
 // _drawStatusIndicator, 80103E58). Shifts use the R3000's low five shift bits;
 // packed position addition carries between halfwords, rather than independently
 // clamping coordinates.
-[[nodiscard]] LimbControllerResult DrawLimbConditionIndicator(
-    Render::PacketQueue& queue, std::span<const std::uint32_t> palette,
+[[nodiscard]] LimbDraws DrawLimbConditionIndicator(
+    std::span<const std::uint32_t> palette,
     const LimbIndicatorRequest& request);
 // decomp: drawLimbLeaderLine (MENU4.PRG src/MENU/MENU4.PRG/120.c:874; was
 // _drawLimbLeaderLine, 80103EF8).
-[[nodiscard]] LimbControllerResult DrawLimbLeaderLine(
-    Render::PacketQueue& queue, const LimbLeaderRequest& request);
+[[nodiscard]] LimbDraws DrawLimbLeaderLine(const LimbLeaderRequest& request);
 
 class StatusIconHost {
  public:

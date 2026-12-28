@@ -1,97 +1,80 @@
 #include <array>
 #include <cstdint>
+#include <memory>
+#include <utility>
 
 #include "Menu/Status/TerminalControllers.hpp"
+#include "Render/InterfaceArt.hpp"
+#include "Render/TextureInstance.hpp"
 
 // NOLINTNEXTLINE(readability-identifier-naming): the catalog's component.
 namespace VS::Menu::Status {
 namespace {
 namespace math = Core::Math;
-constexpr std::uint32_t kGradientWords = 13;
-constexpr std::uint32_t kSpriteWords = 8;
+constexpr std::int16_t kPanelHeight = 240;
+constexpr std::int16_t kFadeWidth = 96;
+constexpr std::int16_t kLeftEdge = 64;
+constexpr std::int16_t kDivider = kLeftEdge + kFadeWidth;
+constexpr std::int16_t kMargin = kDivider + kFadeWidth;
+constexpr std::int16_t kWidth = kMargin + kLeftEdge;
+constexpr std::uint8_t kDim = 16;
+constexpr std::uint8_t kBright = 144;
 constexpr int kModelSlideCenter = 128;
 constexpr int kSlideScale = 8;
 constexpr int kOrbitScale = 10;
 constexpr int kHeightScale = 2048;
 constexpr int kVerticalOrbitScale = 4;
 constexpr int kCameraClip = 4096;
+
+Render::DrawPolygon Strip(std::int16_t x, std::uint8_t left, std::uint8_t right,
+                          Render::DrawMaterial material) {
+  auto draw = Render::SolidRectangle({x, 0, kFadeWidth, kPanelHeight}, 0);
+  draw.material = std::move(material);
+  for (auto& corner : draw.corners) {
+    corner.u = static_cast<std::uint16_t>(corner.x);
+    corner.v = static_cast<std::uint16_t>(corner.y);
+    corner.red = corner.green = corner.blue = corner.x == x ? left : right;
+  }
+  return draw;
+}
+
+Render::DrawPolygon Fade(std::int16_t x, std::uint8_t left,
+                         std::uint8_t right) {
+  return Strip(x, left, right,
+               {.gouraud = true,
+                .textured = true,
+                .dither = false,
+                .picture = Render::PictureSample{Render::Picture::kActive}});
+}
 }  // namespace
 
 // decomp: fadeScreenLeft (src/MENU/MENU4.PRG/120.c:2083; was _fadeScreenLeft)
-bool DrawModelSlideFade(Render::PacketQueue& queue, bool enabled,
-                        bool framebuffer) {
-  if (!enabled) {
-    return true;
-  }
-  const std::array packet{
-      Render::PackTagWord(kGradientWords, queue.ChainLink()),
-      0xE1000000U,
-      0x3C000000U,
-      0U,
-      0U,
-      0x00808080U,
-      96U,
-      framebuffer ? 0x01000060U : 0x01050060U,
-      0U,
-      0x00F00000U,
-      0x0000F000U,
-      0x00808080U,
-      0x00F00060U,
-      0x0000F060U};
-  return queue.Emit(packet);
+std::optional<Render::DrawPolygon> DrawModelSlideFade(bool enabled) {
+  if (!enabled) return std::nullopt;
+  return Fade(0, 0, Render::kInterfaceNeutral);
 }
 
 // decomp: drawMenuBackground (src/MENU/MENU4.PRG/120.c:2123; was
 // _drawMenuBackground)
-bool DrawBackgroundArt(Render::PacketQueue& queue) {
-  const std::array gradient{
-      Render::PackTagWord(kGradientWords, queue.ChainLink()),
-      0x3E101010U,
-      64U,
-      0x38F00040U,
-      0x00909090U,
-      160U,
-      0x00BA00A0U,
-      0x00101010U,
-      0x00F00040U,
-      0x0000F040U,
-      0x00909090U,
-      0x00F000A0U,
-      0x0000F0A0U,
-      0xE1000200U};
-  if (!queue.Emit(gradient)) {
-    return false;
+std::optional<StatusBackground> DrawBackground(
+    const std::shared_ptr<const Render::TextureInstance>& backdrop) {
+  if (!backdrop || backdrop->Image().width != kWidth ||
+      backdrop->Image().height != kPanelHeight) {
+    return std::nullopt;
   }
-  const std::array image{Render::PackTagWord(kSpriteWords, queue.ChainLink()),
-                         0xE10000BBU,
-                         0x64808080U,
-                         160U,
-                         0x38F00020U,
-                         0x00F00060U,
-                         0x60000000U,
-                         256U,
-                         0x00F00040U};
-  return queue.Emit(image);
-}
-
-bool DrawBackground(Render::PacketQueue& queue, bool framebuffer) {
-  if (!DrawBackgroundArt(queue)) return false;
-  const std::array framebuffer_gradient{
-      Render::PackTagWord(kGradientWords, queue.ChainLink()),
-      0xE1000000U,
-      0x3C808080U,
-      64U,
-      64U,
-      0U,
-      160U,
-      framebuffer ? 0x010000A0U : 0x010500A0U,
-      0x00808080U,
-      0x00F00040U,
-      0x0000F040U,
-      0U,
-      0x00F000A0U,
-      0x0000F0A0U};
-  return queue.Emit(framebuffer_gradient);
+  const Render::NativeTextureMaterial art{backdrop, 0, Render::BlendMode::kAdd};
+  // Newest first: darken the live model before adding the left edge of the art.
+  return StatusBackground{
+      Strip(kLeftEdge, kDim, kBright,
+            {.gouraud = true,
+             .textured = true,
+             .semi_transparent = true,
+             .native_texture = art,
+             .dither = false}),
+      Render::SolidRectangle({kMargin, 0, kLeftEdge, kPanelHeight}, 0),
+      Strip(kDivider, Render::kInterfaceNeutral, Render::kInterfaceNeutral,
+            {.textured = true, .native_texture = art, .dither = false}),
+      Fade(kLeftEdge, Render::kInterfaceNeutral, 0)};
 }
 
 // decomp: drawScreen (src/MENU/MENU4.PRG/120.c:2192; was _drawScreen)
