@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -10,24 +11,19 @@
 #include "Actors/SkeletonLive.hpp"
 #include "Battle/ActorMarkersLive.hpp"
 #include "Battle/Feedback.hpp"
-#include "Legacy/Psx.hpp"
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
-#include "Render/UiPrimitives.hpp"
 #include "TestSupport/LiveProjection.hpp"
 
 using VS::Core::Math::SVECTOR;
 using VS::test_support::SetProjectionDistance;
 using VS::test_support::SetScreenOffset;
 
-using VS::Legacy::ClearOTagR;
-using VS::Legacy::isendprim;
-using VS::Legacy::nextPrim;
-using VS::Legacy::P_TAG;
-
 namespace {
 struct MarkerFixture {
+  hud_rendering_fixture::InterfaceScene scene;
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   VS::Actors::ActorRecord* saved_player = VS::Actors::actorRecords[0];
   VS::Actors::ActorRecord* saved_enemy = VS::Actors::actorRecords[2];
@@ -57,7 +53,7 @@ struct MarkerFixture {
     VS::Render::FrameScratchpad().view_matrix.t[2] = 1024;
     VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
     VS::Render::FrameScratchpad().ordering_table = ordering.data();
-    ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
+    scene.Open(ordering);
     SetScreenOffset(160, 120);
     SetProjectionDistance(256);
     VS::Battle::actorMarkerSides = 0;
@@ -73,41 +69,33 @@ struct MarkerFixture {
     VS::Battle::actorMarkerSides = saved_sides;
   }
 
-  void CheckChain(int icons) const {
-    const auto* end = static_cast<const std::uint32_t*>(
-        VS::Render::FrameScratchpad().primitive_cursor);
-    const auto* frame = end - 10;
+  void CheckDraws(int icons) const {
     constexpr unsigned kDepth = 384 - 16;
-    REQUIRE(nextPrim(&ordering[kDepth]) == frame);
-    CHECK(end == storage.data() + 1 + static_cast<std::size_t>(icons) * 6 + 10);
-    CHECK(storage.front() == 0xDEADBEEF);
-    CHECK(storage.back() == 0xDEADBEEF);
-    const void* packet = &ordering.back();
-    unsigned count = 0;
-    unsigned steps = 0;
-    while (packet != nullptr && steps++ < 4096) {
-      const auto* tag = static_cast<const P_TAG*>(packet);
-      if (tag->len != 0) ++count;
-      packet = isendprim(packet) ? nullptr : nextPrim(packet);
+    const auto items = render_tests::ListedItems();
+    REQUIRE(items.size() == static_cast<std::size_t>(icons + 1));
+    for (const auto& item : items) {
+      CHECK(item.slot == kDepth);
+      CHECK(item.polygon.corner_count == VS::Render::kDrawQuadCorners);
+      CHECK(item.polygon.material.native_texture ==
+            scene.field.Art().Material(VS::Render::InterfaceSheet::kMenu,
+                                       VS::Render::InterfacePalette::kMarker));
     }
-    CHECK(packet == nullptr);
-    CHECK(count == static_cast<unsigned>(icons + 1));
+    CHECK(VS::Render::FrameScratchpad().primitive_cursor == storage.data() + 1);
+    CHECK(std::ranges::all_of(storage,
+                              [](auto word) { return word == 0xDEADBEEF; }));
   }
 };
 }  // namespace
 
-TEST_CASE(
-    "Awareness bubbles retain high native packet links and complete icons",
-    "[render][awareness]") {
+TEST_CASE("Awareness bubbles retain complete icons at the projected depth",
+          "[render][awareness]") {
   const int kind = GENERATE(1, 2, 3, 4, 5, 6);
   MarkerFixture fixture;
-  REQUIRE(reinterpret_cast<std::uintptr_t>(fixture.storage.data()) >
-          UINT32_MAX);
   SVECTOR projected{};
   REQUIRE(VS::Actors::ProjectLiveActorTaggedBone(2, 251, &projected, 0) == 0);
   CHECK(projected.vx == 160);
   CHECK(projected.vz == 384);
   VS::Battle::LiveDrawActorMarker(2, kind);
   const int icons = kind <= 3 ? kind : kind <= 5 ? 1 : 0;
-  fixture.CheckChain(icons);
+  fixture.CheckDraws(icons);
 }

@@ -23,7 +23,7 @@
 #include "Core/Math/Records.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Render/Frame.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 #include "Render/TextureRegionDraw.hpp"
@@ -40,9 +40,6 @@ static_assert(sizeof(FloatingLabelRecord) == sizeof(VS::Battle::FloatingLabel));
 static_assert(std::is_trivially_copyable_v<VS::Battle::FloatingLabel>);
 static_assert(sizeof(LabelPoint) == sizeof(SVECTOR));
 static_assert(sizeof(LabelScreenPoint) == sizeof(DVECTOR));
-
-// The equipment stat-change layer: ot + 8 bytes (two entries past the head).
-constexpr int kEquipmentLayer = 2;
 
 std::uint64_t refusals = 0;
 
@@ -103,7 +100,8 @@ class LiveFeedbackWorld final : public FloatingLabelFeedbackWorld {
     return Atlas(kStatChangeSecondWordRects, word);
   }
   bool DrawEquipmentQuad(const FloatingLabelQuad& quad) override {
-    return DrawLiveFloatingLabelQuad(quad, kEquipmentLayer);
+    return DrawLiveFloatingLabelQuad(quad,
+                                     Render::OverlayLayer::kEquipmentLabel);
   }
 
  private:

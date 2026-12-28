@@ -618,6 +618,9 @@
     <ClCompile Include="src\Render\GimImagesLive.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
+    <ClCompile Include="src\Render\InterfaceArt.cpp">
+      <Filter>src\Render</Filter>
+    </ClCompile>
     <ClInclude Include="src\Render\LegacyPackets.hpp">
       <Filter>src\Render</Filter>
     </ClInclude>
@@ -1183,6 +1186,9 @@
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\Images.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Render\InterfaceArt.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\ModelGeometry.hpp">

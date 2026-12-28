@@ -61,7 +61,7 @@ TEST_CASE("F00723 module callback retains the integer caption-width ABI",
   const auto entry = Resolve(kCaptionEntry, &b::DrawLiveValueLabelCaption);
   if (entry == nullptr) return;
   CHECK(entry(kX, kY, &frame.labels.front()) == kCaptionWidth);
-  CHECK(frame.UsedWords() == kQuadWords * 2);
+  CHECK(frame.ReferenceWords() == kQuadWords * 2);
 }
 
 TEST_CASE("F00724 module callback retains its label-pointer and void ABI",
@@ -82,7 +82,7 @@ TEST_CASE("F00726 module callback consumes a signed full-width animation step",
   const auto entry = Resolve(kRemovalEntry, &b::DrawLiveStatusRemovalMarker);
   if (entry == nullptr) return;
   entry(kX, kY, -1);
-  CHECK(frame.UsedWords() == kQuadWords);
+  CHECK(frame.ReferenceWords() == kQuadWords);
 }
 
 TEST_CASE("F00727 module callback invokes the actual compact font renderer",
@@ -112,7 +112,7 @@ TEST_CASE("F00741 module callback remains a no-argument void leaf",
   const auto entry = Resolve(kCueEntry, &b::DrawLiveAbilityTimingCue);
   if (entry == nullptr) return;
   entry();
-  CHECK(frame.UsedWords() == kQuadWords);
+  CHECK(frame.ReferenceWords() == kQuadWords);
 }
 
 TEST_CASE(

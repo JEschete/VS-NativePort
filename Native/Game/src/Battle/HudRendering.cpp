@@ -23,17 +23,13 @@ constexpr unsigned kIconSlotShift = 4;
 constexpr std::uint32_t kIconRow = 0x00080000;
 constexpr std::uint32_t kIconSize = 0x00100000;
 constexpr std::uint32_t kStatusClutMask = 0x0F0F906A;
-constexpr std::uint32_t kStatusClut = 0x37F80000;
-constexpr std::uint32_t kAlternateStatusClut = 0x37F90000;
-constexpr std::uint32_t kStatusOverlayClut = 0x37FF0000;
 constexpr std::uint32_t kOverlayIconBit = 16;
 constexpr std::uint32_t kOverlaySide = 8;
 constexpr std::uint32_t kOverlayAlignmentMask = 7;
 constexpr std::uint32_t kOverlayCellMask = 3;
 constexpr std::uint32_t kOverlayTextureBegin = 0x3068;
 constexpr std::uint32_t kOverlayTextureEnd = 0x3070;
-constexpr std::uint32_t kShortcutMarkerDrawMode = 0xE1000017;
-constexpr std::uint32_t kShortcutMarkerTexture = 0x373D80C0;
+constexpr std::uint16_t kShortcutMarkerTexture = 0x80C0;
 constexpr int kShortcutMarkerSize = 0x00060006;
 constexpr std::uint32_t kSpellRestrictions = 0xB7;
 constexpr std::uint32_t kItemRestrictions = 7;
@@ -90,13 +86,12 @@ std::optional<std::int32_t> DrawGaugeNumbers(HudGaugeWorld& world,
 }
 
 HudSprite StatusSprite(std::uint32_t x, std::uint32_t width,
-                       std::uint32_t height, std::uint32_t texture) {
+                       std::uint32_t height, std::uint32_t uv,
+                       Render::InterfacePalette palette) {
   return {
-      .geometry = {.draw_mode = Render::kDefaultSpriteDrawMode,
-                   .brightness_transparency = Render::kDefaultSpriteBrightness,
-                   .packed_position = Signed(x | kIconRow),
+      .geometry = {.packed_position = Signed(x | kIconRow),
                    .packed_size = Signed(width | height)},
-      .texture = texture};
+      .texture = {.palette = palette, .uv = static_cast<std::uint16_t>(uv)}};
 }
 
 HudShortcutTone RestrictedTone(std::uint32_t restrictions, std::uint32_t mask) {
@@ -123,8 +118,7 @@ bool DrawHudStatGauge(HudGaugeWorld& world, const HudGaugeValue& gauge) {
   if (!label.has_value()) return false;
   return world.DrawLabel(
       gauge.kind,
-      {.draw_mode = Render::kDefaultSpriteDrawMode,
-       .brightness_transparency = static_cast<int>(HudShortcutTone::kEnabled),
+      {.brightness_transparency = static_cast<int>(HudShortcutTone::kEnabled),
        .packed_position =
            Signed(Word(label.value().position) - Word(world.SlideOffset())),
        .packed_size = Signed(label.value().width | kGaugeLabelHeight)});
@@ -150,11 +144,11 @@ bool DrawSlidingStatusIcon(HudStatusIconWorld& world,
     x += Word(icon.slide);
     width -= Word(icon.slide);
   }
-  const auto clut = ((kStatusClutMask >> icon.icon) & 1U) != 0
-                        ? kAlternateStatusClut
-                        : kStatusClut;
+  const auto palette = ((kStatusClutMask >> icon.icon) & 1U) != 0
+                           ? Render::InterfacePalette::kStatusAlternate
+                           : Render::InterfacePalette::kStatus;
   if (!world.DrawSprite(HudSpriteLayer::kStatus,
-                        StatusSprite(x, width, kIconSize, uv | clut))) {
+                        StatusSprite(x, width, kIconSize, uv, palette))) {
     return false;
   }
   if ((Word(icon.icon) & kOverlayIconBit) == 0 || (x & kOverlaySide) != 0) {
@@ -173,9 +167,9 @@ bool DrawSlidingStatusIcon(HudStatusIconWorld& world,
   } else {
     uv = cell + kOverlayTextureEnd - width;
   }
-  return world.DrawSprite(
-      HudSpriteLayer::kStatus,
-      StatusSprite(x, width, kIconRow, uv | kStatusOverlayClut));
+  return world.DrawSprite(HudSpriteLayer::kStatus,
+                          StatusSprite(x, width, kIconRow, uv,
+                                       Render::InterfacePalette::kStatusMark));
 }
 
 // decomp: F01358 func_800C9EB8 (src/BATTLE/BATTLE.PRG/5BF94.c:2748).
@@ -211,10 +205,11 @@ bool DrawShortcutButtonMarker(HudSpriteWorld& world, std::int32_t position,
                               std::int32_t brightness_transparency) {
   return world.DrawSprite(
       HudSpriteLayer::kShortcut,
-      {.geometry = {.draw_mode = kShortcutMarkerDrawMode,
-                    .brightness_transparency = brightness_transparency,
+      {.geometry = {.brightness_transparency = brightness_transparency,
                     .packed_position = position,
                     .packed_size = kShortcutMarkerSize},
-       .texture = kShortcutMarkerTexture});
+       .texture = {.sheet = Render::InterfaceSheet::kMenu,
+                   .palette = Render::InterfacePalette::kShortcut,
+                   .uv = kShortcutMarkerTexture}});
 }
 }  // namespace VS::Battle

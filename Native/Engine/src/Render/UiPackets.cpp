@@ -1,6 +1,8 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Render/UiPackets.hpp"
 
+#include <vector>
+
 #include "Core/Math/ScalarMath.hpp"
 
 namespace VS::Render {
@@ -117,8 +119,7 @@ bool InsertDrawModeCommand(PacketQueue& queue, std::uint32_t draw_mode) {
   return queue.Emit(BuildDrawModePacket(draw_mode, queue.ChainLink()));
 }
 
-SpritePacket BuildNumericGlyphPacket(const NumericGlyph& glyph,
-                                     std::uint32_t next_link) {
+NumericSprite LayoutNumericGlyph(const NumericGlyph& glyph) {
   using Core::Math::WrappingAdd;
   using Core::Math::WrappingMultiply;
   using Core::Math::WrappingSubtract;
@@ -127,23 +128,32 @@ SpritePacket BuildNumericGlyphPacket(const NumericGlyph& glyph,
   const std::uint32_t size =
       (kGlyphSizes >> ((font * kGlyphSizeShift) & kShiftAmountMask)) &
       kGlyphSizeMask;
-  SpritePacket packet = BuildSpritePacket(
-      {.draw_mode = kDefaultSpriteDrawMode,
-       .brightness_transparency = kDefaultSpriteBrightness,
-       .packed_position =
-           WrappingAdd(glyph.position, static_cast<std::int32_t>(row_offset)),
-       .packed_size = static_cast<std::int32_t>(size)},
-      next_link);
-  packet[kSpriteTextureWord] = kGlyphTexture;
+  NumericSprite sprite{
+      .geometry = {.packed_position = WrappingAdd(
+                       glyph.position, static_cast<std::int32_t>(row_offset)),
+                   .packed_size = static_cast<std::int32_t>(size)},
+      .uv = static_cast<std::uint16_t>(kGlyphTexture)};
   if (glyph.font != kSeparatorFont) {
     const std::int32_t u = WrappingSubtract(
         WrappingMultiply(
             WrappingAdd(WrappingMultiply(glyph.digit, 2), kGlyphUBase),
             WrappingAdd(glyph.font, kGlyphWidthBase)),
         kGlyphUOffset);
-    packet[kSpriteTextureWord] = (kGlyphTexture & ~kLowHalfMask) |
-                                 (static_cast<std::uint32_t>(u) & kLowHalfMask);
+    sprite.uv = static_cast<std::uint16_t>(u);
   }
+  return sprite;
+}
+
+SpritePacket BuildNumericGlyphPacket(const NumericGlyph& glyph,
+                                     std::uint32_t next_link) {
+  const auto sprite = LayoutNumericGlyph(glyph);
+  SpritePacket packet = BuildSpritePacket(
+      {.draw_mode = kDefaultSpriteDrawMode,
+       .brightness_transparency = sprite.geometry.brightness_transparency,
+       .packed_position = sprite.geometry.packed_position,
+       .packed_size = sprite.geometry.packed_size},
+      next_link);
+  packet[kSpriteTextureWord] = (kGlyphTexture & ~kLowHalfMask) | sprite.uv;
   return packet;
 }
 
@@ -151,50 +161,52 @@ bool DrawNumericGlyph(PacketQueue& queue, const NumericGlyph& glyph) {
   return queue.Emit(BuildNumericGlyphPacket(glyph, queue.ChainLink()));
 }
 
-RightAlignedNumber DrawIntegerRightAligned(PacketQueue& queue,
-                                           const NumberRequest& request) {
+NumberLayout LayoutNumber(const NumberRequest& request) {
   using Core::Math::WrappingSubtract;
-  // Ten-digit positive values do not fit in the legacy packed-BCD word.
-  if (request.value >= 0) {
-    std::uint32_t value = static_cast<std::uint32_t>(request.value);
-    std::int32_t position = request.position;
-    for (int digit = 0; digit < kMaxDecimalDigits; ++digit) {
-      const auto decimal = value % 10U;
-      value /= 10U;
-      DrawNumericGlyph(queue, {.font = request.font,
-                               .position = position,
-                               .digit = static_cast<std::int32_t>(decimal)});
-      position = WrappingSubtract(WrappingSubtract(position, kDigitAdvance),
-                                  request.font);
-      if (value == 0) {
-        return {.next_position = position, .truncated = false};
-      }
-    }
-    return {.next_position = position, .truncated = true};
-  }
-
-  std::int32_t value = request.value;
-  std::int32_t position = request.position;
-  for (int digit = 0; digit < kMaxDecimalDigits; ++digit) {
-    value = Core::Math::SplitDecimalDigit(value);
-    DrawNumericGlyph(queue,
-                     {.font = request.font,
-                      .position = position,
-                      .digit = static_cast<std::int32_t>(
-                          static_cast<std::uint32_t>(value) & kNibbleMask)});
+  NumberLayout layout;
+  auto position = request.position;
+  const auto append = [&](int digit) {
+    layout.glyphs.at(layout.count++) = {request.font, position, digit};
     position = WrappingSubtract(WrappingSubtract(position, kDigitAdvance),
                                 request.font);
-    value >>= kNibbleBits;
-    if (value == 0) {
-      return {.next_position = position, .truncated = false};
+  };
+  // Ten-digit positive values do not fit in the legacy packed-BCD word.
+  if (request.value >= 0) {
+    constexpr std::uint32_t kRadix = 10;
+    std::uint32_t value = static_cast<std::uint32_t>(request.value);
+    for (int digit = 0; digit < kMaxDecimalDigits; ++digit) {
+      const auto decimal = value % kRadix;
+      value /= kRadix;
+      append(static_cast<int>(decimal));
+      if (value == 0) break;
     }
+    layout.result.truncated = value != 0;
+  } else {
+    std::int32_t value = request.value;
+    for (int digit = 0; digit < kMaxDecimalDigits; ++digit) {
+      value = Core::Math::SplitDecimalDigit(value);
+      append(static_cast<int>(static_cast<std::uint32_t>(value) & kNibbleMask));
+      value >>= kNibbleBits;
+      if (value == 0) break;
+    }
+    layout.result.truncated = value != 0;
   }
-  return {.next_position = position, .truncated = true};
+  layout.result.next_position = position;
+  return layout;
 }
 
-std::optional<StatGaugePacket> BuildStatGaugePacket(
-    std::span<const std::uint32_t> palette, const StatGaugeRequest& request,
-    std::uint32_t next_link) noexcept {
+RightAlignedNumber DrawIntegerRightAligned(PacketQueue& queue,
+                                           const NumberRequest& request) {
+  const auto layout = LayoutNumber(request);
+  for (const auto& digit : std::span(layout.glyphs).first(layout.count)) {
+    DrawNumericGlyph(queue, digit);
+  }
+  return layout.result;
+}
+
+std::optional<StatGaugeLayout> LayoutStatGauge(
+    std::span<const std::uint32_t> palette,
+    const StatGaugeRequest& request) noexcept {
   if (request.color_index >= palette.size()) {
     return std::nullopt;
   }
@@ -209,6 +221,48 @@ std::optional<StatGaugePacket> BuildStatGaugePacket(
   const auto position = static_cast<std::uint32_t>(request.position);
   const std::uint32_t top_left = position + kGaugeBarOffset;
   const std::uint32_t bottom_left = top_left + kGaugeBarHeight;
+  return StatGaugeLayout{base, fill_color, top_left, bottom_left, fill};
+}
+
+std::vector<DrawPolygon> GaugePolygons(const StatGaugeLayout& gauge) {
+  const auto corner = [](std::uint32_t xy, std::uint32_t color) {
+    return DrawCorner{Core::Math::WrapSigned16(xy),
+                      Core::Math::WrapSigned16(xy >> kHalfwordBits),
+                      static_cast<std::uint8_t>(color),
+                      static_cast<std::uint8_t>(color >> kGreenShift),
+                      static_cast<std::uint8_t>(color >> kBlueShift)};
+  };
+  std::vector<DrawPolygon> draws;
+  draws.reserve(2);
+  // The field layer visits later submissions first: frame, then gradient.
+  if (gauge.width) {
+    draws.push_back(
+        {.material = {.gouraud = true,
+                      .solid_blend = BlendMode::kAverage,
+                      .dither = true},
+         .corner_count = kDrawQuadCorners,
+         .corners = {
+             corner(gauge.top_left, gauge.fill_color),
+             corner(gauge.top_left + gauge.width, gauge.base_color),
+             corner(gauge.bottom_left, gauge.fill_color),
+             corner(gauge.bottom_left + gauge.width, gauge.base_color)}});
+  }
+  const auto origin = corner(gauge.top_left - kGaugeBarOffset, 0);
+  draws.push_back(SolidRectangle(
+      {origin.x, origin.y,
+       static_cast<std::int16_t>(kGaugeFrameSize & kLowHalfMask),
+       static_cast<std::int16_t>(kGaugeFrameSize >> kHalfwordBits)},
+      kGaugeFrameColor));
+  return draws;
+}
+
+std::optional<StatGaugePacket> BuildStatGaugePacket(
+    std::span<const std::uint32_t> palette, const StatGaugeRequest& request,
+    std::uint32_t next_link) noexcept {
+  const auto layout = LayoutStatGauge(palette, request);
+  if (!layout) return std::nullopt;
+  const auto& [base, fill_color, top_left, bottom_left, fill] = *layout;
+  const auto position = static_cast<std::uint32_t>(request.position);
   StatGaugePacket packet{};
   packet[kGaugeTag] = (next_link & kPacketLinkMask) |
                       (fill == 0 ? kGaugeFrameTag : kGaugeFullTag);

@@ -3,16 +3,19 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include "Battle/FloatingLabelPlacementLive.hpp"
 #include "Battle/FloatingLabelQueueLive.hpp"
 #include "Battle/FloatingLabelRenderingLive.hpp"
+#include "Render/FieldTextLive.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/UiTexturedQuads.hpp"
 #include "TestSupport/FloatingLabelRenderingLiveFixture.hpp"
+#include "TestSupport/NativeGpu.hpp"
 
 using VS::Legacy::ClearOTagR;
 
@@ -59,7 +62,7 @@ TEST_CASE("F00723 Live reads its original atlas and preserves untouched words",
   CHECK(f::Words(label) == before);
 }
 
-TEST_CASE("F00724 Live uses the real four-piece atlas and current OT owner",
+TEST_CASE("F00724 Live uses the real four-piece atlas and field layer",
           "[floating-label-rendering-live][F00724]") {
   constexpr std::uint8_t kFullFrame = 4;
   constexpr std::size_t kPieces = 4;
@@ -71,7 +74,7 @@ TEST_CASE("F00724 Live uses the real four-piece atlas and current OT owner",
   b::DrawLiveLockedFloatingLabel(kX, kY, &frame.labels.front());
   const auto packets = frame.Traversal(f::kQuadBucket);
   REQUIRE(packets.size() == kPieces);
-  CHECK(frame.UsedWords() == kPieces * kQuadWords);
+  CHECK(frame.ReferenceWords() == kPieces * kQuadWords);
   CHECK(Command(packets.front()) == kSemiRawColor);
   CHECK(packets.front().at(kTextureWord) == kLastPieceUv);
   CHECK(f::Words(frame.labels.front()) == before);
@@ -100,12 +103,11 @@ TEST_CASE("F00726 Live marker keeps raw RGB and signed frame wrapping",
   CHECK(Command(packets.front()) == kRawColor);
   CHECK(packets.front().at(kTextureWord) == kMarkerUv);
   CHECK(packets.front().at(kPageWord) == kMarkerPage);
-  CHECK(frame.UsedWords() == kQuadWords);
+  CHECK(frame.ReferenceWords() == kQuadWords);
 }
 
-TEST_CASE(
-    "F00727 Live emits compact mode then five-word glyphs including spaces",
-    "[floating-label-rendering-live][F00727]") {
+TEST_CASE("F00727 Live emits ordered compact glyphs including spaces",
+          "[floating-label-rendering-live][F00727]") {
   constexpr std::uint32_t kDrawMode = 0xE100000C;
   constexpr std::size_t kCompactWords = 5;
   constexpr std::uint8_t kStill = 4;
@@ -121,7 +123,7 @@ TEST_CASE(
   REQUIRE(packets.size() == kGlyphsWithSpaces + 1);
   CHECK(packets.front().at(kColorWord) == kDrawMode);
   CHECK(packets.back().size() == kCompactWords);
-  CHECK(frame.UsedWords() == kCompactWords * kGlyphsWithSpaces + 2);
+  CHECK(frame.ReferenceWords() == kCompactWords * kGlyphsWithSpaces + 2);
   CHECK(f::Words(label) == before);
 }
 
@@ -164,30 +166,33 @@ TEST_CASE("F00741 Live cue is modulated opaque geometry with no timer mutation",
             VS::Battle::abilityTimingCuePosition) == cue);
 }
 
-TEST_CASE("Real renderer consumes the timing-cue packet into actual pixels",
+TEST_CASE("Native timing cue retains its tint over a dithered scene",
           "[floating-label-rendering-live][F00741]") {
-  constexpr r::PageSpace::Rect kTexels{496, 256, 6, 32};
-  constexpr r::PageSpace::Rect kPalette{960, 221, 16, 1};
-  constexpr std::size_t kTexelWords = 192;
-  constexpr std::size_t kColors = 16;
-  constexpr std::uint16_t kRedTexel = 31;
-  constexpr std::uint16_t kTexelIndices = 0x1111;
-  std::array<std::uint16_t, kTexelWords> texels{};
-  std::array<std::uint16_t, kColors> palette{};
-  texels.fill(kTexelIndices);
-  palette[1] = kRedTexel;
-  r::PageSpace pages;
-  pages.Upload(kTexels, texels.data());
-  pages.Upload(kPalette, palette.data());
-  f::LiveFrame frame;
+  VS::test_support::GpuFixture gpu;
+  struct SavedPages {
+    r::PageSpace pages = std::move(r::GamePages());
+    ~SavedPages() { r::GamePages() = std::move(pages); }
+  } saved;
+  r::GamePages() = {};
+  r::GamePages().SetDrawArea(0, 0, 319, 223);
+  r::GamePages().SetDither(true);
+  f::LiveFrame frame(&gpu.renderer);
+  ClearOTagR(frame.ordering.data(), f::kOrderingWords);
   VS::Battle::abilityTimingCuePosition = {kX, kY, 0, 0};
   b::DrawLiveAbilityTimingCue();
-  const auto packets = frame.Traversal(f::kQuadBucket);
-  REQUIRE(packets.size() == 1);
-  const auto commands = std::span(packets.front()).subspan(1);
-  CHECK(pages.Execute(commands) == commands.size());
-  CHECK(pages.At(kX, kY - 1) == kRedTexel);
-  CHECK(pages.At(kX, kY) == 0);
+  CHECK(render_tests::ListedItemAt(0).polygon.material.dither == false);
+  r::ComposeFieldText(0, {0, 0, 320, 224}, VS::Legacy::DrawOTag,
+                      &frame.ordering.back());
+  CHECK(r::GameFrameDrawList().Close() == 0);
+  frame.Field().Begin();
+  r::ComposeFieldText(
+      1, {320, 0, 320, 224}, [](std::uint32_t*) {}, &frame.ordering.front());
+  const auto display = gpu.renderer.Presentation();
+  if (!display) FAIL("missing label picture");
+  auto pixels = gpu.renderer.Readback(display->target);
+  if (!pixels) FAIL(pixels.error());
+  CHECK(pixels->rgba.at((kY + 7) * 320 + kX) == 0xFF0000FFU);
+  CHECK(pixels->rgba.at((kY + 8) * 320 + kX) == 0xFF000000U);
 }
 
 TEST_CASE("F00722 dependency draws digits after the promoted F00723 caption",
@@ -204,6 +209,9 @@ TEST_CASE("F00722 dependency draws digits after the promoted F00723 caption",
   label.text[0] = kOne;
   const auto before = f::Words(label);
   b::LiveDrawActorValueLabel(kX, kY, &label);
+  const auto digit = render_tests::ListedItemAt(2);
+  CHECK(digit.slot == f::kQuadBucket);
+  CHECK(digit.polygon.material.dither == false);
   const auto packets = frame.Traversal(f::kQuadBucket);
   REQUIRE(packets.size() == kPacketCount);
   CHECK(Command(packets.front()) == kDigitCommand);
@@ -263,5 +271,5 @@ TEST_CASE("Mixed frame traverses text before LIFO cue and removal-marker quads",
   CHECK(Command(packets.front()) == kDrawMode);
   CHECK(Command(packets.at(kGlyphs + 1)) == kCueCommand);
   CHECK(Command(packets.back()) == kRawColor);
-  CHECK(frame.UsedWords() == kQuadWords * 2 + kGlyphs * kGlyphWords + 2);
+  CHECK(frame.ReferenceWords() == kQuadWords * 2 + kGlyphs * kGlyphWords + 2);
 }

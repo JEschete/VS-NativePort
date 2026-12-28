@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "Battle/HudRendering.hpp"
@@ -12,6 +13,13 @@
 namespace hud_rendering_fixture {
 namespace b = VS::Battle;
 namespace r = VS::Render;
+
+inline std::uint32_t TextureWord(r::InterfaceSample sample) {
+  const auto row = std::to_underlying(sample.palette);
+  const auto column = 52U + (row / 16U) * 4U + row % 4U;
+  const auto line = 220U + (row % 16U) / 4U;
+  return sample.uv | ((line * 64U + column) << 16);
+}
 
 enum InputWord : std::size_t {
   kOperation,
@@ -115,7 +123,7 @@ class World final : public b::HudGaugeWorld,
         .position = Signed(input[kLabelPosition]),
         .width = static_cast<std::uint8_t>(input[kLabelWidth])};
   }
-  bool DrawLabel(b::HudGaugeKind, const r::SpriteRequest& sprite) override {
+  bool DrawLabel(b::HudGaugeKind, const r::InterfaceSprite& sprite) override {
     if (!rendering_available) return false;
     auto event = SpriteEvent(sprite, gauge_owner_, 0);
     Change(kSpriteCallback);
@@ -134,7 +142,9 @@ class World final : public b::HudGaugeWorld,
     const auto chain = layer == b::HudSpriteLayer::kStatus
                            ? input[kSceneOwner] - kStatusOwnerOffset
                            : input[kOverlayOwner];
-    auto event = SpriteEvent(sprite.geometry, chain, sprite.texture);
+    auto event =
+        SpriteEvent(sprite.geometry, chain, TextureWord(sprite.texture));
+    if (sprite.texture.sheet == r::InterfaceSheet::kMenu) event[6] = 0xE1000017;
     Change(kSpriteCallback);
     events.push_back(event);
     return true;
@@ -168,7 +178,7 @@ class World final : public b::HudGaugeWorld,
     input[kLabelTexture] = input[kUpdatedLabelTexture];
     input[kSceneOwner] = input[kUpdatedSceneOwner];
   }
-  Event SpriteEvent(const r::SpriteRequest& sprite, std::uint32_t chain,
+  Event SpriteEvent(const r::InterfaceSprite& sprite, std::uint32_t chain,
                     std::uint32_t texture) {
     return {4,
             static_cast<std::uint32_t>(sprite.brightness_transparency),
@@ -176,7 +186,7 @@ class World final : public b::HudGaugeWorld,
             static_cast<std::uint32_t>(sprite.packed_size),
             chain,
             texture,
-            sprite.draw_mode,
+            r::kDefaultSpriteDrawMode,
             kFirstPacket + sprite_count_++ * kPacketStride};
   }
   std::optional<bool> Unlock(std::uint32_t service, std::uint32_t argument,

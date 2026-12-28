@@ -10,7 +10,6 @@ namespace VS::Battle {
 namespace {
 constexpr int kHalfShift = 16;
 constexpr std::uint32_t kHalfMask = 0xFFFF;
-constexpr std::uint32_t kLinkMask = 0xFFFFFF;
 constexpr int kByteShift = 8;
 
 constexpr int kTalkMarker = 8;
@@ -37,13 +36,12 @@ constexpr std::uint32_t kDotStride = 6;
 constexpr MarkerSize kDotSize{.width = 5, .height = 5};
 constexpr MarkerSize kTallIconSize{.width = 7, .height = 12};
 constexpr MarkerSize kSquareIconSize{.width = 16, .height = 16};
-constexpr std::uint32_t kDotTexture = 0x373E125A;
-constexpr std::uint32_t kAlertTexture = 0x373E1198;
-constexpr std::uint32_t kQuestionTexture = 0x373E2098;
+constexpr std::uint16_t kDotTexture = 0x125A;
+constexpr std::uint16_t kAlertTexture = 0x1198;
+constexpr std::uint16_t kQuestionTexture = 0x2098;
 constexpr std::uint32_t kQuestionOffset = 0xFFFD0002;
-constexpr std::uint32_t kExclamationTexture = 0x373E11B7;
+constexpr std::uint16_t kExclamationTexture = 0x11B7;
 constexpr std::uint32_t kExclamationOffset = 0xFFEA0000;
-constexpr std::uint32_t kExclamationDrawMode = 0xE1000017;
 constexpr std::size_t kAlertSide = 2;
 constexpr std::size_t kSmallFrameSide = 4;
 
@@ -59,42 +57,15 @@ constexpr int kTalkLift = 64;
 constexpr int kTalkCenter = 8;
 constexpr std::uint32_t kTalkTextureBase = 0x60;
 constexpr int kTalkTextureShift = 4;
-constexpr std::uint32_t kTalkTexture = 0x37FD2000;
-constexpr std::uint32_t kTalkDrawMode = 0xE100000C;
+constexpr std::uint16_t kTalkTexture = 0x2000;
 constexpr std::uint8_t kTalkFrameMask = 7;
 
-constexpr std::uint32_t kFrameTag = 0x09000000;
-constexpr std::uint32_t kFrameColor = 0x2C808080;
-constexpr std::uint32_t kFrameClut = 0x373E0000;
-constexpr std::uint32_t kFramePage = 0x00170000;
-
-constexpr std::uint32_t kArrowCommand = 0x2D000000;
-constexpr std::uint32_t kArrowColorMask = 0x00FFFFFF;
-constexpr std::uint32_t kArrowFirstTexture = 0x37FD3030;
-constexpr std::uint32_t kArrowSecondTexture = 0x000C303F;
-constexpr std::uint32_t kArrowThirdTexture = 0x3F30;
-constexpr std::uint32_t kArrowFourthTexture = 0x3F3F;
-constexpr std::uint32_t kKeepHighHalf = 0xFFFF0000;
 constexpr std::size_t kArrowPoints = 8;
 constexpr std::size_t kArrowStep = 2;
-// The packet takes the quarter turns 0, 1, 3, 2 (a strip's vertex order).
 using QuadTurns = std::array<std::size_t, kMarkerQuadVertices>;
-constexpr QuadTurns kArrowPacketTurns{0, 1, 3, 2};
+constexpr QuadTurns kArrowStripTurns{0, 1, 3, 2};
 constexpr int kCueTop = 40;
 constexpr int kCueRightLimit = 288;
-
-enum ArrowWord : std::uint8_t {
-  kArrowTag,
-  kArrowColor,
-  kArrowFirstPoint,
-  kArrowFirstUv,
-  kArrowSecondPoint,
-  kArrowSecondUv,
-  kArrowThirdPoint,
-  kArrowThirdUv,
-  kArrowFourthPoint,
-  kArrowFourthUv,
-};
 
 struct FrameShape {
   std::array<MarkerScreenPoint, kMarkerQuadVertices> corners;
@@ -168,17 +139,19 @@ std::size_t Side(const ActorMarkerState& state, int actor) {
 }
 
 bool DrawIcon(ActorMarkerWorld& world, int slot, std::uint32_t packed,
-              MarkerSize size, std::uint32_t texture) {
-  return world.DrawSprite({.ordering_slot = slot,
-                           .position = UnpackMarkerPoint(packed),
-                           .size = size,
-                           .texture = UnpackMarkerTexture(texture),
-                           .draw_mode = std::nullopt});
+              MarkerSize size, std::uint16_t uv) {
+  return world.DrawSprite(
+      {.depth = slot,
+       .position = UnpackMarkerPoint(packed),
+       .size = size,
+       .texture = {.sheet = Render::InterfaceSheet::kMenu,
+                   .palette = Render::InterfacePalette::kMarker,
+                   .uv = uv}});
 }
 
 bool DrawFrame(ActorMarkerWorld& world, int slot, MarkerScreenPoint point,
                std::size_t shape) {
-  ActorMarkerFrame frame{.ordering_slot = slot};
+  ActorMarkerFrame frame{.depth = slot};
   const auto& source = kFrameShapes.at(shape);
   for (std::size_t corner = 0; corner < frame.vertices.size(); ++corner) {
     const std::uint16_t uv = source.uvs.at(corner);
@@ -255,11 +228,13 @@ bool DrawTalkMarker(ActorMarkerWorld& world, ActorMarkerState& state,
       ((static_cast<std::uint32_t>(subtype) << kTalkTextureShift) +
        kTalkTextureBase) |
       kTalkTexture;
-  return world.DrawSprite({.ordering_slot = 0,
-                           .position = screen,
-                           .size = kSquareIconSize,
-                           .texture = UnpackMarkerTexture(texture),
-                           .draw_mode = kTalkDrawMode});
+  return world.DrawSprite(
+      {.depth = 0,
+       .position = screen,
+       .size = kSquareIconSize,
+       .texture = {.sheet = Render::InterfaceSheet::kHud,
+                   .palette = Render::InterfacePalette::kPointer,
+                   .uv = static_cast<std::uint16_t>(texture)}});
 }
 
 int NormalizedKind(int kind) {
@@ -320,12 +295,8 @@ bool DrawAwarenessKind(ActorMarkerWorld& world,
       side += kSmallFrameSide;
       break;
     case kExclamationMarker:
-      return world.DrawSprite(
-          {.ordering_slot = slot,
-           .position = UnpackMarkerPoint(packed + kExclamationOffset),
-           .size = kTallIconSize,
-           .texture = UnpackMarkerTexture(kExclamationTexture),
-           .draw_mode = kExclamationDrawMode});
+      return DrawIcon(world, slot, packed + kExclamationOffset, kTallIconSize,
+                      kExclamationTexture);
     default:
       break;
   }
@@ -366,53 +337,6 @@ std::uint32_t PackMarkerPoint(MarkerScreenPoint point) {
 MarkerScreenPoint UnpackMarkerPoint(std::uint32_t packed) {
   return {.x = static_cast<std::int16_t>(packed & kHalfMask),
           .y = static_cast<std::int16_t>(packed >> kHalfShift)};
-}
-
-std::uint32_t PackMarkerSize(MarkerSize size) {
-  return size.width | (static_cast<std::uint32_t>(size.height) << kHalfShift);
-}
-
-std::uint32_t PackMarkerTexture(MarkerTexture texture) {
-  return texture.u | (static_cast<std::uint32_t>(texture.v) << kByteShift) |
-         (static_cast<std::uint32_t>(texture.clut) << kHalfShift);
-}
-
-MarkerTexture UnpackMarkerTexture(std::uint32_t packed) {
-  return {.u = static_cast<std::uint8_t>(packed),
-          .v = static_cast<std::uint8_t>(packed >> kByteShift),
-          .clut = static_cast<std::uint16_t>(packed >> kHalfShift)};
-}
-
-MarkerFramePacket BuildActorMarkerFramePacket(const ActorMarkerFrame& frame,
-                                              std::uint32_t next_link) {
-  const auto& [v0, v1, v2, v3] = frame.vertices;
-  const auto uv = [](const MarkerFrameVertex& vertex) {
-    return vertex.u | (static_cast<std::uint32_t>(vertex.v) << kByteShift);
-  };
-  return {(next_link & kLinkMask) | kFrameTag, kFrameColor,
-          PackMarkerPoint(v0.position),        uv(v0) | kFrameClut,
-          PackMarkerPoint(v1.position),        uv(v1) | kFramePage,
-          PackMarkerPoint(v2.position),        uv(v2),
-          PackMarkerPoint(v3.position),        uv(v3)};
-}
-
-void WriteOffscreenArrowPacket(OffscreenArrowPacket storage,
-                               const OffscreenActorArrow& arrow,
-                               std::uint32_t next_link) {
-  const auto& [first, second, third, fourth] = arrow.vertices;
-  storage[kArrowTag] = (next_link & kLinkMask) | kFrameTag;
-  storage[kArrowColor] =
-      (storage[kArrowColor] & kArrowColorMask) | kArrowCommand;
-  storage[kArrowFirstPoint] = PackMarkerPoint(first);
-  storage[kArrowFirstUv] = kArrowFirstTexture;
-  storage[kArrowSecondPoint] = PackMarkerPoint(second);
-  storage[kArrowSecondUv] = kArrowSecondTexture;
-  storage[kArrowThirdPoint] = PackMarkerPoint(third);
-  storage[kArrowThirdUv] =
-      (storage[kArrowThirdUv] & kKeepHighHalf) | kArrowThirdTexture;
-  storage[kArrowFourthPoint] = PackMarkerPoint(fourth);
-  storage[kArrowFourthUv] =
-      (storage[kArrowFourthUv] & kKeepHighHalf) | kArrowFourthTexture;
 }
 
 // decomp: BATTLE.PRG func_80095C18 (F00731, src/BATTLE/BATTLE.PRG/2842C.c:2399,
@@ -456,7 +380,7 @@ bool DrawOffscreenActorArrow(ActorMarkerWorld& world,
   };
   OffscreenActorArrow arrow;
   for (std::size_t vertex = 0; vertex < kMarkerQuadVertices; ++vertex) {
-    arrow.vertices.at(vertex) = point(kArrowPacketTurns.at(vertex));
+    arrow.vertices.at(vertex) = point(kArrowStripTurns.at(vertex));
   }
   return world.DrawArrow(arrow);
 }

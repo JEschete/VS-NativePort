@@ -25,6 +25,7 @@
 #include "Render/FieldGeometry.hpp"
 #include "Render/FrameCapture.hpp"
 #include "Render/GameFont.hpp"
+#include "Render/InterfaceArt.hpp"
 #include "Render/NativeRenderer.hpp"
 #include "Render/NativeTextLayout.hpp"
 #include "Render/PageSpace.hpp"
@@ -585,6 +586,7 @@ struct FieldText::Impl {
   FieldText& field;
   NativeRenderer& gpu;
   FieldGeometry geometry{gpu};
+  InterfaceArt art;
   std::optional<PageSpace::Rect> drawing_area;
   std::shared_ptr<Font> font;
   std::array<NativeTargetHandle, 2> targets{};
@@ -784,6 +786,13 @@ std::expected<void, std::string> FieldText::Reconfigure(NativeExtent pixels) {
 FieldText* LiveFieldText() noexcept {
   return session ? &session->field : nullptr;
 }
+
+void FieldText::BindInterface(const Content::BattleImages& images) {
+  if (impl_->building) throw std::logic_error("interface changed mid-frame");
+  impl_->art = Checked(InterfaceArt::Create(images));
+}
+
+const InterfaceArt& FieldText::Art() const { return impl_->art; }
 
 void FieldText::BindFont(const Content::NativeImage& glyphs,
                          const Content::NativeImage& colors) {

@@ -324,23 +324,39 @@ bool SubmitFieldSprites(std::span<const DrawPolygon> sprites,
   return true;
 }
 
-bool SubmitFieldOverlay(OverlayLayer layer,
-                        std::span<const DrawPolygon> polygons) {
+namespace {
+bool SubmitOverlayAt(std::size_t slot, std::span<const DrawPolygon> polygons) {
   auto& list = GameFrameDrawList();
   if (!list.IsOpen() || polygons.empty() ||
       polygons.size() > FrameDrawList::kCapacity - list.ItemCount()) {
     return false;
   }
   for (const auto& polygon : polygons) {
-    if (!polygon.HasValidCornerCount() || polygon.material.textured ||
-        !polygon.material.solid_blend || polygon.material.displayed_origin_x) {
+    const auto& style = polygon.material;
+    if ((!polygon.HasValidCornerCount() && !IsFieldLine(polygon)) ||
+        style.displayed_origin_x ||
+        style.textured != style.native_texture.has_value() ||
+        style.textured == style.solid_blend.has_value() ||
+        (style.native_texture && !style.native_texture->Validate())) {
       return false;
     }
   }
   for (const auto& polygon : polygons) {
-    if (!list.SubmitField(polygon, std::to_underlying(layer))) return false;
+    if (!list.SubmitField(polygon, slot)) return false;
   }
   return true;
+}
+}  // namespace
+
+bool SubmitFieldOverlay(OverlayLayer layer,
+                        std::span<const DrawPolygon> polygons) {
+  return SubmitOverlayAt(std::to_underlying(layer), polygons);
+}
+
+bool SubmitSceneOverlay(std::int32_t depth,
+                        std::span<const DrawPolygon> polygons) {
+  const auto slot = FieldSlot(depth);
+  return slot && SubmitOverlayAt(*slot, polygons);
 }
 
 bool ModifyFieldDraws(std::size_t first, std::size_t end,

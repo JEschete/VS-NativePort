@@ -58,7 +58,7 @@ class HudSpriteConsumer {
  public:
   virtual ~HudSpriteConsumer() = default;
   virtual void SetColor(std::uint32_t color) = 0;
-  virtual void SetTexture(std::uint32_t texture) = 0;
+  virtual void SetTexture(Render::InterfaceSample texture) = 0;
   virtual void ModulateColor(std::int32_t delta) = 0;
 };
 
@@ -88,7 +88,7 @@ class HudOrchestrationWorld {
   virtual bool DrawShortcutMarker(std::int32_t position,
                                   HudShortcutTone tone) = 0;
   virtual HudSpriteConsumer* QueueSprite(
-      HudPresentationLayer layer, const Render::SpriteRequest& sprite) = 0;
+      HudPresentationLayer layer, const Render::InterfaceSprite& sprite) = 0;
   virtual void DrawShortcutPanel() = 0;
   virtual std::int32_t Sine(std::uint16_t phase) = 0;
   virtual std::int32_t TickSpeed() = 0;
@@ -99,7 +99,8 @@ class HudOrchestrationWorld {
       std::size_t limb) = 0;
   virtual std::optional<std::uint32_t> LimbColor(
       HudLimbCondition condition) = 0;
-  virtual std::optional<std::uint32_t> LimbTexture(std::size_t layout) = 0;
+  virtual std::optional<Render::InterfaceSample> LimbTexture(
+      std::size_t layout) = 0;
   // The binding captures the stats owner before DrawShortcutPanel. It
   // refreshes values from that owner separately for each subsequent call.
   virtual bool DrawActorGauge(HudGaugeKind kind) = 0;

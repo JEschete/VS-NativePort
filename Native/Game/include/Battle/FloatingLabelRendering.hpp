@@ -5,7 +5,8 @@
 #include <optional>
 #include <string_view>
 
-#include "Render/UiTexturedQuads.hpp"
+#include "Render/InterfaceArt.hpp"
+#include "Render/TextureRegionDraw.hpp"
 
 namespace VS::Battle {
 struct FloatingLabelAppearance {
@@ -27,7 +28,21 @@ struct FloatingLabelAtlasRect {
   std::int16_t height = 0;
 };
 
-using FloatingLabelQuad = Render::UiTexturedQuad;
+struct FloatingLabelTexture {
+  std::uint8_t u{}, v{}, width{}, height{};
+  Render::InterfaceSheet sheet{};
+  Render::InterfacePalette palette = Render::InterfacePalette::kDigits;
+  Render::BlendMode blend = Render::BlendMode::kAverage;
+};
+
+struct FloatingLabelQuad {
+  Render::ScreenVertex top_left{};
+  Render::ScreenVertex bottom_right{};
+  FloatingLabelTexture texture{};
+  std::optional<Render::QuadColor> tint = std::nullopt;
+  bool raw_texture = true;
+  bool translucent = false;
+};
 
 class FloatingLabelRenderWorld {
  public:

@@ -8,6 +8,7 @@
 
 #include "Battle/Hud.hpp"
 #include "Battle/HudOrchestrationLive.hpp"
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Battle/HudStateLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
@@ -18,9 +19,6 @@
 #include "State/StateFlags.hpp"
 #include "State/Timers.hpp"
 #include "TestSupport/CompactFontFixture.hpp"
-
-using VS::Legacy::GpuWalkList;
-using VS::Legacy::nextPrim;
 
 int Tests_EncodedTextFormatting(void);
 
@@ -101,6 +99,7 @@ TEST_CASE("Default actor and weapon names retain encoded glyphs and controls",
 
 namespace {
 struct PuzzleTimerFixture {
+  hud_rendering_fixture::InterfaceScene scene;
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   VS::test_support::CompactFontFixture font;
   decltype(VS::Battle::puzzleTimerText) saved_text =
@@ -116,7 +115,7 @@ struct PuzzleTimerFixture {
   void* saved_ordering_table = VS::Render::legacyOrderingTables[0];
   int saved_framebuffer = VS::Render::frameBuf;
   std::array<std::uint32_t, 256> storage{};
-  std::array<std::uint32_t, 16> ordering{};
+  std::array<std::uint32_t, 19> ordering{};
 
   PuzzleTimerFixture() {
     VS::Battle::puzzleTimerTextPointer = nullptr;
@@ -146,12 +145,12 @@ struct PuzzleTimerFixture {
     storage.fill(0);
     storage.front() = storage.back() = 0xC0FFEE00;
     ordering.fill(0xFFFFFF);
-    // The Live queue reserves its packets inside the frame's buffer.
+    scene.Open(ordering);
     VS::Render::frameBuf = 0;
     VS::Render::legacyPrimitiveBuffers[0] = storage.data() + 1;
     VS::Render::legacyOrderingTables[0] = ordering.data();
     VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
-    VS::Render::FrameScratchpad().ordering_table = ordering.data() + 1;
+    VS::Render::FrameScratchpad().ordering_table = ordering.data() + 18;
     VS::State::stateFlags.puzzle_timer_hundredths =
         static_cast<char>(hundredths);
     VS::Battle::DrawLivePuzzleTimer(&timer);
@@ -170,14 +169,17 @@ struct PuzzleTimerFixture {
     DrawCounter(VS::State::sceneTimer, hundredths);
   }
 
-  static void CheckGlyph(const std::uint32_t* sprite, std::size_t glyph,
-                         char character) {
-    CHECK(sprite[1] == 0x64808080);
-    CHECK(sprite[2] ==
-          static_cast<std::uint32_t>((128 + glyph * 6) | (200 << 16)));
-    CHECK(sprite[4] == 0x000A0006);
-    CHECK((sprite[3] & 0xFF) ==
-          static_cast<std::uint32_t>((character - '0') * 2));
+  static void CheckGlyph(const VS::Render::DrawPolygon& sprite,
+                         std::size_t glyph, char character) {
+    const auto& point = sprite.corners.front();
+    CHECK_FALSE(sprite.material.semi_transparent);
+    CHECK(point.red == 128);
+    CHECK(point.x == static_cast<int>(128 + glyph * 6));
+    CHECK(point.y == 200);
+    CHECK(sprite.corners.back().x == point.x + 6);
+    CHECK(sprite.corners.back().y == point.y + 10);
+    CHECK(point.u == (character - '0') * 2);
+    CHECK(point.v == 76);
   }
 
   void CheckGuards() const {
@@ -189,16 +191,13 @@ struct PuzzleTimerFixture {
 
   void CheckRendering(std::string_view expected) const {
     CHECK(std::string_view(VS::Battle::puzzleTimerText.data(), 8) == expected);
-    // The draw mode and eight glyphs; the chain, not the buffer, orders them.
-    CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-          storage.data() + 43);
-    CHECK(GpuWalkList(ordering.data()) == 10);
-    const auto* packet =
-        static_cast<const std::uint32_t*>(nextPrim(ordering.data()));
-    CHECK(packet[1] == 0xE100000C);
+    CHECK(VS::Render::FrameScratchpad().primitive_cursor == storage.data() + 1);
+    const auto draws = render_tests::ListedItems();
+    REQUIRE(draws.size() == 8);
     for (std::size_t glyph = 0; glyph < 8; ++glyph) {
-      packet = static_cast<const std::uint32_t*>(nextPrim(packet));
-      CheckGlyph(packet, glyph, expected[glyph]);
+      const auto& draw = draws.at(7 - glyph);
+      CHECK(draw.slot == 17);
+      CheckGlyph(draw.polygon, glyph, expected[glyph]);
     }
     CheckGuards();
   }

@@ -6,24 +6,68 @@
 #include <cstdint>
 #include <iterator>
 #include <span>
+#include <stdexcept>
+#include <vector>
 
 #include "Battle/Hud.hpp"
 #include "Battle/HudRendering.hpp"
+#include "Content/SystemImages.hpp"
 #include "Render/Display.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameDrawListProbe.hpp"
+#include "Render/NativeRenderer.hpp"
+#include "Render/PageSpace.hpp"
 #include "Render/Render.hpp"
+#include "Render/TextureInstance.hpp"
 #include "Render/UiPrimitives.hpp"
 
 namespace hud_rendering_fixture {
 inline constexpr std::size_t kHudWordBytes = sizeof(std::uint32_t);
 inline constexpr std::size_t kHudOrderingWords = 0x2088 / kHudWordBytes;
 inline constexpr std::size_t kHudPrimitiveWords = 0x20000 / kHudWordBytes;
-inline constexpr std::size_t kHudSceneHead = 4;
-inline constexpr std::size_t kHudOverlayHead = 0x2084 / kHudWordBytes;
+inline constexpr std::size_t kHudSceneHead = 18;
+inline constexpr std::size_t kHudOverlayHead = 2;
 inline constexpr std::uint32_t kEndLink = 0xFFFFFF;
+
+inline VS::Content::BattleImages Artwork() {
+  using enum VS::Content::SystemImage;
+  VS::Content::BattleImages images;
+  for (auto role : {kHud, kMenu, kPrimaryFont, kSecondaryFont, kDebugFont}) {
+    auto& image = images.images.at(static_cast<std::size_t>(role));
+    image.depth = VS::Content::ImageDepth::kIndexed4;
+    image.width = 256;
+    image.height = role == kHud ? 224 : 240;
+    image.indices.assign(std::size_t{256} * image.height, role == kHud ? 1 : 2);
+    image.palettes.assign(role == kHud || role == kMenu ? 1 : 16,
+                          std::vector<std::uint16_t>(16, 0x8000));
+  }
+  return images;
+}
+
+struct InterfaceScene {
+  VS::Render::NativeRenderer renderer;
+  VS::Render::FieldText field;
+  explicit InterfaceScene(VS::Render::NativeRenderer* gpu = nullptr)
+      : field(gpu ? *gpu : renderer) {
+    field.BindInterface(Artwork());
+  }
+  ~InterfaceScene() {
+    static_cast<void>(VS::Render::GameFrameDrawList().Abandon());
+  }
+
+  void Open(std::span<std::uint32_t> ordering) {
+    auto& list = VS::Render::GameFrameDrawList();
+    if (list.IsOpen()) static_cast<void>(list.Abandon());
+    if (!list.OpenField(ordering)) {
+      throw std::runtime_error("HUD fixture needs a field scene");
+    }
+  }
+};
 
 class LiveFrame {
  public:
+  InterfaceScene scene;
   std::array<std::uint32_t, kHudOrderingWords> ordering{};
   std::array<std::uint32_t, kHudPrimitiveWords> primitives{};
 
@@ -35,6 +79,7 @@ class LiveFrame {
         saved_slide_(VS::Battle::hudSlideOffset) {
     CaptureLayout();
     ordering.fill(kEndLink);
+    scene.Open(ordering);
     VS::Render::frameBuf = 0;
     VS::Render::legacyOrderingTables[0] = ordering.data();
     VS::Render::legacyPrimitiveBuffers[0] = primitives.data();
@@ -65,6 +110,7 @@ class LiveFrame {
            primitives.data();
   }
   void Disconnect() {
+    static_cast<void>(VS::Render::GameFrameDrawList().Abandon());
     VS::Render::FrameScratchpad().ordering_table = nullptr;
     VS::Render::FrameScratchpad().overlay_ordering_table = nullptr;
   }

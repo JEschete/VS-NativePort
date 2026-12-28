@@ -149,6 +149,7 @@ class LiveGameplayOverlayHost final : public GameplayOverlayHost {
       throw std::runtime_error("battle effect image binding refused");
     }
     if (auto* text = Render::LiveFieldText()) {
+      text->BindInterface(*images);
       text->BindFont(images->Get(kPrimaryFont), images->Get(kSecondaryFont));
     }
     // The old blocking load completed on one game clock update, before upload.

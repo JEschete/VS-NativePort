@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <vector>
 
 #include "Render/UiPackets.hpp"
 
@@ -57,6 +58,15 @@ int DrawVariableWidthGlyph(PacketQueue& queue, const FontStyle& style,
                            std::uint32_t glyph, int x, int y);
 
 inline constexpr std::uint32_t kCompactTextGray = 0x808080;
+
+struct CompactPlacement {
+  InterfaceSprite sprite;
+  std::uint16_t uv;
+};
+
+[[nodiscard]] std::vector<CompactPlacement> LayoutCompactText(
+    const Content::CompactFont& font, std::string_view text,
+    std::int32_t position);
 
 // BATTLE.PRG vs_battle_renderTextRawColor (5BF94.c:1345) and
 // vs_battle_renderTextRaw (5BF94.c:1436): draws the ASCII text from packed

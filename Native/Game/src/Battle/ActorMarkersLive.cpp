@@ -18,12 +18,11 @@
 #include "Core/Math/Records.hpp"
 #include "Field/GimmickPlacementLive.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Render/Frame.hpp"
+#include "Render/FieldDraws.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/FrameProjection.hpp"
+#include "Render/InterfaceArt.hpp"
 #include "Render/Render.hpp"
-#include "Render/Sprites.hpp"
-#include "Render/SpritesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
 
 using VS::Core::Math::SVECTOR;
 
@@ -34,8 +33,7 @@ constexpr int kAnchorPositionTag = 255;
 
 std::uint64_t refusals = 0;
 
-// A refused draw is dropped, as the sprite queue drops a packet it has no
-// room for; the warning is logged at powers of two so it cannot flood.
+// Report dropped draws at powers of two so a full frame cannot flood the log.
 void Refuse(const char* what) {
   if (std::has_single_bit(++refusals)) {
     VS::Core::LogWarn("battle.markers",
@@ -44,31 +42,16 @@ void Refuse(const char* what) {
   }
 }
 
-[[nodiscard]] std::uint32_t* SceneEntry(int slot) {
-  std::uint32_t* const entry =
-      Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kScene, slot);
-  if (entry == nullptr) {
-    Refuse("no current scene ordering-table entry");
-  }
-  return entry;
+const Render::InterfaceArt* Artwork() {
+  const auto* field = Render::LiveFieldText();
+  if (!field) Refuse("no field scene");
+  return field ? &field->Art() : nullptr;
 }
 
-[[nodiscard]] std::uint32_t* Reserve(std::size_t words) {
-  std::uint32_t* const storage = Render::ReserveLivePrimitiveWords(words);
-  if (storage == nullptr) {
-    Refuse("insufficient primitive capacity");
-  }
-  return storage;
-}
-
-[[nodiscard]] bool Emit(std::uint32_t* chain,
-                        std::span<const std::uint32_t> packet) {
-  Render::LivePacketQueue queue(chain);
-  if (!queue.Emit(packet)) {
-    Refuse("packet refused by the current frame owner");
-    return false;
-  }
-  return true;
+bool Emit(int depth, const Render::DrawPolygon& draw) {
+  if (Render::SubmitSceneOverlay(depth, std::span(&draw, 1))) return true;
+  Refuse("field scene refused marker geometry");
+  return false;
 }
 
 class LiveActorMarkerWorld final : public ActorMarkerWorld {
@@ -103,48 +86,60 @@ class LiveActorMarkerWorld final : public ActorMarkerWorld {
     return VS::Field::GimmickSubtypeEntry(actor);
   }
   bool DrawSprite(const ActorMarkerSprite& sprite) override {
-    std::uint32_t* const chain = SceneEntry(sprite.ordering_slot);
-    if (chain == nullptr || Reserve(Render::kSpritePacketWords) == nullptr) {
-      return false;
-    }
-    std::uint32_t* const packet = Render::QueueLiveSprite(
-        Render::kDefaultSpriteBrightness,
-        static_cast<int>(PackMarkerPoint(sprite.position)),
-        static_cast<int>(PackMarkerSize(sprite.size)), chain);
-    if (packet == nullptr) {
-      Refuse("sprite has no packet");
-      return false;
-    }
-    if (sprite.draw_mode.has_value()) {
-      packet[Render::kSpriteDrawModeWord] = *sprite.draw_mode;
-    }
-    packet[Render::kSpriteTextureWord] = PackMarkerTexture(sprite.texture);
-    return true;
+    const auto* art = Artwork();
+    if (!art) return false;
+    return Emit(
+        sprite.depth,
+        art->Rectangle(sprite.texture,
+                       {static_cast<std::int16_t>(
+                            Render::ScreenCoordinate(sprite.position.x)),
+                        static_cast<std::int16_t>(
+                            Render::ScreenCoordinate(sprite.position.y)),
+                        static_cast<std::int16_t>(sprite.size.width),
+                        static_cast<std::int16_t>(sprite.size.height)}));
   }
   bool DrawFrame(const ActorMarkerFrame& frame) override {
-    std::uint32_t* const chain = SceneEntry(frame.ordering_slot);
-    if (chain == nullptr || Reserve(kMarkerFramePacketWords) == nullptr) {
-      return false;
+    const auto* art = Artwork();
+    if (!art) return false;
+    Render::DrawPolygon draw{
+        .material = {.textured = true,
+                     .native_texture =
+                         art->Material(Render::InterfaceSheet::kMenu,
+                                       Render::InterfacePalette::kMarker),
+                     .dither = true},
+        .corner_count = Render::kDrawQuadCorners};
+    for (std::size_t i = 0; i < frame.vertices.size(); ++i) {
+      const auto& vertex = frame.vertices.at(i);
+      draw.corners.at(i) = {.x = vertex.position.x,
+                            .y = vertex.position.y,
+                            .u = vertex.u,
+                            .v = vertex.v};
     }
-    return Emit(chain, BuildActorMarkerFramePacket(
-                           frame, static_cast<std::uint32_t>(*chain)));
+    Render::TintRectangle(draw, Render::kInterfaceNeutralTint);
+    return Emit(frame.depth, draw);
   }
   bool DrawArrow(const OffscreenActorArrow& arrow) override {
-    std::uint32_t* const chain = SceneEntry(kOffscreenArrowOrderingSlot);
-    if (chain == nullptr) {
-      return false;
-    }
-    std::uint32_t* const reserved = Reserve(kMarkerFramePacketWords);
-    if (reserved == nullptr) {
-      return false;
-    }
-    const std::span<const std::uint32_t> storage(reserved,
-                                                 kMarkerFramePacketWords);
-    MarkerFramePacket packet{};
-    std::ranges::copy(storage, packet.begin());
-    WriteOffscreenArrowPacket(packet, arrow,
-                              static_cast<std::uint32_t>(*chain));
-    return Emit(chain, packet);
+    const auto* art = Artwork();
+    if (!art) return false;
+    const auto corner = [](MarkerScreenPoint point, std::uint16_t u,
+                           std::uint16_t v) {
+      return Render::DrawCorner{.x = point.x, .y = point.y, .u = u, .v = v};
+    };
+    const auto& [a, b, c, d] = arrow.vertices;
+    constexpr int kArrowDepth = -4;
+    constexpr std::uint16_t kFirst = 48;
+    constexpr std::uint16_t kLast = 63;
+    return Emit(
+        kArrowDepth,
+        {.material = {.textured = true,
+                      .raw_texture = true,
+                      .native_texture =
+                          art->Material(Render::InterfaceSheet::kHud,
+                                        Render::InterfacePalette::kPointer),
+                      .dither = false},
+         .corner_count = Render::kDrawQuadCorners,
+         .corners = {corner(a, kFirst, kFirst), corner(b, kLast, kFirst),
+                     corner(c, kFirst, kLast), corner(d, kLast, kLast)}});
   }
 };
 

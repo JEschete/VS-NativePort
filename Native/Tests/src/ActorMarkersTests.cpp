@@ -16,24 +16,25 @@
 #include "Battle/ActorMarkers.hpp"
 #include "Battle/ActorMarkersLive.hpp"
 #include "Battle/Feedback.hpp"
+#include "Battle/HudRenderingFixture.hpp"
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
-#include "Render/UiPrimitives.hpp"
 #include "TestSupport/LiveProjection.hpp"
 
 using VS::Core::Math::SVECTOR;
 using VS::test_support::SetProjectionDistance;
 using VS::test_support::SetScreenOffset;
 
-using VS::Legacy::nextPrim;
+using hud_rendering_fixture::TextureWord;
 
 namespace {
 namespace b = VS::Battle;
+namespace r = VS::Render;
 using b::MarkerScreenPoint;
 
 class FakeWorld final : public b::ActorMarkerWorld {
@@ -102,8 +103,6 @@ TEST_CASE("Marker points pack signed halves", "[actor-markers]") {
   const MarkerScreenPoint point{.x = -2, .y = -16};
   CHECK(b::PackMarkerPoint(point) == 0xFFF0FFFEU);
   CHECK(b::UnpackMarkerPoint(0xFFF0FFFEU) == point);
-  CHECK(b::PackMarkerTexture(b::UnpackMarkerTexture(0x373E125AU)) ==
-        0x373E125AU);
 }
 
 TEST_CASE("Dot markers draw descending dots before their frame",
@@ -115,10 +114,10 @@ TEST_CASE("Dot markers draw descending dots before their frame",
   REQUIRE(world.sprites.size() == 3);
   CHECK(world.sprites[0].position == MarkerScreenPoint{.x = 210, .y = 105});
   CHECK(world.sprites[2].position == MarkerScreenPoint{.x = 198, .y = 105});
-  CHECK(world.sprites[0].ordering_slot == 384);
-  CHECK(b::PackMarkerTexture(world.sprites[0].texture) == 0x373E125AU);
+  CHECK(world.sprites[0].depth == 384);
+  CHECK(TextureWord(world.sprites[0].texture) == 0x373E125AU);
   CHECK(world.sprites[0].size == b::MarkerSize{.width = 5, .height = 5});
-  CHECK_FALSE(world.sprites[0].draw_mode.has_value());
+  CHECK(world.sprites[0].texture.sheet == r::InterfaceSheet::kMenu);
 }
 
 TEST_CASE("Dot positions carry between the packed halves", "[actor-markers]") {
@@ -161,7 +160,7 @@ TEST_CASE("Marker ordering slots clamp the biased depth", "[actor-markers]") {
   b::ActorMarkerState state;
   REQUIRE(b::DrawActorMarker(world, state, 3, 0x10));
   REQUIRE(world.frames.size() == 1);
-  CHECK(world.frames[0].ordering_slot == slot);
+  CHECK(world.frames[0].depth == slot);
 }
 
 TEST_CASE("Pinned marker kinds outside one to four become questions",
@@ -183,7 +182,7 @@ TEST_CASE("Question and small frame markers use their offsets",
   REQUIRE(b::DrawActorMarker(question, state, 3, 5));
   CHECK(question.order == "SF");
   CHECK(question.sprites[0].position == MarkerScreenPoint{.x = 160, .y = 102});
-  CHECK(b::PackMarkerTexture(question.sprites[0].texture) == 0x373E2098U);
+  CHECK(TextureWord(question.sprites[0].texture) == 0x373E2098U);
   auto small = OnScreen({.x = 160, .y = 120});
   REQUIRE(b::DrawActorMarker(small, state, 3, 6));
   CHECK(small.order == "F");
@@ -199,8 +198,8 @@ TEST_CASE("Exclamation markers draw one sprite without a frame",
   REQUIRE(b::DrawActorMarker(world, state, 3, 7));
   CHECK(world.order == "S");
   CHECK(world.sprites[0].position == MarkerScreenPoint{.x = 160, .y = 98});
-  CHECK(world.sprites[0].draw_mode == std::optional<std::uint32_t>{0xE1000017});
-  CHECK(b::PackMarkerTexture(world.sprites[0].texture) == 0x373E11B7U);
+  CHECK(world.sprites[0].texture.sheet == r::InterfaceSheet::kMenu);
+  CHECK(TextureWord(world.sprites[0].texture) == 0x373E11B7U);
 }
 
 TEST_CASE("Empty and missing markers draw nothing", "[actor-markers]") {
@@ -256,9 +255,9 @@ TEST_CASE("Talk markers draw the gimmick bubble near the player",
         b::MarkerWorldPoint{.x = 800, .y = 236, .z = 651});
   const auto& sprite = world.sprites[0];
   CHECK(sprite.position == MarkerScreenPoint{.x = 92, .y = 82});
-  CHECK(sprite.ordering_slot == 0);
-  CHECK(sprite.draw_mode == std::optional<std::uint32_t>{0xE100000C});
-  CHECK(b::PackMarkerTexture(sprite.texture) == 0x37FD2060U);
+  CHECK(sprite.depth == 0);
+  CHECK(sprite.texture.sheet == r::InterfaceSheet::kHud);
+  CHECK(TextureWord(sprite.texture) == 0x37FD2060U);
   CHECK(state.kinds[5] == 4);
 }
 
@@ -272,7 +271,7 @@ TEST_CASE("Talk marker frames wrap at eight", "[actor-markers]") {
   state.kinds[5] = 0x8F;
   REQUIRE(b::DrawActorMarker(world, state, 5, 8));
   CHECK(state.kinds[5] == 0x8F);
-  CHECK(b::PackMarkerTexture(world.sprites[1].texture) == 0x37FD2080U);
+  CHECK(TextureWord(world.sprites[1].texture) == 0x37FD2080U);
 }
 
 TEST_CASE("Talk markers hide beyond the far distance", "[actor-markers]") {
@@ -341,7 +340,7 @@ TEST_CASE("Off-screen arrows rotate with the edge flags", "[actor-markers]") {
   CHECK(world.arrows[0].vertices[0] == first);
 }
 
-TEST_CASE("Off-screen arrows keep the quad's packet vertex order",
+TEST_CASE("Off-screen arrows keep the quad's strip vertex order",
           "[actor-markers]") {
   FakeWorld world;
   REQUIRE(b::DrawOffscreenActorArrow(world, {.x = -32768, .y = 0}, 4));
@@ -353,34 +352,6 @@ TEST_CASE("Off-screen arrows keep the quad's packet vertex order",
   CHECK(b::DrawOffscreenActorArrow(world, {}, 3));
   CHECK(b::DrawOffscreenActorArrow(world, {}, 0));
   CHECK(world.arrows.size() == 1);
-}
-
-TEST_CASE("Arrow packets keep their colour and padding", "[actor-markers]") {
-  b::MarkerFramePacket packet{};
-  packet.fill(0xA5A5A5A5U);
-  const b::OffscreenActorArrow arrow{.vertices = {{{.x = 1, .y = 2},
-                                                   {.x = 3, .y = 4},
-                                                   {.x = 5, .y = 6},
-                                                   {.x = -1, .y = -2}}}};
-  b::WriteOffscreenArrowPacket(packet, arrow, 0x12345678U);
-  CHECK(packet == b::MarkerFramePacket{0x09345678U, 0x2DA5A5A5U, 0x00020001U,
-                                       0x37FD3030U, 0x00040003U, 0x000C303FU,
-                                       0x00060005U, 0xA5A53F30U, 0xFFFEFFFFU,
-                                       0xA5A53F3FU});
-}
-
-TEST_CASE("Marker frame packets carry the page and clut", "[actor-markers]") {
-  b::ActorMarkerFrame frame;
-  frame.vertices[0] = {.position = {.x = 1, .y = 2}, .u = 0x40, .v = 0x10};
-  frame.vertices[3] = {.position = {.x = -1, .y = -1}, .u = 0x58, .v = 0x27};
-  const auto packet = b::BuildActorMarkerFramePacket(frame, 0xAB00FF00U);
-  CHECK(packet[0] == 0x0900FF00U);
-  CHECK(packet[1] == 0x2C808080U);
-  CHECK(packet[2] == 0x00020001U);
-  CHECK(packet[3] == 0x373E1040U);
-  CHECK(packet[5] == 0x00170000U);
-  CHECK(packet[8] == 0xFFFFFFFFU);
-  CHECK(packet[9] == 0x2758U);
 }
 
 TEST_CASE("Ability timing cue lifts above the screen top", "[actor-markers]") {
@@ -425,11 +396,12 @@ TEST_CASE("Ability timing cue waits for display and an anchor",
 
 namespace {
 constexpr std::size_t kLiveOrderingWords = 0x2088 / sizeof(std::uint32_t);
-constexpr std::size_t kLiveSceneHead = 4;
+constexpr std::size_t kLiveSceneHead = hud_rendering_fixture::kHudSceneHead;
 constexpr std::size_t kLivePrimitiveWords = 0x20000 / sizeof(std::uint32_t);
 constexpr std::uint32_t kLiveEnd = 0xFFFFFF;
 
 struct LiveMarkerFixture {
+  hud_rendering_fixture::InterfaceScene scene;
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   VS::Actors::ActorRecord* saved_player = VS::Actors::actorRecords[0];
   VS::Actors::ActorRecord* saved_enemy = VS::Actors::actorRecords[2];
@@ -470,6 +442,7 @@ struct LiveMarkerFixture {
     player.bone_matrices[0] = enemy.bone_matrices[0];
     player.bone_matrices[0].t[0] = -256;
     ordering.fill(kLiveEnd);
+    scene.Open(ordering);
     VS::Render::frameBuf = 0;
     VS::Render::legacyOrderingTables[0] = ordering.data();
     VS::Render::legacyPrimitiveBuffers[0] = storage.data();
@@ -508,10 +481,9 @@ struct LiveMarkerFixture {
   LiveMarkerFixture(LiveMarkerFixture&&) = delete;
   LiveMarkerFixture& operator=(LiveMarkerFixture&&) = delete;
 
-  [[nodiscard]] std::size_t UsedWords() const {
-    return static_cast<const std::uint32_t*>(
-               VS::Render::FrameScratchpad().primitive_cursor) -
-           storage.data();
+  [[nodiscard]] std::vector<render_tests::ListedItem> Draws() const {
+    CHECK(r::FrameScratchpad().primitive_cursor == storage.data());
+    return render_tests::ListedItems();
   }
 };
 
@@ -533,15 +505,23 @@ MarkerScreenPoint ReferenceMarkerPoint(const SVECTOR& point) {
 void CheckMarkerDraw(LiveMarkerFixture& fixture, int kind, bool absent,
                      std::uint32_t expected) {
   fixture.ordering.fill(kLiveEnd);
+  fixture.scene.Open(fixture.ordering);
   VS::Render::FrameScratchpad().primitive_cursor = fixture.storage.data();
   VS::Battle::actorMarkers[2] = static_cast<char>(kind);
   VS::Battle::LiveDrawActorMarker(2, kind);
+  const auto items = fixture.Draws();
   if (absent) {
-    CHECK(fixture.UsedWords() == 0);
+    CHECK(items.empty());
     if (kind == 8) CHECK(VS::Battle::actorMarkers[2] == 0);
   } else {
-    REQUIRE(fixture.UsedWords() == (kind == 8 ? 6 : 16));
-    CHECK(fixture.storage[3] == expected);
+    REQUIRE(items.size() == (kind == 8 ? 1 : 2));
+    const auto& first = items.front().polygon.corners.front();
+    CHECK(b::PackMarkerPoint({first.x, first.y}) == expected);
+    if (kind == 8) {
+      CHECK(items.front().slot == kLiveSceneHead);
+      CHECK(first.u == 0x70);
+      CHECK(first.v == 0x20);
+    }
   }
 }
 }  // namespace
@@ -572,40 +552,84 @@ TEST_CASE("Live actor and talk markers preserve independent projection state",
   }
 }
 
-TEST_CASE("Live actor marker links its dot then its frame at the depth slot",
+TEST_CASE("Live actor marker submits its dot then its frame at the same depth",
           "[actor-markers-live]") {
   LiveMarkerFixture fixture;
   const SVECTOR projected = LiveAnchor(2);
   REQUIRE(projected.vz == 384);
   VS::Battle::LiveDrawActorMarker(2, 1);
-  REQUIRE(fixture.UsedWords() == 16);
-  const std::uint32_t* sprite = fixture.storage.data();
-  const std::uint32_t* frame = sprite + 6;
-  CHECK(nextPrim(&fixture.ordering[kLiveSceneHead + 368]) == frame);
-  CHECK(nextPrim(frame) == sprite);
-  CHECK((sprite[0] & kLiveEnd) == kLiveEnd);
+  const auto items = fixture.Draws();
+  REQUIRE(items.size() == 2);
+  CHECK(items.front().slot == kLiveSceneHead + 368);
+  CHECK(items.back().slot == items.front().slot);
+  CHECK(items.front().polygon.material.dither == false);
+  CHECK(items.back().polygon.material.dither == true);
+  const auto& dot = items.front().polygon.corners;
   const std::uint32_t xy =
       b::PackMarkerPoint({.x = projected.vx, .y = projected.vy}) + 0xFFF0FFFEU;
-  CHECK(sprite[3] == xy);
-  CHECK(sprite[4] == 0x373E125AU);
-  CHECK(frame[1] == 0x2C808080U);
+  CHECK(b::PackMarkerPoint({dot[0].x, dot[0].y}) == xy);
+  const std::array uv{dot[0].u, dot[0].v, dot[3].u, dot[3].v};
+  CHECK(uv == std::array<std::uint16_t, 4>{0x5A, 0x12, 0x5F, 0x17});
   CHECK(VS::Battle::actorMarkerSides == 0);
 }
 
-TEST_CASE("Live off-screen arrow links in front of the scene head",
+TEST_CASE("Marker frames retain mirrored menu texels and palette",
+          "[actor-markers][actor-markers-live]") {
+  LiveMarkerFixture fixture;
+  const bool mirrored = GENERATE(false, true);
+  fixture.player.instance.position.vx = mirrored ? 256 : -256;
+  fixture.player.bone_matrices[0].t[0] = fixture.player.instance.position.vx;
+  b::LiveDrawActorMarker(2, 1);
+  const auto items = fixture.Draws();
+  REQUIRE(items.size() == 2);
+  const auto& frame = items.back().polygon;
+  CHECK(frame.material.native_texture ==
+        fixture.scene.field.Art().Material(r::InterfaceSheet::kMenu,
+                                           r::InterfacePalette::kMarker));
+  CHECK(frame.material.native_texture ==
+        items.front().polygon.material.native_texture);
+  CHECK_FALSE(frame.material.raw_texture);
+  CHECK(frame.corners.front().u == (mirrored ? 0x57 : 0x40));
+  CHECK(frame.corners.back().u == (mirrored ? 0x3F : 0x58));
+  CHECK(frame.corners.front().v == 0x10);
+  CHECK(frame.corners.back().v == 0x27);
+}
+
+TEST_CASE("Arrow geometry uses raw HUD texels without touching old storage",
+          "[actor-markers][actor-markers-live]") {
+  LiveMarkerFixture fixture;
+  std::ranges::fill(fixture.storage, 0xA5A5A5A5U);
+  SVECTOR position{.vx = 100, .vy = 50, .vz = 0, .pad = 0};
+  b::LiveDrawOffscreenActorArrow(&position, 4);
+  const auto items = fixture.Draws();
+  REQUIRE(items.size() == 1);
+  const auto& arrow = items.front().polygon;
+  CHECK(arrow.material.raw_texture);
+  CHECK(arrow.material.native_texture ==
+        fixture.scene.field.Art().Material(r::InterfaceSheet::kHud,
+                                           r::InterfacePalette::kPointer));
+  CHECK(arrow.corners ==
+        std::array<r::DrawCorner, 4>{{{92, 42, 0, 0, 0, 48, 48},
+                                      {107, 42, 0, 0, 0, 63, 48},
+                                      {92, 57, 0, 0, 0, 48, 63},
+                                      {107, 57, 0, 0, 0, 63, 63}}});
+  CHECK(std::ranges::all_of(fixture.storage,
+                            [](auto word) { return word == 0xA5A5A5A5U; }));
+}
+
+TEST_CASE("Live off-screen arrow draws four layers ahead of the scene",
           "[actor-markers-live]") {
   LiveMarkerFixture fixture;
-  fixture.storage[1] = 0x00123456;
   SVECTOR position{.vx = 100, .vy = 50, .vz = 0, .pad = 0};
   VS::Battle::LiveDrawOffscreenActorArrow(&position, 4);
-  REQUIRE(fixture.UsedWords() == 10);
-  const std::uint32_t* arrow = fixture.storage.data();
-  CHECK(nextPrim(&fixture.ordering[0]) == arrow);
-  CHECK(arrow[1] == 0x2D123456U);
-  CHECK(arrow[2] == b::PackMarkerPoint({.x = 92, .y = 42}));
-  CHECK(arrow[3] == 0x37FD3030U);
+  const auto items = fixture.Draws();
+  REQUIRE(items.size() == 1);
+  CHECK(items.front().slot == kLiveSceneHead - 4);
   VS::Battle::LiveDrawOffscreenActorArrow(&position, 3);
-  CHECK(fixture.UsedWords() == 10);
+  CHECK(fixture.Draws().size() == 1);
+  static_cast<void>(r::GameFrameDrawList().Abandon());
+  VS::Battle::LiveDrawOffscreenActorArrow(&position, 4);
+  CHECK(fixture.Draws().empty());
 }
 
 TEST_CASE("Live marker sweep honours the hidden switch",
@@ -614,12 +638,12 @@ TEST_CASE("Live marker sweep honours the hidden switch",
   VS::Battle::actorMarkers[2] = 6;
   VS::Battle::actorMarkersHidden = 1;
   VS::Battle::LiveDrawActorMarkers();
-  CHECK(fixture.UsedWords() == 0);
+  CHECK(fixture.Draws().empty());
   VS::Battle::actorMarkersHidden = 0;
   VS::Battle::LiveDrawActorMarkers();
-  CHECK(fixture.UsedWords() == 10);
-  CHECK(nextPrim(&fixture.ordering[kLiveSceneHead + 368]) ==
-        fixture.storage.data());
+  const auto items = fixture.Draws();
+  REQUIRE(items.size() == 1);
+  CHECK(items.front().slot == kLiveSceneHead + 368);
 }
 
 TEST_CASE("Live ability timing cue follows the display setting",

@@ -290,6 +290,7 @@
     <ClCompile Include="src\Render\GimImagesLive.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\Render\InterfaceArt.cpp" />
     <ClCompile Include="src\Render\ModelGeometry.cpp" />
     <ClCompile Include="src\Render\ModelMesh.cpp" />
     <ClCompile Include="src\Render\ModelWorkspace.cpp" />
@@ -538,6 +539,7 @@
     <ClInclude Include="include\Render\GimImages.hpp" />
     <ClInclude Include="include\Render\GimImagesLive.hpp" />
     <ClInclude Include="include\Render\Images.hpp" />
+    <ClInclude Include="include\Render\InterfaceArt.hpp" />
     <ClInclude Include="include\Render\ModelGeometry.hpp" />
     <ClInclude Include="include\Render\ModelGeometryLive.hpp" />
     <ClInclude Include="include\Render\ModelMesh.hpp" />

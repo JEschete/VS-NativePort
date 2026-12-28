@@ -41,8 +41,10 @@ TEST_CASE("F01354 production module dispatch renders the risk gauge",
   if (draw == nullptr) return;
   f::LiveFrame frame;
   draw(2, 0, 100);
-  CHECK(frame.UsedWords() == 26);
-  CHECK((frame.primitives[0] >> 24) == 3);
+  const auto draws = render_tests::ListedItems();
+  REQUIRE(draws.size() == 3);
+  CHECK_FALSE(draws.front().polygon.material.gouraud);
+  CHECK(frame.UsedWords() == 0);
 }
 
 TEST_CASE("F01355 production module dispatch renders both status strips",
@@ -52,8 +54,11 @@ TEST_CASE("F01355 production module dispatch renders both status strips",
   if (draw == nullptr) return;
   f::LiveFrame frame;
   draw(16, 0, 0);
-  CHECK(frame.UsedWords() == 12);
-  CHECK(frame.primitives[10] == 0x37FF3068);
+  const auto draws = render_tests::ListedItems();
+  REQUIRE(draws.size() == 2);
+  CHECK(draws[1].polygon.corners.front() ==
+        VS::Render::DrawCorner{168, 8, 128, 128, 128, 104, 48});
+  CHECK(frame.UsedWords() == 0);
 }
 
 TEST_CASE("F01358 production module consumes the packed brightness result",
@@ -74,7 +79,10 @@ TEST_CASE("F01360 production module dispatch preserves marker argument order",
   if (draw == nullptr) return;
   f::LiveFrame frame;
   draw(-1, 0x140);
-  CHECK(frame.UsedWords() == 6);
-  CHECK(frame.primitives[2] == 0x66404040);
-  CHECK(frame.primitives[3] == 0xFFFFFFFF);
+  const auto draws = render_tests::ListedItems();
+  REQUIRE(draws.size() == 1);
+  CHECK(draws.front().polygon.material.semi_transparent);
+  CHECK(draws.front().polygon.corners[0] ==
+        VS::Render::DrawCorner{-1, -1, 64, 64, 64, 192, 128});
+  CHECK(frame.UsedWords() == 0);
 }

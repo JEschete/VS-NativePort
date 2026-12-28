@@ -53,8 +53,20 @@ void AbandonFieldFrame();
                                    std::int64_t depth);
 [[nodiscard]] bool SubmitFieldSprites(std::span<const DrawPolygon> sprites,
                                       std::int32_t depth);
-enum class OverlayLayer : std::size_t { kTransition = 1, kVignette = 2 };
+enum class OverlayLayer : std::size_t {
+  kTransition = 1,
+  kVignette = 2,
+  kShortcut = 2,
+  kFloatingLabel = 13,
+  kHudNumber = 14,
+  kHudGauge = 15,
+  kHudCounter = 16,
+  kHudStatus = 17,
+  kEquipmentLabel = 20,
+};
 [[nodiscard]] bool SubmitFieldOverlay(OverlayLayer layer,
+                                      std::span<const DrawPolygon> polygons);
+[[nodiscard]] bool SubmitSceneOverlay(std::int32_t depth,
                                       std::span<const DrawPolygon> polygons);
 [[nodiscard]] bool ModifyFieldDraws(
     std::size_t first, std::size_t end,

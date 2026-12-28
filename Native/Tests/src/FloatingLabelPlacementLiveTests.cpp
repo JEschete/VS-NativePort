@@ -141,7 +141,7 @@ Capture Run(f::LiveFrame& frame, const std::function<void()>& draw) {
   frame.ClearDraws();
   draw();
   return {frame.Traversal(f::kQuadBucket), frame.Traversal(f::kTextBucket),
-          frame.Traversal(kEquipmentBucket), frame.UsedWords()};
+          frame.Traversal(kEquipmentBucket), frame.ReferenceWords()};
 }
 
 void SetDigits(VS::Battle::FloatingLabel& label, std::string_view digits) {
@@ -426,7 +426,7 @@ std::uint64_t UpdateDigest(Commit update) {
   SeedUpdate(frame);
   UpdateResult result;
   result.draws = Run(frame, update);
-  result.draws.used = frame.UsedWords();
+  result.draws.used = frame.ReferenceWords();
   result.queue = Snapshot(frame);
   result.timers = {VS::Battle::abilityTimingCueFrames,
                    VS::Battle::statusLabelStepTimer,

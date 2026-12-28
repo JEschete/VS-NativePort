@@ -33,9 +33,6 @@ constexpr std::uint8_t kTiming = 4;
 constexpr std::uint8_t kEquipment = 6;
 constexpr std::uint8_t kPendingEquipment = 7;
 constexpr std::int16_t kUnit = 0x1000;
-constexpr std::uint16_t kTextPage = 0x0C;
-constexpr std::uint16_t kDigitClut = 0x37F4;
-constexpr std::uint16_t kWordClut = 0x37F5;
 
 std::array<std::uint8_t, b::kLabelTextBytes> Text(std::string_view digits) {
   std::array<std::uint8_t, b::kLabelTextBytes> text{};
@@ -289,19 +286,19 @@ void CheckBouncedDigits(const Feedback& world) {
   CheckQuad(world.quads[0], {100, 82}, {108, 94}, 104, 0);
   CheckQuad(world.quads[1], {94, 88}, {102, 100}, 80, 0);
   CHECK(world.quads[0].tint == r::QuadColor{0, 128, 0});
-  CHECK(world.quads[0].texture.texture_page == kTextPage);
-  CHECK(world.quads[0].texture.clut == kDigitClut);
+  CHECK(world.quads[0].texture.sheet == r::InterfaceSheet::kHud);
+  CHECK(world.quads[0].texture.palette == r::InterfacePalette::kDigits);
   CHECK_FALSE(world.quads[0].translucent);
 }
 
 void CheckOpeningStatus(const Feedback& world) {
-  constexpr std::uint16_t kFadingPage = 0x37;
   REQUIRE(world.quads.size() == 2);
   CheckQuad(world.quads[0], {76, 94}, {112, 106}, 0, 64);
   CheckQuad(world.quads[1], {112, 94}, {136, 106}, 0, 76);
   CHECK(world.quads[0].tint == r::QuadColor{26, 78, 103});
   CHECK(world.quads[0].translucent);
-  CHECK(world.quads[0].texture.texture_page == kFadingPage);
+  CHECK(world.quads[0].texture.sheet == r::InterfaceSheet::kMenu);
+  CHECK(world.quads[0].texture.blend == r::BlendMode::kAdd);
 }
 
 b::FloatingLabelQuad FirstStatusQuad(std::uint8_t frame) {
@@ -534,14 +531,14 @@ TEST_CASE("F00725 slides fades and centres status captions",
   constexpr std::uint8_t kHeld = 10;
   constexpr std::uint8_t kBright = 5;
   constexpr std::uint8_t kClosing = 28;
-  constexpr std::uint16_t kHeldPage = 0x17;
   Feedback world;
   CHECK(b::DrawActorStatusLabel(world, kOrigin, {.frame = kOpening}));
   CheckOpeningStatus(world);
   const auto held = FirstStatusQuad(kHeld);
   CHECK(held.top_left.x == 70);
   CHECK(held.tint == r::QuadColor{32, 96, 127});
-  CHECK(held.texture.texture_page == kHeldPage);
+  CHECK(held.texture.sheet == r::InterfaceSheet::kMenu);
+  CHECK(held.texture.blend == r::BlendMode::kAverage);
   CHECK(FirstStatusQuad(kBright).tint == r::QuadColor{128, 192, 223});
   CHECK(FirstStatusQuad(kClosing).top_left.x == 64);
 }
@@ -634,8 +631,8 @@ TEST_CASE("F00739 draws both words the sign and the digits",
   CheckQuad(world.equipment[2], {60, 161}, {68, 169}, 128, 208);
   CheckQuad(world.equipment[3], {67, 161}, {73, 171}, 30, 0);
   CHECK(world.equipment[0].tint == r::QuadColor{0, 64, 128});
-  CHECK(world.equipment[2].texture.clut == kWordClut);
-  CHECK(world.equipment[3].texture.clut == kDigitClut);
+  CHECK(world.equipment[2].texture.palette == r::InterfacePalette::kStatWord);
+  CHECK(world.equipment[3].texture.palette == r::InterfacePalette::kDigits);
   CHECK(world.equipment[3].texture.height == 10);
 }
 

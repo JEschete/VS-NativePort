@@ -22,12 +22,11 @@
 #include "Menu/Framework/Menus.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
 #include "Menu/TextBox.hpp"
-#include "Render/Frame.hpp"
+#include "Render/FieldDraws.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/GameFontLive.hpp"
-#include "Render/Render.hpp"
-#include "Render/SpritesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
+#include "Render/InterfaceArt.hpp"
 #include "State/StateFlags.hpp"
 #include "State/Timers.hpp"
 
@@ -39,10 +38,8 @@ constexpr std::size_t kHudLimbColors = 5;
 constexpr std::size_t kShortcutClosingSteps = 12;
 constexpr std::size_t kShortcutRowSteps = 20;
 constexpr std::size_t kLimbCoveringTextBox = 7;
-constexpr int kLimbLayer = -1;
-constexpr int kCountLayer = -2;
-constexpr int kIndicatorLayer = -3;
-constexpr int kTimerLayer = -1;
+using Render::OverlayLayer;
+constexpr std::uint32_t kLimbPalette = 0x37F4;
 constexpr int kTimerPosition = 0xC80080;
 constexpr int kRiskMaximum = 100;
 constexpr std::size_t kTimerCharacters = 8;
@@ -53,43 +50,56 @@ constexpr int kCoordinateShift = 16;
   std::abort();
 }
 
-std::uint32_t* CheckedChain(std::uint32_t* chain) {
-  if (chain == nullptr) {
-    Refuse("HUD presentation has no bounded ordering entry");
-  }
-  return chain;
+const Render::InterfaceArt& Artwork() {
+  const auto* field = Render::LiveFieldText();
+  if (!field) Refuse("HUD presentation requires an active field scene");
+  return field->Art();
 }
 
-std::uint32_t* CurrentChain(Render::LiveOrderingBase base, int layer) {
-  return CheckedChain(Render::LiveFrameOrderingEntry(base, layer));
-}
-
-bool DrawText(std::string_view text, std::int32_t position, int layer) {
-  Render::LivePacketQueue queue(
-      CurrentChain(Render::LiveOrderingBase::kScene, layer));
+bool DrawText(std::string_view text, std::int32_t position,
+              OverlayLayer layer) {
   const auto* font = Render::LiveCompactFont();
   if (!font) Refuse("HUD compact font is not bound");
-  const bool drawn = Render::DrawCompactText(queue, *font, text, position,
-                                             Render::kCompactTextGray);
-  if (!drawn) Refuse("HUD text has insufficient primitive capacity");
+  if (!Render::SubmitCompactText(Artwork(), layer, *font, text, position,
+                                 Render::kCompactTextGray)) {
+    Refuse("HUD text refused by the field scene");
+  }
   return true;
 }
 
 class LiveHudSpriteConsumer final : public HudSpriteConsumer {
  public:
-  void Bind(std::uint32_t* packet) { packet_ = packet; }
-  void SetColor(std::uint32_t color) override {
-    packet_[Render::kSpriteColorWord] = color;
+  void Bind(OverlayLayer layer, const Render::InterfaceSprite& sprite) {
+    layer_ = layer;
+    sprite_ = sprite;
   }
-  void SetTexture(std::uint32_t texture) override {
-    packet_[Render::kSpriteTextureWord] = texture;
+  void SetColor(std::uint32_t color) override { tint_ = color; }
+  void SetTexture(Render::InterfaceSample texture) override {
+    auto draw = Artwork().Sprite(texture, sprite_);
+    if (tint_) Render::TintRectangle(draw, *tint_);
+    index_ = Render::FieldDrawCount();
+    if (!Render::SubmitFieldOverlay(layer_, std::array{draw})) {
+      Refuse("HUD sprite refused by the field scene");
+    }
   }
   void ModulateColor(std::int32_t delta) override {
-    packet_[Render::kSpriteColorWord] += static_cast<std::uint32_t>(delta);
+    const auto modulate = [delta](Render::DrawPolygon& draw) {
+      const auto& tint = draw.corners.front();
+      constexpr unsigned kGreenShift = 8;
+      const auto color = tint.red | (std::uint32_t{tint.green} << kGreenShift) |
+                         (std::uint32_t{tint.blue} << kCoordinateShift);
+      Render::TintRectangle(draw, color + static_cast<std::uint32_t>(delta));
+    };
+    if (!index_ || !Render::ModifyFieldDraws(*index_, *index_ + 1, modulate)) {
+      Refuse("HUD modulation requires a submitted sprite");
+    }
   }
 
  private:
-  std::uint32_t* packet_ = nullptr;
+  OverlayLayer layer_ = OverlayLayer::kHudStatus;
+  Render::InterfaceSprite sprite_{};
+  std::optional<std::uint32_t> tint_;
+  std::optional<std::size_t> index_;
 };
 
 class LiveHudOrchestrationWorld final : public HudOrchestrationWorld {
@@ -101,10 +111,6 @@ class LiveHudOrchestrationWorld final : public HudOrchestrationWorld {
         Refuse("Battle HUD requires its current actor and stats");
       }
       stats_ = VS::Battle::characterState->stats;
-      limb_chain_ = Render::LiveFrameOrderingEntry(
-          Render::LiveOrderingBase::kScene, kLimbLayer);
-      count_chain_ = Render::LiveFrameOrderingEntry(
-          Render::LiveOrderingBase::kScene, kCountLayer);
     }
   }
 
@@ -207,41 +213,29 @@ class LiveHudOrchestrationWorld final : public HudOrchestrationWorld {
     DrawLiveShortcutButtonMarker(position, static_cast<int>(tone));
     return true;
   }
-  HudSpriteConsumer* QueueSprite(HudPresentationLayer layer,
-                                 const Render::SpriteRequest& sprite) override {
-    std::uint32_t* chain = nullptr;
+  HudSpriteConsumer* QueueSprite(
+      HudPresentationLayer layer,
+      const Render::InterfaceSprite& sprite) override {
+    OverlayLayer destination;
     switch (layer) {
       case HudPresentationLayer::kShortcut:
-        chain = CurrentChain(Render::LiveOrderingBase::kOverlay, 0);
+        destination = OverlayLayer::kShortcut;
         break;
       case HudPresentationLayer::kIndicator:
-        chain = CurrentChain(Render::LiveOrderingBase::kScene, kIndicatorLayer);
+        destination = OverlayLayer::kHudGauge;
         break;
       case HudPresentationLayer::kLimbs:
-        chain = CheckedChain(limb_chain_);
+        destination = OverlayLayer::kHudStatus;
         break;
       case HudPresentationLayer::kStatusCount:
-        chain = CheckedChain(count_chain_);
+        destination = OverlayLayer::kHudCounter;
         break;
+      default:
+        Refuse("unknown HUD presentation layer");
     }
-    if (used_sprites_ >= sprites_.size() ||
-        Render::ReserveLivePrimitiveWords(Render::kSpritePacketWords) ==
-            nullptr) {
-      Refuse("HUD sprite has insufficient primitive capacity");
-    }
-    const bool page =
-        layer != HudPresentationLayer::kIndicator && sprite.draw_mode != 0;
-    std::uint32_t* const packet =
-        page ? Render::QueueLiveSpriteWithTexturePage(
-                   sprite.brightness_transparency, sprite.packed_position,
-                   sprite.packed_size, chain)
-             : Render::QueueLiveSprite(sprite.brightness_transparency,
-                                       sprite.packed_position,
-                                       sprite.packed_size, chain);
-    if (packet == nullptr) Refuse("HUD sprite renderer returned no consumer");
-    packet[Render::kSpriteDrawModeWord] = sprite.draw_mode;
+    if (used_sprites_ >= sprites_.size()) Refuse("HUD sprite limit exceeded");
     auto& consumer = sprites_.at(used_sprites_++);
-    consumer.Bind(packet);
+    consumer.Bind(destination, sprite);
     return &consumer;
   }
   void DrawShortcutPanel() override { DrawLiveShortcutHud(); }
@@ -279,10 +273,15 @@ class LiveHudOrchestrationWorld final : public HudOrchestrationWorld {
     return std::span(VS::Battle::limbStatusColors)
         .first<kHudLimbColors>()[index];
   }
-  std::optional<std::uint32_t> LimbTexture(std::size_t layout) override {
+  std::optional<Render::InterfaceSample> LimbTexture(
+      std::size_t layout) override {
     if (layout >= kHudLimbLayouts) return std::nullopt;
-    return std::span(VS::Battle::limbDisplaySpriteTexCoords)
-        .first<kHudLimbLayouts>()[layout];
+    const auto source = std::span(VS::Battle::limbDisplaySpriteTexCoords)
+                            .first<kHudLimbLayouts>()[layout];
+    if ((source >> kCoordinateShift) != kLimbPalette) {
+      Refuse("Limb layout selects an unknown palette");
+    }
+    return Render::InterfaceSample{.uv = static_cast<std::uint16_t>(source)};
   }
   bool DrawActorGauge(HudGaugeKind kind) override {
     if (stats_ == nullptr) return false;
@@ -305,7 +304,7 @@ class LiveHudOrchestrationWorld final : public HudOrchestrationWorld {
     return true;
   }
   bool DrawZeroRisk(std::int32_t position) override {
-    return DrawText("RISK  ZERO", position, kIndicatorLayer);
+    return DrawText("RISK  ZERO", position, OverlayLayer::kHudGauge);
   }
   std::optional<std::uint32_t> ActorStatusFlags() override {
     if (stats_ == nullptr) return std::nullopt;
@@ -318,9 +317,7 @@ class LiveHudOrchestrationWorld final : public HudOrchestrationWorld {
 
  private:
   VS::Battle::ActorStats* stats_ = nullptr;
-  std::uint32_t* limb_chain_ = nullptr;
-  std::uint32_t* count_chain_ = nullptr;
-  std::array<LiveHudSpriteConsumer, kQueuedHudSprites> sprites_{};
+  std::array<LiveHudSpriteConsumer, kQueuedHudSprites> sprites_;
   std::size_t used_sprites_ = 0;
 };
 }  // namespace
@@ -378,6 +375,6 @@ void DrawLivePuzzleTimer(const State::SceneTimer* timer) {
                    time.minutes, time.hours, time.frames);
   DrawText(
       std::string_view(VS::Battle::puzzleTimerText.data(), kTimerCharacters),
-      kTimerPosition, kTimerLayer);
+      kTimerPosition, OverlayLayer::kHudStatus);
 }
 }  // namespace VS::Battle

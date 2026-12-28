@@ -125,11 +125,15 @@ The field owns framebuffer snapshots, isolated feedback, vignette and transition
 Radial warp maps field polygons at scene depths 1-2046. The mixed scheduler still applies
 the same map to unmigrated UI until #636 and #637.
 
+**Interface ([#636](https://github.com/JEschete/VS-NativePort/issues/636)):**
+the battle HUD, timers, actor markers and floating labels submit native field geometry with explicit
+image, palette and shading choices. Other screens still use the shared uploads.
+
 **Remaining production ownership:**
 
 | Family | Remaining boundary | Owner |
 |---|---|---|
-| HUD, targeting/labels, menus, text/fonts, maps, save/file UI | `HudRenderingLive`, `UiPacketsLive`, `MapTerminalLive` and other screen adapters | [#636](https://github.com/JEschete/VS-NativePort/issues/636); reuse converted fonts/layouts/images |
+| Targeting, menus, text/fonts, maps, save/file UI | `SphereDrawLive`, `UiPacketsLive`, `MapTerminalLive` and other screen adapters | [#636](https://github.com/JEschete/VS-NativePort/issues/636); reuse converted fonts/layouts/images |
 | Shared frame/display and host presentation; incidental legacy-header dependencies | `DrawList`, `Frame`, `Display`, `LegacyPackets`, `GameplayLoopLive`, Desktop and CombatLab | [#637](https://github.com/JEschete/VS-NativePort/issues/637) |
 
 The existing `gates.py` EC-01 report is the complete direct/transitive file inventory. It includes test oracles

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "Battle/HudOrchestration.hpp"
+#include "Battle/HudRenderingFixture.hpp"
 #include "Render/Sprites.hpp"
 
 namespace hud_orchestration_fixture {
@@ -15,11 +16,13 @@ namespace b = VS::Battle;
 using Event = std::array<std::int64_t, 6>;
 
 struct Sprite final : b::HudSpriteConsumer {
-  VS::Render::SpriteRequest request{};
+  VS::Render::InterfaceSprite request{};
   std::uint32_t color = 0;
   std::uint32_t texture = 0;
-  void SetColor(std::uint32_t value) override { color = value; }
-  void SetTexture(std::uint32_t value) override { texture = value; }
+  void SetColor(std::uint32_t value) override { color = 0x64000000U | value; }
+  void SetTexture(VS::Render::InterfaceSample sample) override {
+    texture = hud_rendering_fixture::TextureWord(sample);
+  }
   void ModulateColor(std::int32_t delta) override {
     color += static_cast<std::uint32_t>(delta);
   }
@@ -36,7 +39,7 @@ class World final : public b::HudOrchestrationWorld {
   std::array<std::array<std::uint16_t, 4>, 2> textures{};
   std::array<std::int32_t, 4> digits{};
   std::array<b::HudElementGeometry, 10> limbs{};
-  std::array<std::uint32_t, 10> limb_textures{};
+  std::array<VS::Render::InterfaceSample, 10> limb_textures{};
   std::array<std::uint32_t, 5> limb_colors{};
   std::array<b::HudLimbCondition, 5> conditions{};
   std::array<std::int16_t, 4> vitals{12, 24, 6, 12};
@@ -129,15 +132,14 @@ class World final : public b::HudOrchestrationWorld {
   }
   b::HudSpriteConsumer* QueueSprite(
       b::HudPresentationLayer layer,
-      const VS::Render::SpriteRequest& request) override {
+      const VS::Render::InterfaceSprite& request) override {
     if (refuse == 9) return nullptr;
     auto& sprite = sprites.at(sprite_count++);
     sprite.request = request;
-    sprite.color =
-        VS::Render::BuildSpritePacket(request, 0)[VS::Render::kSpriteColorWord];
+    sprite.color = VS::Render::BuildSpritePacket(
+        {.brightness_transparency = request.brightness_transparency},
+        0)[VS::Render::kSpriteColorWord];
     sprite.texture = 0;
-    const bool page =
-        layer != b::HudPresentationLayer::kIndicator && request.draw_mode != 0;
     const auto chain =
         layer == b::HudPresentationLayer::kShortcut
             ? overlay_owner
@@ -145,7 +147,7 @@ class World final : public b::HudOrchestrationWorld {
                    ? scene_owner - 12
                    : captured_scene -
                          (layer == b::HudPresentationLayer::kLimbs ? 4 : 8));
-    Emit({3, page ? 1 : 0, request.brightness_transparency,
+    Emit({3, static_cast<int>(layer), request.brightness_transparency,
           static_cast<std::uint32_t>(request.packed_position),
           static_cast<std::uint32_t>(request.packed_size), chain});
     return &sprite;
@@ -180,7 +182,8 @@ class World final : public b::HudOrchestrationWorld {
     if (refuse == 12 || index >= limb_colors.size()) return std::nullopt;
     return limb_colors.at(index);
   }
-  std::optional<std::uint32_t> LimbTexture(std::size_t layout) override {
+  std::optional<VS::Render::InterfaceSample> LimbTexture(
+      std::size_t layout) override {
     if (refuse == 13 || layout >= limb_textures.size()) return std::nullopt;
     return limb_textures.at(layout);
   }

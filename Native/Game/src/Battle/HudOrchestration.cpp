@@ -9,7 +9,7 @@
 #include <span>
 
 #include "Core/Math/ScalarMath.hpp"
-#include "Render/Sprites.hpp"
+#include "Render/InterfaceArt.hpp"
 
 namespace VS::Battle {
 namespace {
@@ -20,10 +20,8 @@ constexpr std::int32_t kHiddenSlide = 0x200000;
 constexpr std::int32_t kSlideStep = 0x80000;
 constexpr std::int32_t kShortcutRightOrigin = 160;
 constexpr std::int32_t kSpellIconInset = 2;
-constexpr std::uint32_t kHudDrawMode = 0xE1000017;
-constexpr std::uint32_t kShortcutClut = 0x373D0000;
-constexpr std::uint32_t kShortcutBadgeTexture = 0x37FBA0B8;
-constexpr std::uint32_t kShortcutDigitTexture = 0x37FB8000;
+constexpr std::uint16_t kShortcutBadgeTexture = 0xA0B8;
+constexpr std::uint16_t kShortcutDigitTexture = 0x8000;
 constexpr std::int32_t kShortcutBadgeSize = 0x1E001E;
 constexpr std::int32_t kShortcutBadgePosition = 0x660048;
 constexpr std::int32_t kShortcutDigitSize = 0x100010;
@@ -35,8 +33,7 @@ constexpr int kEnabledBrightness = 0x180;
 constexpr int kIndicatorBrightness = 0x140;
 constexpr int kIndicatorX = 0xEC;
 constexpr std::int32_t kIndicatorSize = 0xA0049;
-constexpr std::uint32_t kIndicatorTexture = 0x373D0040;
-constexpr std::uint32_t kLimbSpriteColor = 0x64000000;
+constexpr std::uint16_t kIndicatorTexture = 0x0040;
 constexpr std::int32_t kLimbOrigin = 0xB80008;
 constexpr std::int32_t kZeroRiskPosition = 0x16000C;
 constexpr std::uint16_t kIndicatorPhaseMask = 0x7FF;
@@ -59,8 +56,8 @@ constexpr int kCountHeight = 0x40000;
 constexpr int kCountFullRowWidth = 25;
 constexpr unsigned kCountColumns = 8;
 constexpr unsigned kFewStatuses = 3;
-constexpr std::uint32_t kCountDotTexture = 0x37F40C1A;
-constexpr std::uint32_t kCountBarTexture = 0x37F40C00;
+constexpr std::uint16_t kCountDotTexture = 0x0C1A;
+constexpr std::uint16_t kCountBarTexture = 0x0C00;
 constexpr std::uint8_t kMarkerPinned = 0x80;
 constexpr std::uint8_t kMarkerUnpin = 0x40;
 constexpr std::uint8_t kMarkerKindMask = 0x7F;
@@ -102,20 +99,22 @@ bool DrawShortcut(HudOrchestrationWorld& world, HudShortcutRow row,
   const int inset = row == HudShortcutRow::kSpells ? kSpellIconInset : 0;
   auto* const sprite = world.QueueSprite(
       HudPresentationLayer::kShortcut,
-      {.draw_mode = kHudDrawMode,
-       .brightness_transparency = static_cast<int>(tone.value()),
+      {.brightness_transparency = static_cast<int>(tone.value()),
        .packed_position =
            PointPosition(point, math::WrappingSubtract(displacement, inset)),
        .packed_size = geometry->size});
   if (sprite == nullptr) return false;
   const auto texture = world.ShortcutIconTexture(row, slot);
   if (!texture.has_value()) return false;
-  sprite->SetTexture(texture.value() | kShortcutClut);
+  sprite->SetTexture({.sheet = Render::InterfaceSheet::kMenu,
+                      .palette = Render::InterfacePalette::kShortcut,
+                      .uv = *texture});
   return true;
 }
 
 bool QueuePainted(HudOrchestrationWorld& world, HudPresentationLayer layer,
-                  const Render::SpriteRequest& request, std::uint32_t texture) {
+                  const Render::InterfaceSprite& request,
+                  Render::InterfaceSample texture) {
   auto* const sprite = world.QueueSprite(layer, request);
   if (sprite == nullptr) return false;
   sprite->SetTexture(texture);
@@ -144,14 +143,15 @@ bool DrawIndicator(HudOrchestrationWorld& world) {
       kIndicatorX;
   auto* const sprite =
       world.QueueSprite(HudPresentationLayer::kIndicator,
-                        {.draw_mode = kHudDrawMode,
-                         .brightness_transparency = kIndicatorBrightness,
+                        {.brightness_transparency = kIndicatorBrightness,
                          .packed_position = position,
                          .packed_size = kIndicatorSize});
   if (sprite == nullptr) return false;
   const auto sine =
       world.Sine(world.Presentation().indicator_phase & kIndicatorPhaseMask);
-  sprite->SetTexture(kIndicatorTexture);
+  sprite->SetTexture({.sheet = Render::InterfaceSheet::kMenu,
+                      .palette = Render::InterfacePalette::kShortcut,
+                      .uv = kIndicatorTexture});
   sprite->ModulateColor(sine >> kIndicatorSineShift);
   const auto speed = static_cast<std::uint32_t>(world.TickSpeed());
   world.SetIndicatorPhase(static_cast<std::uint16_t>(
@@ -172,19 +172,17 @@ bool DrawLimbsAndSlide(HudOrchestrationWorld& world) {
                      kHudDisplayedLimbs;
       const auto geometry = world.LimbGeometry(layout);
       if (!geometry.has_value()) return false;
-      auto* const sprite =
-          world.QueueSprite(HudPresentationLayer::kLimbs,
-                            {.draw_mode = Render::kDefaultSpriteDrawMode,
-                             .brightness_transparency = 0,
-                             .packed_position = math::WrappingAdd(
-                                 kLimbOrigin, geometry->position),
-                             .packed_size = geometry->size});
+      auto* const sprite = world.QueueSprite(
+          HudPresentationLayer::kLimbs, {.brightness_transparency = 0,
+                                         .packed_position = math::WrappingAdd(
+                                             kLimbOrigin, geometry->position),
+                                         .packed_size = geometry->size});
       if (sprite == nullptr) return false;
       const auto condition = world.CurrentLimbCondition(limb);
       if (!condition.has_value()) return false;
       const auto color = world.LimbColor(condition.value());
       if (!color.has_value()) return false;
-      sprite->SetColor(color.value() | kLimbSpriteColor);
+      sprite->SetColor(color.value());
       const auto texture = world.LimbTexture(layout);
       if (!texture.has_value()) return false;
       sprite->SetTexture(texture.value());
@@ -263,15 +261,12 @@ int AdvanceCarousel(HudOrchestrationWorld& world, std::uint32_t flags,
 }
 
 bool DrawCountSprite(HudOrchestrationWorld& world, std::int32_t position,
-                     std::int32_t size, std::uint32_t texture,
-                     bool default_page) {
-  return QueuePainted(
-      world, HudPresentationLayer::kStatusCount,
-      {.draw_mode = default_page ? Render::kDefaultSpriteDrawMode : 0,
-       .brightness_transparency = kOpaqueBrightness,
-       .packed_position = position,
-       .packed_size = size},
-      texture);
+                     std::int32_t size, std::uint16_t texture) {
+  return QueuePainted(world, HudPresentationLayer::kStatusCount,
+                      {.brightness_transparency = kOpaqueBrightness,
+                       .packed_position = position,
+                       .packed_size = size},
+                      {.uv = texture});
 }
 
 bool DrawStatusCount(HudOrchestrationWorld& world,
@@ -283,7 +278,7 @@ bool DrawStatusCount(HudOrchestrationWorld& world,
       if (!DrawCountSprite(
               world,
               (kCountOriginX + static_cast<int>(index) * kCountStride) | top,
-              kCountDotSize, kCountDotTexture, true)) {
+              kCountDotSize, kCountDotTexture)) {
         return false;
       }
     }
@@ -297,7 +292,7 @@ bool DrawStatusCount(HudOrchestrationWorld& world,
                kCountStride +
            kCountOriginX) |
               ((statuses.selected & kCountColumns) == 0 ? top : lower),
-          kCountDotSize, kCountDotTexture, false)) {
+          kCountDotSize, kCountDotTexture)) {
     return false;
   }
   int width = kCountFullRowWidth;
@@ -309,11 +304,11 @@ bool DrawStatusCount(HudOrchestrationWorld& world,
                                    kCountStride +
                                1) |
                                   kCountHeight,
-                              kCountBarTexture, false)) {
+                              kCountBarTexture)) {
     return false;
   }
   return DrawCountSprite(world, top | kCountOriginX, width | kCountHeight,
-                         kCountBarTexture, true);
+                         kCountBarTexture);
 }
 }  // namespace
 
@@ -375,15 +370,15 @@ bool DrawShortcutHud(HudOrchestrationWorld& world) {
     }
     if (!QueuePainted(
             world, HudPresentationLayer::kShortcut,
-            {.draw_mode = Render::kDefaultSpriteDrawMode,
-             .brightness_transparency = kEnabledBrightness,
+            {.brightness_transparency = kEnabledBrightness,
              .packed_position = static_cast<std::int32_t>(
                  (static_cast<std::uint32_t>(left + kShortcutBadgePosition) &
                   kPositionMask) |
                  (static_cast<std::uint32_t>(kShortcutBadgePosition) &
                   ~kPositionMask)),
              .packed_size = kShortcutBadgeSize},
-            kShortcutBadgeTexture)) {
+            {.palette = Render::InterfacePalette::kBadge,
+             .uv = kShortcutBadgeTexture})) {
       return false;
     }
     const auto right = kShortcutRightOrigin - left;
@@ -396,12 +391,12 @@ bool DrawShortcutHud(HudOrchestrationWorld& world) {
       if (!position.has_value() ||
           !QueuePainted(
               world, HudPresentationLayer::kShortcut,
-              {.draw_mode = Render::kDefaultSpriteDrawMode,
-               .brightness_transparency = kOpaqueBrightness,
+              {.brightness_transparency = kOpaqueBrightness,
                .packed_position = math::WrappingAdd(right, position.value()),
                .packed_size = kShortcutDigitSize},
-              static_cast<std::uint32_t>(digit << kDigitCellShift) |
-                  kShortcutDigitTexture)) {
+              {.palette = Render::InterfacePalette::kBadge,
+               .uv = static_cast<std::uint16_t>((digit << kDigitCellShift) |
+                                                kShortcutDigitTexture)})) {
         return false;
       }
     }

@@ -61,8 +61,8 @@ constexpr std::uint32_t kDigitVisibleSpan = 328;
 constexpr std::int32_t kDigitAtlasStride = 8;
 constexpr std::int32_t kDigitAtlasU = 64;
 constexpr std::int32_t kValueAdvance = 3;
-constexpr std::uint16_t kDigitPage = 0x0C;
-constexpr std::uint16_t kValueDigitPalette = 0x37F4;
+constexpr auto kDigitSheet = Render::InterfaceSheet::kHud;
+constexpr auto kValueDigitPalette = Render::InterfacePalette::kDigits;
 constexpr std::uint8_t kRemovalFlag = 1;
 constexpr std::uint8_t kSlideFrames = 4;
 constexpr std::uint8_t kHoldStartFrame = 6;
@@ -77,10 +77,8 @@ constexpr std::int32_t kScreenWidth = 320;
 constexpr std::int32_t kStatusHalfHeight = 6;
 constexpr std::uint8_t kBrightBias = 96;
 constexpr std::int32_t kFadeScale = 32;
-constexpr std::uint16_t kFadingPage = 0x37;
-constexpr std::uint16_t kFadingPalette = 0x373C;
-constexpr std::uint16_t kHeldPage = 0x17;
-constexpr std::uint16_t kHeldPalette = 0x373D;
+constexpr auto kFadingPalette = Render::InterfacePalette::kFadingStatus;
+constexpr auto kHeldPalette = Render::InterfacePalette::kShortcut;
 constexpr std::int32_t kWordGap = 2;
 constexpr std::int32_t kSignWidth = 8;
 constexpr std::int32_t kSignTop = 1;
@@ -91,8 +89,8 @@ constexpr std::int32_t kStatDigitAdvance = 5;
 constexpr std::int32_t kStatDigitWidth = 6;
 constexpr std::int32_t kStatDigitBottom = 9;
 constexpr std::uint8_t kStatDigitHeight = 10;
-constexpr std::uint16_t kStatWordPalette = 0x37F5;
-constexpr std::uint16_t kStatDigitPalette = 0x37F4;
+constexpr auto kStatWordPalette = Render::InterfacePalette::kStatWord;
+constexpr auto kStatDigitPalette = Render::InterfacePalette::kDigits;
 
 constexpr std::size_t kBounceFrames = 20;
 using Bounce = std::array<std::int16_t, kBounceFrames>;
@@ -130,16 +128,17 @@ Render::ScreenVertex Vertex(std::int32_t x, std::int32_t y) {
 FloatingLabelQuad TintedQuad(FloatingLabelScreenPoint top_left,
                              FloatingLabelScreenPoint bottom_right,
                              const FloatingLabelAtlasRect& atlas,
-                             Render::QuadColor tint, std::uint16_t page,
-                             std::uint16_t palette) {
+                             Render::QuadColor tint,
+                             Render::InterfaceSheet sheet,
+                             Render::InterfacePalette palette) {
   return {.top_left = Vertex(top_left.x, top_left.y),
           .bottom_right = Vertex(bottom_right.x, bottom_right.y),
           .texture = {.u = static_cast<std::uint8_t>(atlas.u),
                       .v = static_cast<std::uint8_t>(atlas.v),
                       .width = static_cast<std::uint8_t>(atlas.width),
                       .height = static_cast<std::uint8_t>(atlas.height),
-                      .texture_page = page,
-                      .clut = palette},
+                      .sheet = sheet,
+                      .palette = palette},
           .tint = tint,
           .raw_texture = false};
 }
@@ -303,7 +302,9 @@ bool DrawStatusCaptions(FloatingLabelFeedbackWorld& world,
       auto quad = TintedQuad(
           {origin.x, math::WrappingSubtract(origin.y, kStatusHalfHeight)},
           {right, math::WrappingAdd(origin.y, kStatusHalfHeight)}, atlas, tint,
-          held ? kHeldPage : kFadingPage, held ? kHeldPalette : kFadingPalette);
+          Render::InterfaceSheet::kMenu, held ? kHeldPalette : kFadingPalette);
+      quad.texture.blend =
+          held ? Render::BlendMode::kAverage : Render::BlendMode::kAdd;
       quad.translucent = true;
       if (!world.DrawQuad(quad)) return false;
     }
@@ -318,7 +319,7 @@ bool DrawStatWord(FloatingLabelFeedbackWorld& world,
   const auto right = math::WrappingAdd(origin.x, atlas.width);
   if (!world.DrawEquipmentQuad(
           TintedQuad(origin, {right, math::WrappingAdd(origin.y, atlas.height)},
-                     atlas, tint, kDigitPage, kStatWordPalette))) {
+                     atlas, tint, kDigitSheet, kStatWordPalette))) {
     return false;
   }
   origin.x = math::WrappingAdd(right, kWordGap);
@@ -606,7 +607,7 @@ bool DrawActorValueLabel(FloatingLabelFeedbackWorld& world,
             TintedQuad({x, math::WrappingSubtract(digit_y, kDigitHalfHeight)},
                        {math::WrappingAdd(x, kDigitWidth),
                         math::WrappingAdd(digit_y, kDigitHalfHeight)},
-                       atlas, tint, kDigitPage, kValueDigitPalette))) {
+                       atlas, tint, kDigitSheet, kValueDigitPalette))) {
       return false;
     }
   }
@@ -714,7 +715,7 @@ bool DrawEquipmentStatChange(FloatingLabelFeedbackWorld& world,
           TintedQuad({origin.x, top},
                      {math::WrappingAdd(origin.x, kSignWidth),
                       math::WrappingAdd(origin.y, kSignBottom)},
-                     sign, tint, kDigitPage, kStatWordPalette))) {
+                     sign, tint, kDigitSheet, kStatWordPalette))) {
     return false;
   }
   auto x = math::WrappingAdd(origin.x,
@@ -728,7 +729,7 @@ bool DrawEquipmentStatChange(FloatingLabelFeedbackWorld& world,
             TintedQuad({x, top},
                        {math::WrappingAdd(x, kStatDigitWidth),
                         math::WrappingAdd(origin.y, kStatDigitBottom)},
-                       atlas, tint, kDigitPage, kStatDigitPalette))) {
+                       atlas, tint, kDigitSheet, kStatDigitPalette))) {
       return false;
     }
   }

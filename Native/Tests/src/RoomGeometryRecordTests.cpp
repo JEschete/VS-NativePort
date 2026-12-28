@@ -157,6 +157,9 @@ TEST_CASE("Missing room sources cannot bind, partially copy or corrupt a draw",
   CHECK_FALSE(zone.Bind(draw));
   CHECK(draw == before);
   draw = CroppedTriangle();
+  draw.corners[0].u += 256;
+  CHECK_FALSE(zone.Bind(draw));
+  draw = CroppedTriangle();
   draw.material.palette.word = kClutRow0;
   CHECK_FALSE(zone.Bind(draw));
   draw = CroppedTriangle();

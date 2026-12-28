@@ -96,20 +96,15 @@ using CompactGlyph = std::array<std::uint32_t, kCompactGlyphWords>;
   return width;
 }
 
-[[nodiscard]] CompactGlyph BuildCompactGlyph(const Content::GlyphMetric& cell,
-                                             std::uint8_t glyph, std::int32_t x,
-                                             std::int32_t y,
-                                             std::uint32_t color) noexcept {
-  CompactGlyph words{};
-  words[kCompactColorWord] = (kSpriteCommand << kCommandShift) | color;
+[[nodiscard]] CompactPlacement PlaceCompactGlyph(
+    const Content::GlyphMetric& cell, std::uint8_t glyph, std::int32_t x,
+    std::int32_t y) noexcept {
   const int offset = glyph == kCompactStarGlyph ? 1 : 0;
-  words[kCompactPositionWord] = PackPosition(x - offset, y - offset);
-  words[kCompactTextureWord] =
-      static_cast<std::uint32_t>(cell.x) |
-      (static_cast<std::uint32_t>(cell.y) << kTexelRowShift) |
-      (kCompactClut << kHalfShift);
-  words[kCompactSizeWord] = PackPosition(cell.width, cell.height);
-  return words;
+  return {.sprite = {.packed_position = PackScreenWord(x - offset, y - offset),
+                     .packed_size = PackScreenWord(cell.width, cell.height)},
+          .uv = static_cast<std::uint16_t>(
+              static_cast<std::uint32_t>(cell.x) |
+              (static_cast<std::uint32_t>(cell.y) << kTexelRowShift))};
 }
 }  // namespace
 
@@ -154,12 +149,12 @@ int DrawVariableWidthGlyph(PacketQueue& queue, const FontStyle& style,
   return x + glyph_widths[id];
 }
 
-bool DrawCompactText(PacketQueue& queue, const Content::CompactFont& font,
-                     std::string_view text, std::int32_t position,
-                     std::uint32_t color) {
+std::vector<CompactPlacement> LayoutCompactText(
+    const Content::CompactFont& font, std::string_view text,
+    std::int32_t position) {
   const std::int32_t y = position >> kHalfShift;
   auto x = static_cast<std::int32_t>(static_cast<std::int16_t>(position));
-  std::vector<CompactGlyph> glyphs;
+  std::vector<CompactPlacement> glyphs;
   for (std::size_t at = 0; at < text.size() && text[at] != '\0'; ++at) {
     const auto glyph = static_cast<std::uint8_t>(text[at] - ' ');
     if (glyph >= kCompactFirstSkipped) {
@@ -175,16 +170,30 @@ bool DrawCompactText(PacketQueue& queue, const Content::CompactFont& font,
     const auto& cell = font.glyphs.at(glyph);
     if (cell.advance == 0) continue;
     if (cell.visible) {
-      glyphs.push_back(BuildCompactGlyph(cell, glyph, x, y, color));
+      glyphs.push_back(PlaceCompactGlyph(cell, glyph, x, y));
     }
     x += CompactAdvance(font, glyph, CharacterAt(text, at + 1));
   }
+  return glyphs;
+}
+
+bool DrawCompactText(PacketQueue& queue, const Content::CompactFont& font,
+                     std::string_view text, std::int32_t position,
+                     std::uint32_t color) {
+  const auto glyphs = LayoutCompactText(font, text, position);
   // Each packet goes in front of the chain, so the last glyph is queued
   // first and the draw mode leads the chain.
   for (auto glyph = glyphs.rbegin(); glyph != glyphs.rend(); ++glyph) {
-    (*glyph)[0] = (queue.ChainLink() & kPacketLinkMask) |
-                  (kCompactGlyphLength << kCommandShift);
-    if (!queue.Emit(*glyph)) {
+    CompactGlyph words{};
+    words[0] = (queue.ChainLink() & kPacketLinkMask) |
+               (kCompactGlyphLength << kCommandShift);
+    words[kCompactColorWord] = (kSpriteCommand << kCommandShift) | color;
+    words[kCompactPositionWord] =
+        static_cast<std::uint32_t>(glyph->sprite.packed_position);
+    words[kCompactTextureWord] = glyph->uv | (kCompactClut << kHalfShift);
+    words[kCompactSizeWord] =
+        static_cast<std::uint32_t>(glyph->sprite.packed_size);
+    if (!queue.Emit(words)) {
       return false;
     }
   }

@@ -57,6 +57,8 @@ Back up edits before forcing reimport. A missing or malformed image stops the lo
   Their colors come from `primary-font.palettes.png` row 14 (zero-based), including
   in Combat Lab. The menu previews `secondary-font` row 12. The two interface fonts
   are 256x220 and `debug-font` is 256x154, each with sixteen 16-color palettes.
+  [HUD and label draws](https://github.com/JEschete/VS-NativePort/issues/636)
+  retain the selected sheet and font palette through replacement.
 - `left-grid` and `right-grid` are separate 128x128 placements. `effects` (256x256)
   holds the resident effect atlas. All these planes and the fonts are indexed
   4-bit. Palette previews are not additional live palette owners.
@@ -158,14 +160,11 @@ through a CLUT row its effect's FBC does not hold is a conversion error.
   to any of them reconverts the page. Pages with the same bytes at the same depth are converted once: the first by
   path holds the files and the others are manifest aliases (§8), so an edit to the shared PNG changes every effect
   that loads it.
-- At runtime the effect loader loads each page its package's `texture_binding` names by image id
-  (`LoadLiveEffectTexture`), following an alias to its target, and uploads its packed words. It never reads the FBT
-  or EFFPURGE.BIN and has no disc fallback. A page whose image is missing, stale or invalid (`ResourceRefusal::kTextureMissing`), or
-  is not an indexed 64 × 256-word page (`kTextureSize`), is refused and reported, and its texture page is not
-  reserved. `DataStore::RequireConversions` refuses to start when an FBT lacks its conversion or the page or a
-  dependency has changed. The loader still allocates the 32 KB buffer the original read each page into, so the high
-  heap sees the same allocations. A page loads in one poll; neither this nor the old disc queue matches the
-  original's CD read time.
+- `LoadLiveEffectTexture` resolves each `texture_binding` image id and alias, retaining decoded indices
+  without reading FBT or EFFPURGE.BIN. Missing, stale or invalid images, including those not indexed
+  64 × 256 words (`kTextureSize`), are reported as `ResourceRefusal::kTextureMissing`.
+  `DataStore::RequireConversions` refuses startup for missing conversions or changed pages or dependencies.
+  Loading preserves the 32 KB high-heap allocation per page and one poll per load, not CD timing.
 
 **DIS images (#211, #62):** converter `dis-png` (`Extract/DisConversion.hpp`) writes all TIMs from the 22 configured
 `SMALL\*.DIS` sources under `textures\dis`, with the IDs and display names of `Content/ResultImages.hpp`. The 19

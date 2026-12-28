@@ -128,13 +128,13 @@ TEST_CASE("F00726 retains signed animation wrapping and never screen-culls",
   constexpr b::FloatingLabelScreenPoint kOffscreen{-100, -100};
   constexpr std::uint8_t kWrappedU = 48;
   constexpr std::uint8_t kMarkerWidth = 16;
-  constexpr std::uint16_t kPalette = 0x373E;
+  constexpr auto kPalette = r::InterfacePalette::kMarker;
   World world;
   REQUIRE(b::DrawStatusRemovalMarker(world, kOffscreen, -1));
   REQUIRE(world.quads.size() == 1);
   CHECK(world.quads.front().texture.u == kWrappedU);
   CHECK(world.quads.front().texture.width == kMarkerWidth);
-  CHECK(world.quads.front().texture.clut == kPalette);
+  CHECK(world.quads.front().texture.palette == kPalette);
   CHECK_FALSE(world.quads.front().tint.has_value());
 }
 
@@ -216,14 +216,14 @@ TEST_CASE("F00741 wraps screen halfwords and modulates the cue texture",
   constexpr r::ScreenVertex kTop{32756, 32736};
   constexpr r::ScreenVertex kBottom{-32758, -32768};
   constexpr r::QuadColor kTint{240, 64, 32};
-  constexpr std::uint16_t kPalette = 0x377C;
+  constexpr auto kPalette = r::InterfacePalette::kTimingCue;
   World world;
   REQUIRE(b::DrawAbilityTimingCue(world, kEdge));
   REQUIRE(world.quads.size() == 1);
   CHECK(world.quads.front().top_left == kTop);
   CHECK(world.quads.front().bottom_right == kBottom);
   CHECK(world.quads.front().tint == kTint);
-  CHECK(world.quads.front().texture.clut == kPalette);
+  CHECK(world.quads.front().texture.palette == kPalette);
   CHECK_FALSE(world.quads.front().raw_texture);
   CHECK_FALSE(world.quads.front().translucent);
 }

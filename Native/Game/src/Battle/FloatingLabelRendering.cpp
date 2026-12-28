@@ -19,10 +19,10 @@ constexpr std::int32_t kNumberAdvance = 6;
 constexpr std::int32_t kCaptionGap = 12;
 constexpr std::int32_t kSignGap = 4;
 constexpr std::int32_t kSignWidth = 8;
-constexpr std::uint16_t kCaptionPage = 0x17;
-constexpr std::uint16_t kCaptionPalette = 0x373D;
-constexpr std::uint16_t kCompactPage = 0x0C;
-constexpr std::uint16_t kCompactPalette = 0x37F6;
+constexpr auto kCaptionSheet = Render::InterfaceSheet::kMenu;
+constexpr auto kCaptionPalette = Render::InterfacePalette::kShortcut;
+constexpr auto kCompactSheet = Render::InterfaceSheet::kHud;
+constexpr auto kCompactPalette = Render::InterfacePalette::kCompact;
 constexpr std::int16_t kSignU = 154;
 constexpr std::int16_t kSignV = 76;
 constexpr std::int16_t kSignHeight = 10;
@@ -38,7 +38,7 @@ constexpr std::int32_t kMarkerWidth = 16;
 constexpr std::int32_t kMarkerFrameStride = 16;
 constexpr std::int32_t kMarkerU = 64;
 constexpr std::int16_t kMarkerV = 48;
-constexpr std::uint16_t kMarkerPalette = 0x373E;
+constexpr auto kMarkerPalette = Render::InterfacePalette::kMarker;
 constexpr std::uint8_t kTimingClosingFrame = 42;
 constexpr std::int32_t kTimingLastFrame = 45;
 constexpr std::uint16_t kTimingSuccess = 2;
@@ -51,7 +51,7 @@ constexpr std::int32_t kCueHalfWidth = 11;
 constexpr std::int32_t kCueHeight = 32;
 constexpr std::int16_t kCueU = 192;
 constexpr std::uint8_t kCueWidth = 22;
-constexpr std::uint16_t kCuePalette = 0x377C;
+constexpr auto kCuePalette = Render::InterfacePalette::kTimingCue;
 constexpr Render::QuadColor kCueTint{240, 64, 32};
 constexpr std::array<std::int16_t, kOpeningFrames> kSlide{64, 16, 4, 1};
 
@@ -63,15 +63,16 @@ Render::ScreenVertex ScreenPoint(std::int32_t x, std::int32_t y) {
 FloatingLabelQuad Quad(const FloatingLabelAtlasRect& atlas,
                        FloatingLabelScreenPoint top_left,
                        FloatingLabelScreenPoint bottom_right,
-                       std::uint16_t palette, std::uint16_t page) {
+                       Render::InterfacePalette palette,
+                       Render::InterfaceSheet sheet) {
   return {.top_left = ScreenPoint(top_left.x, top_left.y),
           .bottom_right = ScreenPoint(bottom_right.x, bottom_right.y),
           .texture = {.u = static_cast<std::uint8_t>(atlas.u),
                       .v = static_cast<std::uint8_t>(atlas.v),
                       .width = static_cast<std::uint8_t>(atlas.width),
                       .height = static_cast<std::uint8_t>(atlas.height),
-                      .texture_page = page,
-                      .clut = palette}};
+                      .sheet = sheet,
+                      .palette = palette}};
 }
 
 bool Slide(FloatingLabelScreenPoint& origin, std::int32_t step) {
@@ -102,7 +103,7 @@ std::optional<std::int32_t> DrawValueLabelCaption(
            .height = kCaptionVerticalRadius * 2},
           {origin.x, math::WrappingSubtract(origin.y, kCaptionVerticalRadius)},
           {right, math::WrappingAdd(origin.y, kCaptionVerticalRadius)},
-          kCaptionPalette, kCaptionPage))) {
+          kCaptionPalette, kCaptionSheet))) {
     return std::nullopt;
   }
   origin.x = math::WrappingAdd(right, kSignGap);
@@ -115,7 +116,7 @@ std::optional<std::int32_t> DrawValueLabelCaption(
           {origin.x, math::WrappingSubtract(origin.y, kSignVerticalRadius)},
           {math::WrappingAdd(origin.x, kSignWidth),
            math::WrappingAdd(origin.y, kSignVerticalRadius)},
-          kCompactPalette, kCompactPage))) {
+          kCompactPalette, kCompactSheet))) {
     return std::nullopt;
   }
   return width;
@@ -144,7 +145,7 @@ bool DrawLockedFloatingLabel(FloatingLabelRenderWorld& world,
     if (origin.x < kScreenRight && right >= 0) {
       atlas.height = kSignHeight;
       auto command = Quad(atlas, {origin.x, top}, {right, bottom},
-                          kCompactPalette, kCompactPage);
+                          kCompactPalette, kCompactSheet);
       command.translucent = true;
       if (!world.DrawQuad(command)) return false;
     }
@@ -167,7 +168,7 @@ bool DrawStatusRemovalMarker(FloatingLabelRenderWorld& world,
       atlas, {origin.x, math::WrappingSubtract(origin.y, kSignVerticalRadius)},
       {math::WrappingAdd(origin.x, kMarkerWidth),
        math::WrappingAdd(origin.y, kSignVerticalRadius)},
-      kMarkerPalette, kCaptionPage);
+      kMarkerPalette, kCaptionSheet);
   return world.DrawQuad(command);
 }
 
@@ -228,7 +229,7 @@ bool DrawAbilityTimingCue(FloatingLabelRenderWorld& world,
                       {math::WrappingSubtract(origin.x, kCueHalfWidth),
                        math::WrappingSubtract(origin.y, kCueHeight)},
                       {math::WrappingAdd(origin.x, kCueHalfWidth), origin.y},
-                      kCuePalette, kCaptionPage);
+                      kCuePalette, kCaptionSheet);
   command.raw_texture = false;
   command.tint = kCueTint;
   return world.DrawQuad(command);

@@ -21,20 +21,16 @@
 #include "Core/Diagnostics.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Magic.hpp"
-#include "Render/Frame.hpp"
-#include "Render/Render.hpp"
-#include "Render/SpritesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
+#include "Render/FieldDraws.hpp"
+#include "Render/FieldText.hpp"
+#include "Render/InterfaceArt.hpp"
+#include "Render/UiPackets.hpp"
 #include "Render/UiPrimitives.hpp"
 
 namespace VS::Battle {
 namespace {
-constexpr int kGaugeLayer = -3;
-constexpr int kNumberLayer = -4;
-constexpr int kStatusLayer = -1;
-constexpr int kShortcutLayer = 0;
+using Render::OverlayLayer;
 constexpr int kSeparatorFont = 2;
-constexpr std::uint32_t kGaugeLabelClut = 0x37F60000;
 // vs_battle_chainAbilitiesUnlocked reads fourteen of each sixteen-byte row.
 constexpr std::size_t kQueriedBattleAbilities = 14;
 constexpr int kFirstWeaponBreakArt = 0xB8;
@@ -51,39 +47,12 @@ std::size_t GaugeIndex(HudGaugeKind kind) {
   return index;
 }
 
-std::uint32_t* Chain(Render::LiveOrderingBase base, int layer) {
-  std::uint32_t* const chain = Render::LiveFrameOrderingEntry(base, layer);
-  if (chain == nullptr) Refuse("HUD render target has no ordering entry");
-  return chain;
-}
-
-class CheckedHudQueue final : public Render::PacketQueue {
- public:
-  explicit CheckedHudQueue(std::uint32_t* chain) : queue_(chain) {}
-  [[nodiscard]] std::uint32_t ChainLink() const override {
-    return queue_.ChainLink();
-  }
-  bool Emit(std::span<const std::uint32_t> packet) override {
-    if (!queue_.Emit(packet)) Refuse("HUD packet has no primitive capacity");
-    return true;
-  }
-
- private:
-  Render::LivePacketQueue queue_;
-};
-
-std::uint32_t* QueueSprite(const Render::SpriteRequest& sprite,
-                           std::uint32_t* chain) {
-  if (Render::ReserveLivePrimitiveWords(Render::kSpritePacketWords) ==
-      nullptr) {
-    Refuse("HUD sprite has no primitive capacity");
-  }
-  std::uint32_t* const packet = Render::QueueLiveSpriteWithTexturePage(
-      sprite.brightness_transparency, sprite.packed_position,
-      sprite.packed_size, chain);
-  if (packet == nullptr) Refuse("HUD sprite renderer returned no packet");
-  packet[Render::kSpriteDrawModeWord] = sprite.draw_mode;
-  return packet;
+bool DrawSpriteAt(OverlayLayer layer, Render::InterfaceSample texture,
+                  const Render::InterfaceSprite& sprite) {
+  const auto* field = Render::LiveFieldText();
+  if (!field) Refuse("HUD sprite requires a field scene");
+  return Render::SubmitFieldOverlay(
+      layer, std::array{field->Art().Sprite(texture, sprite)});
 }
 
 class LiveHudGaugeWorld final : public HudGaugeWorld {
@@ -94,34 +63,43 @@ class LiveHudGaugeWorld final : public HudGaugeWorld {
   std::int32_t SlideOffset() override { return VS::Battle::hudSlideOffset; }
 
   bool DrawGauge(const Render::StatGaugeRequest& gauge) override {
-    gauge_chain_ = Chain(Render::LiveOrderingBase::kScene, kGaugeLayer);
-    CheckedHudQueue queue(gauge_chain_);
     std::array<std::uint32_t, kHudGaugeCount> palette{};
     if (gauge.color_index >= palette.size()) {
       Refuse("Gauge colour is outside the HUD palette");
     }
-    // Only the selected palette entry is used by DrawStatGauge.
+    // Only the selected palette entry is used by this gauge.
     palette.at(gauge.color_index) = static_cast<std::uint32_t>(
         std::span(VS::Render::kStatGaugeColors)[gauge.color_index]);
-    return Render::DrawStatGauge(queue, palette, gauge);
+    const auto layout = Render::LayoutStatGauge(palette, gauge);
+    return layout && Render::SubmitFieldOverlay(OverlayLayer::kHudGauge,
+                                                Render::GaugePolygons(*layout));
   }
 
   std::optional<std::int32_t> DrawNumber(
       const Render::NumberRequest& number) override {
-    CheckedHudQueue queue(
-        Chain(Render::LiveOrderingBase::kScene, kNumberLayer));
-    const auto rendered = Render::DrawIntegerRightAligned(queue, number);
-    if (rendered.truncated) {
+    const auto layout = Render::LayoutNumber(number);
+    if (layout.result.truncated) {
       Refuse("HUD number does not terminate its decimal digit loop");
     }
-    return rendered.next_position;
+    const auto* field = Render::LiveFieldText();
+    if (!field) Refuse("HUD number requires a field scene");
+    std::array<Render::DrawPolygon, Render::kMaxDecimalDigits> digits;
+    for (std::size_t i = 0; i < layout.count; ++i) {
+      const auto digit = Render::LayoutNumericGlyph(layout.glyphs.at(i));
+      digits.at(i) = field->Art().Sprite({.uv = digit.uv}, digit.geometry);
+    }
+    if (!Render::SubmitFieldOverlay(OverlayLayer::kHudNumber,
+                                    std::span(digits).first(layout.count))) {
+      return std::nullopt;
+    }
+    return layout.result.next_position;
   }
 
   bool DrawSeparator(std::int32_t position) override {
-    if (gauge_chain_ == nullptr) Refuse("Gauge separator has no gauge owner");
-    CheckedHudQueue queue(gauge_chain_);
-    return Render::DrawNumericGlyph(
-        queue, {.font = kSeparatorFont, .position = position, .digit = 0});
+    const auto separator = Render::LayoutNumericGlyph(
+        {.font = kSeparatorFont, .position = position, .digit = 0});
+    return DrawSpriteAt(OverlayLayer::kHudGauge, {.uv = separator.uv},
+                        separator.geometry);
   }
 
   std::optional<HudGaugeLabelGeometry> LabelGeometry(
@@ -134,19 +112,13 @@ class LiveHudGaugeWorld final : public HudGaugeWorld {
   }
 
   bool DrawLabel(HudGaugeKind kind,
-                 const Render::SpriteRequest& sprite) override {
-    if (gauge_chain_ == nullptr) Refuse("Gauge label has no gauge owner");
-    std::uint32_t* const packet = QueueSprite(sprite, gauge_chain_);
-    packet[Render::kSpriteTextureWord] =
-        static_cast<std::uint8_t>(
-            std::span(VS::Battle::hudGaugeLabelTexU)[GaugeIndex(kind)]) |
-        kGaugeLabelClut;
-    return true;
+                 const Render::InterfaceSprite& sprite) override {
+    const auto u = static_cast<std::uint8_t>(
+        std::span(VS::Battle::hudGaugeLabelTexU)[GaugeIndex(kind)]);
+    return DrawSpriteAt(
+        OverlayLayer::kHudGauge,
+        {.palette = Render::InterfacePalette::kCompact, .uv = u}, sprite);
   }
-
- private:
-  // _renderStatBar holds this owner across its external number renderers.
-  std::uint32_t* gauge_chain_ = nullptr;
 };
 
 class LiveHudIconWorld final : public HudStatusIconWorld {
@@ -158,12 +130,9 @@ class LiveHudIconWorld final : public HudStatusIconWorld {
   }
   bool DrawSprite(HudSpriteLayer layer, const HudSprite& sprite) override {
     const bool status = layer == HudSpriteLayer::kStatus;
-    std::uint32_t* const packet = QueueSprite(
-        sprite.geometry, Chain(status ? Render::LiveOrderingBase::kScene
-                                      : Render::LiveOrderingBase::kOverlay,
-                               status ? kStatusLayer : kShortcutLayer));
-    packet[Render::kSpriteTextureWord] = sprite.texture;
-    return true;
+    return DrawSpriteAt(
+        status ? OverlayLayer::kHudStatus : OverlayLayer::kShortcut,
+        sprite.texture, sprite.geometry);
   }
 };
 

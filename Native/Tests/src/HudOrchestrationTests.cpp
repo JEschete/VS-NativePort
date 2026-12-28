@@ -207,11 +207,15 @@ TEST_CASE("F01362 refreshes each limb mode and current condition after queuing",
       owner.state.commands.battle_mode = b::HudBattleModeCommand{1};
       owner.conditions.fill(b::HudLimbCondition::kCritical);
     }
-    if (event[0] == 9) owner.limb_textures[0] = 0xABCDEF;
+    if (event[0] == 9) {
+      owner.limb_textures[0] = {
+          .palette = VS::Render::InterfacePalette::kStatusAlternate,
+          .uv = 0xCDEF};
+    }
   };
   REQUIRE(b::DrawBattleHud(world));
   CHECK(world.sprites[0].color == 0x64123456);
-  CHECK(world.sprites[0].texture == 0xABCDEF);
+  CHECK(world.sprites[0].texture == 0x37F9CDEF);
   CHECK(world.sprites[1].request.packed_position == 0xB80108);
   CHECK(world.sprites[1].request.packed_size == 0x200);
   CHECK(Calls(world, 9) == 5);

@@ -9,28 +9,34 @@
 
 #include "Battle/HudOrchestrationLive.hpp"
 #include "Battle/HudOrchestrationLiveFixture.hpp"
-#include "Render/Sprites.hpp"
+#include "Render/FrameDrawListProbe.hpp"
 #include "State/StateFlags.hpp"
-
-using VS::Legacy::GpuPointer;
 
 namespace {
 namespace b = VS::Battle;
 namespace f = hud_orchestration_live_fixture;
 
-const std::uint32_t* NextPacket(const std::uint32_t* packet) {
-  return static_cast<const std::uint32_t*>(GpuPointer(packet[0]));
+const VS::Render::NativeTextureMaterial& Material(
+    const VS::Render::DrawPolygon& draw) {
+  if (!draw.material.native_texture) FAIL("missing HUD image");
+  return *draw.material.native_texture;
 }
 
-int CheckTimerGlyph(const std::uint32_t* packet, char character, int x) {
+int CheckTimerGlyph(const render_tests::ListedItem& item, char character,
+                    int x) {
   const auto glyph = static_cast<std::uint8_t>(character - ' ');
   const auto& cell = VS::test_support::StockCompactFont().glyphs.at(glyph);
-  CHECK(packet[1] == 0x64808080);
-  CHECK(packet[2] == static_cast<std::uint32_t>(x | (200 << 16)));
-  CHECK(packet[3] ==
-        (0x37F60000U | static_cast<std::uint32_t>(cell.x | (cell.y << 8))));
-  CHECK(packet[4] ==
-        static_cast<std::uint32_t>(cell.width | (cell.height << 16)));
+  const auto& draw = item.polygon;
+  CHECK(item.slot == 17);
+  CHECK_FALSE(draw.material.semi_transparent);
+  CHECK(Material(draw).palette_row == 14);
+  const auto& origin = draw.corners.front();
+  CHECK(origin.x == x);
+  CHECK(origin.y == 200);
+  CHECK(origin.u == cell.x);
+  CHECK(origin.v == cell.y);
+  CHECK(draw.corners.back().x == x + cell.width);
+  CHECK(draw.corners.back().y == 200 + cell.height);
   return cell.advance;
 }
 }  // namespace
@@ -95,13 +101,16 @@ TEST_CASE("F01361 Live emits both actual sprite rows and reverse digit owners",
   VS::Battle::shortcutHudRequested = 1;
   VS::Battle::shortcutHudAnimationStep = 0;
   b::DrawLiveShortcutHud();
-  CHECK(fixture.frame.UsedWords() == 42);
+  CHECK(fixture.frame.UsedWords() == 0);
   CHECK(VS::Battle::shortcutHudRequested == 0);
-  const auto* digit = NextPacket(static_cast<const std::uint32_t*>(
-      VS::Render::FrameScratchpad().overlay_ordering_table));
-  REQUIRE(digit != nullptr);
-  CHECK(digit[VS::Render::kSpriteTextureWord] == 0x37FB8000);
-  CHECK(digit[VS::Render::kSpriteSizeWord] == 0x100010);
+  const auto draws = render_tests::ListedItems();
+  REQUIRE(draws.size() == 7);
+  const auto& digit = draws.back().polygon;
+  CHECK(Material(digit).palette_row == 31);
+  CHECK(digit.corners.front().u == 0);
+  CHECK(digit.corners.front().v == 128);
+  CHECK(digit.corners.back().u == 16);
+  CHECK(digit.corners.back().v == 144);
 }
 
 TEST_CASE("F01362 Live invisible state does not require unused render state",
@@ -120,22 +129,22 @@ TEST_CASE("F01362 Live uses real limb colors and compact zero-risk font",
   f::LiveState fixture;
   fixture.actor.stats.limbs[0].hp = 0;
   b::DrawLiveBattleHud();
-  CHECK(fixture.frame.primitives[2] ==
-        (VS::Battle::limbStatusColors[0] | 0x64000000U));
-  CHECK(fixture.frame.primitives[4] ==
-        VS::Battle::limbDisplaySpriteTexCoords[0]);
-  // Five six-word limb sprites, the real compact text and its draw mode.
-  CHECK(fixture.frame.UsedWords() == 82);
-  const auto* head = NextPacket(fixture.frame.ordering.data() + 1);
-  REQUIRE(head != nullptr);
-  CHECK(head[1] == 0xE100000C);
-  std::size_t glyphs = 0;
-  for (auto* glyph = NextPacket(head); glyph != nullptr;
-       glyph = NextPacket(glyph)) {
-    ++glyphs;
-    CHECK((glyph[0] >> 24) == 4);
+  const auto draws = render_tests::ListedItems();
+  REQUIRE(draws.size() == 15);
+  const auto& limb = draws.front().polygon;
+  const auto& corner = limb.corners.front();
+  CHECK_FALSE(limb.material.semi_transparent);
+  CHECK((corner.red | (std::uint32_t{corner.green} << 8) |
+         (std::uint32_t{corner.blue} << 16)) ==
+        VS::Battle::limbStatusColors[0]);
+  CHECK(Material(limb).palette_row == 12);
+  CHECK((corner.u | (std::uint32_t{corner.v} << 8)) ==
+        (VS::Battle::limbDisplaySpriteTexCoords[0] & 0xFFFF));
+  for (const auto& glyph : std::span(draws).subspan(5)) {
+    CHECK(glyph.slot == 15);
+    CHECK(Material(glyph.polygon).palette_row == 14);
   }
-  CHECK(glyphs == 10);
+  CHECK(fixture.frame.UsedWords() == 0);
 }
 
 TEST_CASE("F01362 Live indicator modulates color rather than screen position",
@@ -147,9 +156,12 @@ TEST_CASE("F01362 Live indicator modulates color rather than screen position",
   VS::Battle::battleModeIndicatorStep = 4;
   VS::Battle::battleModeIndicatorWobble = 1024;
   b::DrawLiveBattleHud();
-  CHECK(fixture.frame.UsedWords() == 6);
-  CHECK(fixture.frame.primitives[2] == 0x664040C0);
-  CHECK(fixture.frame.primitives[3] == 0xFFE500EC);
+  const auto draws = render_tests::ListedItems();
+  REQUIRE(draws.size() == 1);
+  CHECK(draws.front().polygon.corners[0] ==
+        VS::Render::DrawCorner{236, -27, 192, 64, 64, 64, 0});
+  CHECK(draws.front().polygon.material.semi_transparent);
+  CHECK(fixture.frame.UsedWords() == 0);
   CHECK(VS::Battle::battleModeIndicatorWobble == 1152);
 }
 
@@ -165,18 +177,14 @@ TEST_CASE(
   b::DrawLivePuzzleTimer(&timer);
   CHECK(std::string_view(VS::Battle::puzzleTimerText.data()) == "12:34:56");
   CHECK(VS::Battle::puzzleTimerTextPointer == nullptr);
-  CHECK(fixture.frame.UsedWords() == 42);
-  auto* packet = NextPacket(fixture.frame.ordering.data() + 3);
-  REQUIRE(packet != nullptr);
-  CHECK(packet[1] == 0xE100000C);
+  CHECK(fixture.frame.UsedWords() == 0);
+  const auto draws = render_tests::ListedItems();
   const std::string_view expected = "12:34:56";
+  REQUIRE(draws.size() == expected.size());
   int x = 128;
-  for (const char character : expected) {
-    packet = NextPacket(packet);
-    REQUIRE(packet != nullptr);
-    x += CheckTimerGlyph(packet, character, x);
+  for (std::size_t i = 0; i < expected.size(); ++i) {
+    x += CheckTimerGlyph(draws.at(draws.size() - 1 - i), expected.at(i), x);
   }
-  CHECK(NextPacket(packet) == nullptr);
 }
 
 TEST_CASE("F01384 Live saturation and repeat entry consume only timer values",
@@ -191,5 +199,6 @@ TEST_CASE("F01384 Live saturation and repeat entry consume only timer values",
   VS::State::stateFlags.puzzle_timer_hundredths = 0;
   b::DrawLivePuzzleTimer(&timer);
   CHECK(std::string_view(VS::Battle::puzzleTimerText.data()) == "00:00:00");
-  CHECK(fixture.frame.UsedWords() == 84);
+  CHECK(VS::Render::FieldDrawCount() == 16);
+  CHECK(fixture.frame.UsedWords() == 0);
 }

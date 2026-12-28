@@ -1,7 +1,5 @@
 #include "Battle/FloatingLabelRenderingLive.hpp"
 
-#include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -14,13 +12,11 @@
 #include "Battle/FloatingLabelRendering.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Diagnostics.hpp"
-#include "Render/Display.hpp"
+#include "Render/FieldDraws.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/GameFontLive.hpp"
-#include "Render/Render.hpp"
-#include "Render/SpritesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
-#include "Render/UiTexturedQuads.hpp"
+#include "Render/InterfaceArt.hpp"
 
 using VS::Legacy::RECT;
 
@@ -29,8 +25,6 @@ namespace {
 constexpr std::size_t kLabelBytes = 24;
 constexpr std::uint32_t kHalfMask = 0xFFFF;
 constexpr int kHalfShift = 16;
-constexpr int kQuadLayer = -5;
-constexpr int kTextLayer = -4;
 constexpr std::uint8_t kFirstValueCaption = 3;
 constexpr std::size_t kValueCaptionCount = 6;
 constexpr std::size_t kLockedHeightSteps = 5;
@@ -83,53 +77,11 @@ FloatingLabelAtlasRect Atlas(const RECT& rectangle) {
   return {rectangle.x, rectangle.y, rectangle.w, rectangle.h};
 }
 
-void RequireCurrentFrame() {
-  if (VS::Render::frameBuf < 0 ||
-      static_cast<std::size_t>(VS::Render::frameBuf) >=
-          Render::kFrameBufferCount) {
-    Refuse("Floating-label frame index is outside the current frame owners");
-  }
+const Render::InterfaceArt& Artwork() {
+  const auto* field = Render::LiveFieldText();
+  if (!field) Refuse("Floating label requires an active field scene");
+  return field->Art();
 }
-
-std::uint32_t* Primitive(std::size_t words) {
-  RequireCurrentFrame();
-  std::uint32_t* const primitive = Render::ReserveLivePrimitiveWords(words);
-  if (primitive == nullptr ||
-      reinterpret_cast<std::uintptr_t>(primitive) % alignof(std::uint32_t) !=
-          0) {
-    Refuse("Floating-label draw has no aligned current primitive capacity");
-  }
-  return primitive;
-}
-
-std::uint32_t* OrderingEntry(int layer) {
-  RequireCurrentFrame();
-  std::uint32_t* const entry =
-      Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kScene, layer);
-  if (entry == nullptr) {
-    Refuse("Floating-label draw has no current scene ordering-table entry");
-  }
-  return entry;
-}
-
-class CheckedLabelQueue final : public Render::PacketQueue {
- public:
-  explicit CheckedLabelQueue(int layer) : layer_(layer) {}
-  [[nodiscard]] std::uint32_t ChainLink() const override {
-    return *OrderingEntry(layer_);
-  }
-  bool Emit(std::span<const std::uint32_t> packet) override {
-    static_cast<void>(Primitive(packet.size()));
-    Render::LivePacketQueue queue(OrderingEntry(layer_));
-    if (!queue.Emit(packet)) {
-      Refuse("Floating-label packet refused by the current frame owner");
-    }
-    return true;
-  }
-
- private:
-  int layer_;
-};
 
 class LiveLabelRenderWorld final : public FloatingLabelRenderWorld {
  public:
@@ -167,30 +119,48 @@ class LiveLabelRenderWorld final : public FloatingLabelRenderWorld {
     return Atlas(std::span(VS::Battle::lockedLabelPieces)[piece]);
   }
   bool DrawQuad(const FloatingLabelQuad& quad) override {
-    return DrawLiveFloatingLabelQuad(quad, kQuadLayer);
+    return DrawLiveFloatingLabelQuad(quad,
+                                     Render::OverlayLayer::kFloatingLabel);
   }
   bool DrawText(std::string_view text, FloatingLabelScreenPoint origin,
                 std::uint32_t color) override {
     const auto* font = Render::LiveCompactFont();
     if (!font) Refuse("Floating-label compact font is not bound");
-    CheckedLabelQueue queue(kTextLayer);
     const auto position = static_cast<std::int32_t>(
         (static_cast<std::uint32_t>(origin.x) & kHalfMask) |
         (static_cast<std::uint32_t>(origin.y) << kHalfShift));
-    return Render::DrawCompactText(queue, *font, text, position, color);
+    return Render::SubmitCompactText(Artwork(),
+                                     Render::OverlayLayer::kHudNumber, *font,
+                                     text, position, color);
   }
 };
 }  // namespace
 
-bool DrawLiveFloatingLabelQuad(const FloatingLabelQuad& quad, int layer) {
-  Render::UiTexturedQuadPacket storage{};
-  std::ranges::copy(std::span(Primitive(Render::kUiTexturedQuadWords),
-                              Render::kUiTexturedQuadWords),
-                    storage.begin());
-  CheckedLabelQueue queue(layer);
-  const auto packet =
-      Render::BuildUiTexturedQuadPacket(quad, storage, queue.ChainLink());
-  return queue.Emit(packet);
+bool DrawLiveFloatingLabelQuad(const FloatingLabelQuad& quad,
+                               Render::OverlayLayer layer) {
+  const auto& source = quad.texture;
+  const auto right = static_cast<std::uint8_t>(source.u + source.width);
+  const auto bottom = static_cast<std::uint8_t>(source.v + source.height);
+  const auto tint = quad.tint.value_or(Render::QuadColor{});
+  const auto vertex = [&](std::int16_t x, std::int16_t y, std::uint8_t u,
+                          std::uint8_t v) {
+    return Render::DrawCorner{x, y, tint.r, tint.g, tint.b, u, v};
+  };
+  const auto& a = quad.top_left;
+  const auto& b = quad.bottom_right;
+  Render::DrawPolygon draw{
+      .material = {.textured = true,
+                   .semi_transparent = quad.translucent,
+                   .raw_texture = quad.raw_texture,
+                   .native_texture = Artwork().Material(
+                       source.sheet, source.palette, source.blend),
+                   .dither = false},
+      .corner_count = Render::kDrawQuadCorners,
+      .corners = {vertex(a.x, a.y, source.u, source.v),
+                  vertex(b.x, a.y, right, source.v),
+                  vertex(a.x, b.y, source.u, bottom),
+                  vertex(b.x, b.y, right, bottom)}};
+  return Render::SubmitFieldOverlay(layer, std::span(&draw, 1));
 }
 
 FloatingLabelRenderWorld& LiveFloatingLabelRenderer() {

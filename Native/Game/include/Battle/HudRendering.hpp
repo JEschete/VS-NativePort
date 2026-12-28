@@ -6,7 +6,7 @@
 #include <optional>
 
 #include "Battle/Abilities.hpp"
-#include "Render/Sprites.hpp"
+#include "Render/InterfaceArt.hpp"
 #include "Render/UiPackets.hpp"
 
 namespace VS::Battle {
@@ -46,14 +46,14 @@ class HudGaugeWorld {
       HudGaugeKind kind) = 0;
   // Resolve the label's texture after queuing its sprite, not before.
   virtual bool DrawLabel(HudGaugeKind kind,
-                         const Render::SpriteRequest& sprite) = 0;
+                         const Render::InterfaceSprite& sprite) = 0;
 };
 
 enum class HudSpriteLayer : std::uint8_t { kStatus, kShortcut };
 
 struct HudSprite {
-  Render::SpriteRequest geometry{};
-  std::uint32_t texture = 0;
+  Render::InterfaceSprite geometry{};
+  Render::InterfaceSample texture{};
 };
 
 class HudSpriteWorld {

@@ -5,9 +5,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <span>
 
 #include "Battle/HudOrchestration.hpp"
+#include "Render/InterfaceArt.hpp"
 
 // Battle actor markers (the awareness and talk bubbles above actors), the
 // arrow that points at an actor outside the screen, and the ability-timing
@@ -41,22 +41,11 @@ struct MarkerSize {
   friend bool operator==(MarkerSize, MarkerSize) = default;
 };
 
-// A sprite's texture word: u, v and the CLUT.
-struct MarkerTexture {
-  std::uint8_t u = 0;
-  std::uint8_t v = 0;
-  std::uint16_t clut = 0;
-  friend bool operator==(MarkerTexture, MarkerTexture) = default;
-};
-
-// A brightness-0x80 sprite linked in front of scene ordering entry
-// `ordering_slot`; a draw mode replaces the packet's draw-mode word.
 struct ActorMarkerSprite {
-  int ordering_slot = 0;
+  int depth = 0;
   MarkerScreenPoint position;
   MarkerSize size;
-  MarkerTexture texture;
-  std::optional<std::uint32_t> draw_mode;
+  Render::InterfaceSample texture;
 };
 
 struct MarkerFrameVertex {
@@ -67,18 +56,15 @@ struct MarkerFrameVertex {
 
 inline constexpr std::size_t kMarkerQuadVertices = 4;
 
-// The bubble frame: a textured quad (CLUT 0x373E, texture page 0x17).
 struct ActorMarkerFrame {
-  int ordering_slot = 0;
+  int depth = 0;
   std::array<MarkerFrameVertex, kMarkerQuadVertices> vertices{};
 };
 
-// The off-screen arrow quad, vertices in packet order. It is linked four
-// entries in front of the scene ordering table.
+// Rotated positions in triangle-strip order.
 struct OffscreenActorArrow {
   std::array<MarkerScreenPoint, kMarkerQuadVertices> vertices{};
 };
-inline constexpr int kOffscreenArrowOrderingSlot = -4;
 
 // Edges an actor's marker was clamped to (the arrow's direction flags).
 enum OffscreenEdge : std::uint8_t {
@@ -122,25 +108,8 @@ struct AbilityTimingCue {
   std::int16_t frames = 0;
 };
 
-inline constexpr std::size_t kMarkerFramePacketWords = 10;
-using MarkerFramePacket = std::array<std::uint32_t, kMarkerFramePacketWords>;
-using OffscreenArrowPacket = std::span<std::uint32_t, kMarkerFramePacketWords>;
-
 [[nodiscard]] std::uint32_t PackMarkerPoint(MarkerScreenPoint point);
 [[nodiscard]] MarkerScreenPoint UnpackMarkerPoint(std::uint32_t packed);
-[[nodiscard]] std::uint32_t PackMarkerSize(MarkerSize size);
-[[nodiscard]] std::uint32_t PackMarkerTexture(MarkerTexture texture);
-[[nodiscard]] MarkerTexture UnpackMarkerTexture(std::uint32_t packed);
-
-// The frame's POLY_FT4 packet linked in front of `next_link`.
-[[nodiscard]] MarkerFramePacket BuildActorMarkerFramePacket(
-    const ActorMarkerFrame& frame, std::uint32_t next_link);
-// Writes the arrow's fields into the packet storage at the primitive cursor
-// and links it in front of `next_link`. The colour bytes and the halfwords
-// after the third and fourth texture coordinates keep the storage's contents.
-void WriteOffscreenArrowPacket(OffscreenArrowPacket storage,
-                               const OffscreenActorArrow& arrow,
-                               std::uint32_t next_link);
 
 // False when `actor` is outside the sixteen marker slots or a draw was
 // refused; the original's early returns are accepted.

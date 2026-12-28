@@ -166,9 +166,14 @@ std::expected<void, std::string> RoomTextures::Bind(
   Content::RoomPolygon source;
   source.texture_page = polygon.material.page.word;
   source.clut = polygon.material.palette.word;
-  std::ranges::transform(corners, source.uvs.begin(), [](const DrawCorner& c) {
-    return Content::RoomUv{c.u, c.v};
-  });
+  for (std::size_t i = 0; i < corners.size(); ++i) {
+    const auto& corner = corners[i];
+    if (corner.u > UINT8_MAX || corner.v > UINT8_MAX) {
+      return std::unexpected("room material needs byte texture coordinates");
+    }
+    source.uvs.at(i) = {static_cast<std::uint8_t>(corner.u),
+                        static_cast<std::uint8_t>(corner.v)};
+  }
   const auto kind = corners.size() == kDrawTriangleCorners
                         ? Content::RoomPolygonKind::kTriangle
                         : Content::RoomPolygonKind::kQuad;

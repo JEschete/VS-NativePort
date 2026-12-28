@@ -12,8 +12,8 @@ void DrawLiveAbilityTimingResult(int x, int y,
                                  VS::Battle::FloatingLabel* label);
 void DrawLiveChainCount(int x, int y, VS::Battle::FloatingLabel* label);
 void DrawLiveAbilityTimingCue();
-// The shared label renderer and its quad draw on a scene layer (OT entries
-// relative to the current scene head).
+// The shared label renderer and its ordered native quad draw.
 FloatingLabelRenderWorld& LiveFloatingLabelRenderer();
-bool DrawLiveFloatingLabelQuad(const FloatingLabelQuad& quad, int layer);
+bool DrawLiveFloatingLabelQuad(const FloatingLabelQuad& quad,
+                               Render::OverlayLayer layer);
 }  // namespace VS::Battle

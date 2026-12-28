@@ -75,8 +75,9 @@ struct DrawCorner {
   std::uint8_t red = 0;
   std::uint8_t green = 0;
   std::uint8_t blue = 0;
-  std::uint8_t u = 0;
-  std::uint8_t v = 0;
+  // An image-local rectangle may end at the exclusive edge 256.
+  std::uint16_t u = 0;
+  std::uint16_t v = 0;
 
   friend bool operator==(const DrawCorner&, const DrawCorner&) = default;
 };

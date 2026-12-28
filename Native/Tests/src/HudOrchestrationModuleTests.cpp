@@ -103,7 +103,8 @@ TEST_CASE("F01384 production module receives the authoritative typed timer",
   timer.time.seconds = 34;
   VS::State::stateFlags.puzzle_timer_hundredths = 56;
   draw(&timer);
-  CHECK(fixture.frame.UsedWords() == 42);
+  CHECK(VS::Render::FieldDrawCount() == 8);
+  CHECK(fixture.frame.UsedWords() == 0);
   CHECK(VS::Battle::puzzleTimerText[0] == '1');
   CHECK(VS::Battle::puzzleTimerText[7] == '6');
 }

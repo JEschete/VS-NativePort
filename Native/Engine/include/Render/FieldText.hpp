@@ -6,11 +6,13 @@
 #include <string>
 
 namespace VS::Content {
+struct BattleImages;
 struct NativeImage;
-}
+}  // namespace VS::Content
 
 namespace VS::Render {
 class NativeRenderer;
+class InterfaceArt;
 struct NativeExtent;
 struct TextLayout;
 struct DrawPolygon;
@@ -37,6 +39,8 @@ class FieldText {
 
   void BindFont(const Content::NativeImage& glyphs,
                 const Content::NativeImage& colors);
+  void BindInterface(const Content::BattleImages& images);
+  [[nodiscard]] const InterfaceArt& Art() const;
   void Begin();
   // Closed-frame operation. The field keeps its logical dimensions and the
   // displayed picture; queued draws retain their logical clips and UVs.

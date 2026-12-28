@@ -6,8 +6,10 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <vector>
 
 #include "Render/DisplayControl.hpp"
+#include "Render/InterfaceArt.hpp"
 #include "Render/Sprites.hpp"
 
 // The UI's GPU packets (tiles, draw-mode commands, digit glyphs, stat gauges,
@@ -118,6 +120,12 @@ struct NumericGlyph {
   std::int32_t digit = 0;
 };
 
+struct NumericSprite {
+  InterfaceSprite geometry;
+  std::uint16_t uv;
+};
+[[nodiscard]] NumericSprite LayoutNumericGlyph(const NumericGlyph& glyph);
+
 // The sprite for one glyph of the HUD number font (CLUT 832,223).
 [[nodiscard]] SpritePacket BuildNumericGlyphPacket(const NumericGlyph& glyph,
                                                    std::uint32_t next_link);
@@ -143,6 +151,13 @@ struct RightAlignedNumber {
   bool truncated = false;
 };
 
+struct NumberLayout {
+  std::array<NumericGlyph, kMaxDecimalDigits> glyphs{};
+  std::size_t count = 0;
+  RightAlignedNumber result{};
+};
+[[nodiscard]] NumberLayout LayoutNumber(const NumberRequest& request);
+
 // BATTLE.PRG vs_battle_renderValue (5BF94.c:3033): digits right to left, each
 // 5 + font pixels left of the previous.
 RightAlignedNumber DrawIntegerRightAligned(PacketQueue& queue,
@@ -154,6 +169,19 @@ struct StatGaugeRequest {
   std::int32_t fill_width = 0;
   std::int32_t position = 0;
 };
+
+struct StatGaugeLayout {
+  std::uint32_t base_color;
+  std::uint32_t fill_color;
+  std::uint32_t top_left;
+  std::uint32_t bottom_left;
+  std::uint32_t width;
+};
+[[nodiscard]] std::optional<StatGaugeLayout> LayoutStatGauge(
+    std::span<const std::uint32_t> palette,
+    const StatGaugeRequest& request) noexcept;
+[[nodiscard]] std::vector<DrawPolygon> GaugePolygons(
+    const StatGaugeLayout& gauge);
 
 inline constexpr std::size_t kStatGaugePacketWords = 14;
 using StatGaugePacket = std::array<std::uint32_t, kStatGaugePacketWords>;
