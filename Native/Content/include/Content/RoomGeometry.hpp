@@ -106,9 +106,8 @@ struct RoomPolygon {
   bool semi_transparent = false;
   // The GPU texture page word in zone TIM coordinates (DrawPolygon.hpp
   // :12-21): page column in bits 0-3 (x = 64 x column), the blend in bits 5-6;
-  // 4-bit texels at y 0 (bits 4 and 7-15 are zero). The loader relocates it
-  // by +11, kRoomTexturePageOffset (SetCurrentRoomDefinition,
-  // Game/src/Field/LoadedRoom.cpp).
+  // 4-bit texels at y 0 (bits 4 and 7-15 are zero). The runtime resolves
+  // these source coordinates against the zone's owned images.
   std::uint16_t texture_page = 0;
   // The GPU palette word: VRAM column / 16 in bits 0-5, row in bits 6-14
   // (Texel PS:446-465); rows 224-226.

@@ -290,6 +290,10 @@ class TableRecorder : public Recording<ZoneTableHost> {
 
 class ZoneRecorder : public FileReads<Recording<ZoneLoadHost>> {
  public:
+  bool BindZoneTextures(std::span<const Content::TimBlock> images) override {
+    UploadZoneTextures(*this, images);
+    return true;
+  }
   void StoreRoomFiles(std::span<const Content::DiscFileExtent> files) override {
     Log("StoreRoomFiles");
     room_files.assign(files.begin(), files.end());

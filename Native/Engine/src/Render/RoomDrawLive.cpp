@@ -15,6 +15,7 @@
 #include "Render/Frame.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
+#include "Render/RoomTextures.hpp"
 
 using VS::Core::Math::MATRIX;
 using VS::Core::Math::VECTOR;
@@ -65,7 +66,9 @@ static_assert(sizeof(VS::Core::Math::Word) == sizeof(std::int32_t));
 // when it runs out, that they had beside the room's packets.
 class LiveRoomDrawQueue final : public RoomDrawQueue {
  public:
-  explicit LiveRoomDrawQueue(std::size_t budget) {
+  explicit LiveRoomDrawQueue(std::size_t budget,
+                             const RoomTextures* textures = nullptr)
+      : textures_(textures) {
     const std::uintptr_t base = FrameBufferBase();
     begin_ =
         reinterpret_cast<std::uintptr_t>(FrameScratchpad().primitive_cursor);
@@ -88,16 +91,25 @@ class LiveRoomDrawQueue final : public RoomDrawQueue {
     const std::size_t bytes =
         RoomPacketEquivalentWords(polygon) * sizeof(std::uint32_t);
     if (!ready_ || cursor < begin_ || cursor > limit_ ||
-        bytes > limit_ - cursor ||
-        !GameFrameDrawList().Submit(polygon, first_slot_ + slot)) {
+        bytes > limit_ - cursor) {
       return false;
     }
+    DrawPolygon draw = polygon;
+    if (textures_) {
+      if (auto bound = textures_->Bind(draw); !bound) {
+        Core::Errorf(kChannel, "Room polygon refused: %s",
+                     bound.error().c_str());
+        return false;
+      }
+    }
+    if (!GameFrameDrawList().Submit(draw, first_slot_ + slot)) return false;
     FrameScratchpad().primitive_cursor =
         static_cast<std::byte*>(FrameScratchpad().primitive_cursor) + bytes;
     return true;
   }
 
  private:
+  const RoomTextures* textures_;
   std::uintptr_t begin_ = 0;
   std::uintptr_t limit_ = 0;
   std::size_t first_slot_ = 0;
@@ -141,8 +153,9 @@ RoomCamera LiveRoomCamera() {
 
 RoomDrawStatus DrawLiveRoomGeometry(
     std::span<const Content::RoomGeometryGroup> groups,
-    std::span<const RoomGroupState> states, int mode) {
-  LiveRoomDrawQueue queue(kRoomBatchBytes);
+    std::span<const RoomGroupState> states, int mode,
+    const RoomTextures* textures) {
+  LiveRoomDrawQueue queue(kRoomBatchBytes, textures);
   if (groups.empty()) {
     return RoomDrawStatus::kDrawn;
   }

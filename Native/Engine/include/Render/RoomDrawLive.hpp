@@ -10,6 +10,7 @@
 
 namespace VS::Render {
 struct ScreenOffset;
+class RoomTextures;
 }  // namespace VS::Render
 
 // Live binding for the room geometry draw (RoomDraw.cpp): the frame projection
@@ -31,7 +32,8 @@ namespace VS::Render {
 // the frame's ordering table. `states` holds one state per group.
 RoomDrawStatus DrawLiveRoomGeometry(
     std::span<const Content::RoomGeometryGroup> groups,
-    std::span<const RoomGroupState> states, int mode);
+    std::span<const RoomGroupState> states, int mode,
+    const RoomTextures* textures = nullptr);
 // Draws one group through `view`, as DrawLiveRoomGeometry does each group.
 RoomDrawStatus DrawLiveRoomGroup(const Content::RoomGeometryGroup& group,
                                  const RoomGroupState& state,

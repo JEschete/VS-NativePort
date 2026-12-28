@@ -99,6 +99,7 @@
 #include "Render/Frame.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
+#include "Render/RoomTextures.hpp"
 #include "Render/ScreenOverlayLive.hpp"
 #include "Save/NativeResume.hpp"
 #include "Save/RuntimeSnapshot.hpp"
@@ -240,6 +241,7 @@ std::array<std::optional<DiscReadState>, 2> convertedReads{};
 // Native (#199): the records of the zone read, until the zone load frees
 // them.
 Content::SharedLiveZone readZone;
+std::optional<Render::RoomTextures> zoneTextures;
 
 // Native (#199): a zone loads from its converted records in place of the
 // disc read; no block holds a zone file. A read that starts no extracted
@@ -601,6 +603,16 @@ class LivePlacements : public Host {
 class LiveZoneLoadHost final
     : public LiveFileReads<LiveReporting<ZoneLoadHost>> {
  public:
+  bool BindZoneTextures(std::span<const Content::TimBlock> images) override {
+    auto loaded = Render::RoomTextures::Create(images);
+    if (!loaded) {
+      Core::LogError(kChannel, "Room textures refused: {}", loaded.error());
+      return false;
+    }
+    zoneTextures = std::move(*loaded);
+    UploadZoneTextures(*this, images);
+    return true;
+  }
   // decomp: BATTLE.PRG loadMpdLbas (src/BATTLE/BATTLE.PRG/146C.c:14645; was
   // _loadMpdLbas)
   void StoreRoomFiles(std::span<const Content::DiscFileExtent> files) override {
@@ -733,6 +745,7 @@ class LiveZoneReleaseHost final : public ZoneReleaseHost {
   // (src/BATTLE/BATTLE.PRG/146C.c:14757-14768); the original left the freed
   // tables set.
   void FreeZoneTables() override {
+    zoneTextures.reset();
     FreeLowEnd(zoneContext.room_files);
     roomFiles = {};
   }
@@ -1085,6 +1098,10 @@ class LiveRoomUnloadHost final
 };
 }  // namespace
 
+Render::RoomTextures* LiveRoomTextures() noexcept {
+  return zoneTextures ? &*zoneTextures : nullptr;
+}
+
 void LiveQueueZoneLoad(int zone_id) {
   LiveZoneLoadHost host;
   static_cast<void>(QueueZoneLoad(host, zone_id));
@@ -1129,6 +1146,7 @@ bool LiveFileReadPending() {
 }
 
 void LiveForgetFileReads() {
+  zoneTextures.reset();
   for (const LoadedFile file : {LoadedFile::kZone, LoadedFile::kRoom}) {
     ConvertedOf(file).reset();
   }

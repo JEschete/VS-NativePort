@@ -36,11 +36,6 @@ namespace VS::Field {
 // kind (0-15), or this for a save point.
 inline constexpr std::int16_t kSavePointTriggerKind = 16;
 
-// What the room loader adds to every polygon's texture page word
-// (146C.c:15663 passes 11): the records name pages in zone TIM coordinates,
-// and the zone's textures load eleven pages to the right in VRAM.
-inline constexpr std::uint16_t kRoomTexturePageOffset = 11;
-
 // A floor trigger with the state the game keeps on it, which the original
 // wrote over the room file's records.
 struct FloorTrigger {
@@ -117,8 +112,8 @@ struct RoomInstance {
   Content::SharedRoom definition;
   // The game's copy of the records. The game changes its tile cells
   // (room.navigation.tiles: doors, chests and switches set passability), its
-  // polygons' colours and texture coordinates (room effects), and the room
-  // loader moves its polygons' texture pages (kRoomTexturePageOffset).
+  // polygons' colours and texture coordinates (room effects). Material
+  // references stay in the source zone's coordinates.
   Content::RoomDefinition room;
   // The state of each room.geometry group, in order, starting from its
   // record: effects, moving platforms and view occlusion move, turn, hide
@@ -178,8 +173,7 @@ struct RoomInstance {
 // Valid until the room changes.
 [[nodiscard]] std::span<MovingPlatform> CurrentRoomPlatforms() noexcept;
 // The room loader: builds the current room's instance from `room`, owned by
-// room 0 and hidden, its texture pages moved by kRoomTexturePageOffset. A
-// null room frees the instance.
+// room 0 and hidden. A null room frees the instance.
 // A supplied item catalog is the chest-loot context; otherwise the current
 // data store's catalog is used. Invalid loot throws before replacing the room.
 void SetCurrentRoomDefinition(Content::SharedRoom room,

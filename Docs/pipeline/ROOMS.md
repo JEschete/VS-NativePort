@@ -70,7 +70,10 @@ rename the old ids in `zone-rooms.csv` (§6.9), `field-locations` renames them i
 room conversion removes the old `rooms\MAP*` directories with their files. Saves keep their zone and room slot;
 event scripts name rooms and zones by id ([EVENTS](EVENTS.md)).
 
-The textures are the room's zone's (§6.9, [ZONES](ZONES.md)). Each page and palette a primitive uses becomes an indexed preview PNG in
+Room textures belong to the zone (§6.9, [ZONES](ZONES.md)). The room instance keeps material references
+in source coordinates. `RoomTextures` resolves the projected full- or half-detail UVs against converted zone
+images, translates them to local texels and binds the animated palette slice. Image copies change the
+instance, not the authored image. Each image and palette a primitive uses also becomes an indexed preview PNG in
 `textures\zone\<ZONE>\bound\<nn>-<clut>.png`, which the glTF references. Colour 0x0000 is transparent. A room no
 zone holds (`unreferenced` in the manifest) has no textures. A room's manifest output depends on its zone file and
 on every zone, background, item-name and action file (`SLUS_010.40`) its ids come from.

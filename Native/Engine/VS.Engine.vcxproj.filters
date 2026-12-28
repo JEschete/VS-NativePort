@@ -672,6 +672,9 @@
     <ClCompile Include="src\Render\RoomLighting.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
+    <ClCompile Include="src\Render\RoomTextures.cpp">
+      <Filter>src\Render</Filter>
+    </ClCompile>
     <ClCompile Include="src\Render\ScaledFont.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
@@ -1222,6 +1225,9 @@
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\RoomLighting.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Render\RoomTextures.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\ScaledFont.hpp">

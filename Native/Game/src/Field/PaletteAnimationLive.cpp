@@ -20,8 +20,10 @@
 #include "Core/Diagnostics.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Field/BackgroundLive.hpp"
+#include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomRenderingLive.hpp"
 #include "Render/Palette.hpp"
+#include "Render/RoomTextures.hpp"
 
 using VS::Legacy::LoadImage;
 using VS::Legacy::RECT;
@@ -158,6 +160,12 @@ class LivePaletteHost final : public PaletteHost {
   }
   void UploadAnimatedClutRows(
       std::span<const ClutRowColors, kAnimatedClutRowCount> rows) override {
+    if (auto* textures = Field::LiveRoomTextures()) {
+      if (auto refreshed = textures->Refresh(rows.first<kRoomClutRowCount>());
+          !refreshed) {
+        ReportRefusal(refreshed.error().c_str());
+      }
+    }
     Upload(kClutVramX, kClutVramY, kClutColorCount, kAnimatedClutRowCount,
            rows.front().data());
     for (std::size_t slot = 0; slot < kAnimatedActors; ++slot) {

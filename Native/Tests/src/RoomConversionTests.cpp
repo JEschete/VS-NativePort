@@ -1605,10 +1605,9 @@ std::vector<std::uint16_t> TexturePages(const content::RoomGeometry& geometry) {
 
 TEST_CASE("A room's instance moves every polygon's texture page as loads did",
           "[content-tables][mpd][room]") {
+  // Relocation now occurs at image binding, never on the instance's records.
   constexpr std::uint16_t kPage = 0x0005;
-  constexpr std::uint16_t kMovedPage = 0x0010;
   constexpr std::uint16_t kLastPages = 0xFFF8;
-  constexpr std::uint16_t kWrappedPage = 0x0003;  // the halfword add wraps
   content::ConvertedRoom converted;
   converted.id = "room.entrance-to-darkness";
   content::RoomGeometryGroup first;
@@ -1624,8 +1623,7 @@ TEST_CASE("A room's instance moves every polygon's texture page as loads did",
   REQUIRE(instance != nullptr);
   if (instance != nullptr) {
     CHECK(TexturePages(instance->room.geometry) ==
-          std::vector<std::uint16_t>{kMovedPage, kWrappedPage,
-                                     VS::Field::kRoomTexturePageOffset});
+          std::vector<std::uint16_t>{kPage, kLastPages, 0});
     CHECK(instance->group_states.size() == 2);
   }
   // The definition keeps the room file's pages.

@@ -27,6 +27,7 @@
 #include "Field/PlatformPlacementLive.hpp"
 #include "Field/Room.hpp"
 #include "Field/RoomEffectsLive.hpp"
+#include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Field/RoomStateLive.hpp"
 #include "Field/RoomTriggerMarkersLive.hpp"
@@ -240,9 +241,15 @@ class LiveGeometryHost final : public RoomGeometryHost {
   }
   void DrawGroups() override {
     if (instance_ == nullptr) return;
+    const auto* textures = instance_->definition ? LiveRoomTextures() : nullptr;
+    if (instance_->definition && !textures) {
+      Core::LogError(kChannel, "Room geometry refused without zone textures");
+      return;
+    }
     first_draw_ = Render::GameFrameDrawList().ItemCount();
     Render::DrawLiveRoomGeometry(instance_->room.geometry.groups,
-                                 instance_->group_states, roomGeometryDrawMode);
+                                 instance_->group_states, roomGeometryDrawMode,
+                                 textures);
     end_draw_ = Render::GameFrameDrawList().ItemCount();
   }
   // decomp: BATTLE.PRG func_8008B1FC (src/BATTLE/BATTLE.PRG/146C.c:15801)

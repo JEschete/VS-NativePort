@@ -201,7 +201,10 @@ void FinishZoneLoad(ZoneLoadHost& host, int zone_id) {
     host.FreeLoadedData(LoadedFile::kZone);
     return;
   }
-  UploadZoneTextures(host, zone->textures);
+  if (!host.BindZoneTextures(zone->textures)) {
+    host.FreeLoadedData(LoadedFile::kZone);
+    return;
+  }
   LoadZoneRoomFileTable(host, zone->room_files);
   const int music_id = zone->music_id;
   const Content::ZoneAudio audio = zone->audio;

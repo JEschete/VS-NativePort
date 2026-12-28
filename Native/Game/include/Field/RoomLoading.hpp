@@ -199,6 +199,7 @@ class ZoneLoadHost : public RoomFileReadHost,
                      public ZoneTableHost,
                      public ZoneTextureHost {
  public:
+  virtual bool BindZoneTextures(std::span<const Content::TimBlock> images) = 0;
   // The records the zone read loaded; null when none are held.
   [[nodiscard]] virtual const Content::LiveZone* ReadZone() const = 0;
   [[nodiscard]] virtual Content::DiscFileExtent ZoneFile(int zone_id) const = 0;

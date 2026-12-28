@@ -143,21 +143,6 @@ std::vector<Render::RoomGroupState> RoomGroupStates(
   return states;
 }
 
-// The room loader's relocation of every polygon's texture page, wrapping at
-// 16 bits as the original's halfword add did.
-void MoveTexturePages(Content::RoomGeometry& geometry) {
-  const auto move = [](std::vector<Content::RoomPolygon>& polygons) {
-    for (Content::RoomPolygon& polygon : polygons) {
-      polygon.texture_page = static_cast<std::uint16_t>(
-          polygon.texture_page + std::uint32_t{kRoomTexturePageOffset});
-    }
-  };
-  for (Content::RoomGeometryGroup& group : geometry.groups) {
-    move(group.triangles);
-    move(group.quads);
-  }
-}
-
 RoomInstance& Install(Content::SharedRoom definition,
                       Content::RoomDefinition room,
                       Items::InventoryModel::Catalog items) {
@@ -305,7 +290,6 @@ void SetCurrentRoomDefinition(Content::SharedRoom room,
     return;
   }
   Content::RoomDefinition records = room->room;
-  MoveTexturePages(records.geometry);
   Install(std::move(room), std::move(records), std::move(items));
 }
 

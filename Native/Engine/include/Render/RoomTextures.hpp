@@ -1,0 +1,34 @@
+#pragma once
+
+#include <expected>
+#include <memory>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "Content/RoomGeometry.hpp"
+#include "Content/TimFile.hpp"
+#include "Render/DrawPolygon.hpp"
+#include "Render/PaletteAnimation.hpp"
+#include "Render/TextureInstance.hpp"
+
+namespace VS::Render {
+// Each converted zone image has its own texels. Draws retain their instance
+// across a zone switch; palette animation and image copies affect this set.
+class RoomTextures {
+ public:
+  [[nodiscard]] static std::expected<RoomTextures, std::string> Create(
+      std::span<const Content::TimBlock> images);
+  [[nodiscard]] std::expected<void, std::string> Bind(
+      DrawPolygon& polygon) const;
+  [[nodiscard]] std::expected<void, std::string> Refresh(
+      std::span<const ClutRowColors, kRoomClutRowCount> colors);
+  // Source coordinates are relative to the converted zone, in packed words.
+  [[nodiscard]] std::expected<void, std::string> Copy(Content::TimRect source,
+                                                      int x, int y);
+
+ private:
+  std::vector<Content::RoomZoneTexture> images_;
+  std::vector<std::shared_ptr<TextureInstance>> textures_;
+};
+}  // namespace VS::Render

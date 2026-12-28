@@ -306,6 +306,7 @@
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="src\Render\RoomLighting.cpp" />
+    <ClCompile Include="src\Render\RoomTextures.cpp" />
     <ClCompile Include="src\Render\ScaledFont.cpp" />
     <ClCompile Include="src\Render\ScaledFontLive.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -551,6 +552,7 @@
     <ClInclude Include="include\Render\RoomDraw.hpp" />
     <ClInclude Include="include\Render\RoomDrawLive.hpp" />
     <ClInclude Include="include\Render\RoomLighting.hpp" />
+    <ClInclude Include="include\Render\RoomTextures.hpp" />
     <ClInclude Include="include\Render\ScaledFont.hpp" />
     <ClInclude Include="include\Render\ScaledFontLive.hpp" />
     <ClInclude Include="include\Render\ScreenOverlay.hpp" />

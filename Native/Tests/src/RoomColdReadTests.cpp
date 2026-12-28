@@ -154,20 +154,6 @@ void CheckFitsRoomFile(const content::RoomDefinition& room,
   CHECK(decoded.room == decoded_records);
 }
 
-// `room` as the room loader copies it into the instance: every polygon's
-// texture page moved by kRoomTexturePageOffset.
-content::RoomDefinition AsLoaded(content::RoomDefinition room) {
-  for (content::RoomGeometryGroup& group : room.geometry.groups) {
-    for (auto* polygons : {&group.triangles, &group.quads}) {
-      for (content::RoomPolygon& polygon : *polygons) {
-        polygon.texture_page = static_cast<std::uint16_t>(
-            polygon.texture_page + VS::Field::kRoomTexturePageOffset);
-      }
-    }
-  }
-  return room;
-}
-
 struct PlatformState {
   content::RoomMovingPlatform record;
   decltype(VS::Field::MovingPlatform::waypoints) waypoints{};
@@ -251,12 +237,12 @@ void CheckLoads(const content::SharedRoom& original,
                 const content::SharedRoom& edited) {
   VS::Field::SetCurrentRoomDefinition(original);
   const LoadedState unedited = CurrentState();
-  CHECK(unedited.room == AsLoaded(original->room));
+  CHECK(unedited.room == original->room);
 
   VS::Field::SetCurrentRoomDefinition(edited);
   CHECK(VS::Field::CurrentRoomDefinition() == edited.get());
   const LoadedState loaded = CurrentState();
-  CHECK(loaded.room == AsLoaded(edited->room));
+  CHECK(loaded.room == edited->room);
 
   // Play changes the instance; the next load starts from the records.
   if (VS::Field::RoomInstance* const instance =

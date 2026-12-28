@@ -6,6 +6,10 @@
 
 #include "Content/RoomGameplay.hpp"
 
+namespace VS::Render {
+class RoomTextures;
+}
+
 // Binding from the zone context (VS::Field::zoneContext), the room instance
 // (LoadedRoom.hpp), the pending door and the session's heap, disc queue,
 // actors, events, camera and music to the typed zone and room loading rules
@@ -13,6 +17,7 @@
 // generated callers (copy_fixups.py OWNED_CALL_BINDINGS). Refusals are
 // reported on the "field" channel.
 namespace VS::Field {
+[[nodiscard]] Render::RoomTextures* LiveRoomTextures() noexcept;
 // decomp: BATTLE.PRG loadZnd (src/BATTLE/BATTLE.PRG/146C.c:14674; was _loadZnd)
 void LiveQueueZoneLoad(int zone_id);
 // decomp: BATTLE.PRG finishLoadZnd (src/BATTLE/BATTLE.PRG/146C.c:14697; was

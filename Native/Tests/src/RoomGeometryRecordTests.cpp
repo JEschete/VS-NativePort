@@ -28,12 +28,14 @@
 #include "Content/ZndFile.hpp"
 #include "Field/RoomRendering.hpp"
 #include "Render/RoomDraw.hpp"
+#include "Render/RoomTextures.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/MpdRooms.hpp"
 
 namespace {
 
 namespace content = VS::Content;
+namespace render = VS::Render;
 namespace fs = std::filesystem;
 using content::RoomPolygonKind;
 using VS::test_support::ErrorOf;
@@ -69,6 +71,76 @@ std::vector<content::RoomZoneTexture> Textures() {
           .index = 2,
           .rect = TimRect{.x = 576, .y = 0, .width = 32, .height = 128}},
   };
+}
+
+std::vector<content::TimBlock> CroppedZone() {
+  return {{{516, 2, 3, 1}, {0x4321, 0x5678, 0xABCD}},
+          {{784, 225, 16, 1}, std::vector<std::uint16_t>(16, 0x801F)}};
+}
+
+render::DrawPolygon CroppedTriangle() {
+  render::DrawPolygon draw;
+  draw.material = {.gouraud = true,
+                   .textured = true,
+                   .semi_transparent = true,
+                   .page = {kWholePage | kAddBlend},
+                   .palette = {kClutRow1}};
+  draw.corners[0].u = 16;
+  draw.corners[1].u = 19;
+  draw.corners[2].u = 27;
+  for (auto& corner : draw.corners) corner.v = 2;
+  return draw;
+}
+
+TEST_CASE(
+    "Room draws retain local texels and animated colors across zone "
+    "replacement",
+    "[room-textures]") {
+  auto zone = Required(render::RoomTextures::Create(CroppedZone()));
+  auto draw = CroppedTriangle();
+  Required(zone.Bind(draw));
+  if (!draw.material.native_texture) FAIL("missing image binding");
+  const auto& material = *draw.material.native_texture;
+  CHECK(material.blend == render::BlendMode::kAdd);
+  CHECK((draw.corners[0].u == 0 && draw.corners[1].u == 3 &&
+         draw.corners[2].u == 11 && draw.corners[0].v == 0));
+  const auto& image = material.texture->Image();
+  CHECK(image.indices ==
+        std::vector<std::uint8_t>{1, 2, 3, 4, 8, 7, 6, 5, 13, 12, 11, 10});
+  CHECK(image.palettes.at(material.palette_row).at(1) == 0x801F);
+  std::array<render::ClutRowColors, render::kRoomClutRowCount> colors{};
+  colors[1][17] = 0x03E0;
+  Required(zone.Refresh(colors));
+  Required(zone.Copy({516, 2, 2, 1}, 517, 2));
+  zone = Required(render::RoomTextures::Create(CroppedZone()));
+  CHECK(image.palettes.at(material.palette_row).at(1) == 0x03E0);
+  CHECK(image.indices ==
+        std::vector<std::uint8_t>{1, 2, 3, 4, 1, 2, 3, 4, 8, 7, 6, 5});
+  auto fresh = CroppedTriangle();
+  Required(zone.Bind(fresh));
+  CHECK(fresh.material.native_texture != draw.material.native_texture);
+}
+
+TEST_CASE("Missing room sources cannot bind, partially copy or corrupt a draw",
+          "[room-textures]") {
+  auto images = CroppedZone();
+  auto zone = Required(render::RoomTextures::Create(images));
+  images[0].words.pop_back();
+  CHECK_FALSE(render::RoomTextures::Create(images));
+  CHECK_FALSE(zone.Copy({516, 2, 2, 1}, 518, 2));
+  auto draw = CroppedTriangle();
+  draw.corners[2].u = 28;
+  const auto before = draw;
+  CHECK_FALSE(zone.Bind(draw));
+  CHECK(draw == before);
+  draw = CroppedTriangle();
+  draw.material.palette.word = kClutRow0;
+  CHECK_FALSE(zone.Bind(draw));
+  draw = CroppedTriangle();
+  Required(zone.Bind(draw));
+  if (!draw.material.native_texture) FAIL("missing image binding");
+  CHECK(content::PackedWords(draw.material.native_texture->texture->Image()) ==
+        CroppedZone().front().words);
 }
 
 std::string ImageId(std::int64_t index) {
@@ -771,6 +843,77 @@ std::vector<content::RoomZoneTexture> ZoneTextures(const fs::path& rooms,
       ReadModel(rooms / std::format("ZONE{:03}.ZND", zone));
   const content::ZndFile file = Required(content::DecodeZndFile(bytes));
   return Required(content::RoomZoneTexturesOf(file));
+}
+
+render::RoomTextures RoomImages(const fs::path& rooms, int zone) {
+  const auto bytes = ReadModel(rooms / std::format("ZONE{:03}.ZND", zone));
+  const auto file = Required(content::DecodeZndFile(bytes));
+  if (!file.textures) FAIL("no zone textures");
+  std::vector<content::TimBlock> blocks;
+  for (const auto& texture : *file.textures) {
+    auto tim = content::DecodeTim(texture);
+    if (!tim) FAIL(tim.error().message);
+    blocks.push_back(std::move(tim->tim.image));
+  }
+  return Required(render::RoomTextures::Create(blocks));
+}
+
+render::DrawPolygon ProjectedMaterial(const content::RoomPolygon& record,
+                                      std::uint8_t count) {
+  render::DrawPolygon draw;
+  draw.corner_count = count;
+  draw.material = {.textured = true,
+                   .page = {record.texture_page},
+                   .palette = {record.clut}};
+  for (std::size_t i = 0; i < count; ++i) {
+    draw.corners.at(i).u = record.uvs.at(i).u;
+    draw.corners.at(i).v = record.uvs.at(i).v;
+  }
+  return draw;
+}
+
+void CheckMaterials(const render::RoomTextures& images,
+                    std::span<const content::RoomPolygon> records,
+                    std::uint8_t count, CorpusCounts& counts) {
+  for (const auto& record : records) {
+    auto draw = ProjectedMaterial(record, count);
+    auto bound = images.Bind(draw);
+    if (bound) {
+      ++counts.bound;
+      continue;
+    }
+    REQUIRE(bound.error() == "no converted zone image covers the room texels");
+    ++counts.uncovered;
+  }
+}
+
+TEST_CASE(
+    "Every covered room polygon resolves to a zone-owned image and palette",
+    "[room-textures][extract]") {
+  const auto directory = ExtractedRoomFiles();
+  if (!directory) SKIP("Extracted Native/data is unavailable");
+  const auto zones = ZoneOfRoom();
+  std::map<int, render::RoomTextures> images;
+  CorpusCounts counts;
+  for (const auto& room : ExtractedRooms()) {
+    CAPTURE(room.name);
+    const auto geometry = Required(content::DecodeRoomGeometry(room.file));
+    if (geometry.records.groups.empty()) continue;
+    const int zone = zones.at(room.name);
+    if (!images.contains(zone)) {
+      images.emplace(zone, RoomImages(*directory, zone));
+    }
+    const auto uncovered = counts.uncovered;
+    for (const auto& group : geometry.records.groups) {
+      CheckMaterials(images.at(zone), group.triangles,
+                     render::kDrawTriangleCorners, counts);
+      CheckMaterials(images.at(zone), group.quads, render::kDrawQuadCorners,
+                     counts);
+    }
+    if (counts.uncovered != uncovered) CHECK(room.name == "MAP073");
+  }
+  CHECK(counts.bound == kCorpusBoundPolygons);
+  CHECK(counts.uncovered == kCorpusUncoveredPolygons);
 }
 
 // The original drawer read a group's facing mask, flags byte and depth bias

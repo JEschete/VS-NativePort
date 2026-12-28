@@ -8,22 +8,16 @@
 
 #include "Audio/SoundEffectBank.hpp"
 #include "Content/RoomEffects.hpp"
+#include "Core/Log.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/CollisionMapLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/LoadedRoom.hpp"
 #include "Field/RoomEffects.hpp"
-#include "Legacy/Psx.hpp"
+#include "Field/RoomLoading.hpp"
+#include "Field/RoomLoadingLive.hpp"
+#include "Render/RoomTextures.hpp"
 #include "State/StateFlags.hpp"
-
-using VS::Legacy::RECT;
-
-// MoveImage takes the effects' rectangles as the PsyQ RECT.
-static_assert(sizeof(RECT) == sizeof(VS::Field::RoomImageRect));
-static_assert(offsetof(RECT, x) == offsetof(VS::Field::RoomImageRect, x));
-static_assert(offsetof(RECT, y) == offsetof(VS::Field::RoomImageRect, y));
-static_assert(offsetof(RECT, w) == offsetof(VS::Field::RoomImageRect, w));
-static_assert(offsetof(RECT, h) == offsetof(VS::Field::RoomImageRect, h));
 
 namespace VS::Field {
 namespace {
@@ -89,8 +83,26 @@ class LiveHost final : public RoomEffectHost {
 
   void MoveImage(const RoomImageRect& source, std::int32_t x,
                  std::int32_t y) override {
-    RECT rect{source.x, source.y, source.w, source.h};
-    VS::Legacy::MoveImage(&rect, x, y);
+    if (source.w == 0 || source.h == 0) return;
+    auto* textures = LiveRoomTextures();
+    if (!textures || source.x < 0 ||
+        source.x >= kZonePaletteColumn - kZoneTextureColumnShift ||
+        source.y < kZoneTextureLineShift || source.w < 0 || source.h < 0 ||
+        x < 0 || x >= kZonePaletteColumn - kZoneTextureColumnShift ||
+        y < kZoneTextureLineShift) {
+      Core::LogError("field",
+                     "Room image move has no valid zone source or destination");
+      return;
+    }
+    auto copied = textures->Copy(
+        {static_cast<std::int16_t>(source.x + kZoneTextureColumnShift),
+         static_cast<std::int16_t>(source.y - kZoneTextureLineShift),
+         static_cast<std::uint16_t>(source.w),
+         static_cast<std::uint16_t>(source.h)},
+        x + kZoneTextureColumnShift, y - kZoneTextureLineShift);
+    if (!copied) {
+      Core::LogError("field", "Room image move refused: {}", copied.error());
+    }
   }
 
   std::optional<RoomEffectStorageId> ReserveObjectStorage(
