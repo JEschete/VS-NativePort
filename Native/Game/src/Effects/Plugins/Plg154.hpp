@@ -1,6 +1,5 @@
 #pragma once
 // PLG154.BIN's module data (src/EFFECT/PLG154.BIN).
-// ModuleData.cpp fills these tables from the module image.
 #include "Effects/Plugins/PluginData.hpp"
 
 namespace VS::Effects::Plg154 {

@@ -1,0 +1,171 @@
+{
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "vs.effect-templates"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "ring_palettes": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z0-9_.-]+$"
+      },
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 8,
+        "maxItems": 8,
+        "items": {
+          "type": "object",
+          "properties": {
+            "inner": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "middle": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "outer": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            },
+            "display_name": {
+              "type": "string"
+            }
+          },
+          "required": ["inner", "middle", "outer"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "surface_profiles": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z0-9_.-]+$"
+      },
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 5,
+        "maxItems": 5,
+        "items": {
+          "type": "array",
+          "minItems": 16,
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "properties": {
+              "x_q12": {
+                "type": "integer",
+                "minimum": -32768,
+                "maximum": 32767
+              },
+              "y_q12": {
+                "type": "integer",
+                "minimum": -32768,
+                "maximum": 32767
+              },
+              "z_q12": {
+                "type": "integer",
+                "minimum": -32768,
+                "maximum": 32767
+              },
+              "display_name": {
+                "type": "string"
+              }
+            },
+            "required": ["x_q12", "y_q12", "z_q12"],
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    "meshes": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^[a-z0-9_.-]+$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "vertices": {
+            "type": "array",
+            "minItems": 10,
+            "maxItems": 10,
+            "items": {
+              "type": "object",
+              "properties": {
+                "x_q12": {
+                  "type": "integer",
+                  "minimum": -32768,
+                  "maximum": 32767
+                },
+                "y_q12": {
+                  "type": "integer",
+                  "minimum": -32768,
+                  "maximum": 32767
+                },
+                "z_q12": {
+                  "type": "integer",
+                  "minimum": -32768,
+                  "maximum": 32767
+                },
+                "color_curve": {
+                  "enum": ["primary", "secondary"]
+                },
+                "display_name": {
+                  "type": "string"
+                }
+              },
+              "required": ["x_q12", "y_q12", "z_q12", "color_curve"],
+              "additionalProperties": false
+            }
+          },
+          "triangles": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "vertex": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9
+                  },
+                  "uv": {
+                    "enum": ["top-center", "middle-left-quarter", "middle-right-quarter", "bottom-left", "bottom-center", "bottom-right"]
+                  },
+                  "display_name": {
+                    "type": "string"
+                  }
+                },
+                "required": ["vertex", "uv"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "display_name": {
+            "type": "string"
+          }
+        },
+        "required": ["vertices", "triangles"],
+        "additionalProperties": false
+      }
+    },
+    "display_name": {
+      "type": "string"
+    }
+  },
+  "required": ["schema", "schema_version", "ring_palettes", "surface_profiles", "meshes"],
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vs-nativeport/schemas/effects/templates/library.schema.json"
+}

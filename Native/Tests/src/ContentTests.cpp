@@ -49,74 +49,52 @@
 #include "Core/RandomLive.hpp"
 #include "Effects/EffectTransformDefinitions.hpp"
 #include "Effects/Particles.hpp"
-#include "Effects/Plugins/Plg044.hpp"
 #include "Effects/Plugins/Plg045.hpp"
 #include "Effects/Plugins/Plg049.hpp"
 #include "Effects/Plugins/Plg050.hpp"
-#include "Effects/Plugins/Plg053.hpp"
 #include "Effects/Plugins/Plg057.hpp"
-#include "Effects/Plugins/Plg061.hpp"
 #include "Effects/Plugins/Plg065.hpp"
 #include "Effects/Plugins/Plg069.hpp"
 #include "Effects/Plugins/Plg073.hpp"
-#include "Effects/Plugins/Plg077.hpp"
-#include "Effects/Plugins/Plg081.hpp"
 #include "Effects/Plugins/Plg082.hpp"
 #include "Effects/Plugins/Plg085.hpp"
 #include "Effects/Plugins/Plg086.hpp"
 #include "Effects/Plugins/Plg087.hpp"
 #include "Effects/Plugins/Plg114.hpp"
 #include "Effects/Plugins/Plg128.hpp"
-#include "Effects/Plugins/Plg129.hpp"
 #include "Effects/Plugins/Plg134.hpp"
 #include "Effects/Plugins/Plg135.hpp"
 #include "Effects/Plugins/Plg137.hpp"
-#include "Effects/Plugins/Plg138.hpp"
 #include "Effects/Plugins/Plg141.hpp"
-#include "Effects/Plugins/Plg142.hpp"
-#include "Effects/Plugins/Plg143.hpp"
 #include "Effects/Plugins/Plg146.hpp"
 #include "Effects/Plugins/Plg147.hpp"
 #include "Effects/Plugins/Plg148.hpp"
-#include "Effects/Plugins/Plg149.hpp"
-#include "Effects/Plugins/Plg150.hpp"
 #include "Effects/Plugins/Plg153.hpp"
-#include "Effects/Plugins/Plg154.hpp"
 #include "Effects/Plugins/Plg156.hpp"
-#include "Effects/Plugins/Plg158.hpp"
-#include "Effects/Plugins/Plg160.hpp"
 #include "Effects/Plugins/Plg161.hpp"
-#include "Effects/Plugins/Plg162.hpp"
 #include "Effects/Plugins/Plg165.hpp"
-#include "Effects/Plugins/Plg166.hpp"
 #include "Effects/Plugins/Plg167.hpp"
 #include "Effects/Plugins/Plg168.hpp"
 #include "Effects/Plugins/Plg169.hpp"
-#include "Effects/Plugins/Plg170.hpp"
 #include "Effects/Plugins/Plg224.hpp"
 #include "Effects/Plugins/Plg232.hpp"
-#include "Effects/Plugins/Plg236.hpp"
 #include "Effects/Plugins/Plg242.hpp"
-#include "Effects/Plugins/Plg250.hpp"
 #include "Effects/Plugins/Plg255.hpp"
-#include "Effects/Plugins/Plg260.hpp"
 #include "Effects/Plugins/Plg263.hpp"
 #include "Effects/Plugins/Plg265.hpp"
 #include "Effects/Plugins/Plg266.hpp"
-#include "Effects/Plugins/Plg272.hpp"
 #include "Effects/Plugins/Plg291.hpp"
-#include "Effects/Plugins/Plg297.hpp"
 #include "Effects/Plugins/Plg300.hpp"
 #include "Effects/Plugins/Plg301.hpp"
+#include "Effects/Plugins/PluginData.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/TrailEmitterLive.hpp"
 #include "Effects/Transforms.hpp"
+#include "Extract/EffectTemplateConversion.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Legacy/Psx.hpp"
 #include "Movie/MoviePlayer.hpp"
 #include "Render/PageSpace.hpp"
-
-using VS::Core::Math::SVECTOR;
 
 using VS::u16;
 using VS::u32;
@@ -412,142 +390,167 @@ constexpr auto kOriginalDefaults = std::to_array<Content::ModuleDataEntry>({
      sizeof VS::Content::plg074TrailEmissionCounter},
 });
 
-constexpr auto kMesh10Data = std::to_array<VS::Content::ModuleDataEntry>({
-    {"EFFECT/PLG069.BIN", 0x3C24, 80, VS::Effects::Plg069::mesh10Vertices, 80},
-    {"EFFECT/PLG069.BIN", 0x3C74, 96, VS::Effects::Plg069::mesh10Faces, 96},
-    {"EFFECT/PLG077.BIN", 0x4108, 80, VS::Effects::Plg077::mesh10Vertices, 80},
-    {"EFFECT/PLG077.BIN", 0x4158, 96, VS::Effects::Plg077::mesh10Faces, 96},
-    {"EFFECT/PLG129.BIN", 0x3DE8, 80, VS::Effects::Plg129::mesh10Vertices, 80},
-    {"EFFECT/PLG129.BIN", 0x3E38, 96, VS::Effects::Plg129::mesh10Faces, 96},
-    {"EFFECT/PLG137.BIN", 0x478C, 80, VS::Effects::Plg137::mesh10Vertices, 80},
-    {"EFFECT/PLG137.BIN", 0x47DC, 96, VS::Effects::Plg137::mesh10Faces, 96},
-    {"EFFECT/PLG153.BIN", 0x3504, 80, VS::Effects::Plg153::mesh10Vertices, 80},
-    {"EFFECT/PLG153.BIN", 0x3554, 96, VS::Effects::Plg153::mesh10Faces, 96},
-    {"EFFECT/PLG154.BIN", 0x1A9C, 80, VS::Effects::Plg154::mesh10Vertices, 80},
-    {"EFFECT/PLG154.BIN", 0x1AEC, 96, VS::Effects::Plg154::mesh10Faces, 96},
-    {"EFFECT/PLG260.BIN", 0xB2C, 80, VS::Effects::Plg260::mesh10Vertices, 80},
-    {"EFFECT/PLG260.BIN", 0xB7C, 96, VS::Effects::Plg260::mesh10Faces, 96},
+constexpr auto kMesh10Data = std::to_array<VS::Extract::EffectTemplateSource>({
+    {"avalanche-1.mesh", "EFFECT/PLG069.BIN", 0x3C24,
+     VS::Extract::TemplateKind::kMesh},
+    {"meteor-1.mesh", "EFFECT/PLG077.BIN", 0x4108,
+     VS::Extract::TemplateKind::kMesh},
+    {"last-ascension.mesh", "EFFECT/PLG129.BIN", 0x3DE8,
+     VS::Extract::TemplateKind::kMesh},
+    {"cherry-ronde.mesh", "EFFECT/PLG137.BIN", 0x478C,
+     VS::Extract::TemplateKind::kMesh},
+    {"gravis-aether.mesh", "EFFECT/PLG153.BIN", 0x3504,
+     VS::Extract::TemplateKind::kMesh},
+    {"trinity-pulse.mesh", "EFFECT/PLG154.BIN", 0x1A9C,
+     VS::Extract::TemplateKind::kMesh},
+    {"untitled-260.mesh", "EFFECT/PLG260.BIN", 0xB2C,
+     VS::Extract::TemplateKind::kMesh},
 });
 
-constexpr auto kTiledRingData = std::to_array<VS::Content::ModuleDataEntry>({
-    {"EFFECT/PLG049.BIN", 19448, 32, VS::Effects::Plg049::tiledRingColorFactors,
-     32},
-    {"EFFECT/PLG069.BIN", 15576, 32, VS::Effects::Plg069::tiledRingColorFactors,
-     32},
-    {"EFFECT/PLG073.BIN", 22332, 32, VS::Effects::Plg073::tiledRingColorFactors,
-     32},
-    {"EFFECT/PLG085.BIN", 6752, 32, VS::Effects::Plg085::tiledRingColorFactors,
-     32},
-    {"EFFECT/PLG137.BIN", 18496, 32, VS::Effects::Plg137::tiledRingColorFactors,
-     32},
-    {"EFFECT/PLG138.BIN", 13660, 32, VS::Effects::Plg138::tiledRingColorFactors,
-     32},
-    {"EFFECT/PLG143.BIN", 7780, 32, VS::Effects::Plg143::tiledRingColorFactors,
-     32},
-    {"EFFECT/PLG146.BIN", 24700, 32, VS::Effects::Plg146::tiledRingColorFactors,
-     32},
-    {"EFFECT/PLG148.BIN", 12540, 32, VS::Effects::Plg148::tiledRingColorFactors,
-     32},
-    {"EFFECT/PLG150.BIN", 12828, 32, VS::Effects::Plg150::tiledRingColorFactors,
-     32},
-    {"EFFECT/PLG160.BIN", 6940, 32, VS::Effects::Plg160::tiledRingColorFactors,
-     32},
-    {"EFFECT/PLG242.BIN", 15456, 32, VS::Effects::Plg242::tiledRingColorFactors,
-     32},
-    {"EFFECT/PLG265.BIN", 26008, 32, VS::Effects::Plg265::tiledRingColorFactors,
-     32},
+using TemplateSource = VS::Extract::EffectTemplateSource;
+constexpr auto kTiledRingData = std::to_array<TemplateSource>({
+    {"terra-ward.tiled-ring", "EFFECT/PLG049.BIN", 19448,
+     VS::Extract::TemplateKind::kRing},
+    {"avalanche-1.tiled-ring", "EFFECT/PLG069.BIN", 15576,
+     VS::Extract::TemplateKind::kRing},
+    {"radial-surge-1.tiled-ring", "EFFECT/PLG073.BIN", 22332,
+     VS::Extract::TemplateKind::kRing},
+    {"acid-flow.tiled-ring", "EFFECT/PLG085.BIN", 6752,
+     VS::Extract::TemplateKind::kRing},
+    {"cherry-ronde.tiled-ring", "EFFECT/PLG137.BIN", 18496,
+     VS::Extract::TemplateKind::kRing},
+    {"papillon-reel.tiled-ring", "EFFECT/PLG138.BIN", 13660,
+     VS::Extract::TemplateKind::kRing},
+    {"mistral-edge.tiled-ring", "EFFECT/PLG143.BIN", 7780,
+     VS::Extract::TemplateKind::kRing},
+    {"black-nebula.tiled-ring", "EFFECT/PLG146.BIN", 24700,
+     VS::Extract::TemplateKind::kRing},
+    {"accursed-umbra.tiled-ring", "EFFECT/PLG148.BIN", 12540,
+     VS::Extract::TemplateKind::kRing},
+    {"emetic-bomb.tiled-ring", "EFFECT/PLG150.BIN", 12828,
+     VS::Extract::TemplateKind::kRing},
+    {"scythe-wind.tiled-ring", "EFFECT/PLG160.BIN", 6940,
+     VS::Extract::TemplateKind::kRing},
+    {"untitled-242.tiled-ring", "EFFECT/PLG242.BIN", 15456,
+     VS::Extract::TemplateKind::kRing},
+    {"untitled-265.tiled-ring", "EFFECT/PLG265.BIN", 26008,
+     VS::Extract::TemplateKind::kRing},
 });
 
 // Ring and closed ring palettes (#289): eight four-byte entries each.
-constexpr auto kRingPaletteData = std::to_array<VS::Content::ModuleDataEntry>({
-    {"EFFECT/PLG049.BIN", 19416, 32, VS::Effects::Plg049::ringColorFactors, 32},
-    {"EFFECT/PLG050.BIN", 11812, 32, VS::Effects::Plg050::ringColorFactors, 32},
-    {"EFFECT/PLG053.BIN", 6868, 32, VS::Effects::Plg053::closedRingColorFactors,
-     32},
-    {"EFFECT/PLG061.BIN", 13584, 32, VS::Effects::Plg061::ringColorFactors, 32},
-    {"EFFECT/PLG061.BIN", 13616, 32,
-     VS::Effects::Plg061::closedRingColorFactors, 32},
-    {"EFFECT/PLG065.BIN", 16692, 32,
-     VS::Effects::Plg065::closedRingColorFactors, 32},
-    {"EFFECT/PLG065.BIN", 16724, 32, VS::Effects::Plg065::ringColorFactors, 32},
-    {"EFFECT/PLG077.BIN", 16824, 32, VS::Effects::Plg077::ringColorFactors, 32},
-    {"EFFECT/PLG077.BIN", 17496, 32, VS::Effects::Plg077::ringColorFactors2,
-     32},
-    {"EFFECT/PLG081.BIN", 10828, 32, VS::Effects::Plg081::ringColorFactors, 32},
-    {"EFFECT/PLG081.BIN", 10860, 32,
-     VS::Effects::Plg081::closedRingColorFactors, 32},
-    {"EFFECT/PLG082.BIN", 14476, 32,
-     VS::Effects::Plg082::closedRingColorFactors, 32},
-    {"EFFECT/PLG086.BIN", 19344, 32,
-     VS::Effects::Plg086::closedRingColorFactors, 32},
-    {"EFFECT/PLG087.BIN", 25052, 32,
-     VS::Effects::Plg087::closedRingColorFactors, 32},
-    {"EFFECT/PLG128.BIN", 28528, 32,
-     VS::Effects::Plg128::closedRingColorFactors, 32},
-    {"EFFECT/PLG129.BIN", 15784, 32, VS::Effects::Plg129::ringColorFactors, 32},
-    {"EFFECT/PLG129.BIN", 16664, 32, VS::Effects::Plg129::ringColorFactors2,
-     32},
-    {"EFFECT/PLG134.BIN", 12656, 32,
-     VS::Effects::Plg134::closedRingColorFactors, 32},
-    {"EFFECT/PLG135.BIN", 12652, 32,
-     VS::Effects::Plg135::closedRingColorFactors, 32},
-    {"EFFECT/PLG138.BIN", 13628, 32, VS::Effects::Plg138::ringColorFactors, 32},
-    {"EFFECT/PLG142.BIN", 13752, 32,
-     VS::Effects::Plg142::closedRingColorFactors, 32},
-    {"EFFECT/PLG142.BIN", 13784, 32, VS::Effects::Plg142::ringColorFactors, 32},
-    {"EFFECT/PLG143.BIN", 7812, 32, VS::Effects::Plg143::closedRingColorFactors,
-     32},
-    {"EFFECT/PLG146.BIN", 25376, 32, VS::Effects::Plg146::ringColorFactors, 32},
-    {"EFFECT/PLG147.BIN", 8976, 32, VS::Effects::Plg147::ringColorFactors, 32},
-    {"EFFECT/PLG149.BIN", 3108, 32, VS::Effects::Plg149::ringColorFactors, 32},
-    {"EFFECT/PLG150.BIN", 13500, 32, VS::Effects::Plg150::ringColorFactors, 32},
-    {"EFFECT/PLG153.BIN", 13748, 32, VS::Effects::Plg153::ringColorFactors, 32},
-    {"EFFECT/PLG154.BIN", 6988, 32, VS::Effects::Plg154::closedRingColorFactors,
-     32},
-    {"EFFECT/PLG158.BIN", 15160, 32,
-     VS::Effects::Plg158::closedRingColorFactors, 32},
-    {"EFFECT/PLG160.BIN", 6972, 32, VS::Effects::Plg160::ringColorFactors, 32},
-    {"EFFECT/PLG161.BIN", 21608, 32, VS::Effects::Plg161::ringColorFactors, 32},
-    {"EFFECT/PLG161.BIN", 21644, 32, VS::Effects::Plg161::ringColorFactors2,
-     32},
-    {"EFFECT/PLG162.BIN", 14732, 32, VS::Effects::Plg162::ringColorFactors, 32},
-    {"EFFECT/PLG162.BIN", 14764, 32, VS::Effects::Plg162::ringColorFactors2,
-     32},
-    {"EFFECT/PLG162.BIN", 14796, 32,
-     VS::Effects::Plg162::closedRingColorFactors, 32},
-    {"EFFECT/PLG166.BIN", 14656, 32,
-     VS::Effects::Plg166::closedRingColorFactors, 32},
-    {"EFFECT/PLG166.BIN", 14688, 32, VS::Effects::Plg166::ringColorFactors, 32},
-    {"EFFECT/PLG167.BIN", 16420, 32,
-     VS::Effects::Plg167::closedRingColorFactors, 32},
-    {"EFFECT/PLG169.BIN", 15764, 32, VS::Effects::Plg169::ringColorFactors, 32},
-    {"EFFECT/PLG169.BIN", 15796, 32,
-     VS::Effects::Plg169::closedRingColorFactors, 32},
-    {"EFFECT/PLG170.BIN", 20548, 32, VS::Effects::Plg170::ringColorFactors, 32},
-    {"EFFECT/PLG170.BIN", 21220, 32,
-     VS::Effects::Plg170::closedRingColorFactors, 32},
-    {"EFFECT/PLG236.BIN", 14736, 32,
-     VS::Effects::Plg236::closedRingColorFactors, 32},
-    {"EFFECT/PLG236.BIN", 14768, 32, VS::Effects::Plg236::ringColorFactors, 32},
-    {"EFFECT/PLG236.BIN", 14800, 32, VS::Effects::Plg236::ringColorFactors2,
-     32},
-    {"EFFECT/PLG250.BIN", 7720, 32, VS::Effects::Plg250::closedRingColorFactors,
-     32},
-    {"EFFECT/PLG263.BIN", 18224, 32, VS::Effects::Plg263::ringColorFactors, 32},
-    {"EFFECT/PLG263.BIN", 18256, 32, VS::Effects::Plg263::ringColorFactors2,
-     32},
-    {"EFFECT/PLG272.BIN", 9840, 32, VS::Effects::Plg272::closedRingColorFactors,
-     32},
-    {"EFFECT/PLG291.BIN", 15580, 32,
-     VS::Effects::Plg291::closedRingColorFactors, 32},
-    {"EFFECT/PLG297.BIN", 13808, 32,
-     VS::Effects::Plg297::closedRingColorFactors, 32},
-    {"EFFECT/PLG297.BIN", 13840, 32, VS::Effects::Plg297::ringColorFactors, 32},
-    {"EFFECT/PLG300.BIN", 19280, 32, VS::Effects::Plg300::ringColorFactors, 32},
-    {"EFFECT/PLG300.BIN", 19312, 32, VS::Effects::Plg300::ringColorFactors2,
-     32},
-    {"EFFECT/PLG301.BIN", 11560, 32,
-     VS::Effects::Plg301::closedRingColorFactors, 32},
+constexpr auto kRingPaletteData = std::to_array<TemplateSource>({
+    {"terra-ward.open-ring", "EFFECT/PLG049.BIN", 19416,
+     VS::Extract::TemplateKind::kRing},
+    {"aqua-ward.open-ring", "EFFECT/PLG050.BIN", 11812,
+     VS::Extract::TemplateKind::kRing},
+    {"phantom-shield.closed-ring", "EFFECT/PLG053.BIN", 6868,
+     VS::Extract::TemplateKind::kRing},
+    {"flame-sphere-1.open-ring", "EFFECT/PLG061.BIN", 13584,
+     VS::Extract::TemplateKind::kRing},
+    {"flame-sphere-1.closed-ring", "EFFECT/PLG061.BIN", 13616,
+     VS::Extract::TemplateKind::kRing},
+    {"gaea-strike-1.closed-ring", "EFFECT/PLG065.BIN", 16692,
+     VS::Extract::TemplateKind::kRing},
+    {"gaea-strike-1.open-ring", "EFFECT/PLG065.BIN", 16724,
+     VS::Extract::TemplateKind::kRing},
+    {"meteor-1.repeating-ring", "EFFECT/PLG077.BIN", 16824,
+     VS::Extract::TemplateKind::kRing},
+    {"meteor-1.unbound-ring", "EFFECT/PLG077.BIN", 17496,
+     VS::Extract::TemplateKind::kRing},
+    {"tornado.open-ring", "EFFECT/PLG081.BIN", 10828,
+     VS::Extract::TemplateKind::kRing},
+    {"tornado.closed-ring", "EFFECT/PLG081.BIN", 10860,
+     VS::Extract::TemplateKind::kRing},
+    {"thunderbolt.closed-ring", "EFFECT/PLG082.BIN", 14476,
+     VS::Extract::TemplateKind::kRing},
+    {"judgment.closed-ring", "EFFECT/PLG086.BIN", 19344,
+     VS::Extract::TemplateKind::kRing},
+    {"apocalypse.closed-ring", "EFFECT/PLG087.BIN", 25052,
+     VS::Extract::TemplateKind::kRing},
+    {"bloody-sin.closed-ring", "EFFECT/PLG128.BIN", 28528,
+     VS::Extract::TemplateKind::kRing},
+    {"last-ascension.open-ring", "EFFECT/PLG129.BIN", 15784,
+     VS::Extract::TemplateKind::kRing},
+    {"last-ascension.secondary-ring", "EFFECT/PLG129.BIN", 16664,
+     VS::Extract::TemplateKind::kRing},
+    {"wyrm-scorn.closed-ring", "EFFECT/PLG134.BIN", 12656,
+     VS::Extract::TemplateKind::kRing},
+    {"rending-gale.closed-ring", "EFFECT/PLG135.BIN", 12652,
+     VS::Extract::TemplateKind::kRing},
+    {"papillon-reel.open-ring", "EFFECT/PLG138.BIN", 13628,
+     VS::Extract::TemplateKind::kRing},
+    {"advent-sign.closed-ring", "EFFECT/PLG142.BIN", 13752,
+     VS::Extract::TemplateKind::kRing},
+    {"advent-sign.open-ring", "EFFECT/PLG142.BIN", 13784,
+     VS::Extract::TemplateKind::kRing},
+    {"mistral-edge.closed-ring", "EFFECT/PLG143.BIN", 7812,
+     VS::Extract::TemplateKind::kRing},
+    {"black-nebula.open-ring", "EFFECT/PLG146.BIN", 25376,
+     VS::Extract::TemplateKind::kRing},
+    {"bear-claw.open-ring", "EFFECT/PLG147.BIN", 8976,
+     VS::Extract::TemplateKind::kRing},
+    {"iron-ripper.open-ring", "EFFECT/PLG149.BIN", 3108,
+     VS::Extract::TemplateKind::kRing},
+    {"emetic-bomb.open-ring", "EFFECT/PLG150.BIN", 13500,
+     VS::Extract::TemplateKind::kRing},
+    {"gravis-aether.open-ring", "EFFECT/PLG153.BIN", 13748,
+     VS::Extract::TemplateKind::kRing},
+    {"trinity-pulse.closed-ring", "EFFECT/PLG154.BIN", 6988,
+     VS::Extract::TemplateKind::kRing},
+    {"hex-flux.closed-ring", "EFFECT/PLG158.BIN", 15160,
+     VS::Extract::TemplateKind::kRing},
+    {"scythe-wind.open-ring", "EFFECT/PLG160.BIN", 6972,
+     VS::Extract::TemplateKind::kRing},
+    {"giga-tempest.open-ring", "EFFECT/PLG161.BIN", 21608,
+     VS::Extract::TemplateKind::kRing},
+    {"giga-tempest.secondary-ring", "EFFECT/PLG161.BIN", 21644,
+     VS::Extract::TemplateKind::kRing},
+    {"spiral-scourge.transposed-ring", "EFFECT/PLG162.BIN", 14732,
+     VS::Extract::TemplateKind::kRing},
+    {"spiral-scourge.open-ring", "EFFECT/PLG162.BIN", 14764,
+     VS::Extract::TemplateKind::kRing},
+    {"spiral-scourge.closed-ring", "EFFECT/PLG162.BIN", 14796,
+     VS::Extract::TemplateKind::kRing},
+    {"sanctus-flare.closed-ring", "EFFECT/PLG166.BIN", 14656,
+     VS::Extract::TemplateKind::kRing},
+    {"sanctus-flare.open-ring", "EFFECT/PLG166.BIN", 14688,
+     VS::Extract::TemplateKind::kRing},
+    {"lotus-palm.closed-ring", "EFFECT/PLG167.BIN", 16420,
+     VS::Extract::TemplateKind::kRing},
+    {"vermillion-aura.open-ring", "EFFECT/PLG169.BIN", 15764,
+     VS::Extract::TemplateKind::kRing},
+    {"vermillion-aura.closed-ring", "EFFECT/PLG169.BIN", 15796,
+     VS::Extract::TemplateKind::kRing},
+    {"retribution.open-ring", "EFFECT/PLG170.BIN", 20548,
+     VS::Extract::TemplateKind::kRing},
+    {"retribution.closed-ring", "EFFECT/PLG170.BIN", 21220,
+     VS::Extract::TemplateKind::kRing},
+    {"untitled-236.closed-ring", "EFFECT/PLG236.BIN", 14736,
+     VS::Extract::TemplateKind::kRing},
+    {"untitled-236.transposed-ring", "EFFECT/PLG236.BIN", 14768,
+     VS::Extract::TemplateKind::kRing},
+    {"untitled-236.open-ring", "EFFECT/PLG236.BIN", 14800,
+     VS::Extract::TemplateKind::kRing},
+    {"untitled-250.closed-ring", "EFFECT/PLG250.BIN", 7720,
+     VS::Extract::TemplateKind::kRing},
+    {"untitled-263.open-ring", "EFFECT/PLG263.BIN", 18224,
+     VS::Extract::TemplateKind::kRing},
+    {"untitled-263.transposed-ring", "EFFECT/PLG263.BIN", 18256,
+     VS::Extract::TemplateKind::kRing},
+    {"untitled-272.closed-ring", "EFFECT/PLG272.BIN", 9840,
+     VS::Extract::TemplateKind::kRing},
+    {"untitled-291.closed-ring", "EFFECT/PLG291.BIN", 15580,
+     VS::Extract::TemplateKind::kRing},
+    {"untitled-297.closed-ring", "EFFECT/PLG297.BIN", 13808,
+     VS::Extract::TemplateKind::kRing},
+    {"untitled-297.open-ring", "EFFECT/PLG297.BIN", 13840,
+     VS::Extract::TemplateKind::kRing},
+    {"untitled-300.repeating-ring", "EFFECT/PLG300.BIN", 19280,
+     VS::Extract::TemplateKind::kRing},
+    {"untitled-300.foreground-repeating-ring", "EFFECT/PLG300.BIN", 19312,
+     VS::Extract::TemplateKind::kRing},
+    {"untitled-301.closed-ring", "EFFECT/PLG301.BIN", 11560,
+     VS::Extract::TemplateKind::kRing},
 });
 
 void CheckTemplateReloads();
@@ -1343,36 +1346,6 @@ TEST_CASE("Manifest sector rounding preserves empty and partial entries",
 }
 
 namespace {
-void CheckTemplateBinding(const VS::Content::ModuleDataEntry& expected) {
-  INFO(expected.module << " offset " << expected.offset);
-  const auto entries = VS::Content::ModuleDataEntries();
-  const auto found = std::ranges::find(entries, expected.target,
-                                       &VS::Content::ModuleDataEntry::target);
-  REQUIRE(found != entries.end());
-  CHECK(std::string_view(found->module) == expected.module);
-  CHECK(found->offset == expected.offset);
-  REQUIRE(found->size == expected.size);
-  REQUIRE(found->capacity == expected.capacity);
-}
-
-void CheckMesh10Indices(const VS::Content::ModuleDataEntry& expected,
-                        bool vertices) {
-  if (vertices) {
-    const std::span values(static_cast<const SVECTOR*>(expected.target), 10);
-    for (usize index = 0; index < values.size(); ++index) {
-      CHECK(values[index].pad == (index < 4 ? 0 : 1));
-    }
-  } else {
-    const std::span values(static_cast<const u8*>(expected.target), 96);
-    for (usize index = 0; index < values.size(); ++index) {
-      const bool valid = index % 6 < 3
-                             ? values[index] < 10
-                             : values[index] <= 10 && values[index] % 2 == 0;
-      CHECK(valid);
-    }
-  }
-}
-
 void CheckTemplateSourceBytes(const Content::DataStore& store,
                               const VS::Content::ModuleDataEntry& expected) {
   INFO(expected.module << " offset " << expected.offset);
@@ -1385,54 +1358,69 @@ void CheckTemplateSourceBytes(const Content::DataStore& store,
   CHECK(std::ranges::equal(native_bytes, source));
 }
 
-void CheckLoadedMesh10Data(const Content::DataStore& store) {
-  for (usize index = 0; index < kMesh10Data.size(); ++index) {
-    const auto& expected = kMesh10Data[index];
-    CheckTemplateBinding(expected);
-    CheckTemplateSourceBytes(store, expected);
-    CheckMesh10Indices(expected, index % 2 == 0);
-  }
+void CheckTemplateBinding(const VS::Extract::EffectTemplateSource& expected) {
+  INFO(expected.module << " offset " << expected.offset);
+  const auto all = VS::Extract::EffectTemplateSources();
+  const auto at = std::ranges::find(all, expected.id,
+                                    &VS::Extract::EffectTemplateSource::id);
+  REQUIRE(at != all.end());
+  CHECK(at->module == expected.module);
+  CHECK(at->offset == expected.offset);
+  CHECK(at->kind == expected.kind);
 }
 
-void CheckLoadedTiledRingData(const Content::DataStore& store) {
-  for (const auto& expected : kTiledRingData) {
-    CheckTemplateBinding(expected);
-    CheckTemplateSourceBytes(store, expected);
-  }
-  // The entry only names the bytes to compare; nothing writes the constant.
-  const VS::Content::ModuleDataEntry initialized{
-      "EFFECT/PLG044.BIN", 3832, 32,
-      const_cast<void*>(static_cast<const void*>(
-          VS::Effects::Plg044::kTiledRingColorFactors)),
-      32};
-  CheckTemplateSourceBytes(store, initialized);
-  const VS::Content::ModuleDataEntry shared{
-      "EFFECT/PLG139.BIN", 6752, 32, VS::Effects::Plg085::tiledRingColorFactors,
-      32};
-  CheckTemplateSourceBytes(store, shared);
+void CheckTemplateBytes(const Content::EffectTemplates& library,
+                        const VS::Extract::EffectTemplateSource& source) {
+  CAPTURE(source.module, source.id);
+  const auto& store = *Content::DataStore::Get();
+  const auto* file = store.Find(source.module);
+  REQUIRE(file != nullptr);
+  const auto rebuilt = VS::Extract::EncodeEffectTemplate(library, source);
+  if (!rebuilt) FAIL(rebuilt.error());
+  std::vector<u8> original(rebuilt->size());
+  REQUIRE(store.Read(*file, source.offset, original));
+  CHECK(std::ranges::equal(*rebuilt, std::as_bytes(std::span(original))));
 }
 
-void CheckLoadedRingPalettes(const Content::DataStore& store) {
-  for (const auto& expected : kRingPaletteData) {
-    CheckTemplateBinding(expected);
-    CheckTemplateSourceBytes(store, expected);
+void CheckBoundTemplates() {
+  const auto library = VS::Effects::plugins::BoundTemplates();
+  CHECK(library.palettes.size() == 73);
+  CHECK(library.profiles.size() == 18);
+  CHECK(library.meshes.size() == 7);
+  for (const auto& source : VS::Extract::EffectTemplateSources()) {
+    CheckTemplateBytes(library, source);
+  }
+  // The sunder renderer shares the acid-flow table.
+  CheckTemplateBytes(library, {"acid-flow.tiled-ring", "EFFECT/PLG139.BIN",
+                               6752, VS::Extract::TemplateKind::kRing});
+  for (const auto& [id, mesh] : library.meshes) {
+    CAPTURE(id);
+    for (usize i = 0; i < mesh.vertices.size(); ++i) {
+      CHECK(mesh.vertices[i].color == (i < 4 ? 0 : 1));
+    }
+    REQUIRE(mesh.faces.size() == 16);
+    for (const auto& face : mesh.faces) {
+      for (auto index : face.vertices) CHECK(index < 10);
+      for (auto uv : face.uvs) CHECK(uv < 6);
+    }
   }
 }
 
 void CheckTemplateReloads() {
-  CheckLoadedMesh10Data(*Content::DataStore::Get());
-  CheckLoadedTiledRingData(*Content::DataStore::Get());
-  CheckLoadedRingPalettes(*Content::DataStore::Get());
+  for (const auto& entry : Content::ModuleDataEntries()) {
+    CHECK_FALSE(std::string_view(entry.module).starts_with("EFFECT/PLG"));
+  }
+  CheckBoundTemplates();
+  VS::Effects::Plg073::ringColorFactors.front().rows.fill(0);
   REQUIRE(VS::Content::LoadModuleData() == 0);
-  CheckLoadedMesh10Data(*Content::DataStore::Get());
-  CheckLoadedTiledRingData(*Content::DataStore::Get());
-  CheckLoadedRingPalettes(*Content::DataStore::Get());
+  CheckBoundTemplates();
 }
 }  // namespace
 
 TEST_CASE("Every Mesh10 instance imports complete vertex and triangle tables",
           "[content][module][mesh10]") {
-  const unsigned index = GENERATE(Catch::Generators::range(0u, 14u));
+  const unsigned index =
+      GENERATE(Catch::Generators::range(0u, unsigned{kMesh10Data.size()}));
   CheckTemplateBinding(kMesh10Data[index]);
 }
 
@@ -1666,14 +1654,16 @@ TEST_CASE(
 
 TEST_CASE("PLG073 and PLG074 import all eight ring-arc color rows",
           "[content][module][plg074][ring-arc][disc]") {
-  const VS::Content::ModuleDataEntry expected{
-      "EFFECT/PLG073.BIN", 0x575C, 32, VS::Effects::Plg073::ringColorFactors,
-      32};
+  const VS::Extract::EffectTemplateSource expected{
+      "radial-surge-1.open-ring", "EFFECT/PLG073.BIN", 0x575C,
+      VS::Extract::TemplateKind::kRing};
   CheckTemplateBinding(expected);
   LoadOriginalLfoModules();
-  CheckTemplateSourceBytes(*Content::DataStore::Get(), expected);
+  CheckTemplateBytes(VS::Effects::plugins::BoundTemplates(), expected);
   REQUIRE(VS::Content::LoadModuleData() == 0);
-  CheckTemplateSourceBytes(*Content::DataStore::Get(), expected);
+  auto shared = expected;
+  shared.module = "EFFECT/PLG074.BIN";
+  CheckTemplateBytes(VS::Effects::plugins::BoundTemplates(), shared);
 }
 
 namespace {

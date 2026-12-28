@@ -42,6 +42,7 @@
 #include "Extract/CreditsFontConversion.hpp"
 #include "Extract/CreditsTimelineConversion.hpp"
 #include "Extract/EffectPackageConversion.hpp"
+#include "Extract/EffectTemplateConversion.hpp"
 #include "Extract/EndingResultsConversion.hpp"
 #include "Extract/EnemyGraphConversion.hpp"
 #include "Extract/EsqConversion.hpp"
@@ -130,6 +131,7 @@ int Usage() {
       "  VS.Extract model-sounds <datadir>\n"
       "  VS.Extract areas    <datadir> [--force]\n"
       "  VS.Extract effects  <datadir> [--force]\n"
+      "  VS.Extract effect-templates <datadir> [--force]\n"
       "  VS.Extract field-locations <datadir> [--force]\n"
       "  VS.Extract puzzle-challenges <datadir> [--force]\n"
       "  VS.Extract action-categories <datadir> [--force]\n"
@@ -353,6 +355,11 @@ int UpgradeAuthoring(const fs::path& root) {
   }
   // The effect packages are named by the actions that play them and bound to
   // the converted effect textures; the actions name them by those ids.
+  if (auto templates = Extract::ConvertEffectTemplates(root, false);
+      !templates) {
+    VS::Core::LogError("extract", "effect templates: {}", templates.error());
+    return 1;
+  }
   if (auto effects = Extract::ConvertDiscEffects(root, false); !effects) {
     VS::Core::LogError("extract", "effects: {}", effects.error());
     return 1;
@@ -807,6 +814,11 @@ int ConvertTables(const fs::path& root, bool force) {
     VS::Core::LogError("extract", "action categories: {}", categories.error());
     return 1;
   }
+  if (auto templates = Extract::ConvertEffectTemplates(root, force);
+      !templates) {
+    VS::Core::LogError("extract", "effect templates: {}", templates.error());
+    return 1;
+  }
   if (auto effects = Extract::ConvertDiscEffects(root, force); !effects) {
     VS::Core::LogError("extract", "effects: {}", effects.error());
     return 1;
@@ -1186,6 +1198,8 @@ constexpr std::array kTableCommands{
                  "audio sequences"},
     TableCommand{"areas", &Extract::ConvertDiscAreaMaps, {}},
     TableCommand{"effects", &Extract::ConvertDiscEffects, {}},
+    TableCommand{"effect-templates", &Extract::ConvertEffectTemplates,
+                 "effect templates"},
     TableCommand{"field-locations", &Extract::ConvertDiscFieldLocations, {}},
     TableCommand{
         "puzzle-challenges", &Extract::ConvertDiscPuzzleChallenges, {}},

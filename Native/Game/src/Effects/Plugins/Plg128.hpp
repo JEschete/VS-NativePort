@@ -1,6 +1,5 @@
 #pragma once
 // PLG128.BIN's module data (src/EFFECT/PLG128.BIN).
-// ModuleData.cpp fills these tables from the module image.
 #include <cstdint>
 
 #include "Effects/Plugins/PluginData.hpp"

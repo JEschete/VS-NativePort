@@ -1,6 +1,5 @@
 #pragma once
 // PLG146.BIN's module data (src/EFFECT/PLG146.BIN).
-// ModuleData.cpp fills these tables from the module image.
 #include <cstdint>
 
 #include "Effects/Plugins/PluginData.hpp"
@@ -16,7 +15,7 @@ extern plugins::SurfaceProfile mirrorSurfaceVertices;
 extern std::int32_t particleEmissionCounter;
 // decomp: vs_effect_blackNebula_3_colors (src/EFFECT/rings.h:20; was
 // D_800FFB20; src/EFFECT/rings.h:20)
-extern plugins::RingPaletteBytes ringColorFactors;
+extern plugins::RingPalette ringColorFactors;
 // decomp: vs_effect_blackNebula_4_origin_state (src/EFFECT/trailEffect.h:70;
 // was D_800FFB40; src/EFFECT/trailEffect.h:70)
 extern std::int32_t trailEmissionCounter;

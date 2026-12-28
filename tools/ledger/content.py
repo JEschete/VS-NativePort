@@ -608,6 +608,16 @@ def expected_rows(root: Path, evidence: Evidence) -> list[dict[str, str]]:
     section_images: dict[tuple[str, str], list[str]] = {}
     dependents: dict[str, list[str]] = {}
     for output in manifest["outputs"]:
+        if output["converter"] == "effect-templates-json":
+            if output["id"] != "effects.templates" or output.get("alias_of"):
+                raise SystemExit(f"{output['id']}: invalid effect template registration")
+            for record in [output, *output.get("dependencies", [])]:
+                source = record["source"]
+                if not re.fullmatch(r"EFFECT/PLG[0-9]{3}\.BIN", source):
+                    raise SystemExit(f"{source}: expected an effect plugin")
+                sections.setdefault(source, []).append(
+                    "partial effects.templates (effect-templates-json; renderer inputs only, not module code)")
+            continue
         if output["converter"] == "audio-sequence-json" and output["id"] == "sequence.catalog":
             # The cue index lists placeholders too; it is not their converted content.
             continue

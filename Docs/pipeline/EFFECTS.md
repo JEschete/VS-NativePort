@@ -43,6 +43,43 @@ When a package or dependency changes, the store refuses to open until a rerun co
 Otherwise it refuses to replace them without `--force`, so authored edits are kept. A data directory with no `.P`
 files records the converter with no outputs.
 
+#### Renderer templates
+
+`VS.Extract effect-templates <datadir>` publishes `effects/templates/library.json`
+([schema](../../Native/Content/schemas/effects/templates/library.schema.json);
+`vs.effect-templates` 1). `extract` and `authoring` include this step. Run it
+once on a root from before [#502](https://github.com/JEschete/VS-NativePort/issues/502).
+A normal repeat validates the edited library without exporting it to a module.
+The manifest records the plugin files as import sources only. Keep the library
+and schema together; don't overwrite authored changes with `--force`.
+
+IDs name the first associated effect and the renderer role. The engine's
+[bindings](../../Native/Game/src/Boot/EffectTemplateBindings.cpp) map these IDs
+to the native inputs used by [each behavior](../../Native/Game/src/Effects/Behaviors.cpp).
+Identical initial values aren't a reason to combine independent tables. Existing
+shared bindings remain shared: the Demonscale, Riskbreak, Sunder, Death Wail
+and HP Up renderers use the corresponding Meteor, Thunderbolt, Acid Flow,
+Judgment and Iron Ripper palettes. `meteor-1.unbound-ring` preserves the
+additional original palette with no registered reader. `untitled-*` uses the
+same unnamed parent as the package. An invalid or missing binding rejects the
+library before changing any renderer. The independent emission cursors reset
+to zero at boot; they aren't palette or mesh data.
+
+| Dictionary | What to edit |
+|---|---|
+| `ring_palettes` | Eight entries selected by the low three bits of `transparency`. `inner`, `middle`, `outer` are row intensities 0–255, **not** RGB channels. Each multiplies the row's three colour curves (`RingCore.cpp`, `ColorRows`). |
+| `surface_profiles` | A grid of five rows of sixteen points around the vertical axis, in sweep order. `x_q12`, `y_q12`, `z_q12` are signed fixed-point coordinates (4096 = one unit) before scaling. The mirrored renderer derives the other rows. |
+| `meshes` | The ten-point procedural effect renderer (`Mesh10.cpp`) scales vertices 0–3 by the sampled extent and 4–9 by attraction jitter. Points use the same Q12 axes. `color_curve` selects `primary` or `secondary`. Each ordered triangle has three corners, each naming its zero-based `vertex` and `uv` anchor on the animated sprite. Change `top-center` to `bottom-center` to move that corner down a full sprite height. Native draw order follows the triangle list, not a 16-face buffer. |
+
+The [source map](../../Native/Tools/Extract/include/Extract/EffectTemplateSources.hpp)
+gives the file and offset of each original. Only the offline codec reads
+the reserved fourth palette byte, surface padding, mesh colour halfwords
+and texture-pair byte offsets. It verifies zero padding, valid selectors,
+and reconstruction of every original extent. It rejects unknown values
+instead of normalizing them. Sixteen triangles is a source-format limit;
+the ten vertex roles and six texture anchors are renderer rules. These are
+parameters of a procedural effect, not standalone character models.
+
 #### Package form
 
 `package` holds one member per block. A block the package does not have is `null`.

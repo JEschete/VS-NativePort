@@ -1,18 +1,24 @@
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <limits>
 #include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Content/EffectTemplates.hpp"
+#include "Content/JsonText.hpp"
 #include "Core/Math/Interpolation.hpp"
 #include "Effects/Package.hpp"
+#include "Effects/Plugins/Plg077.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/Templates/Grid.hpp"
 #include "Effects/Templates/Mesh10.hpp"
@@ -22,9 +28,11 @@
 #include "Effects/Templates/Surface.hpp"
 #include "Effects/Templates/SurfaceCore.hpp"
 #include "Effects/Templates/SurfacesLive.hpp"
+#include "Extract/EffectTemplateConversion.hpp"
 #include "Legacy/Psx.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
 #include "TestSupport/EffectBehaviors.hpp"
+#include "TestSupport/ScratchDataRoot.hpp"
 
 namespace {
 namespace surfaces = VS::Effects::Templates;
@@ -535,9 +543,9 @@ struct MeshTables {
     vertices[3].color = 2;
     vertices[2].point = {32000, 0, 0};
     vertices[5].point = {100, 200, 300};
-    faces[0] = {.vertices = {0, 1, 2}, .uvs = {0, 2, 4}};
+    faces[0] = {.vertices = {0, 1, 2}, .uvs = {0, 1, 2}};
     faces[1].vertices = {10, 0, 0};
-    faces[2].uvs = {11, 0, 0};
+    faces[2].uvs = {6, 0, 0};
     faces[3].vertices = {3, 0, 0};
   }
 
@@ -595,6 +603,128 @@ TEST_CASE("Mesh ticks draw the valid faces in both colours",
   CHECK(Word(first, 6) == 2);
   CHECK(Word(first, 7) == 0x05672420U);
   CHECK(Word(first, 10) == 0x2440U);
+}
+
+namespace {
+namespace plugins = VS::Effects::plugins;
+namespace content = VS::Content;
+
+auto TemplateDocument() {
+  const auto path =
+      std::filesystem::path("Native\\data") / content::kEffectTemplatesPath;
+  if (!std::filesystem::exists(path)) SKIP("Extracted templates unavailable");
+  const auto text = VS::test_support::ReadTestFile(path);
+  auto doc = content::ParseJsonText(std::as_bytes(std::span(text)), "library");
+  if (!doc) FAIL(doc.error());
+  return *std::move(doc);
+}
+
+auto ReadTemplates(const content::JsonDocument& doc) {
+  const auto text = content::FormatJsonText(doc);
+  return content::ParseEffectTemplates(std::as_bytes(std::span(text)),
+                                       "library");
+}
+
+void EditTemplates(content::JsonDocument& doc) {
+  for (const auto* name : {"retribution.open-ring", "terra-ward.tiled-ring",
+                           "absorb-magic.tiled-ring", "advent-sign.closed-ring",
+                           "scythe-wind.tiled-ring"}) {
+    doc.at("ring_palettes").at(name).at(0).at("inner") = 192;
+  }
+  for (const auto* name : {"untitled-272.surface", "last-ascension.surface",
+                           "untitled-297.mirror-surface", "retribution.surface",
+                           "meteor-1.surface"}) {
+    doc.at("surface_profiles").at(name).at(1).at(2).at("y_q12") = 2048;
+  }
+  for (const auto* name :
+       {"meteor-1.mesh", "gravis-aether.mesh", "avalanche-1.mesh",
+        "cherry-ronde.mesh", "trinity-pulse.mesh"}) {
+    doc.at("meshes").at(name).at("triangles").at(0).at(0).at("uv") =
+        "bottom-center";
+  }
+}
+
+void CheckEditedTemplates(const content::EffectTemplates& before,
+                          const content::EffectTemplates& after) {
+  std::array<unsigned, 3> changed{};
+  for (const auto& [id, palette] : after.palettes) {
+    if (palette == before.palettes.at(id)) continue;
+    CHECK(palette.front().rows[0] == 192);
+    ++changed[0];
+  }
+  for (const auto& [id, profile] : after.profiles) {
+    if (profile == before.profiles.at(id)) continue;
+    CHECK(profile.at(content::kProfileColumns + 2).y == 2048);
+    ++changed[1];
+  }
+  for (const auto& [id, mesh] : after.meshes) {
+    if (mesh == before.meshes.at(id)) continue;
+    CHECK(mesh.faces.front().uvs[0] == 4);
+    ++changed[2];
+  }
+  CHECK(changed == std::array<unsigned, 3>{5, 5, 5});
+}
+
+void DrawAuthoredMesh() {
+  const auto& faces = VS::Effects::Plg077::mesh10Faces;
+  REQUIRE(faces.size() == 17);
+  FakeMeshHost host;
+  ScaleMesh(host);
+  const surfaces::Mesh10Model model{VS::Effects::Plg077::mesh10Vertices, faces};
+  REQUIRE(VS::Effects::Plg077::Mesh10(SurfaceCommand::kTick, 0, model, host));
+  REQUIRE(host.packets.size() == 17);
+  CHECK(Word(host.packets.front(), 4) == 0x12342830U);
+  CHECK(Word(host.packets.back(), 4) == Word(host.packets.front(), 4));
+}
+}  // namespace
+
+TEST_CASE(
+    "Edited templates bind independently and draw beyond sixteen triangles",
+    "[effect-templates][effects][extract]") {
+  auto doc = TemplateDocument();
+  auto stock = ReadTemplates(doc);
+  if (!stock) FAIL(stock.error());
+  EditTemplates(doc);
+  auto& faces = doc.at("meshes").at("meteor-1.mesh").at("triangles");
+  const auto extra = faces.at(0);
+  faces.push_back(extra);
+  auto edited = ReadTemplates(doc);
+  if (!edited) FAIL(edited.error());
+  const auto sources = VS::Extract::EffectTemplateSources();
+  const auto meteor = std::ranges::find(sources, "meteor-1.mesh",
+                                        &VS::Extract::EffectTemplateSource::id);
+  REQUIRE(meteor != sources.end());
+  CHECK_FALSE(VS::Extract::EncodeEffectTemplate(*edited, *meteor));
+  auto saved = plugins::BoundTemplates();
+  REQUIRE(plugins::BindTemplates(*std::move(edited)));
+  CheckEditedTemplates(*stock, plugins::BoundTemplates());
+  DrawAuthoredMesh();
+  REQUIRE(plugins::BindTemplates(std::move(saved)));
+}
+
+TEST_CASE(
+    "Invalid template fields and incomplete bindings refuse before publication",
+    "[effect-templates][effects][extract]") {
+  auto doc = TemplateDocument();
+  SECTION("UV is an anchor rather than a byte offset") {
+    doc.at("meshes").at("meteor-1.mesh").at("triangles").at(0).at(0).at("uv") =
+        8;
+    CHECK_FALSE(ReadTemplates(doc));
+  }
+  SECTION("invalid coordinate") {
+    doc.at("surface_profiles").at("meteor-1.surface").at(0).at(0).at("x_q12") =
+        32768;
+    CHECK_FALSE(ReadTemplates(doc));
+  }
+  SECTION("missing mesh leaves all prior inputs intact") {
+    const auto previous = plugins::BoundTemplates();
+    EditTemplates(doc);
+    doc.at("meshes").erase("meteor-1.mesh");
+    auto edited = ReadTemplates(doc);
+    if (!edited) FAIL(edited.error());
+    CHECK_FALSE(plugins::BindTemplates(*std::move(edited)));
+    CHECK(plugins::BoundTemplates() == previous);
+  }
 }
 
 TEST_CASE("Mesh rotation accumulates the spin under the base direction",

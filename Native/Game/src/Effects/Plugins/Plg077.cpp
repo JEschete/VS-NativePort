@@ -1,5 +1,4 @@
 // PLG077.BIN's module data (src/EFFECT/PLG077.BIN).
-// ModuleData.cpp fills these tables from the module image.
 #include "Effects/Plugins/Plg077.hpp"
 
 namespace VS::Effects::Plg077 {
@@ -10,11 +9,11 @@ plugins::Mesh10VertexTable mesh10Vertices;
 // D_800FD958; src/EFFECT/meshes10.h:45)
 plugins::Mesh10FaceTable mesh10Faces;
 // decomp: D_800FD9B8 (PLG077.BIN/18.c:8; src/EFFECT/closedRings.h:58)
-plugins::RingPaletteBytes ringColorFactors;
+plugins::RingPalette ringColorFactors;
 // decomp: vs_effect_meteorLv1_3_vertices
 // (src/EFFECT/sphericalSurfaceVertices.h:21; was D_800FD9D8;
 // src/EFFECT/sphericalSurfaceVertices.h:21)
 plugins::SurfaceProfile surfaceVertices;
 // decomp: D_800FDC58 (PLG077.BIN/18.c:15; src/EFFECT/closedRings.h:58)
-plugins::RingPaletteBytes ringColorFactors2;
+plugins::RingPalette ringColorFactors2;
 }  // namespace VS::Effects::Plg077

@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 
+#include "Content/EffectTemplates.hpp"
 #include "Core/Math/Interpolation.hpp"
 #include "Core/Math/ScalarMath.hpp"
 
@@ -99,12 +100,7 @@ struct RingState {
 
 // One palette entry: the intensity of row 0, 1 and 2 (the original's
 // factors[], read from an entry's first three bytes).
-struct RingPaletteEntry {
-  std::array<std::uint8_t, kRingRows> rows{};
-
-  friend bool operator==(const RingPaletteEntry&,
-                         const RingPaletteEntry&) = default;
-};
+using RingPaletteEntry = Content::RingIntensities;
 
 // Three axes, as the GTE's matrices and vectors.
 inline constexpr std::size_t kRingAxes = Core::Math::kMatrixOrder;
@@ -172,13 +168,7 @@ struct RingScratch {
 };
 
 // A ring point as the halfword vector the GTE projects.
-struct RingPoint {
-  std::int16_t x{};
-  std::int16_t y{};
-  std::int16_t z{};
-
-  friend bool operator==(const RingPoint&, const RingPoint&) = default;
-};
+using RingPoint = Content::EffectPoint;
 
 // A projected point: the packed screen word (SXY2) and its OTZ depth.
 struct RingProjection {

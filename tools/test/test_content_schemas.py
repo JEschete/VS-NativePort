@@ -2145,6 +2145,32 @@ class EventColdReadTests(unittest.TestCase):
                 self.assertEqual([error.message for error in errors], [])
 
 
+class EffectTemplateSchemaTests(unittest.TestCase):
+    def test_triangle_anchors_and_palette_roles(self) -> None:
+        validator = schema_validator("effects/templates/library.schema.json")
+        point = {"x_q12": 0, "y_q12": -4096, "z_q12": 0}
+        vertex = {**point, "color_curve": "primary"}
+        corner = {"vertex": 9, "uv": "bottom-center"}
+        mesh = {"vertices": [vertex] * 10, "triangles": [[corner] * 3] * 17}
+        row = {"inner": 8, "middle": 128, "outer": 255}
+        library = {
+            "schema": "vs.effect-templates", "schema_version": 1,
+            "ring_palettes": {"sample.ring": [row] * 8},
+            "surface_profiles": {"sample.surface": [[point] * 16] * 5},
+            "meshes": {"sample.mesh": mesh},
+        }
+        validator.validate(library)
+        for record, key, value in (
+            (corner, "uv", 8), (corner, "vertex", 10), (vertex, "color_curve", 1),
+            (row, "inner", 256), (point, "y_q12", -32769),
+        ):
+            with self.subTest(key=key):
+                old = record[key]
+                record[key] = value
+                self.assertFalse(validator.is_valid(library))
+                record[key] = old
+
+
 class EffectPackageSchemaTests(SchemaChecks, unittest.TestCase):
     """vs.effect-package (Content/EffectPackage.hpp), effects/<slug>.json (#216)."""
 

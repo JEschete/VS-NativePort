@@ -1065,6 +1065,9 @@
     <ClCompile Include="src\Boot\CatalogBackedGlobals.cpp">
       <Filter>src\Boot</Filter>
     </ClCompile>
+    <ClCompile Include="src\Boot\EffectTemplateBindings.cpp">
+      <Filter>src\Boot</Filter>
+    </ClCompile>
     <ClCompile Include="src\Boot\Encounter.cpp">
       <Filter>src\Boot</Filter>
     </ClCompile>

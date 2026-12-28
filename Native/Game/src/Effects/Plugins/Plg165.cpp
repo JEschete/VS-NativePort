@@ -1,5 +1,4 @@
 // PLG165.BIN's module data (src/EFFECT/PLG165.BIN).
-// ModuleData.cpp fills these tables from the module image.
 #include "Effects/Plugins/Plg165.hpp"
 
 namespace VS::Effects::Plg165 {

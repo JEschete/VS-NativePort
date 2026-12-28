@@ -1,5 +1,4 @@
 // PLG232.BIN's module data (src/EFFECT/PLG232.BIN).
-// ModuleData.cpp fills these tables from the module image.
 #include "Effects/Plugins/Plg232.hpp"
 
 namespace VS::Effects::Plg232 {

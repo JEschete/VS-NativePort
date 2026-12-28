@@ -477,6 +477,7 @@
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="src\Boot\CatalogBackedGlobals.cpp" />
+    <ClCompile Include="src\Boot\EffectTemplateBindings.cpp" />
     <ClCompile Include="src\Boot\Encounter.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>

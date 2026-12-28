@@ -110,80 +110,6 @@
 
 namespace VS::Effects {
 namespace {
-using Templates::kRingPaletteEntries;
-using Templates::kSurfaceProfilePoints;
-using Templates::RingPaletteEntry;
-using Templates::RingPoint;
-
-using RingPaletteEntries = std::array<RingPaletteEntry, kRingPaletteEntries>;
-
-// Row intensities from the first three bytes of each palette entry.
-[[nodiscard]] RingPaletteEntries PaletteOf(
-    const plugins::RingPaletteBytes& entries) {
-  RingPaletteEntries palette{};
-  for (std::size_t index = 0; index < palette.size(); ++index) {
-    const std::span<const std::uint8_t, plugins::kRingPaletteEntryBytes> entry =
-        entries[index];
-    palette.at(index).rows = {entry[0], entry[1], entry[2]};
-  }
-  return palette;
-}
-
-[[nodiscard]] RingPaletteEntries PaletteOf(
-    const plugins::RingPalette& entries) {
-  RingPaletteEntries palette{};
-  for (std::size_t index = 0; index < palette.size(); ++index) {
-    const Core::Math::CVECTOR& entry = entries[index];
-    palette.at(index).rows = {entry.r, entry.g, entry.b};
-  }
-  return palette;
-}
-
-static_assert(sizeof(plugins::SurfaceProfile) ==
-              kSurfaceProfilePoints * sizeof(Core::Math::SVECTOR));
-
-using SurfaceProfilePoints = std::array<RingPoint, kSurfaceProfilePoints>;
-
-// An overlay's profile table as points, row by row.
-[[nodiscard]] SurfaceProfilePoints ProfileOf(
-    const plugins::SurfaceProfile& rows) {
-  SurfaceProfilePoints profile{};
-  std::size_t next = 0;
-  for (const auto& row : rows) {
-    for (const Core::Math::SVECTOR& point : row) {
-      profile.at(next++) = {point.vx, point.vy, point.vz};
-    }
-  }
-  return profile;
-}
-
-// An overlay's mesh tables: each vertex's pad holds its colour, each face
-// its three vertices and then its three texture offsets.
-struct Mesh10Tables {
-  std::array<Templates::Mesh10Vertex, Templates::kMesh10Vertices> vertices{};
-  std::array<Templates::Mesh10Face, Templates::kMesh10Faces> faces{};
-};
-
-[[nodiscard]] Mesh10Tables ModelOf(const plugins::Mesh10VertexTable& vertices,
-                                   const plugins::Mesh10FaceTable& faces) {
-  Mesh10Tables model{};
-  std::size_t next = 0;
-  for (const Core::Math::SVECTOR& vertex : vertices) {
-    model.vertices.at(next++) = {
-        .point = {vertex.vx, vertex.vy, vertex.vz},
-        .color = static_cast<std::uint16_t>(vertex.pad)};
-  }
-  next = 0;
-  for (const auto& face : faces) {
-    const std::span<const std::uint8_t, plugins::kMesh10FaceBytes> bytes = face;
-    model.faces.at(next++) = {.vertices = {bytes[0], bytes[1], bytes[2]},
-                              .uvs = {bytes[Templates::kMesh10Corners],
-                                      bytes[Templates::kMesh10Corners + 1],
-                                      bytes[Templates::kMesh10Corners + 2]}};
-  }
-  return model;
-}
-
 // Every template numbers its commands as RendererCommand does.
 template <typename Command>
 constexpr bool SameCommands(Command start, Command update, Command fade,
@@ -317,10 +243,10 @@ constexpr auto kCatalog = std::to_array<EffectBehavior>({
     // vs_effect_analyze).
     {"PLG005.AnalyzeGrid", AnalyzeGridBinding{&Plg005::UpdateAnalyzeGrid}},
     {"PLG044.TiledRing",
-     RingBinding{&Plg044::kTiledRingColorFactors, &Plg044::TiledRing}},
+     RingBinding{&Plg044::tiledRingColorFactors, &Plg044::TiledRing}},
     {"PLG045.ParticleDispatch", ParticleSetBinding{&Plg045::ParticleDispatch}},
     {"PLG047.ClosedRing",
-     RingBinding{&Plg047::kClosedRingColorFactors, &Plg047::ClosedRing}},
+     RingBinding{&Plg047::closedRingColorFactors, &Plg047::ClosedRing}},
     {"PLG049.Ring", RingBinding{&Plg049::ringColorFactors, &Plg049::Ring}},
     {"PLG049.RotatingSurface",
      RotatingSurfaceBinding{&Plg049::RotatingSurface}},
@@ -334,7 +260,7 @@ constexpr auto kCatalog = std::to_array<EffectBehavior>({
      TrailNineBinding{{"PLG050", &Plg050::trailEmissionCounter,
                        &Templates::kTrailNineStages}}},
     {"PLG051.ClosedRing",
-     RingBinding{&Plg051::kClosedRingColorFactors, &Plg051::ClosedRing}},
+     RingBinding{&Plg051::closedRingColorFactors, &Plg051::ClosedRing}},
     // F01920, PLG052.BIN func_800F9800, src/EFFECT/PLG052.BIN/0.c:3
     // INCLUDE_ASM.
     // The original 800FA770 palette equals PLG077's 800FD9B8 palette byte for
@@ -692,8 +618,7 @@ bool Refuse(std::string_view behavior, std::string_view reason) {
   return false;
 }
 
-// Runs one command of a binding, converting the overlay's data to the shape
-// its template reads.
+// The template inputs are already in the renderer's native types.
 class Runner {
  public:
   Runner(LiveRendererSlot& slot, RendererCommand command,
@@ -701,42 +626,36 @@ class Runner {
       : slot_(slot), command_(command), parameter_(parameter) {}
 
   bool operator()(const RingBinding& bound) const {
-    const RingPaletteEntries palette = std::visit(
-        [](const auto* data) { return PaletteOf(*data); }, bound.palette);
     return Templates::RunRingBehavior(slot_, Command<Templates::RingCommand>(),
-                                      parameter_, palette, bound.instance);
+                                      parameter_, *bound.palette,
+                                      bound.instance);
   }
   bool operator()(const RepeatingRingBinding& bound) const {
     return Templates::RunRepeatingRingBehavior(
-        slot_, Command<Templates::RingCommand>(), parameter_,
-        PaletteOf(*bound.palette), bound.instance);
+        slot_, Command<Templates::RingCommand>(), parameter_, *bound.palette,
+        bound.instance);
   }
   bool operator()(const GridBinding& bound) const {
     return Templates::RunGridBehavior(slot_, Surface(), parameter_,
                                       bound.instance);
   }
   bool operator()(const SurfaceBinding& bound) const {
-    const SurfaceProfilePoints profile = ProfileOf(*bound.profile);
     return Templates::RunSurfaceBehavior(slot_, Surface(), parameter_,
-                                         Templates::SurfaceProfile(profile),
-                                         bound.instance);
+                                         *bound.profile, bound.instance);
   }
   bool operator()(const MirrorSurfaceBinding& bound) const {
-    const SurfaceProfilePoints profile = ProfileOf(*bound.profile);
-    return Templates::RunMirrorSurfaceBehavior(
-        slot_, Surface(), parameter_, Templates::SurfaceProfile(profile),
-        bound.instance);
+    return Templates::RunMirrorSurfaceBehavior(slot_, Surface(), parameter_,
+                                               *bound.profile, bound.instance);
   }
   bool operator()(const RotatingSurfaceBinding& bound) const {
     return Templates::RunRotatingSurfaceBehavior(slot_, Surface(), parameter_,
                                                  bound.instance);
   }
   bool operator()(const Mesh10Binding& bound) const {
-    const Mesh10Tables model = ModelOf(*bound.vertices, *bound.faces);
     return Templates::RunMesh10Behavior(
         slot_, Surface(), parameter_,
-        Templates::Mesh10Model{.vertices = model.vertices,
-                               .faces = model.faces},
+        Templates::Mesh10Model{.vertices = *bound.vertices,
+                               .faces = *bound.faces},
         bound.instance);
   }
   bool operator()(const ParticleSetBinding& bound) const {

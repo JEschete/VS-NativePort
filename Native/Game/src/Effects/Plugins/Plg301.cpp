@@ -1,5 +1,4 @@
 // PLG301.BIN's module data (src/EFFECT/PLG301.BIN).
-// ModuleData.cpp fills these tables from the module image.
 #include "Effects/Plugins/Plg301.hpp"
 
 namespace VS::Effects::Plg301 {

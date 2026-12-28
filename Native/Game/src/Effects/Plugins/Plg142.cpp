@@ -1,5 +1,4 @@
 // PLG142.BIN's module data (src/EFFECT/PLG142.BIN).
-// ModuleData.cpp fills these tables from the module image.
 #include "Effects/Plugins/Plg142.hpp"
 
 namespace VS::Effects::Plg142 {
@@ -8,5 +7,5 @@ namespace VS::Effects::Plg142 {
 plugins::RingPalette closedRingColorFactors;
 // decomp: vs_effect_adventSign_2_colors (src/EFFECT/rings.h:20; was D_800FCDD8;
 // src/EFFECT/rings.h:20)
-plugins::RingPaletteBytes ringColorFactors;
+plugins::RingPalette ringColorFactors;
 }  // namespace VS::Effects::Plg142

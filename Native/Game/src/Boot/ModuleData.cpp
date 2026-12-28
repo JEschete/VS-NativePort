@@ -37,60 +37,37 @@
 #include "Effects/Plugins/Plg045.hpp"
 #include "Effects/Plugins/Plg049.hpp"
 #include "Effects/Plugins/Plg050.hpp"
-#include "Effects/Plugins/Plg053.hpp"
 #include "Effects/Plugins/Plg057.hpp"
-#include "Effects/Plugins/Plg061.hpp"
 #include "Effects/Plugins/Plg065.hpp"
 #include "Effects/Plugins/Plg069.hpp"
 #include "Effects/Plugins/Plg073.hpp"
-#include "Effects/Plugins/Plg077.hpp"
-#include "Effects/Plugins/Plg081.hpp"
 #include "Effects/Plugins/Plg082.hpp"
-#include "Effects/Plugins/Plg085.hpp"
 #include "Effects/Plugins/Plg086.hpp"
 #include "Effects/Plugins/Plg087.hpp"
 #include "Effects/Plugins/Plg114.hpp"
 #include "Effects/Plugins/Plg128.hpp"
-#include "Effects/Plugins/Plg129.hpp"
 #include "Effects/Plugins/Plg134.hpp"
 #include "Effects/Plugins/Plg135.hpp"
 #include "Effects/Plugins/Plg137.hpp"
-#include "Effects/Plugins/Plg138.hpp"
 #include "Effects/Plugins/Plg141.hpp"
-#include "Effects/Plugins/Plg142.hpp"
-#include "Effects/Plugins/Plg143.hpp"
 #include "Effects/Plugins/Plg146.hpp"
 #include "Effects/Plugins/Plg147.hpp"
 #include "Effects/Plugins/Plg148.hpp"
-#include "Effects/Plugins/Plg149.hpp"
-#include "Effects/Plugins/Plg150.hpp"
 #include "Effects/Plugins/Plg153.hpp"
-#include "Effects/Plugins/Plg154.hpp"
 #include "Effects/Plugins/Plg156.hpp"
-#include "Effects/Plugins/Plg158.hpp"
-#include "Effects/Plugins/Plg160.hpp"
 #include "Effects/Plugins/Plg161.hpp"
-#include "Effects/Plugins/Plg162.hpp"
 #include "Effects/Plugins/Plg165.hpp"
-#include "Effects/Plugins/Plg166.hpp"
 #include "Effects/Plugins/Plg167.hpp"
 #include "Effects/Plugins/Plg168.hpp"
 #include "Effects/Plugins/Plg169.hpp"
-#include "Effects/Plugins/Plg170.hpp"
 #include "Effects/Plugins/Plg224.hpp"
 #include "Effects/Plugins/Plg232.hpp"
-#include "Effects/Plugins/Plg236.hpp"
 #include "Effects/Plugins/Plg242.hpp"
-#include "Effects/Plugins/Plg250.hpp"
 #include "Effects/Plugins/Plg255.hpp"
-#include "Effects/Plugins/Plg260.hpp"
 #include "Effects/Plugins/Plg263.hpp"
 #include "Effects/Plugins/Plg265.hpp"
 #include "Effects/Plugins/Plg266.hpp"
-#include "Effects/Plugins/Plg272.hpp"
-#include "Effects/Plugins/Plg273.hpp"
 #include "Effects/Plugins/Plg291.hpp"
-#include "Effects/Plugins/Plg297.hpp"
 #include "Effects/Plugins/Plg300.hpp"
 #include "Effects/Plugins/Plg301.hpp"
 #include "Effects/Runtime.hpp"
@@ -583,357 +560,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
     {"BATTLE/BATTLE.PRG", 0x88FDC, sizeof VS::Battle::Ai::radialRetreatPath,
      &VS::Battle::Ai::radialRetreatPath,
      sizeof VS::Battle::Ai::radialRetreatPath},  // G00237 D_800F17DC
-    {"EFFECT/PLG049.BIN", 0x4BD8, sizeof VS::Effects::Plg049::ringColorFactors,
-     &VS::Effects::Plg049::ringColorFactors,
-     sizeof VS::Effects::Plg049::ringColorFactors},  // G00638 D_800FE3D8
-    {"EFFECT/PLG049.BIN", 0x4BF8,
-     sizeof VS::Effects::Plg049::tiledRingColorFactors,
-     &VS::Effects::Plg049::tiledRingColorFactors,
-     sizeof VS::Effects::Plg049::tiledRingColorFactors},  // G00639 D_800FE3F8
-    {"EFFECT/PLG050.BIN", 0x2E24, sizeof VS::Effects::Plg050::ringColorFactors,
-     &VS::Effects::Plg050::ringColorFactors,
-     sizeof VS::Effects::Plg050::ringColorFactors},  // G00640 D_800FC624
-    {"EFFECT/PLG053.BIN", 0x1AD4,
-     sizeof VS::Effects::Plg053::closedRingColorFactors,
-     &VS::Effects::Plg053::closedRingColorFactors,
-     sizeof VS::Effects::Plg053::closedRingColorFactors},  // G00644 D_800FB2D4
-    {"EFFECT/PLG061.BIN", 0x3290, sizeof VS::Effects::Plg061::surfaceVertices,
-     &VS::Effects::Plg061::surfaceVertices,
-     sizeof VS::Effects::Plg061::surfaceVertices},  // G00648 D_800FCA90
-    {"EFFECT/PLG061.BIN", 0x3510, sizeof VS::Effects::Plg061::ringColorFactors,
-     &VS::Effects::Plg061::ringColorFactors,
-     sizeof VS::Effects::Plg061::ringColorFactors},  // G00649 D_800FCD10
-    {"EFFECT/PLG061.BIN", 0x3530,
-     sizeof VS::Effects::Plg061::closedRingColorFactors,
-     &VS::Effects::Plg061::closedRingColorFactors,
-     sizeof VS::Effects::Plg061::closedRingColorFactors},  // G00650 D_800FCD30
-    {"EFFECT/PLG065.BIN", 0x4134,
-     sizeof VS::Effects::Plg065::closedRingColorFactors,
-     &VS::Effects::Plg065::closedRingColorFactors,
-     sizeof VS::Effects::Plg065::closedRingColorFactors},  // G00651 D_800FD934
-    {"EFFECT/PLG065.BIN", 0x4154, sizeof VS::Effects::Plg065::ringColorFactors,
-     &VS::Effects::Plg065::ringColorFactors,
-     sizeof VS::Effects::Plg065::ringColorFactors},  // G00652 D_800FD954
-    {"EFFECT/PLG069.BIN", 0x3C24, sizeof VS::Effects::Plg069::mesh10Vertices,
-     &VS::Effects::Plg069::mesh10Vertices,
-     sizeof VS::Effects::Plg069::mesh10Vertices},  // G00654 D_800FD424
-    {"EFFECT/PLG069.BIN", 0x3C74, sizeof VS::Effects::Plg069::mesh10Faces,
-     &VS::Effects::Plg069::mesh10Faces,
-     sizeof VS::Effects::Plg069::mesh10Faces},  // G00655 D_800FD474
-    {"EFFECT/PLG069.BIN", 0x3CD8,
-     sizeof VS::Effects::Plg069::tiledRingColorFactors,
-     &VS::Effects::Plg069::tiledRingColorFactors,
-     sizeof VS::Effects::Plg069::tiledRingColorFactors},  // G00657 D_800FD4D8
-    {"EFFECT/PLG073.BIN", 0x573C,
-     sizeof VS::Effects::Plg073::tiledRingColorFactors,
-     &VS::Effects::Plg073::tiledRingColorFactors,
-     sizeof VS::Effects::Plg073::tiledRingColorFactors},  // G00658 D_800FEF3C
-    {"EFFECT/PLG073.BIN", 0x575C, sizeof VS::Effects::Plg073::ringColorFactors,
-     &VS::Effects::Plg073::ringColorFactors,
-     sizeof VS::Effects::Plg073::ringColorFactors},  // G00659 D_800FEF5C
-    {"EFFECT/PLG077.BIN", 0x4108, sizeof VS::Effects::Plg077::mesh10Vertices,
-     &VS::Effects::Plg077::mesh10Vertices,
-     sizeof VS::Effects::Plg077::mesh10Vertices},  // G00661 D_800FD908
-    {"EFFECT/PLG077.BIN", 0x4158, sizeof VS::Effects::Plg077::mesh10Faces,
-     &VS::Effects::Plg077::mesh10Faces,
-     sizeof VS::Effects::Plg077::mesh10Faces},  // G00662 D_800FD958
-    {"EFFECT/PLG077.BIN", 0x41B8, sizeof VS::Effects::Plg077::ringColorFactors,
-     &VS::Effects::Plg077::ringColorFactors,
-     sizeof VS::Effects::Plg077::ringColorFactors},  // G00663 D_800FD9B8
-    {"EFFECT/PLG077.BIN", 0x41D8, sizeof VS::Effects::Plg077::surfaceVertices,
-     &VS::Effects::Plg077::surfaceVertices,
-     sizeof VS::Effects::Plg077::surfaceVertices},  // G00664 D_800FD9D8
-    {"EFFECT/PLG077.BIN", 0x4458, sizeof VS::Effects::Plg077::ringColorFactors2,
-     &VS::Effects::Plg077::ringColorFactors2,
-     sizeof VS::Effects::Plg077::ringColorFactors2},  // G00665 D_800FDC58
-    {"EFFECT/PLG081.BIN", 0x2A4C, sizeof VS::Effects::Plg081::ringColorFactors,
-     &VS::Effects::Plg081::ringColorFactors,
-     sizeof VS::Effects::Plg081::ringColorFactors},  // G00666 D_800FC24C
-    {"EFFECT/PLG081.BIN", 0x2A6C,
-     sizeof VS::Effects::Plg081::closedRingColorFactors,
-     &VS::Effects::Plg081::closedRingColorFactors,
-     sizeof VS::Effects::Plg081::closedRingColorFactors},  // G00667 D_800FC26C
-    {"EFFECT/PLG082.BIN", 0x388C,
-     sizeof VS::Effects::Plg082::closedRingColorFactors,
-     &VS::Effects::Plg082::closedRingColorFactors,
-     sizeof VS::Effects::Plg082::closedRingColorFactors},  // G00669 D_800FD08C
-    {"EFFECT/PLG085.BIN", 0x1A60,
-     sizeof VS::Effects::Plg085::tiledRingColorFactors,
-     &VS::Effects::Plg085::tiledRingColorFactors,
-     sizeof VS::Effects::Plg085::tiledRingColorFactors},  // G00670 D_800FB260
-    {"EFFECT/PLG086.BIN", 0x4B90,
-     sizeof VS::Effects::Plg086::closedRingColorFactors,
-     &VS::Effects::Plg086::closedRingColorFactors,
-     sizeof VS::Effects::Plg086::closedRingColorFactors},  // G00671 D_800FE390
-    {"EFFECT/PLG087.BIN", 0x5F5C, sizeof VS::Effects::Plg087::surfaceVertices,
-     &VS::Effects::Plg087::surfaceVertices,
-     sizeof VS::Effects::Plg087::surfaceVertices},  // G00673 D_800FF75C
-    {"EFFECT/PLG087.BIN", 0x61DC,
-     sizeof VS::Effects::Plg087::closedRingColorFactors,
-     &VS::Effects::Plg087::closedRingColorFactors,
-     sizeof VS::Effects::Plg087::closedRingColorFactors},  // G00674 D_800FF9DC
-    {"EFFECT/PLG128.BIN", 0x6CF0, sizeof VS::Effects::Plg128::surfaceVertices,
-     &VS::Effects::Plg128::surfaceVertices,
-     sizeof VS::Effects::Plg128::surfaceVertices},  // G00679 D_801004F0
-    {"EFFECT/PLG128.BIN", 0x6F70,
-     sizeof VS::Effects::Plg128::closedRingColorFactors,
-     &VS::Effects::Plg128::closedRingColorFactors,
-     sizeof VS::Effects::Plg128::closedRingColorFactors},  // G00680 D_80100770
-    {"EFFECT/PLG128.BIN", 0x6F90, sizeof VS::Effects::Plg128::surfaceVertices2,
-     &VS::Effects::Plg128::surfaceVertices2,
-     sizeof VS::Effects::Plg128::surfaceVertices2},  // G00681 D_80100790
-    {"EFFECT/PLG129.BIN", 0x3DA8, sizeof VS::Effects::Plg129::ringColorFactors,
-     &VS::Effects::Plg129::ringColorFactors,
-     sizeof VS::Effects::Plg129::ringColorFactors},  // G00683 D_800FD5A8
-    {"EFFECT/PLG129.BIN", 0x3DE8, sizeof VS::Effects::Plg129::mesh10Vertices,
-     &VS::Effects::Plg129::mesh10Vertices,
-     sizeof VS::Effects::Plg129::mesh10Vertices},  // G00684 D_800FD5E8
-    {"EFFECT/PLG129.BIN", 0x3E38, sizeof VS::Effects::Plg129::mesh10Faces,
-     &VS::Effects::Plg129::mesh10Faces,
-     sizeof VS::Effects::Plg129::mesh10Faces},  // G00685 D_800FD638
-    {"EFFECT/PLG129.BIN", 0x3E98, sizeof VS::Effects::Plg129::surfaceVertices,
-     &VS::Effects::Plg129::surfaceVertices,
-     sizeof VS::Effects::Plg129::surfaceVertices},  // G00686 D_800FD698
-    {"EFFECT/PLG129.BIN", 0x4118, sizeof VS::Effects::Plg129::ringColorFactors2,
-     &VS::Effects::Plg129::ringColorFactors2,
-     sizeof VS::Effects::Plg129::ringColorFactors2},  // G00687 D_800FD918
-    {"EFFECT/PLG134.BIN", 0x3170,
-     sizeof VS::Effects::Plg134::closedRingColorFactors,
-     &VS::Effects::Plg134::closedRingColorFactors,
-     sizeof VS::Effects::Plg134::closedRingColorFactors},  // G00689 D_800FC970
-    {"EFFECT/PLG135.BIN", 0x316C,
-     sizeof VS::Effects::Plg135::closedRingColorFactors,
-     &VS::Effects::Plg135::closedRingColorFactors,
-     sizeof VS::Effects::Plg135::closedRingColorFactors},  // G00690 D_800FC96C
-    {"EFFECT/PLG137.BIN", 0x478C, sizeof VS::Effects::Plg137::mesh10Vertices,
-     &VS::Effects::Plg137::mesh10Vertices,
-     sizeof VS::Effects::Plg137::mesh10Vertices},  // G00692 D_800FDF8C
-    {"EFFECT/PLG137.BIN", 0x47DC, sizeof VS::Effects::Plg137::mesh10Faces,
-     &VS::Effects::Plg137::mesh10Faces,
-     sizeof VS::Effects::Plg137::mesh10Faces},  // G00693 D_800FDFDC
-    {"EFFECT/PLG137.BIN", 0x4840,
-     sizeof VS::Effects::Plg137::tiledRingColorFactors,
-     &VS::Effects::Plg137::tiledRingColorFactors,
-     sizeof VS::Effects::Plg137::tiledRingColorFactors},  // G00695 D_800FE040
-    {"EFFECT/PLG138.BIN", 0x353C, sizeof VS::Effects::Plg138::ringColorFactors,
-     &VS::Effects::Plg138::ringColorFactors,
-     sizeof VS::Effects::Plg138::ringColorFactors},  // G00696 D_800FCD3C
-    {"EFFECT/PLG138.BIN", 0x355C,
-     sizeof VS::Effects::Plg138::tiledRingColorFactors,
-     &VS::Effects::Plg138::tiledRingColorFactors,
-     sizeof VS::Effects::Plg138::tiledRingColorFactors},  // G00697 D_800FCD5C
-    {"EFFECT/PLG142.BIN", 0x35B8,
-     sizeof VS::Effects::Plg142::closedRingColorFactors,
-     &VS::Effects::Plg142::closedRingColorFactors,
-     sizeof VS::Effects::Plg142::closedRingColorFactors},  // G00699 D_800FCDB8
-    {"EFFECT/PLG142.BIN", 0x35D8, sizeof VS::Effects::Plg142::ringColorFactors,
-     &VS::Effects::Plg142::ringColorFactors,
-     sizeof VS::Effects::Plg142::ringColorFactors},  // G00700 D_800FCDD8
-    {"EFFECT/PLG143.BIN", 0x1E64,
-     sizeof VS::Effects::Plg143::tiledRingColorFactors,
-     &VS::Effects::Plg143::tiledRingColorFactors,
-     sizeof VS::Effects::Plg143::tiledRingColorFactors},  // G00701 D_800FB664
-    {"EFFECT/PLG143.BIN", 0x1E84,
-     sizeof VS::Effects::Plg143::closedRingColorFactors,
-     &VS::Effects::Plg143::closedRingColorFactors,
-     sizeof VS::Effects::Plg143::closedRingColorFactors},  // G00702 D_800FB684
-    {"EFFECT/PLG146.BIN", 0x607C,
-     sizeof VS::Effects::Plg146::tiledRingColorFactors,
-     &VS::Effects::Plg146::tiledRingColorFactors,
-     sizeof VS::Effects::Plg146::tiledRingColorFactors},  // G00703 D_800FF87C
-    {"EFFECT/PLG146.BIN", 0x609C,
-     sizeof VS::Effects::Plg146::mirrorSurfaceVertices,
-     &VS::Effects::Plg146::mirrorSurfaceVertices,
-     sizeof VS::Effects::Plg146::mirrorSurfaceVertices},  // G00704 D_800FF89C
-    {"EFFECT/PLG146.BIN", 0x6320, sizeof VS::Effects::Plg146::ringColorFactors,
-     &VS::Effects::Plg146::ringColorFactors,
-     sizeof VS::Effects::Plg146::ringColorFactors},  // G00706 D_800FFB20
-    {"EFFECT/PLG147.BIN", 0x2310, sizeof VS::Effects::Plg147::ringColorFactors,
-     &VS::Effects::Plg147::ringColorFactors,
-     sizeof VS::Effects::Plg147::ringColorFactors},  // G00708 D_800FBB10
-    {"EFFECT/PLG148.BIN", 0x30FC,
-     sizeof VS::Effects::Plg148::tiledRingColorFactors,
-     &VS::Effects::Plg148::tiledRingColorFactors,
-     sizeof VS::Effects::Plg148::tiledRingColorFactors},  // G00711 D_800FC8FC
-    {"EFFECT/PLG149.BIN", 0xC24, sizeof VS::Effects::Plg149::ringColorFactors,
-     &VS::Effects::Plg149::ringColorFactors,
-     sizeof VS::Effects::Plg149::ringColorFactors},  // G00712 D_800FA424
-    {"EFFECT/PLG150.BIN", 0x321C,
-     sizeof VS::Effects::Plg150::tiledRingColorFactors,
-     &VS::Effects::Plg150::tiledRingColorFactors,
-     sizeof VS::Effects::Plg150::tiledRingColorFactors},  // G00713 D_800FCA1C
-    {"EFFECT/PLG150.BIN", 0x323C, sizeof VS::Effects::Plg150::surfaceVertices,
-     &VS::Effects::Plg150::surfaceVertices,
-     sizeof VS::Effects::Plg150::surfaceVertices},  // G00714 D_800FCA3C
-    {"EFFECT/PLG150.BIN", 0x34BC, sizeof VS::Effects::Plg150::ringColorFactors,
-     &VS::Effects::Plg150::ringColorFactors,
-     sizeof VS::Effects::Plg150::ringColorFactors},  // G00715 D_800FCCBC
-    {"EFFECT/PLG153.BIN", 0x3504, sizeof VS::Effects::Plg153::mesh10Vertices,
-     &VS::Effects::Plg153::mesh10Vertices,
-     sizeof VS::Effects::Plg153::mesh10Vertices},  // G00716 D_800FCD04
-    {"EFFECT/PLG153.BIN", 0x3554, sizeof VS::Effects::Plg153::mesh10Faces,
-     &VS::Effects::Plg153::mesh10Faces,
-     sizeof VS::Effects::Plg153::mesh10Faces},  // G00717 D_800FCD54
-    {"EFFECT/PLG153.BIN", 0x35B4, sizeof VS::Effects::Plg153::ringColorFactors,
-     &VS::Effects::Plg153::ringColorFactors,
-     sizeof VS::Effects::Plg153::ringColorFactors},  // G00718 D_800FCDB4
-    {"EFFECT/PLG154.BIN", 0x1A9C, sizeof VS::Effects::Plg154::mesh10Vertices,
-     &VS::Effects::Plg154::mesh10Vertices,
-     sizeof VS::Effects::Plg154::mesh10Vertices},  // G00720 D_800FB29C
-    {"EFFECT/PLG154.BIN", 0x1AEC, sizeof VS::Effects::Plg154::mesh10Faces,
-     &VS::Effects::Plg154::mesh10Faces,
-     sizeof VS::Effects::Plg154::mesh10Faces},  // G00721 D_800FB2EC
-    {"EFFECT/PLG154.BIN", 0x1B4C,
-     sizeof VS::Effects::Plg154::closedRingColorFactors,
-     &VS::Effects::Plg154::closedRingColorFactors,
-     sizeof VS::Effects::Plg154::closedRingColorFactors},  // G00722 D_800FB34C
-    {"EFFECT/PLG158.BIN", 0x3638, sizeof VS::Effects::Plg158::surfaceVertices,
-     &VS::Effects::Plg158::surfaceVertices,
-     sizeof VS::Effects::Plg158::surfaceVertices},  // G00724 D_800FCE38
-    {"EFFECT/PLG158.BIN", 0x38B8,
-     sizeof VS::Effects::Plg158::mirrorSurfaceVertices,
-     &VS::Effects::Plg158::mirrorSurfaceVertices,
-     sizeof VS::Effects::Plg158::mirrorSurfaceVertices},  // G00725 D_800FD0B8
-    {"EFFECT/PLG158.BIN", 0x3B38,
-     sizeof VS::Effects::Plg158::closedRingColorFactors,
-     &VS::Effects::Plg158::closedRingColorFactors,
-     sizeof VS::Effects::Plg158::closedRingColorFactors},  // G00726 D_800FD338
-    {"EFFECT/PLG160.BIN", 0x1B1C,
-     sizeof VS::Effects::Plg160::tiledRingColorFactors,
-     &VS::Effects::Plg160::tiledRingColorFactors,
-     sizeof VS::Effects::Plg160::tiledRingColorFactors},  // G00727 D_800FB31C
-    {"EFFECT/PLG160.BIN", 0x1B3C, sizeof VS::Effects::Plg160::ringColorFactors,
-     &VS::Effects::Plg160::ringColorFactors,
-     sizeof VS::Effects::Plg160::ringColorFactors},  // G00728 D_800FB33C
-    {"EFFECT/PLG161.BIN", 0x5468, sizeof VS::Effects::Plg161::ringColorFactors,
-     &VS::Effects::Plg161::ringColorFactors,
-     sizeof VS::Effects::Plg161::ringColorFactors},  // G00729 D_800FEC68
-    {"EFFECT/PLG161.BIN", 0x548C, sizeof VS::Effects::Plg161::ringColorFactors2,
-     &VS::Effects::Plg161::ringColorFactors2,
-     sizeof VS::Effects::Plg161::ringColorFactors2},  // G00731 D_800FEC8C
-    {"EFFECT/PLG162.BIN", 0x398C, sizeof VS::Effects::Plg162::ringColorFactors,
-     &VS::Effects::Plg162::ringColorFactors,
-     sizeof VS::Effects::Plg162::ringColorFactors},  // G00732 D_800FD18C
-    {"EFFECT/PLG162.BIN", 0x39AC, sizeof VS::Effects::Plg162::ringColorFactors2,
-     &VS::Effects::Plg162::ringColorFactors2,
-     sizeof VS::Effects::Plg162::ringColorFactors2},  // G00733 D_800FD1AC
-    {"EFFECT/PLG162.BIN", 0x39CC,
-     sizeof VS::Effects::Plg162::closedRingColorFactors,
-     &VS::Effects::Plg162::closedRingColorFactors,
-     sizeof VS::Effects::Plg162::closedRingColorFactors},  // G00734 D_800FD1CC
-    {"EFFECT/PLG166.BIN", 0x36C0,
-     sizeof VS::Effects::Plg166::mirrorSurfaceVertices,
-     &VS::Effects::Plg166::mirrorSurfaceVertices,
-     sizeof VS::Effects::Plg166::mirrorSurfaceVertices},  // G00736 D_800FCEC0
-    {"EFFECT/PLG166.BIN", 0x3940,
-     sizeof VS::Effects::Plg166::closedRingColorFactors,
-     &VS::Effects::Plg166::closedRingColorFactors,
-     sizeof VS::Effects::Plg166::closedRingColorFactors},  // G00737 D_800FD140
-    {"EFFECT/PLG166.BIN", 0x3960, sizeof VS::Effects::Plg166::ringColorFactors,
-     &VS::Effects::Plg166::ringColorFactors,
-     sizeof VS::Effects::Plg166::ringColorFactors},  // G00738 D_800FD160
-    {"EFFECT/PLG167.BIN", 0x4024,
-     sizeof VS::Effects::Plg167::closedRingColorFactors,
-     &VS::Effects::Plg167::closedRingColorFactors,
-     sizeof VS::Effects::Plg167::closedRingColorFactors},  // G00739 D_800FD824
-    {"EFFECT/PLG169.BIN", 0x3D94, sizeof VS::Effects::Plg169::ringColorFactors,
-     &VS::Effects::Plg169::ringColorFactors,
-     sizeof VS::Effects::Plg169::ringColorFactors},  // G00744 D_800FD594
-    {"EFFECT/PLG169.BIN", 0x3DB4,
-     sizeof VS::Effects::Plg169::closedRingColorFactors,
-     &VS::Effects::Plg169::closedRingColorFactors,
-     sizeof VS::Effects::Plg169::closedRingColorFactors},  // G00745 D_800FD5B4
-    {"EFFECT/PLG170.BIN", 0x4DC4,
-     sizeof VS::Effects::Plg170::mirrorSurfaceVertices,
-     &VS::Effects::Plg170::mirrorSurfaceVertices,
-     sizeof VS::Effects::Plg170::mirrorSurfaceVertices},  // G00746 D_800FE5C4
-    {"EFFECT/PLG170.BIN", 0x5044, sizeof VS::Effects::Plg170::ringColorFactors,
-     &VS::Effects::Plg170::ringColorFactors,
-     sizeof VS::Effects::Plg170::ringColorFactors},  // G00747 D_800FE844
-    {"EFFECT/PLG170.BIN", 0x5064, sizeof VS::Effects::Plg170::surfaceVertices,
-     &VS::Effects::Plg170::surfaceVertices,
-     sizeof VS::Effects::Plg170::surfaceVertices},  // G00748 D_800FE864
-    {"EFFECT/PLG170.BIN", 0x52E4,
-     sizeof VS::Effects::Plg170::closedRingColorFactors,
-     &VS::Effects::Plg170::closedRingColorFactors,
-     sizeof VS::Effects::Plg170::closedRingColorFactors},  // G00749 D_800FEAE4
-    {"EFFECT/PLG236.BIN", 0x3990,
-     sizeof VS::Effects::Plg236::closedRingColorFactors,
-     &VS::Effects::Plg236::closedRingColorFactors,
-     sizeof VS::Effects::Plg236::closedRingColorFactors},  // G00752 D_800FD190
-    {"EFFECT/PLG236.BIN", 0x39B0, sizeof VS::Effects::Plg236::ringColorFactors,
-     &VS::Effects::Plg236::ringColorFactors,
-     sizeof VS::Effects::Plg236::ringColorFactors},  // G00753 D_800FD1B0
-    {"EFFECT/PLG236.BIN", 0x39D0, sizeof VS::Effects::Plg236::ringColorFactors2,
-     &VS::Effects::Plg236::ringColorFactors2,
-     sizeof VS::Effects::Plg236::ringColorFactors2},  // G00754 D_800FD1D0
-    {"EFFECT/PLG242.BIN", 0x3C60,
-     sizeof VS::Effects::Plg242::tiledRingColorFactors,
-     &VS::Effects::Plg242::tiledRingColorFactors,
-     sizeof VS::Effects::Plg242::tiledRingColorFactors},  // G00755 D_800FD460
-    {"EFFECT/PLG250.BIN", 0x1E28,
-     sizeof VS::Effects::Plg250::closedRingColorFactors,
-     &VS::Effects::Plg250::closedRingColorFactors,
-     sizeof VS::Effects::Plg250::closedRingColorFactors},  // G00757 D_800FB628
-    {"EFFECT/PLG260.BIN", 0xB2C, sizeof VS::Effects::Plg260::mesh10Vertices,
-     &VS::Effects::Plg260::mesh10Vertices,
-     sizeof VS::Effects::Plg260::mesh10Vertices},  // G00760 D_800FA32C
-    {"EFFECT/PLG260.BIN", 0xB7C, sizeof VS::Effects::Plg260::mesh10Faces,
-     &VS::Effects::Plg260::mesh10Faces,
-     sizeof VS::Effects::Plg260::mesh10Faces},  // G00761 D_800FA37C
-    {"EFFECT/PLG263.BIN", 0x44B0, sizeof VS::Effects::Plg263::surfaceVertices,
-     &VS::Effects::Plg263::surfaceVertices,
-     sizeof VS::Effects::Plg263::surfaceVertices},  // G00762 D_800FDCB0
-    {"EFFECT/PLG263.BIN", 0x4730, sizeof VS::Effects::Plg263::ringColorFactors,
-     &VS::Effects::Plg263::ringColorFactors,
-     sizeof VS::Effects::Plg263::ringColorFactors},  // G00763 D_800FDF30
-    {"EFFECT/PLG263.BIN", 0x4750, sizeof VS::Effects::Plg263::ringColorFactors2,
-     &VS::Effects::Plg263::ringColorFactors2,
-     sizeof VS::Effects::Plg263::ringColorFactors2},  // G00764 D_800FDF50
-    {"EFFECT/PLG265.BIN", 0x6598,
-     sizeof VS::Effects::Plg265::tiledRingColorFactors,
-     &VS::Effects::Plg265::tiledRingColorFactors,
-     sizeof VS::Effects::Plg265::tiledRingColorFactors},  // G00766 D_800FFD98
-    {"EFFECT/PLG272.BIN", 0x2670,
-     sizeof VS::Effects::Plg272::closedRingColorFactors,
-     &VS::Effects::Plg272::closedRingColorFactors,
-     sizeof VS::Effects::Plg272::closedRingColorFactors},  // G00773 D_800FBE70
-    {"EFFECT/PLG272.BIN", 0x2690, sizeof VS::Effects::Plg272::surfaceVertices,
-     &VS::Effects::Plg272::surfaceVertices,
-     sizeof VS::Effects::Plg272::surfaceVertices},  // G00774 D_800FBE90
-    {"EFFECT/PLG273.BIN", 0xC74,
-     sizeof VS::Effects::Plg273::mirrorSurfaceVertices,
-     &VS::Effects::Plg273::mirrorSurfaceVertices,
-     sizeof VS::Effects::Plg273::mirrorSurfaceVertices},  // G00775 D_800FA474
-    {"EFFECT/PLG291.BIN", 0x3CDC,
-     sizeof VS::Effects::Plg291::closedRingColorFactors,
-     &VS::Effects::Plg291::closedRingColorFactors,
-     sizeof VS::Effects::Plg291::closedRingColorFactors},  // G00777 D_800FD4DC
-    {"EFFECT/PLG297.BIN", 0x3370,
-     sizeof VS::Effects::Plg297::mirrorSurfaceVertices,
-     &VS::Effects::Plg297::mirrorSurfaceVertices,
-     sizeof VS::Effects::Plg297::mirrorSurfaceVertices},  // G00778 D_800FCB70
-    {"EFFECT/PLG297.BIN", 0x35F0,
-     sizeof VS::Effects::Plg297::closedRingColorFactors,
-     &VS::Effects::Plg297::closedRingColorFactors,
-     sizeof VS::Effects::Plg297::closedRingColorFactors},  // G00779 D_800FCDF0
-    {"EFFECT/PLG297.BIN", 0x3610, sizeof VS::Effects::Plg297::ringColorFactors,
-     &VS::Effects::Plg297::ringColorFactors,
-     sizeof VS::Effects::Plg297::ringColorFactors},  // G00780 D_800FCE10
-    {"EFFECT/PLG300.BIN", 0x48CC,
-     sizeof VS::Effects::Plg300::mirrorSurfaceVertices,
-     &VS::Effects::Plg300::mirrorSurfaceVertices,
-     sizeof VS::Effects::Plg300::mirrorSurfaceVertices},  // G00781 D_800FE0CC
-    {"EFFECT/PLG300.BIN", 0x4B50, sizeof VS::Effects::Plg300::ringColorFactors,
-     &VS::Effects::Plg300::ringColorFactors,
-     sizeof VS::Effects::Plg300::ringColorFactors},  // G00783 D_800FE350
-    {"EFFECT/PLG300.BIN", 0x4B70, sizeof VS::Effects::Plg300::ringColorFactors2,
-     &VS::Effects::Plg300::ringColorFactors2,
-     sizeof VS::Effects::Plg300::ringColorFactors2},  // G00784 D_800FE370
-    {"EFFECT/PLG301.BIN", 0x2D28,
-     sizeof VS::Effects::Plg301::closedRingColorFactors,
-     &VS::Effects::Plg301::closedRingColorFactors,
-     sizeof VS::Effects::Plg301::closedRingColorFactors},  // G00786 D_800FC528
     {"SLUS_010.40", 0x1FDA0, sizeof VS::Audio::Seq::kOpcodeLengths,
      &VS::Audio::Seq::kOpcodeLengths,
      sizeof VS::Audio::Seq::kOpcodeLengths},  // G01831 D_8002F5A0

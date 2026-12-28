@@ -1,6 +1,5 @@
 #pragma once
 // PLG045.BIN's module data (src/EFFECT/PLG045.BIN).
-// ModuleData.cpp fills these tables from the module image.
 #include <cstdint>
 
 namespace VS::Effects::Plg045 {

@@ -67,6 +67,7 @@
     <ClCompile Include="src\DisConversion.cpp" />
     <ClCompile Include="src\EffectBehaviorNaming.cpp" />
     <ClCompile Include="src\EffectPackageConversion.cpp" />
+    <ClCompile Include="src\EffectTemplateConversion.cpp" />
     <ClCompile Include="src\EffectTextureConversion.cpp" />
     <ClCompile Include="src\EndingArtConversion.cpp" />
     <ClCompile Include="src\EndingResultsConversion.cpp" />
@@ -138,6 +139,8 @@
     <ClInclude Include="include\Extract\DisConversion.hpp" />
     <ClInclude Include="include\Extract\EffectBehaviorNaming.hpp" />
     <ClInclude Include="include\Extract\EffectPackageConversion.hpp" />
+    <ClInclude Include="include\Extract\EffectTemplateConversion.hpp" />
+    <ClInclude Include="include\Extract\EffectTemplateSources.hpp" />
     <ClInclude Include="include\Extract\EffectTextureConversion.hpp" />
     <ClInclude Include="include\Extract\EndingArtConversion.hpp" />
     <ClInclude Include="include\Extract\EndingResultsConversion.hpp" />

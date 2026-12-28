@@ -1,6 +1,5 @@
 #pragma once
 // PLG297.BIN's module data (src/EFFECT/PLG297.BIN).
-// ModuleData.cpp fills these tables from the module image.
 #include "Effects/Plugins/PluginData.hpp"
 
 namespace VS::Effects::Plg297 {
@@ -13,5 +12,5 @@ extern plugins::SurfaceProfile mirrorSurfaceVertices;
 extern plugins::RingPalette closedRingColorFactors;
 // decomp: vs_effect_plg297_3_colors (src/EFFECT/rings.h:20; was D_800FCE10;
 // src/EFFECT/rings.h:20)
-extern plugins::RingPaletteBytes ringColorFactors;
+extern plugins::RingPalette ringColorFactors;
 }  // namespace VS::Effects::Plg297

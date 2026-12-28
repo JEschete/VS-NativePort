@@ -38,26 +38,15 @@ struct Mesh10State {
 using Mesh10Host = SurfaceRecordHost<Mesh10State>;
 
 // A model vertex: a Q12 unit point and the colour (0 or 1) its corners take.
-struct Mesh10Vertex {
-  RingPoint point{};
-  std::uint16_t color{};
+using Mesh10Vertex = Content::EffectMeshVertex;
 
-  friend bool operator==(const Mesh10Vertex&, const Mesh10Vertex&) = default;
-};
-
-// A model face: three vertex indices and, for each corner, the byte offset
-// of its texture coordinate pair in Mesh10UvBytes.
-struct Mesh10Face {
-  std::array<std::uint8_t, kMesh10Corners> vertices{};
-  std::array<std::uint8_t, kMesh10Corners> uvs{};
-
-  friend bool operator==(const Mesh10Face&, const Mesh10Face&) = default;
-};
+// A triangle selects three vertices and three animated texture anchors.
+using Mesh10Face = Content::EffectMeshFace;
 
 // An overlay's mesh (its VS_MESH10_VERTICES and VS_MESH10_FACES tables).
 struct Mesh10Model {
   std::span<const Mesh10Vertex, kMesh10Vertices> vertices;
-  std::span<const Mesh10Face, kMesh10Faces> faces;
+  std::span<const Mesh10Face> faces;
 };
 
 // One textured triangle in GPU corner order.

@@ -145,7 +145,7 @@ std::optional<DepthTriangle> FaceTriangle(const Mesh10Face& face,
   std::int32_t total = 0;
   for (std::size_t corner = 0; corner < kMesh10Corners; ++corner) {
     const std::size_t vertex = face.vertices.at(corner);
-    const std::size_t uv = face.uvs.at(corner);
+    const std::size_t uv = 2U * face.uvs.at(corner);
     if (vertex >= kMesh10Vertices || uv + 1 >= kMesh10UvBytes) {
       return std::nullopt;
     }
@@ -165,7 +165,7 @@ std::optional<DepthTriangle> FaceTriangle(const Mesh10Face& face,
 }
 
 // decomp: src/EFFECT/meshes10.h:183-237: projection, the texture coordinates
-// and the sixteen triangles.
+// and the ordered triangles.
 void DrawMesh10(const Mesh10Frame& frame,
                 const std::array<RingPoint, kMesh10Vertices>& placed,
                 const Mesh10Model& model, SurfaceHost& host) {

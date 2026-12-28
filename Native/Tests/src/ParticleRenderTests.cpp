@@ -1612,8 +1612,10 @@ struct Plg074Fixture : EmissionFixture {
   int saved_plg074_corner = VS::Content::plg074TrailEmissionCounter[0];
   VS::Effects::LiveActionEffectRequest saved_request =
       VS::Effects::actionRequest;
-  std::array<CVECTOR, 8> saved_colors{};
-  std::array<std::array<std::uint8_t, 4>, 8> saved_arc_colors{};
+  VS::Content::RingPalette saved_colors =
+      VS::Effects::Plg073::tiledRingColorFactors;
+  VS::Content::RingPalette saved_arc_colors =
+      VS::Effects::Plg073::ringColorFactors;
   VS::Effects::LiveParticleEmitterScratch scratch{};
   std::array<VS::Effects::LiveTrail, 16> trails{};
   VS::Effects::LiveTrailState trail_state{};
@@ -1626,14 +1628,10 @@ struct Plg074Fixture : EmissionFixture {
     VS::Effects::Plg073::trailEmissionCounter = 0;
     VS::Content::plg074TrailEmissionCounter[0] = 0;
     VS::Effects::actionRequest.position = {400, -500, 600, 0};
-    std::ranges::copy(VS::Effects::Plg073::tiledRingColorFactors,
-                      saved_colors.begin());
-    std::memcpy(saved_arc_colors.data(), VS::Effects::Plg073::ringColorFactors,
-                sizeof saved_arc_colors);
-    VS::Effects::Plg073::tiledRingColorFactors[0] = {32, 64, 96, 0};
+    VS::Effects::Plg073::tiledRingColorFactors[0].rows = {32, 64, 96};
     for (int mode = 0; mode < 8; ++mode) {
       for (int row = 0; row < 3; ++row) {
-        VS::Effects::Plg073::ringColorFactors[mode][row] =
+        VS::Effects::Plg073::ringColorFactors.at(mode).rows.at(row) =
             static_cast<std::uint8_t>(32 * (row + 1) + mode);
       }
     }
@@ -1649,9 +1647,8 @@ struct Plg074Fixture : EmissionFixture {
     VS::Effects::Plg073::trailEmissionCounter = saved_corner;
     VS::Content::plg074TrailEmissionCounter[0] = saved_plg074_corner;
     VS::Effects::actionRequest = saved_request;
-    std::ranges::copy(saved_colors, VS::Effects::Plg073::tiledRingColorFactors);
-    std::memcpy(VS::Effects::Plg073::ringColorFactors, saved_arc_colors.data(),
-                sizeof saved_arc_colors);
+    VS::Effects::Plg073::tiledRingColorFactors = saved_colors;
+    VS::Effects::Plg073::ringColorFactors = saved_arc_colors;
   }
 
   VS::Effects::LiveParticleDefinition& Definition() { return definitions[0]; }
@@ -2642,7 +2639,7 @@ TEST_CASE("Gravity closed rings emit textured geometry and release on reentry",
   fixture.Definition().ring_segments = 1;
   fixture.Definition().ring_positions = 0;
   const auto saved_color = VS::Effects::Plg053::closedRingColorFactors[0];
-  VS::Effects::Plg053::closedRingColorFactors[0] = {32, 64, 96, 0};
+  VS::Effects::Plg053::closedRingColorFactors[0].rows = {32, 64, 96};
   DispatchHeap heap;
   for (int cycle = 0; cycle < 3; ++cycle) {
     auto* slot = VS::Effects::LiveAttachEffectRenderer(

@@ -1,6 +1,5 @@
 #pragma once
 // PLG166.BIN's module data (src/EFFECT/PLG166.BIN).
-// ModuleData.cpp fills these tables from the module image.
 #include "Effects/Plugins/PluginData.hpp"
 
 namespace VS::Effects::Plg166 {
@@ -13,5 +12,5 @@ extern plugins::SurfaceProfile mirrorSurfaceVertices;
 extern plugins::RingPalette closedRingColorFactors;
 // decomp: vs_effect_sanctusFlare_3_colors (src/EFFECT/rings.h:20; was
 // D_800FD160; src/EFFECT/rings.h:20)
-extern plugins::RingPaletteBytes ringColorFactors;
+extern plugins::RingPalette ringColorFactors;
 }  // namespace VS::Effects::Plg166

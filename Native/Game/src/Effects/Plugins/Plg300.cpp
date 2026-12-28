@@ -1,5 +1,4 @@
 // PLG300.BIN's module data (src/EFFECT/PLG300.BIN).
-// ModuleData.cpp fills these tables from the module image.
 #include "Effects/Plugins/Plg300.hpp"
 
 namespace VS::Effects::Plg300 {
@@ -10,7 +9,7 @@ plugins::SurfaceProfile mirrorSurfaceVertices;
 // D_800FE34C; src/EFFECT/particleSetup.h:35)
 std::int32_t particleEmissionCounter;
 // decomp: D_800FE350 (PLG300.BIN/110.c:12; src/EFFECT/closedRings.h:58)
-plugins::RingPaletteBytes ringColorFactors;
+plugins::RingPalette ringColorFactors;
 // decomp: D_800FE370 (PLG300.BIN/110.c:17; src/EFFECT/closedRings.h:58)
-plugins::RingPaletteBytes ringColorFactors2;
+plugins::RingPalette ringColorFactors2;
 }  // namespace VS::Effects::Plg300

@@ -1,5 +1,4 @@
 // PLG160.BIN's module data (src/EFFECT/PLG160.BIN).
-// ModuleData.cpp fills these tables from the module image.
 #include "Effects/Plugins/Plg160.hpp"
 
 namespace VS::Effects::Plg160 {
@@ -8,5 +7,5 @@ namespace VS::Effects::Plg160 {
 plugins::RingPalette tiledRingColorFactors;
 // decomp: vs_effect_scytheWind_1_colors (src/EFFECT/rings.h:20; was D_800FB33C;
 // src/EFFECT/rings.h:20)
-plugins::RingPaletteBytes ringColorFactors;
+plugins::RingPalette ringColorFactors;
 }  // namespace VS::Effects::Plg160

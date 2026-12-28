@@ -1,5 +1,4 @@
 // PLG082.BIN's module data (src/EFFECT/PLG082.BIN).
-// ModuleData.cpp fills these tables from the module image.
 #include "Effects/Plugins/Plg082.hpp"
 
 namespace VS::Effects::Plg082 {

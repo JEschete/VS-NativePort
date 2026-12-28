@@ -1,6 +1,5 @@
 #pragma once
 // PLG150.BIN's module data (src/EFFECT/PLG150.BIN).
-// ModuleData.cpp fills these tables from the module image.
 #include "Effects/Plugins/PluginData.hpp"
 
 namespace VS::Effects::Plg150 {
@@ -13,5 +12,5 @@ extern plugins::RingPalette tiledRingColorFactors;
 extern plugins::SurfaceProfile surfaceVertices;
 // decomp: vs_effect_emeticBomb_3_colors (src/EFFECT/rings.h:20; was D_800FCCBC;
 // src/EFFECT/rings.h:20)
-extern plugins::RingPaletteBytes ringColorFactors;
+extern plugins::RingPalette ringColorFactors;
 }  // namespace VS::Effects::Plg150

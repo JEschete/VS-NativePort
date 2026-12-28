@@ -1,6 +1,5 @@
 #pragma once
 // PLG224.BIN's module data (src/EFFECT/PLG224.BIN).
-// ModuleData.cpp fills these tables from the module image.
 #include <cstdint>
 
 namespace VS::Effects::Plg224 {

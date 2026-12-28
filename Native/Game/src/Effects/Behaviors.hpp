@@ -23,24 +23,17 @@
 // validates the id, the command and the binding before running the template.
 namespace VS::Effects {
 struct RingBinding {
-  // A ring palette as the overlay stores it: bytes (open and repeating rings)
-  // or colours (closed and tiled rings).
-  using Palette = std::variant<const plugins::RingPaletteBytes*,
-                               const plugins::RingPalette*>;
-
-  Palette palette;
+  const plugins::RingPalette* palette = nullptr;
   Templates::RingInstance instance = nullptr;
 
   [[nodiscard]] constexpr bool Complete() const {
-    return instance != nullptr &&
-           std::visit([](const auto* data) { return data != nullptr; },
-                      palette);
+    return instance != nullptr && palette != nullptr;
   }
 };
 
 // An independent closed repeating ring (RepeatingRingsLive.hpp).
 struct RepeatingRingBinding {
-  const plugins::RingPaletteBytes* palette = nullptr;
+  const plugins::RingPalette* palette = nullptr;
   Templates::RingInstance instance = nullptr;
 
   [[nodiscard]] constexpr bool Complete() const {

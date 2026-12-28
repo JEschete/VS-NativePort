@@ -5,5 +5,5 @@
 namespace VS::Effects::Plg044 {
 // decomp: vs_effect_solidShock_0_colors (src/EFFECT/closedRings.h:58; was
 // D_800FA6F8; src/EFFECT/closedRings.h:58)
-extern const plugins::RingPalette kTiledRingColorFactors;
+extern plugins::RingPalette tiledRingColorFactors;
 }  // namespace VS::Effects::Plg044

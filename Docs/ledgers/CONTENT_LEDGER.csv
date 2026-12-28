@@ -1377,16 +1377,16 @@ EFFECT/PLG040.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG041.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG042.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG043.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
-EFFECT/PLG044.BIN,3864,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG044.BIN,3864,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG045.BIN,7608,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG046.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
-EFFECT/PLG047.BIN,3980,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG047.BIN,3980,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG048.BIN,3864,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG049.BIN,19480,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG050.BIN,11848,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG051.BIN,3984,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG049.BIN,19480,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
+EFFECT/PLG050.BIN,11848,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
+EFFECT/PLG051.BIN,3984,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG052.BIN,3984,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG053.BIN,6900,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG053.BIN,6900,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG054.BIN,6900,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG055.BIN,6900,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG056.BIN,6900,effect plugin overlay data,,,,pending,unconverted,converts under #502
@@ -1394,33 +1394,33 @@ EFFECT/PLG057.BIN,25024,effect plugin overlay data,,,,pending,unconverted,conver
 EFFECT/PLG058.BIN,25024,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG059.BIN,25024,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG060.BIN,25024,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG061.BIN,13648,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG061.BIN,13648,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG062.BIN,13648,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG063.BIN,13648,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG064.BIN,13648,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG065.BIN,16760,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG065.BIN,16760,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG066.BIN,16760,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG067.BIN,16760,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG068.BIN,16760,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG069.BIN,15608,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG069.BIN,15608,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG070.BIN,15608,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG071.BIN,15608,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG072.BIN,15608,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG073.BIN,22400,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG073.BIN,22400,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG074.BIN,22400,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG075.BIN,22400,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG076.BIN,22400,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG077.BIN,17528,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG077.BIN,17528,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG078.BIN,17528,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG079.BIN,17528,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG080.BIN,17528,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG081.BIN,10892,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG082.BIN,14508,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG081.BIN,10892,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
+EFFECT/PLG082.BIN,14508,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG083.BIN,3864,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG084.BIN,6900,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG085.BIN,6784,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG086.BIN,19380,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG087.BIN,25092,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG085.BIN,6784,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
+EFFECT/PLG086.BIN,19380,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
+EFFECT/PLG087.BIN,25092,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG088.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG089.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG090.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
@@ -1461,49 +1461,49 @@ EFFECT/PLG124.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG125.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG126.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG127.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
-EFFECT/PLG128.BIN,29204,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG129.BIN,16696,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG128.BIN,29204,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
+EFFECT/PLG129.BIN,16696,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG130.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG131.BIN,3864,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG132.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG133.BIN,3864,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG134.BIN,12688,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG135.BIN,12688,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG134.BIN,12688,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
+EFFECT/PLG135.BIN,12688,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG136.BIN,6900,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG137.BIN,18528,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG138.BIN,13692,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG137.BIN,18528,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
+EFFECT/PLG138.BIN,13692,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG139.BIN,6784,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG140.BIN,7608,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG141.BIN,8708,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG142.BIN,13816,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG143.BIN,7844,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG142.BIN,13816,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
+EFFECT/PLG143.BIN,7844,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG144.BIN,3864,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG145.BIN,3864,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG146.BIN,25412,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG147.BIN,9012,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG148.BIN,12572,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG149.BIN,3140,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG150.BIN,13532,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG146.BIN,25412,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
+EFFECT/PLG147.BIN,9012,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
+EFFECT/PLG148.BIN,12572,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
+EFFECT/PLG149.BIN,3140,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
+EFFECT/PLG150.BIN,13532,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG151.BIN,3980,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG152.BIN,14508,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG153.BIN,13784,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG154.BIN,7020,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG153.BIN,13784,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
+EFFECT/PLG154.BIN,7020,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG155.BIN,6784,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG156.BIN,10528,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG157.BIN,3140,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG158.BIN,15192,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG158.BIN,15192,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG159.BIN,6784,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG160.BIN,7004,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG161.BIN,21676,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG162.BIN,14828,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG160.BIN,7004,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
+EFFECT/PLG161.BIN,21676,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
+EFFECT/PLG162.BIN,14828,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG163.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG164.BIN,7608,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG165.BIN,19376,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG166.BIN,14720,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG167.BIN,16456,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG166.BIN,14720,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
+EFFECT/PLG167.BIN,16456,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG168.BIN,17500,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG169.BIN,15828,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG170.BIN,21252,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG169.BIN,15828,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
+EFFECT/PLG170.BIN,21252,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG171.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG172.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG173.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
@@ -1569,13 +1569,13 @@ EFFECT/PLG232.BIN,8708,effect plugin overlay data,,,,pending,unconverted,convert
 EFFECT/PLG233.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG234.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG235.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
-EFFECT/PLG236.BIN,14832,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG236.BIN,14832,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG237.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG238.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG239.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG240.BIN,5872,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG241.BIN,5872,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG242.BIN,15492,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG242.BIN,15492,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG243.BIN,8708,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG244.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG245.BIN,3984,effect plugin overlay data,,,,pending,unconverted,converts under #502
@@ -1583,7 +1583,7 @@ EFFECT/PLG246.BIN,3768,effect plugin overlay data,,,,pending,unconverted,convert
 EFFECT/PLG247.BIN,10892,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG248.BIN,3980,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG249.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
-EFFECT/PLG250.BIN,7752,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG250.BIN,7752,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG251.BIN,3980,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG252.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG253.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
@@ -1593,20 +1593,20 @@ EFFECT/PLG256.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG257.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG258.BIN,3980,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG259.BIN,3984,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG260.BIN,3036,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG260.BIN,3036,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG261.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG262.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
-EFFECT/PLG263.BIN,18292,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG263.BIN,18292,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG264.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
-EFFECT/PLG265.BIN,26052,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG265.BIN,26052,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG266.BIN,22188,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG267.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG268.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG269.BIN,8708,effect plugin overlay data,,,,pending,unconverted,converts under #502
 EFFECT/PLG270.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG271.BIN,14580,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG272.BIN,10512,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG273.BIN,3828,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG272.BIN,10512,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
+EFFECT/PLG273.BIN,3828,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG274.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG275.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG276.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
@@ -1624,17 +1624,17 @@ EFFECT/PLG287.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG288.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG289.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG290.BIN,7608,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG291.BIN,15612,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG291.BIN,15612,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG292.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG293.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG294.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG295.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG296.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
-EFFECT/PLG297.BIN,13872,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG297.BIN,13872,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG298.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG299.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
-EFFECT/PLG300.BIN,19344,effect plugin overlay data,,,,pending,unconverted,converts under #502
-EFFECT/PLG301.BIN,11592,effect plugin overlay data,,,,pending,unconverted,converts under #502
+EFFECT/PLG300.BIN,19344,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
+EFFECT/PLG301.BIN,11592,effect plugin overlay data,,,,pending,unconverted,"partial effects.templates (effect-templates-json; renderer inputs only, not module code); converts under #502"
 EFFECT/PLG302.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG303.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG304.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
