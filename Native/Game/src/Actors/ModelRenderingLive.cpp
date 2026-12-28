@@ -594,9 +594,6 @@ void DrawLiveGimmickModel(VS::Field::GimmickInstance* object, MATRIX* camera) {
   if (object->is_visible == 0 || !Render::ProjectLiveGimmickModel(*object)) {
     return;
   }
-  workspace.texture_page = GimmickTexturePage();
-  workspace.palette = GimmickPalette(
-      object->slot, object->palette_pulse.kind != 0, object->motion_state);
   if (GimmickDrawsWithOverrides(object->motion_state)) {
     Render::DrawLiveGimmickGouraudPolygonsWithOverrides(*object);
   } else {

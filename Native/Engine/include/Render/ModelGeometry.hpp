@@ -251,6 +251,11 @@ ModelDrawStatus DrawNativeModelMesh(const ModelMeshSource& source,
                                     const NativeModelSurface& surface,
                                     const ModelOverrides& overrides,
                                     ModelPolygonQueue& queue);
+ModelDrawStatus DrawNativeGimmickPolygons(const ModelPolygonSource& source,
+                                          std::uint32_t tint,
+                                          const NativeModelSurface& surface,
+                                          const ModelOverrides& overrides,
+                                          ModelPolygonQueue& queue);
 
 // BATTLE.PRG func_800B516C (4B16C.s:1646): weapon packets with the pulsed
 // limb palettes and the owner's appearance material.

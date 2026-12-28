@@ -18,6 +18,7 @@
 #include "Actors/ActorTexture.hpp"
 #include "Actors/ModelDraw.hpp"
 #include "Actors/ModelInstance.hpp"
+#include "Actors/ModelRendering.hpp"
 #include "Actors/ModelRenderingLiveState.hpp"
 #include "Actors/Movement.hpp"
 #include "Actors/Shadow.hpp"
@@ -31,13 +32,17 @@
 #include "Core/Math/ScalarMath.hpp"
 #include "Field/ActorCollisionLive.hpp"
 #include "Field/Gimmicks.hpp"
+#include "Field/RoomLoadingLive.hpp"
 #include "Render/Display.hpp"
 #include "Render/DrawList.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/Frame.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/ModelDraw.hpp"
 #include "Render/ModelWorkspace.hpp"
+#include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
+#include "Render/RoomTextures.hpp"
 #include "Render/UiPrimitives.hpp"
 
 using VS::Core::Math::CVECTOR;
@@ -386,9 +391,45 @@ void DrawWeaponLive(const VS::Actors::WeaponModel& weapon, const CVECTOR& tint,
   return {object.palette_pulse.kind, object.motion_state};
 }
 
-[[nodiscard]] std::uint32_t GimmickTint(
-    const VS::Field::GimmickInstance& object) {
-  return static_cast<std::uint32_t>(object.base_color);
+class FieldModelQueue final : public ModelPolygonQueue {
+ public:
+  bool Emit(const DrawPolygon& polygon, std::uint32_t depth) override {
+    return SubmitFieldDraw(polygon, depth);
+  }
+};
+
+void DrawGimmickLive(const Field::GimmickInstance& object,
+                     const ModelOverrides& overrides) {
+  const auto bytes = LiveModelBytes(object.model);
+  if (bytes.empty()) return;
+  const bool pulse = Actors::GimmickUsesPulse(object.palette_pulse.kind != 0,
+                                              object.motion_state);
+  constexpr auto kColors = Field::kGimmickPaletteColorCount;
+  const auto& row =
+      LivePaletteAnimation().palettes.at(kSceneEffectClutRow).colors;
+  if (object.slot >= row.size() / kColors) {
+    Core::Warnf(kChannel, "invalid gimmick palette slot %u",
+                static_cast<unsigned>(object.slot));
+    return;
+  }
+  const auto normal =
+      std::span(row).subspan(std::size_t{object.slot} * kColors, kColors);
+  auto& textures = Field::LiveRoomTextures();
+  auto texture = textures.BindGimmick(
+      object.slot, pulse,
+      pulse ? std::span(object.pulsed_palette) : normal.first<kColors>());
+  if (!texture) {
+    Core::Warnf(kChannel, "gimmick material refused: %s",
+                texture.error().c_str());
+    return;
+  }
+  FieldModelQueue queue;
+  const NativeModelSurface surface{.texture = *texture,
+                                   .pulsed_palette_row = texture->palette_row};
+  ReportDraw(
+      DrawNativeGimmickPolygons({CountsOf(object), bytes, ProjectedVertices()},
+                                static_cast<std::uint32_t>(object.base_color),
+                                surface, overrides, queue));
 }
 
 void DrawActorLive(PolygonKind kind, const VS::Actors::ActorRecord& geometry,
@@ -569,15 +610,12 @@ bool ProjectLiveGimmickModel(const VS::Field::GimmickInstance& object) {
 }
 
 void DrawLiveGimmickGouraudPolygons(const VS::Field::GimmickInstance& object) {
-  DrawLive(PolygonKind::kGouraud, CountsOf(object),
-           LiveModelBytes(object.model), GimmickTint(object), {});
+  DrawGimmickLive(object, {});
 }
 
 void DrawLiveGimmickGouraudPolygonsWithOverrides(
     const VS::Field::GimmickInstance& object) {
-  DrawLive(PolygonKind::kGouraudOverrides, CountsOf(object),
-           LiveModelBytes(object.model), GimmickTint(object),
-           GimmickOverrides(object));
+  DrawGimmickLive(object, GimmickOverrides(object));
 }
 
 bool ProjectLiveWeaponModel(const VS::Actors::WeaponModel& weapon) {

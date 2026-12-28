@@ -121,6 +121,29 @@ TEST_CASE(
   CHECK(fresh.material.native_texture != draw.material.native_texture);
 }
 
+TEST_CASE("Zone gimmicks share texels without sharing slot or pulse colors",
+          "[room-textures][gimmick-override]") {
+  std::array<std::uint16_t, content::kRoomPaletteColors> colors{};
+  auto absent = Required(render::RoomTextures::Create(CroppedZone()));
+  CHECK_FALSE(absent.BindGimmick(0, false, colors));
+  const content::TimBlock image{{384, 0, 1, 1}, {0x1111}};
+  auto zone = Required(render::RoomTextures::Create(std::span(&image, 1)));
+  CHECK_FALSE(zone.BindGimmick(16, false, colors));
+  colors[1] = 0x801F;
+  const auto first = Required(zone.BindGimmick(0, false, colors));
+  colors[1] = 0x83E0;
+  const auto other = Required(zone.BindGimmick(15, false, colors));
+  colors[1] = 0xFC00;
+  const auto pulse = Required(zone.BindGimmick(0, true, colors));
+  CHECK(first.texture == other.texture);
+  CHECK(pulse.texture == first.texture);
+  zone = {};
+  const auto& retained = first.texture->Image().palettes;
+  CHECK(retained.at(first.palette_row).at(1) == 0x801F);
+  CHECK(retained.at(other.palette_row).at(1) == 0x83E0);
+  CHECK(retained.at(pulse.palette_row).at(1) == 0xFC00);
+}
+
 TEST_CASE("Missing room sources cannot bind, partially copy or corrupt a draw",
           "[room-textures]") {
   auto images = CroppedZone();

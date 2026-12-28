@@ -24,6 +24,9 @@ class RoomTextures {
   enum class Surface { kBackdrop, kRainSplash };
   [[nodiscard]] std::expected<void, std::string> BindSurface(
       DrawPolygon& polygon, Surface surface) const;
+  [[nodiscard]] std::expected<NativeTextureMaterial, std::string> BindGimmick(
+      std::size_t slot, bool pulse,
+      std::span<const std::uint16_t, Content::kRoomPaletteColors> colors);
   [[nodiscard]] std::expected<void, std::string> Refresh(
       std::span<const ClutRowColors, kRoomClutRowCount> colors);
   // Source coordinates are relative to the converted zone, in packed words.

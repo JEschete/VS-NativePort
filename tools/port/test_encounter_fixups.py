@@ -2003,7 +2003,9 @@ int func_800F9800(void) {
             encoding="utf-8"
         )
         self.assertIn("return {object.palette_pulse.kind, object.motion_state};", live)
-        self.assertIn("PolygonKind::kGouraudOverrides, CountsOf(object)", flat(live))
+        self.assertIn("DrawGimmickLive(object, GimmickOverrides(object))", flat(live))
+        self.assertIn("DrawNativeGimmickPolygons(", live)
+        self.assertIn("textures.BindGimmick(", live)
         self.assertIn("ModelAppearanceMaterial(overrides.appearance_state)", source)
 
     def test_room_tint_pass_shares_the_explicit_native_color_contract(self):

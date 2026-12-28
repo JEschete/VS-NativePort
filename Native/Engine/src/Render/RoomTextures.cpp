@@ -21,6 +21,7 @@ constexpr auto kColors = Content::kRoomPaletteColors;
 constexpr auto kWordColumns = 64;
 constexpr auto kSlices = kClutColorCount / kColors;
 constexpr auto kPaletteCount = kSlices * kRoomClutRowCount;
+constexpr std::uint16_t kSwatchColumn = 384;
 using Colors = std::array<ClutRowColors, kRoomClutRowCount>;
 
 std::expected<std::shared_ptr<TextureInstance>, std::string> Decode(
@@ -39,7 +40,9 @@ std::expected<std::shared_ptr<TextureInstance>, std::string> Decode(
   image->palettes.resize(1, std::vector<std::uint16_t>(kColors));
   auto texture = TextureInstance::Create(std::move(image));
   if (!texture) return std::unexpected(texture.error());
-  auto reset = texture->ResetPalettes(kPaletteCount);
+  const auto rows = block.rect.x == kSwatchColumn ? kPaletteCount + 2 * kSlices
+                                                  : kPaletteCount;
+  auto reset = texture->ResetPalettes(rows);
   if (!reset) return std::unexpected(reset.error());
   return std::make_shared<TextureInstance>(std::move(*texture));
 }
@@ -119,7 +122,6 @@ std::expected<void, std::string> RoomTextures::BindSurface(
     DrawPolygon& polygon, Surface surface) const {
   // Both swatches are in the same zone image. The third animated row
   // supplies its second palette to the backdrop and its last to rain.
-  constexpr std::uint16_t kSwatchColumn = 384;
   constexpr std::uint16_t kBackdropPalette = 0x38B1;
   constexpr std::uint16_t kSplashPalette = 0x38BF;
   const bool splash = surface == Surface::kRainSplash;
@@ -134,6 +136,24 @@ std::expected<void, std::string> RoomTextures::BindSurface(
   }
   polygon = std::move(draw);
   return {};
+}
+
+std::expected<NativeTextureMaterial, std::string> RoomTextures::BindGimmick(
+    std::size_t slot, bool pulse,
+    std::span<const std::uint16_t, Content::kRoomPaletteColors> colors) {
+  if (slot >= kSlices) return std::unexpected("invalid gimmick slot");
+  const auto found = std::ranges::find_if(images_, [](const auto& source) {
+    return source.rect.x == kSwatchColumn && source.rect.y == 0;
+  });
+  if (found == images_.end()) {
+    return std::unexpected("no gimmick image in this zone");
+  }
+  const auto& texture = textures_.at(found->index);
+  const auto row = kPaletteCount + 2 * slot + (pulse ? 1U : 0U);
+  if (auto updated = texture->UpdatePalette(row, 0, colors); !updated) {
+    return std::unexpected(updated.error());
+  }
+  return NativeTextureMaterial{texture, static_cast<std::uint32_t>(row)};
 }
 
 std::expected<void, std::string> RoomTextures::Bind(

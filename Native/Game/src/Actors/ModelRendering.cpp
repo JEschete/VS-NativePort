@@ -56,12 +56,6 @@ constexpr std::uint32_t kWeaponPageWidth = 64;
 constexpr std::uint32_t kWeaponPaletteColumn = 928;
 constexpr std::uint32_t kWeaponPairPaletteStride = 48;
 constexpr std::uint32_t kWeaponPaletteRow = 228;
-constexpr std::uint32_t kGimmickPageColumn = 64;
-constexpr std::uint32_t kGimmickPageRow = 256;
-constexpr std::uint32_t kGimmickPaletteColumn = 768;
-constexpr std::uint32_t kGimmickPaletteWidth = 16;
-constexpr std::uint32_t kGimmickPaletteRow = 237;
-constexpr std::uint32_t kPulsedGimmickPaletteRow = 255;
 
 // The root key over twice the Q12 instance scale.
 constexpr std::int32_t kScaledRootDivisor = kUnitActorScale * 2;
@@ -422,16 +416,8 @@ Vec3 GimmickCenter(Vec3 position, std::int32_t height) noexcept {
       Halfword(position.z)};
 }
 
-std::uint16_t GimmickTexturePage() noexcept {
-  return TexturePageId(kFourBitColor, kNoBlend,
-                       {kGimmickPageColumn, kGimmickPageRow});
-}
-
-std::uint16_t GimmickPalette(std::uint32_t slot, bool pulsing,
-                             std::uint32_t motion_state) noexcept {
-  const bool pulsed = pulsing || motion_state >= kPulsedGimmickState;
-  return ClutId({slot * kGimmickPaletteWidth + kGimmickPaletteColumn,
-                 pulsed ? kPulsedGimmickPaletteRow : kGimmickPaletteRow});
+bool GimmickUsesPulse(bool pulsing, std::uint32_t motion_state) noexcept {
+  return pulsing || motion_state >= kPulsedGimmickState;
 }
 
 bool GimmickDrawsWithOverrides(std::uint32_t motion_state) noexcept {

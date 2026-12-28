@@ -140,10 +140,9 @@ struct GimmickTransform {
 // The center of a gimmick standing at `position` with a model of `height`.
 [[nodiscard]] Core::Math::Vec3 GimmickCenter(Core::Math::Vec3 position,
                                              std::int32_t height) noexcept;
-[[nodiscard]] std::uint16_t GimmickTexturePage() noexcept;
 // Pulsing or late-state gimmicks draw from the pulsed palette row.
-[[nodiscard]] std::uint16_t GimmickPalette(std::uint32_t slot, bool pulsing,
-                                           std::uint32_t motion_state) noexcept;
+[[nodiscard]] bool GimmickUsesPulse(bool pulsing,
+                                    std::uint32_t motion_state) noexcept;
 [[nodiscard]] bool GimmickDrawsWithOverrides(
     std::uint32_t motion_state) noexcept;
 

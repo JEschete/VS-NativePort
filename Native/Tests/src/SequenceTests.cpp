@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 #include "Actors/ActorMotionLive.hpp"
 #include "Actors/ActorRecord.hpp"
@@ -59,9 +60,11 @@
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
 #include "Render/ModelDraw.hpp"
+#include "Render/ModelGeometry.hpp"
 #include "Render/ModelGeometryLive.hpp"
 #include "Render/ModelWorkspace.hpp"
 #include "Render/Render.hpp"
+#include "Render/RoomTextures.hpp"
 #include "Render/Textures.hpp"
 #include "TestSupport/LiveProjection.hpp"
 #include "TestSupport/ScriptOpcodes.hpp"
@@ -796,19 +799,6 @@ static int ModelPacketColorsMatch(const std::uint32_t* packet, int colored,
   return 1;
 }
 
-static void DrawGimmickOverrideFixture(
-    const VS::Actors::ModelInstance* instance, const CVECTOR* tint,
-    VS::Actors::ShpModel* model, unsigned appearance, unsigned pulse_mask) {
-  VS::Field::GimmickInstance object = {};
-  enum { kSharedRendererHeaderBytes = 8 };
-  memcpy(&object, instance, kSharedRendererHeaderBytes);
-  object.motion_state = appearance;
-  object.palette_pulse.kind = pulse_mask;
-  object.model = model;
-  memcpy(&object.base_color, tint, sizeof object.base_color);
-  VS::Render::DrawLiveGimmickGouraudPolygonsWithOverrides(object);
-}
-
 struct SourceWeaponMatrixLayout {
   unsigned char header[0x1C];
   uint32_t offsets;
@@ -906,9 +896,7 @@ static int ModelPolygonPackets(int colored, int split, int limb,
   actor.instance.model = model;
   actor.model_data_size = sizeof modelWords;
   VS::Render::RecordLiveModelExtent(model, sizeof modelWords);
-  if (override_kind == 1) {
-    DrawGimmickOverrideFixture(&instance, &tint, model, appearance, pulse_mask);
-  } else if (override_kind == 2) {
+  if (override_kind == 2) {
     DrawWeaponOverrideFixture(&instance, &tint, model, appearance, pulse_mask);
   } else {
     DrawActorPolygonsFixture(actor, colored != 0, tint, pulse_mask, appearance);
@@ -978,7 +966,68 @@ int TestsModelAppearancePackets(int colored, int split, unsigned state,
 
 int TestsModelGimmickOverridePackets(unsigned state, unsigned pulse_mask,
                                      int limb) {
-  return ModelPolygonPackets(1, 0, limb, pulse_mask, state, 1);
+  namespace render = VS::Render;
+  struct Queue final : render::ModelPolygonQueue {
+    bool Emit(const render::DrawPolygon& polygon, std::uint32_t at) override {
+      draw = polygon;
+      depth = at;
+      return ++count == 1;
+    }
+    render::DrawPolygon draw;
+    std::uint32_t depth = 0;
+    int count = 0;
+  } queue;
+  std::array<unsigned, 32> words{};
+  VS::Actors::ModelInstance instance{};
+  const ModelPacketOptions options{1, 0, limb, pulse_mask};
+  BuildModelPacketFixture(reinterpret_cast<VS::Actors::ShpModel*>(words.data()),
+                          &instance, &options);
+  constexpr std::array kScreens{(80 << 16) | 80, (80 << 16) | 160,
+                                (160 << 16) | 80};
+  constexpr std::array kDepths{1024, 1024, 1024};
+  const VS::Content::TimBlock image{
+      {384, 0, 16, 64},
+      std::vector<std::uint16_t>(std::size_t{16} * 64, 0x1111)};
+  auto zone = render::RoomTextures::Create(std::span(&image, 1));
+  if (!zone) return 0;
+  std::array<std::uint16_t, VS::Content::kRoomPaletteColors> colors{};
+  colors[1] = 0x801F;
+  const auto base = zone->BindGimmick(0, false, colors);
+  colors[1] = 0x83E0;
+  const auto pulse = zone->BindGimmick(0, true, colors);
+  if (!base || !pulse) return 0;
+  const render::NativeModelSurface surface{*base, pulse->palette_row};
+  const auto result = render::DrawNativeGimmickPolygons(
+      {{.triangles = 1}, std::as_bytes(std::span(words)), {kScreens, kDepths}},
+      0x406080, surface, {pulse_mask, state}, queue);
+  if (result != render::ModelDrawStatus::kDrawn || queue.count != 1 ||
+      queue.depth != 254 || queue.draw.corner_count != 3) {
+    return 0;
+  }
+  const auto& material = queue.draw.material;
+  if (!material.native_texture || !material.gouraud ||
+      material.semi_transparent != (state != 0)) {
+    return 0;
+  }
+  const auto& texture = *material.native_texture;
+  const bool pulsed =
+      static_cast<unsigned>(limb) < 8 && (pulse_mask & (0x80U >> limb)) != 0;
+  const auto blend = state == 0  ? render::BlendMode::kAverage
+                     : state < 7 ? render::BlendMode::kSubtract
+                                 : render::BlendMode::kAdd;
+  const auto& corners = queue.draw.corners;
+  return texture.blend == blend &&
+         texture.texture->Image().palettes.at(texture.palette_row).at(1) ==
+             (pulsed ? 0x83E0 : 0x801F) &&
+         corners[0].u == 10 && corners[0].v == 20 && corners[1].u == 30 &&
+         corners[1].v == 40 && corners[2].u == 50 && corners[2].v == 60 &&
+         corners[0].red == (state ? 128 : 32) &&
+         corners[1].red == (state ? 128 : 64) &&
+         corners[2].red == (state ? 128 : 96) &&
+         (!state ||
+          std::ranges::all_of(std::span(corners).first(3), [](const auto& c) {
+            return c.green == 96 && c.blue == 64;
+          }));
 }
 
 int TestsModelWeaponOverridePackets(unsigned state, unsigned pulse_mask,

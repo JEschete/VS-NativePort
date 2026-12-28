@@ -316,11 +316,10 @@ TEST_CASE("Gimmick centers, texture pages and palettes",
   CHECK(actors::GimmickCenter({5, 100, 7}, 31) == Vec3{5, 115, 7});
   CHECK(actors::GimmickCenter({5, 100, 7}, -31) == Vec3{5, 85, 7});
   CHECK(actors::GimmickCenter({5, 32767, 7}, 2) == Vec3{5, -32768, 7});
-  CHECK(actors::GimmickTexturePage() == GetTPage(0, 0, 64, 256));
-  CHECK(actors::GimmickPalette(2, false, 0) == GetClut(800, 237));
-  CHECK(actors::GimmickPalette(2, false, 5) == GetClut(800, 237));
-  CHECK(actors::GimmickPalette(2, true, 0) == GetClut(800, 255));
-  CHECK(actors::GimmickPalette(15, false, 6) == GetClut(1008, 255));
+  CHECK_FALSE(actors::GimmickUsesPulse(false, 0));
+  CHECK_FALSE(actors::GimmickUsesPulse(false, 5));
+  CHECK(actors::GimmickUsesPulse(true, 0));
+  CHECK(actors::GimmickUsesPulse(false, 6));
 }
 
 TEST_CASE("Gimmick and weapon motion states select draw overrides",

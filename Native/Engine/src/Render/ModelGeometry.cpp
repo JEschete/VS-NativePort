@@ -583,15 +583,15 @@ ModelDrawStatus DrawMeshPolygons(const ModelMeshSource& source,
 [[nodiscard]] std::uint32_t LimbPalette(std::span<const std::byte> model,
                                         std::size_t part, std::uint32_t face,
                                         std::uint32_t mask,
-                                        std::uint32_t base_palette) {
+                                        std::uint32_t base_palette,
+                                        std::uint32_t pulsed_palette) {
   std::uint32_t end = 0;
   for (std::size_t limb = 0; limb < kLimbPaletteGroups; ++limb) {
     end += Read<std::uint16_t>(
         model, (part * kLimbPaletteGroups + limb) * sizeof(std::uint16_t));
     if (face < end) {
-      return base_palette + ((mask & (kFirstLimbPaletteBit >> limb)) != 0
-                                 ? kPulsedClutOffset
-                                 : 0);
+      return (mask & (kFirstLimbPaletteBit >> limb)) != 0 ? pulsed_palette
+                                                          : base_palette;
     }
   }
   return base_palette;
@@ -613,10 +613,12 @@ ModelDrawStatus DrawMeshPolygons(const ModelMeshSource& source,
   return true;
 }
 
-ModelDrawStatus DrawPolygons(const ModelPolygonSource& source,
-                             const PolygonStyle& style,
-                             const ModelSurface& surface,
-                             ModelPacketQueue& queue) {
+template <class Output>
+ModelDrawStatus DrawDecodedPolygons(const ModelPolygonSource& source,
+                                    const PolygonStyle& style,
+                                    std::uint32_t base_palette,
+                                    std::uint32_t pulsed_palette,
+                                    Output& output) {
   const std::span<const std::byte> model = source.model;
   if (source.projection.screens.empty() || source.projection.depths.empty()) {
     return ModelDrawStatus::kNoVertices;
@@ -627,7 +629,6 @@ ModelDrawStatus DrawPolygons(const ModelPolygonSource& source,
   if (style.pulse_mask != 0 && !LimbRangesFit(source.counts, model)) {
     return ModelDrawStatus::kInvalidLimbRanges;
   }
-  PacketPolygonOutput output(surface, queue);
   PolygonWriter writer(source.projection, output);
   const auto counts = PolygonCounts(source.counts);
   std::size_t offset = Read<std::uint32_t>(model, kPolygonSectionOffset);
@@ -648,9 +649,9 @@ ModelDrawStatus DrawPolygons(const ModelPolygonSource& source,
       }
       const std::uint32_t palette =
           style.pulse_mask == 0
-              ? surface.palette
-              : LimbPalette(model, part, face, style.pulse_mask,
-                            surface.palette);
+              ? base_palette
+              : LimbPalette(model, part, face, style.pulse_mask, base_palette,
+                            pulsed_palette);
       const ModelDrawStatus status =
           QueueStyledPolygon(writer, decoded, part, style, palette);
       if (status != ModelDrawStatus::kDrawn) {
@@ -660,6 +661,15 @@ ModelDrawStatus DrawPolygons(const ModelPolygonSource& source,
     }
   }
   return ModelDrawStatus::kDrawn;
+}
+
+ModelDrawStatus DrawPolygons(const ModelPolygonSource& source,
+                             const PolygonStyle& style,
+                             const ModelSurface& surface,
+                             ModelPacketQueue& queue) {
+  PacketPolygonOutput output(surface, queue);
+  return DrawDecodedPolygons(source, style, surface.palette,
+                             surface.palette + kPulsedClutOffset, output);
 }
 
 [[nodiscard]] int ShadowSlopeAngle(int first, int second,
@@ -878,11 +888,9 @@ ModelDrawStatus DrawModelMesh(const ModelMeshSource& source, std::uint32_t tint,
                           surface.palette + kPulsedClutOffset, output);
 }
 
-ModelDrawStatus DrawNativeModelMesh(const ModelMeshSource& source,
-                                    std::uint32_t tint,
-                                    const NativeModelSurface& surface,
-                                    const ModelOverrides& overrides,
-                                    ModelPolygonQueue& queue) {
+namespace {
+bool ValidNativeSurface(const NativeModelSurface& surface,
+                        const ModelOverrides& overrides) {
   auto texture = surface.texture;
   for (const auto row :
        {surface.texture.palette_row, overrides.pulse_mask != 0
@@ -892,8 +900,38 @@ ModelDrawStatus DrawNativeModelMesh(const ModelMeshSource& source,
     if (const auto valid = texture.Validate(); !valid) {
       Core::Warnf("render", "native model texture refused: %s",
                   valid.error().c_str());
-      return ModelDrawStatus::kInvalidMaterial;
+      return false;
     }
+  }
+  return true;
+}
+}  // namespace
+
+ModelDrawStatus DrawNativeGimmickPolygons(const ModelPolygonSource& source,
+                                          std::uint32_t tint,
+                                          const NativeModelSurface& surface,
+                                          const ModelOverrides& overrides,
+                                          ModelPolygonQueue& queue) {
+  if (!ValidNativeSurface(surface, overrides)) {
+    return ModelDrawStatus::kInvalidMaterial;
+  }
+  NativePolygonOutput output(surface, queue);
+  return DrawDecodedPolygons(
+      source,
+      {.colored = true,
+       .tint = tint,
+       .pulse_mask = overrides.pulse_mask,
+       .material = ModelAppearanceMaterial(overrides.appearance_state)},
+      surface.texture.palette_row, surface.pulsed_palette_row, output);
+}
+
+ModelDrawStatus DrawNativeModelMesh(const ModelMeshSource& source,
+                                    std::uint32_t tint,
+                                    const NativeModelSurface& surface,
+                                    const ModelOverrides& overrides,
+                                    ModelPolygonQueue& queue) {
+  if (!ValidNativeSurface(surface, overrides)) {
+    return ModelDrawStatus::kInvalidMaterial;
   }
   NativePolygonOutput output(surface, queue);
   return DrawMeshPolygons(source, tint, overrides, surface.texture.palette_row,
