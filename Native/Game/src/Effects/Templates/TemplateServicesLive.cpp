@@ -322,8 +322,7 @@ std::optional<RingTexture> LiveTemplateServices::AdvanceTexture(
   }
   const Content::EffectSpriteFrame* frame =
       bound ? animation.texture_info : nullptr;
-  if (frame == nullptr || frame->first >= package.textures.size() ||
-      frame->first >= package.materials.size()) {
+  if (frame == nullptr || frame->first >= package.textures.size()) {
     if (ShouldReport(refusedTextures)) {
       VS::Core::LogWarn(
           "effects",
@@ -338,7 +337,7 @@ std::optional<RingTexture> LiveTemplateServices::AdvanceTexture(
                      .v = texture.v,
                      .w = texture.w,
                      .h = texture.h,
-                     .material = package.materials[frame->first]};
+                     .material = texture.material};
 }
 
 // decomp: src/EFFECT/grids.h:237-257, src/EFFECT/meshes10.h:208-233,

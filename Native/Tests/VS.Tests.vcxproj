@@ -711,6 +711,7 @@
     <ClInclude Include="include\TestSupport\ColdReadJsonEdits.hpp" />
     <ClInclude Include="include\TestSupport\CompactFontFixture.hpp" />
     <ClInclude Include="include\TestSupport\EffectBehaviors.hpp" />
+    <ClInclude Include="include\TestSupport\EffectDrawReference.hpp" />
     <ClInclude Include="include\TestSupport\EffectProgramScope.hpp" />
     <ClInclude Include="include\TestSupport\EndingDisplayRecorder.hpp" />
     <ClInclude Include="include\TestSupport\EndingResultsRoot.hpp" />

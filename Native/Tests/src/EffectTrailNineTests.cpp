@@ -56,7 +56,11 @@ using NineTransparency = std::array<std::uint8_t, kNine>;
 class NineSampleRecorder final : public trails::TrailNineHost {
  public:
   static constexpr RingTexture kTexture{
-      .clut = 0x4321, .tpage = 0x89, .u = 40, .v = 8, .w = 16, .h = 4};
+      .u = 40,
+      .v = 8,
+      .w = 16,
+      .h = 4,
+      .material = {.surface = {.sheet = 1, .row = 3}}};
   NineTransparency fade{9, 18, 27, 36, 45, 54, 63, 72, 81};
   std::vector<std::pair<RingQuad, std::int32_t>> quads;
   std::vector<std::pair<std::size_t, TrailFault>> skips;
@@ -255,7 +259,8 @@ TEST_CASE("Nine-sample trail ribbons fade and slide their u in eighths",
                                   RingUv{next, 12}});
     CHECK(depth == 300);
   }
-  CHECK(host.quads.front().first.clut == 0x4321);
+  CHECK(host.quads.front().first.material.surface ==
+        VS::Effects::EffectSurface{.sheet = 1, .row = 3});
 }
 
 TEST_CASE("Nine-sample trail render skips histories its arrays cannot hold",

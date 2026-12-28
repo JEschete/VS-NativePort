@@ -469,8 +469,7 @@ std::optional<RingTexture> LiveTrailHost<History>::AdvanceTexture() {
     LiveAdvanceParticleTextureAnimation(&animation);
     frame = animation.texture_info;
   }
-  if (frame == nullptr || frame->first >= textures.size() ||
-      frame->first >= VS::Effects::package->materials.size()) {
+  if (frame == nullptr || frame->first >= textures.size()) {
     if (Reportable(undrawnTextures)) {
       VS::Core::LogWarn(
           "effects",
@@ -482,7 +481,7 @@ std::optional<RingTexture> LiveTrailHost<History>::AdvanceTexture() {
   }
   const LivePackageTexture& source = textures[frame->first];
   RingTexture texture;
-  texture.material = VS::Effects::package->materials[frame->first];
+  texture.material = source.material;
   texture.u = source.u;
   texture.v = source.v;
   texture.w = source.w;

@@ -19,23 +19,6 @@
 
 namespace VS::Effects {
 namespace {
-// A CLUT word: the palette's x / 16 in bits 0-5 and its row in bits 6-14.
-constexpr std::uint32_t kClutColumnPixels = 16;
-constexpr std::uint32_t kClutColumnMask = 0x3F;
-constexpr unsigned kClutRowShift = 6;
-constexpr std::uint32_t kClutRowMask = 0x1FF;
-// Bit 15 marks a semi-transparent particle (BuildParticleQuad).
-constexpr std::uint32_t kClutSemiTransparent = 0x8000;
-// A texture page word: the page's column, row, blend and depth.
-constexpr std::uint32_t kPagesPerRow = 16;
-constexpr unsigned kPageRowShift = 4;
-constexpr unsigned kPageBlendShift = 5;
-constexpr unsigned kPageDepthShift = 7;
-constexpr std::uint32_t kPageDepthMask = 3;
-constexpr std::uint32_t kIndexed8Depth = 1;
-constexpr std::uint32_t kIndexed4Entries = 16;
-constexpr std::uint32_t kIndexed8Entries = 256;
-
 // The particle record's flag word (bits 0-25) and transparency mode (26-31).
 constexpr unsigned kAnchorShift = 0;
 constexpr unsigned kShapeShift = 3;
@@ -135,10 +118,12 @@ LiveParticleDefinition ParticleDefinitionOf(
   return definition;
 }
 
-std::expected<EffectMaterial, std::string> EffectMaterialOf(
+std::expected<LivePackageTexture, std::string> PackageTextureOf(
     const Content::EffectSprite& sprite,
     const Content::EffectTextureBinding& binding) {
-  std::uint32_t page = 0;
+  LivePackageTexture texture{};
+  auto& material = texture.material;
+  auto& surface = material.surface;
   if (const auto* image = std::get_if<Content::EffectImagePage>(&sprite.page)) {
     const auto bound = std::ranges::find(binding.pages, image->image,
                                          &Content::EffectTexturePage::image);
@@ -146,63 +131,35 @@ std::expected<EffectMaterial, std::string> EffectMaterialOf(
       return std::unexpected(
           std::format("page image '{}' is not bound", image->image));
     }
-    page = Content::kEffectFirstTexturePage + bound->slot;
+    surface.sheet = bound->slot;
   } else {
-    page = std::get<Content::EffectVramPage>(sprite.page).vram_page;
+    const auto page = std::get<Content::EffectVramPage>(sprite.page).vram_page;
+    surface.sheet =
+        static_cast<std::uint8_t>(page - Content::kEffectFirstTexturePage);
   }
-  std::uint32_t x = 0;
-  std::uint32_t y = 0;
   if (const auto* image =
           std::get_if<Content::EffectImagePalette>(&sprite.palette)) {
     if (!binding.palette || binding.palette->image != image->image) {
       return std::unexpected(
           std::format("palette image '{}' is not bound", image->image));
     }
-    x = Content::kEffectPaletteX + image->entry;
-    y = Content::kEffectPaletteFirstRow + binding.palette->slot + image->row;
+    surface.first_color = image->entry;
+    surface.row =
+        static_cast<std::uint16_t>(binding.palette->slot + image->row);
   } else {
     const auto& vram = std::get<Content::EffectVramPalette>(sprite.palette);
-    x = vram.vram_x;
-    y = vram.vram_y;
+    surface.first_color =
+        static_cast<std::uint16_t>(vram.vram_x - Content::kEffectPaletteX);
+    surface.row = static_cast<std::uint16_t>(vram.vram_y -
+                                             Content::kEffectPaletteFirstRow);
   }
-  const auto depth = sprite.depth == Content::EffectTextureDepth::kIndexed4
-                         ? Content::ImageDepth::kIndexed4
-                     : sprite.depth == Content::EffectTextureDepth::kIndexed8
-                         ? Content::ImageDepth::kIndexed8
-                         : Content::ImageDepth::kDirect16;
-  return EffectMaterial{
-      .surface = {.sheet = static_cast<std::uint8_t>(
-                      page - Content::kEffectFirstTexturePage),
-                  .row = static_cast<std::uint16_t>(
-                      y - Content::kEffectPaletteFirstRow),
-                  .first_color =
-                      static_cast<std::uint16_t>(x - Content::kEffectPaletteX),
-                  .depth = depth},
-      .blend = static_cast<Render::BlendMode>(sprite.blend),
-      .semi_transparent = sprite.semi_transparent};
-}
-
-std::expected<LivePackageTexture, std::string> PackageTextureOf(
-    const Content::EffectSprite& sprite,
-    const Content::EffectTextureBinding& binding) {
-  auto material = EffectMaterialOf(sprite, binding);
-  if (!material) return std::unexpected(material.error());
-  const auto& source = material->surface;
-  const std::uint32_t page = static_cast<std::uint8_t>(
-      Content::kEffectFirstTexturePage + source.sheet);
-  const std::uint32_t x =
-      static_cast<std::uint16_t>(Content::kEffectPaletteX + source.first_color);
-  const std::uint32_t y =
-      static_cast<std::uint16_t>(Content::kEffectPaletteFirstRow + source.row);
-  LivePackageTexture texture{};
-  texture.clut = static_cast<std::uint16_t>(
-      ((x / kClutColumnPixels) & kClutColumnMask) |
-      ((y & kClutRowMask) << kClutRowShift) |
-      (sprite.semi_transparent ? kClutSemiTransparent : 0U));
-  texture.tpage = static_cast<std::uint16_t>(
-      (page % kPagesPerRow) | (((page / kPagesPerRow) & 1U) << kPageRowShift) |
-      Field(sprite.blend, kPageBlendShift) |
-      Field(sprite.depth, kPageDepthShift));
+  surface.depth = sprite.depth == Content::EffectTextureDepth::kIndexed4
+                      ? Content::ImageDepth::kIndexed4
+                  : sprite.depth == Content::EffectTextureDepth::kIndexed8
+                      ? Content::ImageDepth::kIndexed8
+                      : Content::ImageDepth::kDirect16;
+  material.blend = static_cast<Render::BlendMode>(sprite.blend);
+  material.semi_transparent = sprite.semi_transparent;
   texture.u = sprite.u;
   texture.v = sprite.v;
   texture.w = sprite.width;
@@ -243,26 +200,14 @@ std::expected<std::vector<LivePackageTexture>, std::string> PackageTexturesOf(
 
 PaletteFault PaletteFaultOf(const LivePackageTexture& texture,
                             EffectPaletteRows bound_rows) noexcept {
-  const std::uint32_t depth =
-      (std::uint32_t{texture.tpage} >> kPageDepthShift) & kPageDepthMask;
-  if (depth > kIndexed8Depth) return PaletteFault::kNone;
-  const std::uint32_t entries =
-      depth == kIndexed8Depth ? kIndexed8Entries : kIndexed4Entries;
-  const std::uint32_t first =
-      (std::uint32_t{texture.clut} & kClutColumnMask) * kClutColumnPixels;
-  const auto area_x = static_cast<std::uint32_t>(kEffectClutX);
-  const auto area_end = area_x + static_cast<std::uint32_t>(kEffectClutWidth);
-  if (first < area_x || first + entries > area_end) {
+  const auto& surface = texture.material.surface;
+  if (!Content::IsIndexed(surface.depth)) return PaletteFault::kNone;
+  if (surface.first_color + Content::PaletteCapacity(surface.depth) >
+      kEffectClutWidth) {
     return PaletteFault::kColumn;
   }
-  const std::uint32_t row =
-      (std::uint32_t{texture.clut} >> kClutRowShift) & kClutRowMask;
-  const auto first_row = static_cast<std::uint32_t>(kEffectClutFirstRow);
-  if (row < first_row ||
-      row - first_row >= static_cast<std::uint32_t>(kEffectClutRows)) {
-    return PaletteFault::kRow;
-  }
-  if (((std::uint32_t{bound_rows} >> (row - first_row)) & 1U) == 0) {
+  if (surface.row >= kEffectClutRows) return PaletteFault::kRow;
+  if (((std::uint32_t{bound_rows} >> surface.row) & 1U) == 0) {
     return PaletteFault::kUnbound;
   }
   return PaletteFault::kNone;
@@ -274,7 +219,7 @@ PaletteCheck CheckPaletteReferences(
   for (std::size_t index = 0; index < textures.size(); ++index) {
     const PaletteFault fault = PaletteFaultOf(textures[index], bound_rows);
     if (fault != PaletteFault::kNone) {
-      return {.fault = fault, .texture = index, .clut = textures[index].clut};
+      return {.fault = fault, .texture = index};
     }
   }
   return {};

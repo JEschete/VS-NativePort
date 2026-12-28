@@ -35,10 +35,12 @@
 #include "Legacy/Psx.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
 #include "TestSupport/EffectBehaviors.hpp"
+#include "TestSupport/EffectDrawReference.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
 
 namespace {
 namespace surfaces = VS::Effects::Templates;
+namespace reference = VS::test_support::effect_reference;
 using surfaces::GridState;
 using surfaces::Mesh10State;
 using surfaces::RingPoint;
@@ -58,12 +60,11 @@ constexpr std::int32_t kUnit = 4096;
 constexpr std::int32_t kQuarterTurn = 1024;
 constexpr std::int32_t kSceneDepth = 100;
 constexpr RingTexture kTexture{
-    .clut = 0x1234,
-    .tpage = 0x567,
     .u = 16,
     .v = 32,
     .w = 64,
     .h = 8,
+    .material = reference::kMaterial,
 };
 
 // The value of an optional the test has just required; the explicit throw
@@ -88,15 +89,14 @@ std::array<std::uint32_t, 15> GridReference(const surfaces::GridQuad& quad) {
   const auto page = static_cast<std::uint16_t>(
       0x18U + surface.sheet + (std::to_underlying(quad.material.blend) << 5) +
       (surface.depth == VS::Content::ImageDepth::kIndexed8 ? 128U : 0U));
-  std::array<std::uint32_t, 15> words{
-      0x0B000000U, surfaces::kRingDrawModeWord,
-      surfaces::SurfaceColorWord(quad.color, 0x2E)};
+  std::array<std::uint32_t, 15> words{0x0B000000U, reference::kMode,
+                                      reference::ColorWord(quad.color, 0x2E)};
   const std::array<std::uint16_t, 4> high{palette, page, 0, 0};
   for (std::size_t i = 0; i < quad.screens.size(); ++i) {
     words.at(3 + i * 2) = quad.screens.at(i);
-    words.at(4 + i * 2) = surfaces::SurfaceUvWord(quad.uvs.at(i), high.at(i));
+    words.at(4 + i * 2) = reference::UvWord(quad.uvs.at(i), high.at(i));
   }
-  words[11] = surfaces::kRingRestoreModeWord;
+  words[11] = reference::kRestore;
   return words;
 }
 
@@ -177,10 +177,8 @@ class FakeSurfaceHost final : public surfaces::SurfaceRecordHost<Record> {
     const auto packet = [&] {
       if constexpr (std::is_same_v<Record, GridState>) {
         return GridReference(draw);
-      } else if constexpr (std::is_same_v<Record, Mesh10State>) {
-        return surfaces::EncodeMesh10Packet(draw);
       } else {
-        return surfaces::EncodeRingPacket(draw, 0);
+        return reference::Face(draw);
       }
     }();
     packets.push_back({{packet.begin(), packet.end()}, at});
@@ -267,9 +265,8 @@ TEST_CASE("Surface remainders keep the R3000 divide results",
 
 TEST_CASE("Surface words pack colours coordinates halfwords and plans",
           "[effects-surface-templates][effects]") {
-  CHECK(surfaces::SurfaceColorWord({.r = 1, .g = 2, .b = 3}, 0x2E) ==
-        0x2E030201U);
-  CHECK(surfaces::SurfaceUvWord({.u = 0x10, .v = 0x20}, 0x3C30) == 0x3C302010U);
+  CHECK(reference::ColorWord({.r = 1, .g = 2, .b = 3}, 0x2E) == 0x2E030201U);
+  CHECK(reference::UvWord({.u = 0x10, .v = 0x20}, 0x3C30) == 0x3C302010U);
   CHECK(surfaces::SurfaceHalfwords({0x18000, -0x18000, 70000}) ==
         Vec3{-0x8000, -0x8000, 4464});
   CHECK(surfaces::SurfaceDepthVisible(0x7FF, 10));
@@ -455,13 +452,13 @@ TEST_CASE("Grid packets carry one flat colour and four textured corners",
                    .semi_transparent = true}};
   const auto words = GridReference(quad);
   CHECK(words[0] == 0x0B000000U);
-  CHECK(words[1] == surfaces::kRingDrawModeWord);
+  CHECK(words[1] == reference::kMode);
   CHECK(words[2] == 0x2E030201U);
   CHECK(words[3] == 11);
   CHECK(words[4] == 0x3C300201U);
   CHECK(words[6] == 0x007A0403U);
   CHECK(words[10] == 0x0807U);
-  CHECK(words[11] == surfaces::kRingRestoreModeWord);
+  CHECK(words[11] == reference::kRestore);
   CHECK(words[12] == 0);
 }
 
@@ -553,18 +550,17 @@ TEST_CASE("Mesh packets carry three Gouraud corners",
                  surfaces::RingColor{7, 8, 9}},
       .uvs = {surfaces::RingUv{1, 2}, surfaces::RingUv{3, 4},
               surfaces::RingUv{5, 6}},
-      .clut = 0x1234,
-      .tpage = 0x567};
-  const auto words = surfaces::EncodeMesh10Packet(triangle);
+      .material = reference::kMaterial};
+  const auto words = reference::Face(triangle);
   CHECK(words[0] == 0x0B000000U);
-  CHECK(words[1] == surfaces::kRingDrawModeWord);
+  CHECK(words[1] == reference::kMode);
   CHECK(words[2] == 0x36030201U);
   CHECK(words[3] == 21);
   CHECK(words[4] == 0x12340201U);
   CHECK(words[7] == 0x05670403U);
   CHECK(words[8] == 0x36090807U);
   CHECK(words[10] == 0x0605U);
-  CHECK(words[11] == surfaces::kRingRestoreModeWord);
+  CHECK(words[11] == reference::kRestore);
 }
 
 namespace {

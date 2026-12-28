@@ -18,15 +18,6 @@ namespace {
 namespace math = Core::Math;
 using math::Vec3;
 
-// The semi-transparent Gouraud-shaded triangle code each colour word carries.
-constexpr std::uint8_t kMesh10Code = 0x36;
-constexpr unsigned kLengthShift = 24;
-// The tag's length byte: the packet's words after the tag.
-constexpr std::uint32_t kMesh10BodyWords{kMesh10PacketWords - 1};
-constexpr std::uint32_t kMesh10PacketLength = kMesh10BodyWords << kLengthShift;
-constexpr std::size_t kFirstCornerWord = 2;
-constexpr std::size_t kCornerWords = 3;
-constexpr std::size_t kRestoreWord = kMesh10PacketWords - 1;
 constexpr std::int32_t kFaceDepthDivisor = 3;
 constexpr std::int32_t kQuarters = 4;
 constexpr std::int32_t kThreeQuarters = 3;
@@ -140,9 +131,7 @@ std::array<RingPoint, kMesh10Vertices> PlaceMesh10(Mesh10Frame& frame,
 // tables (the original read past them).
 std::optional<DepthTriangle> FaceTriangle(const Mesh10Face& face,
                                           const Mesh10Faces& faces) {
-  DepthTriangle result{.triangle = {.clut = faces.texture.clut,
-                                    .tpage = faces.texture.tpage,
-                                    .material = faces.texture.material}};
+  DepthTriangle result{.triangle = {.material = faces.texture.material}};
   std::int32_t total = 0;
   for (std::size_t corner = 0; corner < kMesh10Corners; ++corner) {
     const std::size_t vertex = face.vertices.at(corner);
@@ -221,24 +210,6 @@ std::array<std::uint8_t, kMesh10UvBytes> Mesh10UvBytes(
           bottom,
           byte(u + w),
           bottom};
-}
-
-std::array<std::uint32_t, kMesh10PacketWords> EncodeMesh10Packet(
-    const Mesh10Triangle& triangle) noexcept {
-  std::array<std::uint32_t, kMesh10PacketWords> words{};
-  words[0] = kMesh10PacketLength;
-  words[1] = kRingDrawModeWord;
-  // The first two texture words carry the CLUT and the texture page.
-  const std::array<std::uint16_t, kMesh10Corners> high = {triangle.clut,
-                                                          triangle.tpage, 0};
-  for (std::size_t corner = 0; corner < kMesh10Corners; ++corner) {
-    const std::size_t at = kFirstCornerWord + (corner * kCornerWords);
-    words.at(at) = SurfaceColorWord(triangle.colors.at(corner), kMesh10Code);
-    words.at(at + 1) = triangle.screens.at(corner);
-    words.at(at + 2) = SurfaceUvWord(triangle.uvs.at(corner), high.at(corner));
-  }
-  words[kRestoreWord] = kRingRestoreModeWord;
-  return words;
 }
 
 // decomp: EFFECT VS_MESH10_FUNCTION (src/EFFECT/meshes10.h:52).

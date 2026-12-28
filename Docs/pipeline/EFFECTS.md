@@ -191,7 +191,9 @@ game reads no `.P` bytes and needs no repacking, so an edited document plays as 
 [Animated sprite particles](https://github.com/JEschete/VS-NativePort/issues/639) use the
 decoded index sheets and emitted palette rows. The system sheet and colors supply slot zero
 between loads. Eight-bit sprites can cross into an adjacent 128-pixel sheet; four-bit sheets
-are already 256 pixels wide. A draw retains its image and colors across palette replacement
+are already 256 pixels wide. Each sprite binds its sheet, palette slice, blend and
+transparency alongside its geometry; packed selectors are reconstruction-only.
+A draw retains its image and colors across palette replacement
 or release. Unavailable sheets and colors refuse the entire sprite run, not just one quad.
 Ribbons, rings, repeating rings, five- and nine-sample trails, grids, Analyze grids,
 meshes and animated sheets submit their projected faces with explicit native materials.

@@ -21,9 +21,11 @@
 #include "Effects/Templates/TiledRing.hpp"
 #include "Legacy/Psx.hpp"
 #include "TestSupport/EffectBehaviors.hpp"
+#include "TestSupport/EffectDrawReference.hpp"
 
 namespace {
 namespace rings = VS::Effects::Templates;
+namespace reference = VS::test_support::effect_reference;
 using rings::RingCommand;
 using rings::RingCorner;
 using rings::RingFrame;
@@ -93,7 +95,7 @@ class FakeRingHost final : public rings::RingHost {
   std::vector<RingPoint> projected;
   std::int32_t depth = 100;
   std::optional<RingTexture> texture = RingTexture{
-      .clut = 0x1234, .tpage = 0x567, .u = 16, .v = 32, .w = 64, .h = 8};
+      .u = 16, .v = 32, .w = 64, .h = 8, .material = reference::kMaterial};
   std::vector<Submission> submissions;
   std::vector<RingPoint> transformed;
   std::vector<Event> events;
@@ -422,7 +424,7 @@ TEST_CASE("Ring quads outside the depth window are not submitted",
   const rings::RingProjectedGrid grid{.points = points, .columns = 2};
   const rings::RingQuadCorners corners{RingCorner{0, 0}, RingCorner{0, 1},
                                        RingCorner{1, 0}, RingCorner{1, 1}};
-  const RingTexture texture{.clut = 0x1234, .tpage = 0x567};
+  const RingTexture texture{.material = reference::kMaterial};
   FakeRingHost host;
   frame.inputs.near_clip = -1;
   rings::SubmitRingQuad(frame, grid, corners, {}, texture, host);
@@ -431,7 +433,7 @@ TEST_CASE("Ring quads outside the depth window are not submitted",
   CHECK(Screens(host.submissions[0]) ==
         std::array<std::uint32_t, 4>{11, 12, 13, 14});
   CHECK(host.submissions[0].quad.colors[3] == frame.colors[1]);
-  CHECK(host.submissions[0].quad.tpage == 0x567);
+  CHECK(host.submissions[0].quad.material == texture.material);
   frame.inputs.near_clip = 0;
   rings::SubmitRingQuad(frame, grid, corners, {}, texture, host);
   CHECK(host.submissions.size() == 1);
@@ -448,9 +450,8 @@ TEST_CASE("Ring packets link a draw mode word and a textured quad",
       .colors = {rings::RingColor{1, 2, 3}, rings::RingColor{},
                  rings::RingColor{}, rings::RingColor{}},
       .uvs = {RingUv{5, 6}, RingUv{7, 8}, RingUv{9, 10}, RingUv{11, 12}},
-      .clut = 0x1234,
-      .tpage = 0x567};
-  const auto words = rings::EncodeRingPacket(quad, 0xAB123456);
+      .material = reference::kMaterial};
+  const auto words = reference::Face(quad, 0xAB123456);
   CHECK(words[0] == 0x0E123456);
   CHECK(words[1] == 0xE1000000);
   CHECK(words[2] == 0x3E030201);

@@ -47,9 +47,6 @@ inline constexpr std::uint32_t kEffectTexturePageCount = 8;
 inline constexpr std::size_t kTextureAssetCapacity{1 + kEffectTexturePageCount};
 inline constexpr std::int16_t kTexturePageWidth = 64;
 inline constexpr std::int16_t kTexturePageHeight = 256;
-// Effect CLUTs fill rows 240-244 from x 768.
-inline constexpr std::int16_t kEffectClutX = 768;
-inline constexpr std::int16_t kEffectClutFirstRow = 240;
 inline constexpr std::int16_t kEffectClutWidth = 256;
 inline constexpr std::int16_t kEffectClutRows = 5;
 // A set of effect CLUT rows: bit n is row 240 + n.

@@ -88,8 +88,11 @@ class RingHost final : public rings::RingHost {
   }
   [[nodiscard]] std::optional<rings::RingTexture> AdvanceTexture() override {
     if (refuse_texture) return std::nullopt;
-    return rings::RingTexture{
-        .clut = 0x1234, .tpage = 0x567, .u = 16, .v = 32, .w = 64, .h = 128};
+    return rings::RingTexture{.u = 16,
+                              .v = 32,
+                              .w = 64,
+                              .h = 128,
+                              .material = {.surface = {.sheet = 3, .row = 1}}};
   }
   void Submit(const rings::RingQuad& quad, std::int32_t at) override {
     quads.push_back({quad, at});

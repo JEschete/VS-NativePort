@@ -33,8 +33,6 @@ inline constexpr auto kTextureTables = Content::kEffectSpriteChannelBudget;
 inline constexpr int kGravityEffectId = 84;
 // One runtime particle definition's bytes (LiveParticleDefinition).
 inline constexpr std::size_t kParticleDefinitionBytes = 0xCC;
-// One sprite's runtime texture record (LivePackageTexture).
-inline constexpr std::size_t kPackageTextureBytes = 0x18;
 
 // The package's curves, each its samples.
 using LiveEffectCurves = std::vector<std::vector<std::uint8_t>>;
@@ -50,8 +48,7 @@ struct LivePackageTextureCorner {
 // the corners of the quad a particle draws it on (x0, y0) to (x3, y3). Built
 // from the package's typed sprites when it is bound.
 struct LivePackageTexture {
-  std::uint16_t clut;
-  std::uint16_t tpage;
+  EffectMaterial material;
   std::uint8_t u;
   std::uint8_t v;
   std::uint8_t w;
@@ -81,7 +78,6 @@ struct LiveEffectPackage {
   std::array<std::span<const Content::EffectSpriteFrame>, kTextureTables>
       texture_tables;
   std::span<const LivePackageTexture> textures;
-  std::span<const EffectMaterial> materials;
   std::span<const Content::EffectSpriteProgram> sprite_programs;
   const Content::EffectParameters* parameters;
   // The transforms the package animates: its own definitions' count, or
@@ -106,7 +102,6 @@ struct LiveEffectPackage {
 [[nodiscard]] std::size_t LiveEffectCurveCount();
 
 namespace layout {
-static_assert(sizeof(LivePackageTexture) == kPackageTextureBytes);
 static_assert(sizeof(LiveParticleDefinition) == kParticleDefinitionBytes);
 }  // namespace layout
 }  // namespace VS::Effects

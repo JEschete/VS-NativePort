@@ -126,7 +126,6 @@ struct PackageRecord {
       documents;
   std::vector<LiveParticleDefinition> particles;
   std::vector<LivePackageTexture> textures;
-  std::vector<EffectMaterial> materials;
   std::vector<TransformDefinition> transforms;
   SoundBankOwner sound_bank;
   // The identity the bound stream is named by; compared, never read.
@@ -155,7 +154,6 @@ struct RecordSlot {
 // refused package binds nothing.
 struct PreparedPackage {
   std::optional<std::vector<LivePackageTexture>> textures;
-  std::vector<EffectMaterial> materials;
   std::optional<std::vector<LiveParticleDefinition>> particles;
   std::optional<std::vector<TransformDefinition>> transforms;
   SoundBankOwner sound_bank;
@@ -169,11 +167,11 @@ PrepareTextures(const Content::EffectPackage& source,
   if (!textures) return std::unexpected(textures.error());
   const PaletteCheck check = CheckPaletteReferences(*textures, palette_rows);
   if (check.fault != PaletteFault::kNone) {
+    const auto& surface = textures->at(check.texture).material.surface;
     return std::unexpected(std::format(
-        "sprite {} (CLUT 0x{:04X}) {}; loaded effect CLUT rows 0x{:02X} (bit "
-        "n: row 240 + n)",
-        check.texture, check.clut, DescribePaletteFault(check.fault),
-        palette_rows));
+        "sprite {} (palette {}:{}) {}; loaded effect palette rows 0x{:02X}",
+        check.texture, surface.row, surface.first_color,
+        DescribePaletteFault(check.fault), palette_rows));
   }
   return textures;
 }
@@ -211,12 +209,6 @@ PrepareStream(const std::string& id) {
     auto textures = PrepareTextures(source, palette_rows);
     if (!textures) return std::unexpected(textures.error());
     prepared.textures = std::move(*textures);
-    prepared.materials.reserve(source.sprites->sprites.size());
-    for (const auto& sprite : source.sprites->sprites) {
-      auto binding = EffectMaterialOf(sprite, source.texture_binding);
-      if (!binding) return std::unexpected(binding.error());
-      prepared.materials.push_back(*binding);
-    }
   }
   if (source.particles) {
     prepared.particles.emplace();
@@ -282,8 +274,6 @@ void Publish(LiveEffectPackage& package, PackageRecord& record,
     keep(ViewedBlock::kSprites);
     record.textures = std::move(*prepared.textures);
     package.textures = record.textures;
-    record.materials = std::move(prepared.materials);
-    package.materials = record.materials;
     BindTextureTables(package, *source.sprites);
   }
   if (source.sprite_programs) {

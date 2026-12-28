@@ -145,8 +145,6 @@ void SubmitSegment(const TrailEdge& from, const TrailEdge& to,
   quad.uvs = {RingUv{.u = from.u, .v = texture.v},
               RingUv{.u = to.u, .v = texture.v},
               RingUv{.u = from.u, .v = bottom}, RingUv{.u = to.u, .v = bottom}};
-  quad.clut = texture.clut;
-  quad.tpage = texture.tpage;
   quad.material = texture.material;
   host.Submit(quad, depth);
 }
@@ -251,11 +249,7 @@ void PaintTrails(const TrailDefinition& definition, TrailScratch& scratch,
 }  // namespace
 
 // decomp: EFFECT VS_TRAIL_RENDER_FUNCTION (src/EFFECT/trailEffect.h:495).
-// The original wrote its quads without bounding the ordering-table index or
-// the primitive buffer; TrailHost::Submit owns both. Its first quad of a
-// two-sample trail repeated stale code bytes in corners 1 and 3 and left the
-// halfwords after the last two texture coordinates unwritten; every quad now
-// carries the 0x3E code in each corner and zeros there (EncodeRingPacket).
+// TrailHost::Submit checks depth and capacity for each projected quad.
 void TrailRender(const TrailDefinition& definition, TrailScratch& scratch,
                  std::span<TrailRecord> trails, std::int32_t distance,
                  TrailHost& host) {

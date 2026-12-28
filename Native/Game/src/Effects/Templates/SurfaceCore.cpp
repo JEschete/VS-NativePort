@@ -300,8 +300,6 @@ void DrawSheet(const SheetFrame& frame, std::span<const RingPoint> points,
       const RingQuadCorners corners = ClosedRingCorners(band, column);
       RingQuad quad{.uvs = SheetQuadUvs(*texture, span, rows,
                                         {.row = band, .column = column}),
-                    .clut = texture->clut,
-                    .tpage = texture->tpage,
                     .material = texture->material};
       std::int32_t total = 0;
       for (std::size_t corner = 0; corner < kRingQuadCorners; ++corner) {

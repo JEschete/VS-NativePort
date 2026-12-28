@@ -1794,6 +1794,9 @@
     <ClInclude Include="include\TestSupport\EffectBehaviors.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>
+    <ClInclude Include="include\TestSupport\EffectDrawReference.hpp">
+      <Filter>include\TestSupport</Filter>
+    </ClInclude>
     <ClInclude Include="include\TestSupport\EffectProgramScope.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>

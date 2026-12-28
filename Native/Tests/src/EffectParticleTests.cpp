@@ -29,11 +29,13 @@
 #include "Effects/Templates/ParticlesLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "TestSupport/EffectBehaviors.hpp"
+#include "TestSupport/EffectDrawReference.hpp"
 
 namespace {
 namespace fx = VS::Effects;
 namespace math = VS::Core::Math;
 namespace particles = VS::Effects::Templates;
+namespace reference = VS::test_support::effect_reference;
 using math::Vec2;
 using math::Vec3;
 using particles::kParticleEmissionCounters;
@@ -146,7 +148,7 @@ class FakeParticleHost final : public ParticleSetHost {
   std::vector<ParticlePoint> projected;
   std::int32_t depth = kDepth;
   std::optional<ParticleTexture> texture = ParticleTexture{
-      .clut = 0x1234, .tpage = 0x567, .u = 16, .v = 32, .w = 8, .h = 8};
+      .u = 16, .v = 32, .w = 8, .h = 8, .material = reference::kMaterial};
   std::size_t texture_advances = 0;
   std::vector<QuadSubmission> quads;
   std::vector<LineSubmission> lines;
@@ -557,21 +559,28 @@ TEST_CASE("Particle packets encode quads and lines between draw-mode words",
       .uvs = {ParticleUv{1, 2}, ParticleUv{3, 4}, ParticleUv{5, 6},
               ParticleUv{7, 8}},
       .color = {0x11, 0x22, 0x33},
-      .clut = 0x1234,
-      .tpage = 0x567};
-  std::array<std::uint32_t, particles::kParticleQuadWords> packet{};
-  packet.fill(0xAAAA0000U);
-  particles::EncodeParticleQuadPacket(quad, 0xFF123456U, packet);
-  CHECK(packet == std::array<std::uint32_t, particles::kParticleQuadWords>{
+      .material = reference::kMaterial};
+  const auto packet = reference::Face(quad, 0xFF123456U, 0xAAAA);
+  CHECK(packet == std::array<std::uint32_t, 15>{
                       0x0E123456, 0xE1000000, 0x3E332211, 0x00100020,
                       0x12340201, 0x3E332211, 0x00300040, 0x05670403,
                       0x3E332211, 0x00500060, 0xAAAA0605, 0x3E332211,
                       0x00700080, 0xAAAA0807, 0xE1000200});
   const ParticleLine line{
       .screens = {0x10, 0x20}, .color = {1, 2, 3}, .blend = 3};
-  CHECK(particles::EncodeParticleLinePacket(line, 0xABCDEF01U) ==
-        std::array<std::uint32_t, particles::kParticleLineWords>{
-            0x05CDEF01, 0xE1000060, 0x42030201, 0x10, 0x20, 0xE1000200});
+  const auto line_words = [](const ParticleLine& draw, std::uint32_t link) {
+    const auto color = draw.color;
+    return std::array<std::uint32_t, 6>{
+        0x05000000U | (link & 0xFFFFFFU),
+        reference::kMode | (static_cast<std::uint32_t>(draw.blend) << 5),
+        reference::ColorWord({color.r, color.g, color.b}, 0x42),
+        draw.screens[0],
+        draw.screens[1],
+        reference::kRestore};
+  };
+  CHECK(line_words(line, 0xABCDEF01U) ==
+        std::array<std::uint32_t, 6>{0x05CDEF01, 0xE1000060, 0x42030201, 0x10,
+                                     0x20, 0xE1000200});
 }
 
 TEST_CASE("Native ribbon segments stop short of the next inclusive endpoint",
@@ -1038,8 +1047,8 @@ void CheckRibbonQuad(const QuadSubmission& submission, std::size_t segment) {
                                ParticleUv{trail_u, 40},
                                ParticleUv{lead_u, 40}});
   CHECK(quad.color == ParticleColor{128, 128, 128});
-  CHECK(quad.clut == 0x1234);
-  CHECK(quad.tpage == 0x567);
+  CHECK(quad.material.surface == reference::kMaterial.surface);
+  CHECK(quad.material.blend == reference::kMaterial.blend);
   CHECK(submission.depth == kDepth);
 }
 }  // namespace

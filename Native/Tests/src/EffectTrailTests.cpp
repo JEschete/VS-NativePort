@@ -71,8 +71,13 @@ class FakeTrailHost final : public trails::TrailHost {
   std::optional<bool> effect_view;
   std::vector<TrailPoint> projected;
   std::size_t texture_advances = 0;
-  std::optional<RingTexture> texture = RingTexture{
-      .clut = 0x1234, .tpage = 0x567, .u = 16, .v = 32, .w = 8, .h = 8};
+  std::optional<RingTexture> texture =
+      RingTexture{.u = 16,
+                  .v = 32,
+                  .w = 8,
+                  .h = 8,
+                  .material = {.surface = {.sheet = 3, .row = 1},
+                               .blend = VS::Render::BlendMode::kSubtract}};
   TrailTransparency transparency{10, 20, 30, 40, 50};
   std::int32_t near_clip = 0;
   std::vector<Submission> submissions;
@@ -382,8 +387,9 @@ TEST_CASE("Trail ribbons fade across their history in vertical quads",
     const auto next = static_cast<std::uint8_t>(u - 2);
     CHECK(submitted.uvs == std::array{RingUv{u, 32}, RingUv{next, 32},
                                       RingUv{u, 40}, RingUv{next, 40}});
-    CHECK(submitted.clut == 0x1234);
-    CHECK(submitted.tpage == 0x567);
+    CHECK(submitted.material.surface ==
+          VS::Effects::EffectSurface{.sheet = 3, .row = 1});
+    CHECK(submitted.material.blend == VS::Render::BlendMode::kSubtract);
     CHECK(depth == 300);
   }
 }

@@ -21,9 +21,6 @@ namespace {
 namespace math = Core::Math;
 using math::Vec3;
 
-constexpr unsigned kByteBits = 8;
-constexpr unsigned kHalfwordBits = 16;
-constexpr unsigned kCodeShift = 24;
 // A colour curve scales the palette intensity by sample / 128.
 constexpr std::int32_t kColorCurveUnit = 128;
 // Tick events take the ring position in Q12 (ONE).
@@ -32,12 +29,6 @@ constexpr std::int32_t kEventPositionScale = 4096;
 constexpr std::size_t kQuadrants = 4;
 constexpr std::size_t kQuadrantColumns = kClosedRingColumns / kQuadrants;
 constexpr std::int32_t kClosedColumnTurn = 256;
-// Packet word positions: the link tag, the draw-mode word, three words per
-// corner (colour, screen, texture) and the restoring draw-mode word.
-constexpr std::size_t kModeWord = 1;
-constexpr std::size_t kFirstCornerWord = 2;
-constexpr std::size_t kCornerWords = 3;
-constexpr std::size_t kRestoreWord = kRingPacketWords - 1;
 
 // The remainder the R3000 DIV instruction leaves in HI: a zero divisor leaves
 // the dividend and INT32_MIN % -1 gives 0.
@@ -166,12 +157,6 @@ void ColorRows(RingFrame& frame, const RingPaletteEntry& factors,
   }
 }
 
-[[nodiscard]] constexpr std::uint32_t ColorWord(RingColor color,
-                                                std::uint8_t code) noexcept {
-  return color.r | (static_cast<std::uint32_t>(color.g) << kByteBits) |
-         (static_cast<std::uint32_t>(color.b) << kHalfwordBits) |
-         (static_cast<std::uint32_t>(code) << kCodeShift);
-}
 }  // namespace
 
 bool ApplyRingCommand(RingCommand command, std::int32_t packed,
@@ -296,10 +281,7 @@ RingQuadCorners ClosedRingCorners(std::size_t band,
 void SubmitRingQuad(const RingFrame& frame, RingProjectedGrid grid,
                     const RingQuadCorners& corners, const RingQuadUvs& uvs,
                     const RingTexture& texture, RingHost& host) {
-  RingQuad quad{.uvs = uvs,
-                .clut = texture.clut,
-                .tpage = texture.tpage,
-                .material = texture.material};
+  RingQuad quad{.uvs = uvs, .material = texture.material};
   std::int32_t depth_sum = 0;
   for (std::size_t corner = 0; corner < kRingQuadCorners; ++corner) {
     const RingCorner& at = corners.at(corner);
@@ -390,29 +372,4 @@ bool FinishRingTick(RingFrame& frame, RingHost& host) {
   return alive;
 }
 
-std::array<std::uint32_t, kRingPacketWords> EncodeRingPacket(
-    const RingQuad& quad, std::uint32_t link) noexcept {
-  return EncodeRingPacket(quad, link, kRingQuadCode);
-}
-
-std::array<std::uint32_t, kRingPacketWords> EncodeRingPacket(
-    const RingQuad& quad, std::uint32_t link, std::uint8_t code) noexcept {
-  std::array<std::uint32_t, kRingPacketWords> words{};
-  words[0] = (link & kRingLinkMask) | kRingPacketLength;
-  words[kModeWord] = kRingDrawModeWord;
-  // The first two texture words carry the CLUT and the texture page above
-  // their coordinates.
-  const std::array<std::uint32_t, kRingQuadCorners> texture_high = {
-      quad.clut, quad.tpage, 0, 0};
-  for (std::size_t corner = 0; corner < kRingQuadCorners; ++corner) {
-    const std::size_t at = kFirstCornerWord + (corner * kCornerWords);
-    const RingUv uv = quad.uvs.at(corner);
-    words.at(at) = ColorWord(quad.colors.at(corner), code);
-    words.at(at + 1) = quad.screens.at(corner);
-    words.at(at + 2) = uv.u | (static_cast<std::uint32_t>(uv.v) << kByteBits) |
-                       (texture_high.at(corner) << kHalfwordBits);
-  }
-  words[kRestoreWord] = kRingRestoreModeWord;
-  return words;
-}
 }  // namespace VS::Effects::Templates

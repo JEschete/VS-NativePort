@@ -37,10 +37,12 @@
 #include "Effects/TransformsLive.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
+#include "TestSupport/EffectDrawReference.hpp"
 
 namespace {
 namespace content = VS::Content;
 namespace effects = VS::Effects;
+namespace reference = VS::test_support::effect_reference;
 
 using Document = content::SharedEffectDocument;
 
@@ -131,7 +133,7 @@ effects::LivePackageTexture Texture(
   const auto texture = effects::PackageTextureOf(Sprite(0, x, row, depth), {});
   REQUIRE(texture.has_value());
   if (!texture) return {};
-  CHECK(texture->clut == Clut(x, row));
+  CHECK(reference::Sprite(*texture).clut == Clut(x, row));
   return *texture;
 }
 
@@ -417,8 +419,16 @@ TEST_CASE("Sprites resolve their bound page and palette images",
   REQUIRE(texture.has_value());
   if (!texture) return;
   // Page 24 + slot 2 is column 10 of the second row.
-  CHECK(texture->tpage == (10U | (1U << 4) | (1U << 5) | (1U << 7)));
-  CHECK(texture->clut == Clut(768 + 32, 240 + 1 + 1));
+  CHECK(reference::Sprite(*texture).tpage ==
+        (10U | (1U << 4) | (1U << 5) | (1U << 7)));
+  CHECK(reference::Sprite(*texture).clut == Clut(768 + 32, 240 + 1 + 1));
+  CHECK(texture->material ==
+        effects::EffectMaterial{
+            .surface = {.sheet = 2,
+                        .row = 2,
+                        .first_color = 32,
+                        .depth = content::ImageDepth::kIndexed8},
+            .blend = VS::Render::BlendMode::kAdd});
   CHECK(texture->corners[3].x == 4);
   CHECK(texture->corners[3].y == 6);
   // A semi-transparent sprite sets CLUT bit 15 for the particle quad.
@@ -426,7 +436,10 @@ TEST_CASE("Sprites resolve their bound page and palette images",
   blended.semi_transparent = true;
   const auto semi = effects::PackageTextureOf(blended, ImageBinding());
   REQUIRE(semi.has_value());
-  if (semi) CHECK(semi->clut == (Clut(768 + 32, 240 + 1 + 1) | 0x8000U));
+  if (semi) {
+    CHECK(reference::Sprite(*semi).clut ==
+          (Clut(768 + 32, 240 + 1 + 1) | 0x8000U));
+  }
 }
 
 TEST_CASE("Sprites refuse page and palette images their package lacks",
@@ -456,7 +469,7 @@ TEST_CASE("Effect sprites sample loaded effect CLUT rows",
         kNone);
   // Bit 15 is the semi-transparency hint, not part of the row.
   effects::LivePackageTexture hinted = Texture(768, 241);
-  hinted.clut = static_cast<std::uint16_t>(hinted.clut | 0x8000U);
+  hinted.material.semi_transparent = true;
   CHECK(effects::PaletteFaultOf(hinted, effects::kAllEffectPaletteRows) ==
         kNone);
 }
@@ -474,8 +487,7 @@ TEST_CASE("Effect sprites outside their loaded palette are refused",
   // The first refused sprite is reported.
   const std::array textures{Texture(768, 240), Texture(768, 245)};
   CHECK(effects::CheckPaletteReferences(textures, 0) ==
-        effects::PaletteCheck{
-            .fault = kUnbound, .texture = 0, .clut = Clut(768, 240)});
+        effects::PaletteCheck{.fault = kUnbound, .texture = 0});
   CHECK(effects::DescribePaletteFault(kUnbound).find("row") !=
         std::string_view::npos);
 }
@@ -672,8 +684,14 @@ void CheckRuntimeRecords(const content::EffectDocument& effect,
     const std::size_t descriptors =
         Little(block.subspan(kDescriptorOffsetAt, 2));
     REQUIRE(descriptors <= block.size());
-    CheckRecords<sizeof(effects::LivePackageTexture)>(
-        package.textures, block.subspan(descriptors));
+    std::vector<reference::SpriteRecord> records;
+    records.reserve(package.textures.size());
+    for (const auto& texture : package.textures) {
+      records.push_back(reference::Sprite(texture));
+    }
+    CheckRecords<sizeof(reference::SpriteRecord)>(
+        std::span<const reference::SpriteRecord>(records),
+        block.subspan(descriptors));
   }
   if (effect.package.particles) {
     const auto block = BlockPayload(bytes, kParticleBlock);
@@ -687,8 +705,7 @@ void CheckRuntimeRecords(const content::EffectDocument& effect,
   }
 }
 
-// The sprites `package` binds as semi-transparent: CLUT bit 15, which
-// BuildParticleQuad reads, follows each sprite's flag.
+// Each bound material retains the authoring transparency flag.
 std::size_t CheckSemiTransparentSprites(
     const content::EffectSprites& sprites,
     const effects::LiveEffectPackage& package) {
@@ -699,7 +716,7 @@ std::size_t CheckSemiTransparentSprites(
   for (std::size_t index = 0;
        index < package.textures.size() && index < sprites.sprites.size();
        ++index) {
-    const bool bound = (package.textures[index].clut & 0x8000U) != 0;
+    const bool bound = package.textures[index].material.semi_transparent;
     semi_transparent += bound ? 1 : 0;
     mismatched += bound != sprites.sprites[index].semi_transparent ? 1 : 0;
   }

@@ -12,7 +12,7 @@
 #include "Core/Math/ScalarMath.hpp"
 #include "Effects/EffectResources.hpp"
 
-// The state, sampling and packet rules shared by the particle-set templates
+// The state, sampling and drawing rules shared by the particle-set templates
 // (decomp src/EFFECT/particleDispatch.h, src/EFFECT/particleSetup.h,
 // src/EFFECT/particleRender.h and src/EFFECT/particleLineRender.h). A particle
 // set is up to eight Catmull-Rom ribbons, each spanning four control points:
@@ -20,7 +20,7 @@
 // stage the two inner points; the render stages draw each ribbon as eight
 // textured quads or eight lines. Every function works on value records; the
 // effect package, the slot state and its control points, the emitter scratch,
-// the GTE, the texture animation and the frame's ordering table are reached
+// projection, texture animation and field draws are reached
 // through ParticleSetHost (ParticlesLive.hpp binds it).
 namespace VS::Effects::Templates {
 // Ribbons a set holds (the dispatcher clamps its count to this).
@@ -30,8 +30,6 @@ inline constexpr std::size_t kParticleControlPoints = 4;
 inline constexpr std::size_t kParticleControlPointBytes = 32;
 inline constexpr std::size_t kParticleSegments = 8;
 inline constexpr std::size_t kParticleProjections = kParticleSegments + 1;
-inline constexpr std::size_t kParticleQuadWords = 15;
-inline constexpr std::size_t kParticleLineWords = 6;
 // Segments at or beyond this depth are not drawn.
 inline constexpr std::int32_t kParticleFarDepth = 0x800;
 // Definition flags: bits 0-2 anchor the origin, bits 3-5 select its shape,
@@ -47,16 +45,6 @@ inline constexpr std::uint32_t kParticleRotateOffsets = 0x40000;
 // The definition's 26-bit flags field; the untextured dispatcher masked the
 // word it published with this, which keeps the same value.
 inline constexpr std::uint32_t kParticleDefinitionFlagsMask = 0x3FFFFFF;
-// GPU words: the textured ribbon draws a semi-transparent textured Gouraud
-// quad (code 0x3E) between two E1 draw-mode words; the line ribbon a
-// semi-transparent flat line (code 0x42) between them.
-inline constexpr std::uint32_t kParticleQuadLength = 0x0E000000;
-inline constexpr std::uint32_t kParticleLineLength = 0x05000000;
-inline constexpr std::uint32_t kParticleLinkMask = 0x00FFFFFF;
-inline constexpr std::uint32_t kParticleDrawModeWord = 0xE1000000;
-inline constexpr std::uint32_t kParticleRestoreModeWord = 0xE1000200;
-inline constexpr std::uint8_t kParticleQuadCode = 0x3E;
-inline constexpr std::uint8_t kParticleLineCode = 0x42;
 
 // Renderer slot commands, numbered as RendererCommand (EffectInstances.hpp).
 enum class ParticleCommand : std::uint32_t {
@@ -318,8 +306,6 @@ struct ParticleProjection {
 
 // The package texture the animation currently shows.
 struct ParticleTexture {
-  std::uint16_t clut{};
-  std::uint16_t tpage{};
   std::uint8_t u{};
   std::uint8_t v{};
   std::uint8_t w{};
@@ -353,8 +339,6 @@ struct ParticleQuad {
   std::array<std::uint32_t, kParticleQuadCorners> screens{};
   std::array<ParticleUv, kParticleQuadCorners> uvs{};
   ParticleColor color{};
-  std::uint16_t clut{};
-  std::uint16_t tpage{};
   EffectMaterial material{};
 
   friend bool operator==(const ParticleQuad&, const ParticleQuad&) = default;
@@ -544,14 +528,4 @@ void ProjectParticleRibbon(
     std::span<ParticleProjection, kParticleProjections> projections,
     ParticleSetHost& host);
 
-// Writes the fifteen GPU words of `quad`, linked to the ordering entry
-// `link`, into `packet`. The original stored u2v2 and u3v3 as halfwords, so
-// the high halfwords of words 10 and 13 keep what the buffer held.
-void EncodeParticleQuadPacket(
-    const ParticleQuad& quad, std::uint32_t link,
-    std::span<std::uint32_t, kParticleQuadWords> packet) noexcept;
-
-// The six GPU words of `line`, linked to the ordering entry `link`.
-[[nodiscard]] std::array<std::uint32_t, kParticleLineWords>
-EncodeParticleLinePacket(const ParticleLine& line, std::uint32_t link) noexcept;
 }  // namespace VS::Effects::Templates

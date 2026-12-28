@@ -20,7 +20,7 @@
 // (src/EFFECT/rotatingSurfaces.h). Points, projections, textures, colours and
 // sheet quads are the ring records (RingCore.hpp). Every function works on
 // value records; the effect package, the emitter scratch, the GTE, the texture
-// animation and the frame ordering table are reached through SurfaceHost
+// animation and field draws are reached through SurfaceHost
 // (SurfacesLive.hpp binds it).
 namespace VS::Effects::Templates {
 inline constexpr std::size_t kSurfaceColumns = kClosedRingColumns;
@@ -75,7 +75,7 @@ struct SurfaceDefinition {
   std::uint8_t texture_index{};
   std::uint8_t animation_id{};
   // The six-bit field next to the flags: the sheets' transparency curve; the
-  // grid takes its low three bits as the texture page's blend mode.
+  // grid takes its low three bits as the blend mode and index depth.
   std::uint8_t transparency_curve{};
   std::uint8_t ring_segments{};
   std::uint8_t ring_positions{};
@@ -212,29 +212,6 @@ class SurfaceRecordHost : public SurfaceHost {
 // the dividend for a zero divisor and 0 for INT32_MIN / -1.
 [[nodiscard]] std::int32_t SurfaceRemainder(std::int32_t dividend,
                                             std::int32_t divisor) noexcept;
-
-// A GPU colour word: the colour's bytes under the primitive `code`.
-[[nodiscard]] constexpr std::uint32_t SurfaceColorWord(
-    RingColor color, std::uint8_t code) noexcept {
-  constexpr unsigned kGreenShift = 8;
-  constexpr unsigned kBlueShift = 16;
-  constexpr unsigned kCodeShift = 24;
-  return static_cast<std::uint32_t>(color.r) |
-         (static_cast<std::uint32_t>(color.g) << kGreenShift) |
-         (static_cast<std::uint32_t>(color.b) << kBlueShift) |
-         (static_cast<std::uint32_t>(code) << kCodeShift);
-}
-
-// A GPU texture word: the coordinates under `high` (the CLUT, the texture
-// page or nothing).
-[[nodiscard]] constexpr std::uint32_t SurfaceUvWord(
-    RingUv uv, std::uint16_t high) noexcept {
-  constexpr unsigned kVShift = 8;
-  constexpr unsigned kHighShift = 16;
-  return static_cast<std::uint32_t>(uv.u) |
-         (static_cast<std::uint32_t>(uv.v) << kVShift) |
-         (static_cast<std::uint32_t>(high) << kHighShift);
-}
 
 // `value` stored into a halfword vector (SVECTOR) and read back.
 [[nodiscard]] constexpr Core::Math::Vec3 SurfaceHalfwords(

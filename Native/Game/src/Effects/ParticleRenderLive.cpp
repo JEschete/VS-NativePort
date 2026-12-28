@@ -281,10 +281,7 @@ class LiveParticleRenderer final : public ParticleRenderer {
     typed.v = texture.v;
     typed.w = texture.w;
     typed.h = texture.h;
-    const auto materials = VS::Effects::package->materials;
-    Require(index < materials.size(),
-            "Particle sprite has no material binding");
-    typed.material = materials[index];
+    typed.material = texture.material;
     return typed;
   }
 

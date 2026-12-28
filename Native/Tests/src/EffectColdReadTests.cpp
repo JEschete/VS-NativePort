@@ -32,6 +32,7 @@
 #include "Effects/TimelinePlayback.hpp"
 #include "Effects/TrailEmitter.hpp"
 #include "TestSupport/ColdReadJsonEdits.hpp"
+#include "TestSupport/EffectDrawReference.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
 
@@ -466,9 +467,10 @@ std::string DefinitionView(const content::EffectPackage& package,
                        forces.gravity.y, forces.gravity.z, forces.drag);
   }
   if (block == "sprites") {
-    const auto texture = Required(effects::PackageTextureOf(
-        Present(package.sprites).sprites.at(Number(tokens.at(3))),
-        package.texture_binding));
+    const auto texture = VS::test_support::effect_reference::Sprite(
+        Required(effects::PackageTextureOf(
+            Present(package.sprites).sprites.at(Number(tokens.at(3))),
+            package.texture_binding)));
     return std::format("clut {} tpage {} uv {} {} size {} {}", texture.clut,
                        texture.tpage, texture.u, texture.v, texture.w,
                        texture.h);

@@ -25,15 +25,8 @@ namespace VS::Effects {
 [[nodiscard]] LiveParticleDefinition ParticleDefinitionOf(
     const Content::EffectParticle& particle) noexcept;
 
-// `sprite` as the renderer draws it: an image page is VRAM page 24 + its
-// bound slot and an image palette sits at x 768 + entry on row 240 + the
-// palette's slot + row. Fails when the sprite names a page or palette image
-// `binding` does not bind.
+// Resolve the sprite's sheet, palette slice and blend once, with its geometry.
 [[nodiscard]] std::expected<LivePackageTexture, std::string> PackageTextureOf(
-    const Content::EffectSprite& sprite,
-    const Content::EffectTextureBinding& binding);
-
-[[nodiscard]] std::expected<EffectMaterial, std::string> EffectMaterialOf(
     const Content::EffectSprite& sprite,
     const Content::EffectTextureBinding& binding);
 
@@ -54,10 +47,7 @@ enum class PaletteFault : std::uint8_t {
   kUnbound,
 };
 
-// Whether `texture` samples its palette inside the effect CLUT, on one of
-// `bound_rows` (bit n: row 240 + n). A CLUT word holds the palette's x / 16
-// in bits 0-5 and its row in bits 6-14; the page's bits 7-8 select 4-bit (16
-// entries), 8-bit (256) or direct colour, which samples no palette.
+// Indexed sprites must fit entirely in one bound palette row.
 [[nodiscard]] PaletteFault PaletteFaultOf(
     const LivePackageTexture& texture, EffectPaletteRows bound_rows) noexcept;
 
@@ -65,7 +55,6 @@ enum class PaletteFault : std::uint8_t {
 struct PaletteCheck {
   PaletteFault fault = PaletteFault::kNone;
   std::size_t texture = 0;
-  std::uint16_t clut = 0;
   friend bool operator==(const PaletteCheck&, const PaletteCheck&) = default;
 };
 [[nodiscard]] PaletteCheck CheckPaletteReferences(

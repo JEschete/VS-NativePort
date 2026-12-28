@@ -352,9 +352,9 @@ struct LiveTrailFrame {
       CHECK(cursor == begin + 0x8000);
       CHECK(draws.empty());
     } else {
+      constexpr std::size_t kWordsPerSegment = 15;
       REQUIRE(cursor - begin ==
-              static_cast<std::ptrdiff_t>(quads.size() *
-                                          fx::Templates::kRingPacketWords));
+              static_cast<std::ptrdiff_t>(quads.size() * kWordsPerSegment));
       REQUIRE(draws.size() == quads.size());
       for (std::size_t i = 0; i < draws.size(); ++i) {
         CheckSegment(draws.at(i), quads.at(i));

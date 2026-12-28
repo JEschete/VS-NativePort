@@ -23,7 +23,6 @@ inline constexpr std::size_t kMesh10Corners = 3;
 inline constexpr std::size_t kMesh10Colors = 2;
 // Six texture coordinate pairs, as the bytes a face's offsets index.
 inline constexpr std::size_t kMesh10UvBytes = 12;
-inline constexpr std::size_t kMesh10PacketWords = 12;
 
 struct Mesh10Triangle;
 
@@ -57,8 +56,6 @@ struct Mesh10Triangle {
   std::array<std::uint32_t, kMesh10Corners> screens{};
   std::array<RingColor, kMesh10Corners> colors{};
   std::array<RingUv, kMesh10Corners> uvs{};
-  std::uint16_t clut{};
-  std::uint16_t tpage{};
   EffectMaterial material{};
 
   friend bool operator==(const Mesh10Triangle&,
@@ -70,11 +67,6 @@ struct Mesh10Triangle {
 // centre and right.
 [[nodiscard]] std::array<std::uint8_t, kMesh10UvBytes> Mesh10UvBytes(
     const RingTexture& texture) noexcept;
-
-// The GPU words of `triangle` below an empty link: the length, the draw mode,
-// the POLY_GT3 and the restored draw mode.
-[[nodiscard]] std::array<std::uint32_t, kMesh10PacketWords> EncodeMesh10Packet(
-    const Mesh10Triangle& triangle) noexcept;
 
 // One renderer command of a mesh; false releases the slot.
 bool Mesh10(SurfaceCommand command, std::int32_t packed, Mesh10Model model,

@@ -141,7 +141,6 @@ struct ParticleFixture {
   VS::Effects::LiveEffectInstance instance{};
   VS::Effects::LiveParticle particle{};
   VS::Effects::LivePackageTexture texture{};
-  VS::Effects::EffectMaterial material{.blend = VS::Render::BlendMode::kAdd};
   VS::Effects::EffectResourceState saved_resources =
       VS::Effects::LoadLiveEffectResourceState();
   VS::Content::EffectSpriteFrame info{.first = 0, .count = 1};
@@ -160,7 +159,6 @@ struct ParticleFixture {
     VS::Effects::particlePool = &particle;
     VS::Effects::particleCapacity = 1;
     package.textures = std::span(&texture, 1);
-    package.materials = std::span(&material, 1);
     VS::Content::NativeImage sheet;
     sheet.depth = VS::Content::ImageDepth::kIndexed4;
     sheet.width = sheet.height = 256;
@@ -177,8 +175,7 @@ struct ParticleFixture {
     texture.u = 16;
     texture.v = 32;
     texture.w = texture.h = 8;
-    texture.clut = 0x1234;
-    texture.tpage = 0x567;
+    texture.material.blend = VS::Render::BlendMode::kAdd;
     texture.corners = {{{-4, -4}, {4, -4}, {-4, 4}, {4, 4}}};
     particle.texture_animation.program = &script;
     particle.motion.position.vz = 1024 << 12;
@@ -471,7 +468,7 @@ TEST_CASE("Particle paths join local world projection and emitted primitives",
   fixture.instance.transforms[0].world.t[0] = 100;
   fixture.instance.transforms[0].world.t[1] = 200;
   fixture.instance.transforms[0].view.t[0] = 16;
-  fixture.material.semi_transparent = true;
+  fixture.texture.material.semi_transparent = true;
   const auto motion = fixture.particle.motion;
   VS::Effects::DrawLiveAnimatedSpriteParticles(&fixture.particle);
   REQUIRE(scope.records.size() == 2);
@@ -521,7 +518,7 @@ TEST_CASE("Native particle identities survive the draw delay and list reuse",
   std::uint64_t previous = 0;
   for (const auto tick : {1U, 5U}) {
     ParticleFixture fixture;
-    fixture.material.semi_transparent = true;
+    fixture.texture.material.semi_transparent = true;
     scope.records.clear();
     VS::Core::SetLogTick(tick);
     pages.SetEffectPathTraceTick(tick);
@@ -673,7 +670,7 @@ TEST_CASE(
     "[effects][particle-render]") {
   ParticleFixture fixture;
   fixture.particle.texture_animation.rotation = 1024;
-  fixture.material.semi_transparent = true;
+  fixture.texture.material.semi_transparent = true;
   VS::Effects::DrawLiveAnimatedSpriteParticles(&fixture.particle);
   const auto quad = render_tests::ListedItemAt(0).polygon;
   CHECK(quad.material.semi_transparent);
@@ -686,17 +683,15 @@ TEST_CASE(
 TEST_CASE("A particle sprite run cannot publish a partial frame",
           "[effects][particle-render][effect-images]") {
   ParticleFixture fixture;
-  const std::array textures{fixture.texture, fixture.texture};
-  std::array materials{fixture.material, fixture.material};
+  std::array textures{fixture.texture, fixture.texture};
   fixture.info.count = 2;
   fixture.package.textures = textures;
-  SECTION("missing second sheet") { materials[1].surface.sheet = 1; }
-  SECTION("missing second palette") { materials[1].surface.row = 1; }
+  SECTION("missing second sheet") { textures[1].material.surface.sheet = 1; }
+  SECTION("missing second palette") { textures[1].material.surface.row = 1; }
   SECTION("one word short") {
     VS::Render::FrameScratchpad().primitive_cursor =
         fixture.storage.data() + 1 + 0x8000 - 25;
   }
-  fixture.package.materials = materials;
   const auto cursor = VS::Render::FrameScratchpad().primitive_cursor;
   VS::Effects::DrawLiveAnimatedSpriteParticles(&fixture.particle);
   CHECK(VS::Render::FieldDrawCount() == 0);

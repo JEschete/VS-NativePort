@@ -19,12 +19,6 @@ namespace VS::Effects::Templates {
 namespace {
 namespace math = Core::Math;
 
-constexpr unsigned kByteBits = 8;
-constexpr unsigned kHalfwordBits = 16;
-constexpr unsigned kCodeShift = 24;
-constexpr unsigned kBlendShift = 5;
-constexpr std::uint32_t kHalfwordMask = 0xFFFF;
-constexpr std::uint32_t kHighHalfwordMask = 0xFFFF0000;
 // Colour curves sample a half intensity (0-127); a channel without a curve
 // draws at 128.
 constexpr std::int32_t kColorCurveScale = 2;
@@ -36,31 +30,6 @@ constexpr std::int32_t kFrontDepthA = -15;
 constexpr std::int32_t kFrontDepthB = -13;
 constexpr std::int32_t kFrontDepthC = -11;
 constexpr std::int32_t kNearerStep = 16;
-// Packet word positions: the link tag, the draw-mode word, three words per
-// quad corner (colour, screen, texture) and the restoring draw-mode word.
-constexpr std::size_t kModeWord = 1;
-constexpr std::size_t kFirstCornerWord = 2;
-constexpr std::size_t kCornerWords = 3;
-constexpr std::size_t kQuadRestoreWord = kParticleQuadWords - 1;
-constexpr std::size_t kLineColorWord = 2;
-constexpr std::size_t kLineStartWord = 3;
-constexpr std::size_t kLineEndWord = 4;
-constexpr std::size_t kLineRestoreWord = kParticleLineWords - 1;
-// Corners 0 and 1 carry the CLUT and texture page above their coordinates;
-// corners 2 and 3 store only their coordinates.
-constexpr std::size_t kClutCorner = 0;
-constexpr std::size_t kTpageCorner = 1;
-
-[[nodiscard]] constexpr std::uint32_t ColorWord(ParticleColor color,
-                                                std::uint8_t code) noexcept {
-  return color.r | (static_cast<std::uint32_t>(color.g) << kByteBits) |
-         (static_cast<std::uint32_t>(color.b) << kHalfwordBits) |
-         (static_cast<std::uint32_t>(code) << kCodeShift);
-}
-
-[[nodiscard]] constexpr std::uint32_t UvHalfword(ParticleUv uv) noexcept {
-  return uv.u | (static_cast<std::uint32_t>(uv.v) << kByteBits);
-}
 }  // namespace
 
 std::int32_t ParticleSetCapacity(math::ScalarSpan interval) noexcept {
@@ -176,36 +145,4 @@ void ProjectParticleRibbon(
   projections[kParticleSegments] = host.Project(points.back());
 }
 
-void EncodeParticleQuadPacket(
-    const ParticleQuad& quad, std::uint32_t link,
-    std::span<std::uint32_t, kParticleQuadWords> packet) noexcept {
-  packet[0] = (link & kParticleLinkMask) | kParticleQuadLength;
-  packet[kModeWord] = kParticleDrawModeWord;
-  for (std::size_t corner = 0; corner < kParticleQuadCorners; ++corner) {
-    const std::size_t at = kFirstCornerWord + (corner * kCornerWords);
-    packet[at] = ColorWord(quad.color, kParticleQuadCode);
-    packet[at + 1] = quad.screens.at(corner);
-    std::uint32_t high = packet[at + 2] & kHighHalfwordMask;
-    if (corner == kClutCorner) {
-      high = static_cast<std::uint32_t>(quad.clut) << kHalfwordBits;
-    } else if (corner == kTpageCorner) {
-      high = static_cast<std::uint32_t>(quad.tpage) << kHalfwordBits;
-    }
-    packet[at + 2] = high | (UvHalfword(quad.uvs.at(corner)) & kHalfwordMask);
-  }
-  packet[kQuadRestoreWord] = kParticleRestoreModeWord;
-}
-
-std::array<std::uint32_t, kParticleLineWords> EncodeParticleLinePacket(
-    const ParticleLine& line, std::uint32_t link) noexcept {
-  std::array<std::uint32_t, kParticleLineWords> words{};
-  words[0] = (link & kParticleLinkMask) | kParticleLineLength;
-  words[kModeWord] = kParticleDrawModeWord |
-                     (static_cast<std::uint32_t>(line.blend) << kBlendShift);
-  words[kLineColorWord] = ColorWord(line.color, kParticleLineCode);
-  words[kLineStartWord] = line.screens[0];
-  words[kLineEndWord] = line.screens[1];
-  words[kLineRestoreWord] = kParticleRestoreModeWord;
-  return words;
-}
 }  // namespace VS::Effects::Templates

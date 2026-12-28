@@ -547,8 +547,7 @@ std::optional<ParticleTexture> LiveParticleHost::AdvanceTexture() {
   }
   const Content::EffectSpriteFrame* frame =
       bound ? animation.texture_info : nullptr;
-  if (frame == nullptr || frame->first >= package.textures.size() ||
-      frame->first >= package.materials.size()) {
+  if (frame == nullptr || frame->first >= package.textures.size()) {
     if (ShouldReport(refusedTextures)) {
       VS::Core::LogWarn(
           "effects",
@@ -563,7 +562,7 @@ std::optional<ParticleTexture> LiveParticleHost::AdvanceTexture() {
                          .v = texture.v,
                          .w = texture.w,
                          .h = texture.h,
-                         .material = package.materials[frame->first]};
+                         .material = texture.material};
 }
 
 // decomp: src/EFFECT/particleRender.h:166-198 and

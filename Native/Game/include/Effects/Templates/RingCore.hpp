@@ -13,13 +13,13 @@
 #include "Core/Math/ScalarMath.hpp"
 #include "Effects/EffectResources.hpp"
 
-// The state, motion, geometry, colour and packet rules shared by the three
+// The state, motion, geometry and colour rules shared by the three
 // ring effect templates (decomp src/EFFECT/rings.h, src/EFFECT/closedRings.h
 // and src/EFFECT/tiledRings.h). A ring is three rows of points: its inner edge,
 // a middle row at the sampled inner-extent fraction and its outer edge, swept
 // around the ring's position. Every function works on value records; the effect
-// package, the emitter scratch, the GTE, the texture animation and the frame
-// ordering table are reached through RingHost (RingsLive.hpp binds it).
+// package, emitter scratch, projection, animation and field draws are reached
+// through RingHost (RingsLive.hpp binds it).
 namespace VS::Effects::Templates {
 inline constexpr std::size_t kRingRows = 3;
 // Quads are drawn between neighbouring rows.
@@ -27,7 +27,6 @@ inline constexpr std::size_t kRingBands = kRingRows - 1;
 inline constexpr std::size_t kOpenRingColumns = 9;
 inline constexpr std::size_t kClosedRingColumns = 16;
 inline constexpr std::size_t kRingQuadCorners = 4;
-inline constexpr std::size_t kRingPacketWords = 15;
 // Definition flags: bits 0-2 anchor the ring's position; this bit projects
 // through the effect transform's view and places tick events through its
 // world matrix.
@@ -38,13 +37,6 @@ inline constexpr std::uint8_t kRingPaletteMask = 7;
 inline constexpr std::size_t kRingPaletteEntries = kRingPaletteMask + 1;
 // Quads at or beyond this depth are not drawn.
 inline constexpr std::int32_t kRingFarDepth = 0x800;
-// GPU words of every ring quad: an E1 draw-mode word, a semi-transparent
-// textured Gouraud quad (code 0x3E) and an E1 word restoring draw mode 0x200.
-inline constexpr std::uint32_t kRingPacketLength = 0x0E000000;
-inline constexpr std::uint32_t kRingLinkMask = 0x00FFFFFF;
-inline constexpr std::uint32_t kRingDrawModeWord = 0xE1000000;
-inline constexpr std::uint32_t kRingRestoreModeWord = 0xE1000200;
-inline constexpr std::uint8_t kRingQuadCode = 0x3E;
 
 // Renderer slot commands, numbered as RendererCommand (EffectInstances.hpp).
 enum class RingCommand : std::uint32_t {
@@ -183,8 +175,6 @@ struct RingProjection {
 
 // The package texture the animation currently shows.
 struct RingTexture {
-  std::uint16_t clut{};
-  std::uint16_t tpage{};
   std::uint8_t u{};
   std::uint8_t v{};
   std::uint8_t w{};
@@ -218,8 +208,6 @@ struct RingQuad {
   std::array<std::uint32_t, kRingQuadCorners> screens{};
   std::array<RingColor, kRingQuadCorners> colors{};
   RingQuadUvs uvs{};
-  std::uint16_t clut{};
-  std::uint16_t tpage{};
   EffectMaterial material{};
 
   friend bool operator==(const RingQuad&, const RingQuad&) = default;
@@ -379,11 +367,4 @@ void DrawSixteenColumnRing(const RingFrame& frame, std::size_t texture_columns,
 // Stores the state; false when the lifetime ran out.
 bool FinishRingTick(RingFrame& frame, RingHost& host);
 
-// The fifteen GPU words of `quad`, linked to the ordering entry `link`.
-[[nodiscard]] std::array<std::uint32_t, kRingPacketWords> EncodeRingPacket(
-    const RingQuad& quad, std::uint32_t link) noexcept;
-// The same words with GPU command `code` in place of kRingQuadCode (the bone
-// trails' quads share the ring layout).
-[[nodiscard]] std::array<std::uint32_t, kRingPacketWords> EncodeRingPacket(
-    const RingQuad& quad, std::uint32_t link, std::uint8_t code) noexcept;
 }  // namespace VS::Effects::Templates
