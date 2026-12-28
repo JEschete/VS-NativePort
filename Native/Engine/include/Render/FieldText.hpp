@@ -1,7 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#include <expected>
 #include <memory>
+#include <string>
 
 namespace VS::Content {
 struct NativeImage;
@@ -9,6 +11,7 @@ struct NativeImage;
 
 namespace VS::Render {
 class NativeRenderer;
+struct NativeExtent;
 struct TextLayout;
 struct DrawPolygon;
 
@@ -35,6 +38,10 @@ class FieldText {
   void BindFont(const Content::NativeImage& glyphs,
                 const Content::NativeImage& colors);
   void Begin();
+  // Closed-frame operation. The field keeps its logical dimensions and the
+  // displayed picture; queued draws retain their logical clips and UVs.
+  [[nodiscard]] std::expected<void, std::string> Reconfigure(
+      NativeExtent pixels);
   void SetVisible(bool enabled);
   void Reset();
   void Row(const TextLayout& text, int x, int y, RowFade fade);

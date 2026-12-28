@@ -43,8 +43,10 @@ These are target designs, not an implemented-feature inventory. See §0.2 and §
     and information-box rows shade the composed scene. Each buffer has its own target;
     presentation follows the opposite buffer. The buffer retains its font and records immediate
     picker draws until the next swap ([#667](https://github.com/JEschete/VS-NativePort/issues/667)).
-    Replacing the display or releasing the frame cancels
-    pending runs and retires the targets. The walk and fragment adapter are temporary (#636, #637).
+    At a closed frame, field target replacement preserves the displayed picture and pending
+    logical draws, updating clips and sampled UVs together. Invalid replacement retains both
+    targets. A display reset instead cancels pending runs; until a new picture is displayed,
+    only samples requiring that history are refused. The walk and fragment adapter are temporary (#636, #637).
   - Materials select flat/Gouraud shading, point-sampled owned images, modulation/raw colour, dithering,
     blend mode and explicit blend coverage. The base path keeps affine mapping and five-bit colour rules.
     At unit scale, integral base polygons use integer triangle weights for half-up texel and tint rounding

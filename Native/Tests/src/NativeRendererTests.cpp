@@ -338,6 +338,12 @@ struct FieldFixture {
     return Required(gpu.renderer.Readback(selected->target));
   }
 
+  static std::uint32_t LogicalPixel(const render::NativePixels& image,
+                                    std::size_t x, std::size_t y) {
+    const std::size_t scale = image.size.width / 320;
+    return Pixel(image, x * scale, y * scale);
+  }
+
   static void DrawClippedTriangle(std::uint32_t*) {
     auto& source = render::GamePages();
     source.SetDrawOffset(1, 1);
@@ -432,21 +438,66 @@ TEST_CASE(
       },
       &fixture.boundary);
   CHECK(Pixel(fixture.Displayed(), 2, 10) == 0xFF00007BU);
+  const unsigned scale = GENERATE(1U, 2U);
+  RequireSuccess(field.Reconfigure({320 * scale, 240 * scale}));
   field.SetVisible(false);
   const auto visible = gpu.Presentation();
   CHECK((visible && !visible->enabled));
   field.SetVisible(true);
   field.Begin();
+  CHECK_FALSE(field.Reconfigure({320, 240}));
   render::ComposeFieldText(
       0, {0, 0, 320, 224}, [](std::uint32_t*) {}, &fixture.boundary);
-  CHECK(Pixel(fixture.Displayed(), 2, 10) == 0xFF7B0039U);
+  CHECK(FieldFixture::LogicalPixel(fixture.Displayed(), 2, 10) == 0xFF7B0039U);
   field.Reset();
   CheckReleased(gpu);
 }
 
+namespace {
+render::NativeTargetHandle SelectedFieldTarget(
+    const render::NativeRenderer& gpu) {
+  const auto shown = gpu.Presentation();
+  if (!shown) FAIL("lost field presentation");
+  return shown->target;
+}
+
+void CheckRejectedResize(render::FieldText& field, FieldFixture& fixture) {
+  auto& gpu = fixture.gpu.renderer;
+  const auto before = SelectedFieldTarget(gpu);
+  const auto image = fixture.Displayed();
+  const auto counts = gpu.Resources();
+  const auto epoch = Required(gpu.HistoryEpoch(before));
+  CHECK_FALSE(field.Reconfigure({320, 480}));
+  CHECK_FALSE(field.Reconfigure({320 * 52, 240 * 52}));
+  CHECK(SelectedFieldTarget(gpu) == before);
+  CHECK(Required(gpu.HistoryEpoch(before)) == epoch);
+  CHECK(gpu.Resources().targets == counts.targets);
+  CHECK(gpu.Resources().textures == counts.textures);
+  CHECK(gpu.Resources().materials == counts.materials);
+  CHECK(std::ranges::equal(fixture.Displayed().rgba, image.rgba));
+}
+
+void ResizeBetweenSwaps(render::FieldText& field, FieldFixture& fixture) {
+  auto& gpu = fixture.gpu.renderer;
+  CheckRejectedResize(field, fixture);
+  auto previous = SelectedFieldTarget(gpu);
+  for (const unsigned scale : {2U, 1U, 2U}) {
+    const auto epoch = Required(gpu.HistoryEpoch(previous));
+    REQUIRE(field.Reconfigure({320 * scale, 240 * scale}));
+    CHECK_FALSE(gpu.Describe(previous));
+    previous = SelectedFieldTarget(gpu);
+    CHECK(Required(gpu.HistoryEpoch(previous)) == epoch + 1);
+    CHECK(gpu.Resources().targets == 2);
+    CHECK(FieldFixture::LogicalPixel(fixture.Displayed(), 66, 10) ==
+          0xFF0000FFU);
+  }
+  CheckRejectedResize(field, fixture);
+}
+}  // namespace
+
 TEST_CASE(
     "Distortion quads sample the displayed strip instead of the active buffer",
-    "[native-renderer][gpu][field-geometry][bone-trail]") {
+    "[native-renderer][gpu][field-geometry][bone-trail][field-history]") {
   FieldFixture fixture;
   auto& gpu = fixture.gpu.renderer;
   render::FieldText field(gpu);
@@ -486,15 +537,58 @@ TEST_CASE(
         render::VisitFieldPolygon(trail);
       },
       &fixture.boundary);
+  const unsigned scale = GENERATE(1U, 2U);
+  if (scale == 2) ResizeBetweenSwaps(field, fixture);
   field.Begin();
   render::ComposeFieldText(
       0, {0, 0, 320, 224}, [](std::uint32_t*) {}, &fixture.boundary);
   const auto output = fixture.Displayed();
-  CHECK(Pixel(output, 11, 19) == 0xFF0000FFU);
-  CHECK(Pixel(output, 21, 19) == 0xFFFF0000U);
-  CHECK(Pixel(output, 19, 19) == 0xFF00FF00U);
+  CHECK(output.size == render::NativeExtent{320 * scale, 240 * scale});
+  CHECK(FieldFixture::LogicalPixel(output, 11, 19) == 0xFF0000FFU);
+  CHECK(FieldFixture::LogicalPixel(output, 21, 19) == 0xFFFF0000U);
+  CHECK(FieldFixture::LogicalPixel(output, 19, 19) == 0xFF00FF00U);
   field.Reset();
   CheckReleased(gpu);
+}
+
+TEST_CASE("Missing field history refuses the sample, not the new picture",
+          "[native-renderer][gpu][field-geometry][field-history]") {
+  FieldFixture fixture;
+  auto& gpu = fixture.gpu.renderer;
+  render::FieldText field(gpu);
+  for (bool distortion : {false, true}) {
+    CAPTURE(distortion);
+    field.Begin();
+    if (!distortion) render::QueueFieldHistory(&fixture.boundary, {});
+    fixture.boundary = distortion ? 1 : 0;
+    render::ComposeFieldText(
+        0, {0, 0, 320, 224},
+        [](std::uint32_t* next) {
+          auto& pages = render::GamePages();
+          pages.SetDrawArea(0, 0, 319, 223);
+          pages.Fill({0, 0, 320, 224}, 0, 255, 0);
+          if (*next == 0) {
+            render::VisitFieldTextBoundary(next);
+          } else {
+            render::VisitFieldPolygon({.material = {.gouraud = true,
+                                                    .textured = true,
+                                                    .dither = false,
+                                                    .displayed_origin_x = 0},
+                                       .corner_count = 4,
+                                       .corners = {{{0, 0, 128, 128, 128},
+                                                    {8, 0, 128, 128, 128},
+                                                    {0, 8, 128, 128, 128},
+                                                    {8, 8, 128, 128, 128}}}});
+          }
+        },
+        &fixture.boundary);
+    field.Begin();
+    render::ComposeFieldText(
+        1, {320, 0, 320, 224}, [](std::uint32_t*) {}, &fixture.boundary);
+    CHECK(Pixel(fixture.Displayed(), 2, 10) == 0xFF00FF00U);
+    field.Reset();
+    CheckReleased(gpu);
+  }
 }
 
 TEST_CASE(

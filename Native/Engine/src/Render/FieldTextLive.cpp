@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "Content/NativeImage.hpp"
+#include "Core/Log.hpp"
 #include "Render/FieldDraws.hpp"
 #include "Render/FieldGeometry.hpp"
 #include "Render/FrameCapture.hpp"
@@ -51,6 +52,23 @@ T Checked(std::expected<T, std::string> result) {
 
 void Checked(std::expected<void, std::string> result) {
   if (!result) throw std::runtime_error(result.error());
+}
+
+unsigned TargetScale(const NativeRenderer& gpu, NativeTargetHandle target) {
+  return Checked(gpu.Describe(target)).pixels.width / kTarget.width;
+}
+
+NativeRect Physical(NativeRect rect, unsigned scale) {
+  return {rect.x * scale, rect.y * scale, rect.width * scale,
+          rect.height * scale};
+}
+
+NativeQuad CaptureUVs(NativeQuad vertices, unsigned scale) {
+  for (auto& vertex : vertices) {
+    vertex.u *= static_cast<float>(scale);
+    vertex.v *= static_cast<float>(scale);
+  }
+  return vertices;
 }
 
 void ReportRelease(const std::expected<void, std::string>& result) {
@@ -164,7 +182,8 @@ struct CaptureBoundary {
 };
 
 void DrawHistory(NativeRenderer& gpu, NativeMaterialHandle material,
-                 const FramebufferEffectFrame& frame, NativeSortKey key) {
+                 const FramebufferEffectFrame& frame, NativeSortKey key,
+                 unsigned scale) {
   constexpr auto kStrip = kFramebufferEffectStripWidth;
   for (std::size_t i = frame.strips.size(); i-- > 0;) {
     const auto& strip = frame.strips.at(i);
@@ -184,7 +203,7 @@ void DrawHistory(NativeRenderer& gpu, NativeMaterialHandle material,
         vertex.y = static_cast<float>(ScreenCoordinate(point.y));
       }
     }
-    Checked(gpu.Submit(material, vertices, key));
+    Checked(gpu.Submit(material, CaptureUVs(vertices, scale), key));
   }
 }
 
@@ -196,8 +215,10 @@ void DrawFeedback(Resources& assets, NativeTargetHandle target,
   const auto source =
       feedback.history && !feedback.history->samples_drawing_buffer ? previous
                                                                     : target;
-  const auto texture =
-      assets.textures.emplace_back(Checked(gpu.Capture(source, kView)));
+  const auto scale = TargetScale(gpu, source);
+  const auto view = Physical(kView, TargetScale(gpu, target));
+  const auto texture = assets.textures.emplace_back(
+      Checked(gpu.Capture(source, Physical(kView, scale))));
   const auto material =
       assets.Material({.texture = texture,
                        .blend = feedback.blend,
@@ -206,12 +227,12 @@ void DrawFeedback(Resources& assets, NativeTargetHandle target,
                        .translucent = feedback.history.has_value(),
                        .dither = feedback.dither});
   Checked(gpu.BeginFrame(
-      target, {.clear = std::nullopt, .viewport = kView, .clip = kView}));
+      target, {.clear = std::nullopt, .viewport = view, .clip = view}));
   if (feedback.history) {
-    DrawHistory(gpu, material, *feedback.history, key);
+    DrawHistory(gpu, material, *feedback.history, key, scale);
   } else if (!feedback.rows.empty()) {
     for (auto it = feedback.rows.rbegin(); it != feedback.rows.rend(); ++it) {
-      Checked(gpu.Submit(material, *it, key));
+      Checked(gpu.Submit(material, CaptureUVs(*it, scale), key));
     }
   } else {
     auto vertices =
@@ -219,7 +240,7 @@ void DrawFeedback(Resources& assets, NativeTargetHandle target,
                        static_cast<int>(feedback.x), 0, feedback.left);
     vertices[1].color = vertices.back().color = {feedback.right, feedback.right,
                                                  feedback.right};
-    Checked(gpu.Submit(material, vertices, key));
+    Checked(gpu.Submit(material, CaptureUVs(vertices, scale), key));
   }
 }
 
@@ -450,7 +471,10 @@ class Layers final : public PageSpace::FragmentObserver {
     const auto texture = assets.textures.emplace_back(
         Checked(gpu.CreateTexture({size, sheet_, {}})));
     std::vector<NativeMaterialHandle> planes;
+    const auto scale = TargetScale(gpu, target);
+    const auto view = Physical(kView, scale);
     auto displayed = NativeMaterialHandle::kNone;
+    unsigned displayed_scale = 1;
     for (const auto& draw : draws_) {
       if (const auto* layer = std::get_if<Plane>(&draw)) {
         planes.push_back(assets.Material(
@@ -462,18 +486,16 @@ class Layers final : public PageSpace::FragmentObserver {
       } else if (const auto* item = std::get_if<Geometry>(&draw);
                  item && item->displayed &&
                  displayed == NativeMaterialHandle::kNone) {
-        if (previous == NativeTargetHandle::kNone) {
-          throw std::logic_error("distortion without a displayed frame");
-        }
-        const auto history =
-            assets.textures.emplace_back(Checked(gpu.Capture(previous, kView)));
+        displayed_scale = TargetScale(gpu, previous);
+        const auto history = assets.textures.emplace_back(
+            Checked(gpu.Capture(previous, Physical(kView, displayed_scale))));
         displayed = assets.Material(
             {.texture = history, .shading = NativeShading::kGouraud});
       }
     }
     Checked(gpu.BeginFrame(
         target,
-        {.viewport = kView, .clip = kView, .transparent_clear = isolated_}));
+        {.viewport = view, .clip = view, .transparent_clear = isolated_}));
     struct FrameGuard {
       NativeRenderer& renderer;
       ~FrameGuard() {
@@ -491,9 +513,16 @@ class Layers final : public PageSpace::FragmentObserver {
       } else if (const auto* feedback = std::get_if<Feedback>(&draw)) {
         DrawFeedback(assets, target, previous, *feedback, key);
       } else if (const auto* item = std::get_if<Geometry>(&draw)) {
-        Checked(gpu.Submit(item->displayed ? displayed : item->material,
-                           std::span(item->vertices).first(item->count), key,
-                           item->clip));
+        const auto clip = Physical(item->clip, scale);
+        if (item->displayed) {
+          const auto vertices = CaptureUVs(item->vertices, displayed_scale);
+          Checked(gpu.Submit(displayed, std::span(vertices).first(item->count),
+                             key, clip));
+        } else {
+          Checked(gpu.Submit(item->material,
+                             std::span(item->vertices).first(item->count), key,
+                             clip));
+        }
       } else {
         if (!font) throw std::logic_error("field text has no bound font");
         const auto& run = std::get<Run>(draw);
@@ -559,6 +588,7 @@ struct FieldText::Impl {
   std::optional<PageSpace::Rect> drawing_area;
   std::shared_ptr<Font> font;
   std::array<NativeTargetHandle, 2> targets{};
+  NativeExtent pixels = kTarget;
   struct WaitingBuffer {
     std::size_t index;
     std::unique_ptr<Layers> layers;
@@ -570,6 +600,7 @@ struct FieldText::Impl {
   std::unique_ptr<Layers> layers;
   std::unique_ptr<Layers> outer;
   NativeTargetHandle displayed_target = NativeTargetHandle::kNone;
+  bool reported_missing_history = false;
   bool building = false;
 
   void Queue(const void* boundary, Run run) {
@@ -587,10 +618,23 @@ struct FieldText::Impl {
     pending[boundary].push_back(std::move(feedback));
   }
 
+  bool CanSampleDisplayed() {
+    if (displayed_target != NativeTargetHandle::kNone) return true;
+    if (!reported_missing_history) {
+      Core::LogWarn("render", "field history refused: no displayed picture");
+      reported_missing_history = true;
+    }
+    return false;
+  }
+
   void Visit(Operation& op) {
     if (auto* run = std::get_if<Run>(&op)) {
       layers->Add(std::move(*run));
     } else if (auto* feedback = std::get_if<Feedback>(&op)) {
+      if (feedback->history && !feedback->history->samples_drawing_buffer &&
+          !CanSampleDisplayed()) {
+        return;
+      }
       layers->Add(std::move(*feedback));
     } else if (const auto& boundary = std::get<CaptureBoundary>(op);
                boundary.start) {
@@ -616,6 +660,7 @@ struct FieldText::Impl {
     pending.clear();
     drawing_area.reset();
     displayed_target = NativeTargetHandle::kNone;
+    reported_missing_history = false;
     layers.reset();
     outer.reset();
     building = false;
@@ -650,7 +695,7 @@ struct FieldText::Impl {
     if (buffer.index == drawing) return false;
     auto& target = targets.at(buffer.index);
     if (target == NativeTargetHandle::kNone) {
-      target = Checked(gpu.CreateTarget({kTarget, kLogical}));
+      target = Checked(gpu.CreateTarget({pixels, kLogical}));
     }
     buffer.layers->Draw(gpu, target, targets.at(1 - buffer.index),
                         buffer.font.get());
@@ -701,6 +746,40 @@ void FieldText::SetVisible(bool enabled) {
 void FieldText::Begin() {
   impl_->ClearFrame();
   impl_->building = true;
+}
+
+std::expected<void, std::string> FieldText::Reconfigure(NativeExtent pixels) {
+  auto& gpu = impl_->gpu;
+  if (impl_->building || gpu.FrameOpen()) {
+    return std::unexpected("field target replacement requires a closed frame");
+  }
+  if (!pixels.width || pixels.width % kTarget.width ||
+      pixels.height % kTarget.height ||
+      pixels.width / kTarget.width != pixels.height / kTarget.height) {
+    return std::unexpected("field target needs a whole, uniform scale");
+  }
+  const auto selected = gpu.Presentation();
+  auto& targets = impl_->targets;
+  if (!selected ||
+      std::ranges::find(targets, selected->target) == targets.end()) {
+    return std::unexpected(
+        "field target replacement requires a displayed field");
+  }
+  if (impl_->pixels == pixels) return {};
+  const std::size_t index = targets.front() == selected->target ? 0 : 1;
+  const NativeTargetDescription description{pixels, kLogical};
+  // The other buffer is drawn from its retained plan, not from old pixels.
+  // Allocate it first so failure cannot strand a half-resized pair.
+  auto next = gpu.CreateTarget(description);
+  if (!next) return std::unexpected(next.error());
+  if (auto result = gpu.Reconfigure(targets.at(index), description); !result) {
+    ReportRelease(gpu.DestroyTarget(*next));
+    return result;
+  }
+  const auto old = std::exchange(targets.at(1 - index), *next);
+  if (old != NativeTargetHandle::kNone) ReportRelease(gpu.DestroyTarget(old));
+  impl_->pixels = pixels;
+  return {};
 }
 FieldText* LiveFieldText() noexcept {
   return session ? &session->field : nullptr;
@@ -823,6 +902,9 @@ void VisitFieldPolygon(const DrawPolygon& polygon) {
   }
   if (!session->layers) {
     session->layers = std::make_unique<Layers>(*session->drawing_area);
+  }
+  if (polygon.material.displayed_origin_x && !session->CanSampleDisplayed()) {
+    return;
   }
   session->layers->Add(polygon, session->geometry);
 }
