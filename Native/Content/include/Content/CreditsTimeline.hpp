@@ -35,7 +35,7 @@ inline constexpr std::string_view kCreditsTimelineSchemaPath{
 inline constexpr std::string_view kCreditsTimelineSchema{
     "vs.credits-timeline",
 };
-inline constexpr std::uint32_t kCreditsTimelineSchemaVersion = 1;
+inline constexpr std::uint32_t kCreditsTimelineSchemaVersion = 2;
 
 inline constexpr std::size_t kCreditsIllustrationCount = 16;
 inline constexpr std::size_t kMaximumCreditsEvents = 65535;
@@ -107,7 +107,7 @@ using CreditsTextBytes = std::array<std::uint8_t, kCreditsTextBytes>;
 
 // The JSON name of an event kind ("wait", "title-logo", ...).
 [[nodiscard]] std::string_view CreditsEventName(CreditsEventKind kind);
-// Illustration `index` is named illustration-NN with NN = index + 1.
+// The local name of the ending artwork in staff-roll order.
 [[nodiscard]] std::string CreditsIllustrationIdentity(std::size_t index);
 [[nodiscard]] std::optional<std::size_t> CreditsIllustrationIndex(
     std::string_view identity);

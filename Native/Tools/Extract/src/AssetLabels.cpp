@@ -24,13 +24,17 @@
 #include "Content/BackgroundAssets.hpp"
 #include "Content/CatalogTable.hpp"
 #include "Content/ConversionManifest.hpp"
+#include "Content/CreditsTimeline.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EndingArt.hpp"
 #include "Content/GameTextCodec.hpp"
 #include "Content/HelpAtlas.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/MaterialCatalog.hpp"
+#include "Content/NativeText.hpp"
 #include "Content/ResultImages.hpp"
+#include "Content/SaveScreenAssets.hpp"
 #include "Content/TitleImages.hpp"
 #include "Content/WepFile.hpp"
 #include "Content/WepModelFiles.hpp"
@@ -39,6 +43,8 @@
 #include "Extract/AnimationSetNaming.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/RoomNaming.hpp"
+#include "Extract/SaveScreenConversion.hpp"
+#include "Extract/SaveTextConversion.hpp"
 #include "Extract/ShpModelConversion.hpp"
 #include "Extract/WorkshopAuthoring.hpp"
 #include "Extract/ZndConversion.hpp"
@@ -670,6 +676,8 @@ std::string FileLabel(const LabelIndex& names, std::string_view file,
   if (file == "catalogs/assets.json") return "Asset catalog";
   if (file == "catalogs/audio.json") return "Audio catalog";
   if (file == "audio/streams/index.json") return "Audio stream index";
+  if (file == Content::kCreditsTimelinePath)
+    return "Staff roll text, illustrations and timing";
   std::string declared_source = StringMember(document, "source");
   const auto provenance = document.find("provenance");
   if (declared_source.empty() && provenance != document.end()) {
@@ -685,11 +693,16 @@ std::string FileLabel(const LabelIndex& names, std::string_view file,
     }
   }
   if (file.ends_with(".image.json")) {
-    if (const auto* dis = Content::DisImageById(StringMember(document, "id"))) {
+    const auto id = StringMember(document, "id");
+    if (id == Content::kSaveFontImageId) return std::string(kSaveFontLabel);
+    if (id == Content::kSaveFileIconsId) return std::string(kFileIconsLabel);
+    if (id == Content::kSaveLocationPalettesId)
+      return std::string(kLocationPalettesLabel);
+    if (const auto* art = Content::EndingArtById(id)) return art->display_name;
+    if (const auto* dis = Content::DisImageById(id)) {
       return dis->display_name;
     }
-    if (const auto* title =
-            Content::TitleImageById(StringMember(document, "id"))) {
+    if (const auto* title = Content::TitleImageById(id)) {
       return std::string(title->display_name);
     }
   }

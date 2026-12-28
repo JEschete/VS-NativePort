@@ -35,15 +35,11 @@ removed ([#557](https://github.com/JEschete/VS-NativePort/issues/557)). Clear sa
 use the committed offer's owned snapshot. Persistent state/score/entry records
 remain bridged for their other consumers.
 
-**#47 status (first migrated slice):** `VS.Extract catalogs` imports `catalogs/assets.json` (a stable `asset.*` ID per
-raw extracted file, with LBA/path kept only as provenance) and `catalogs/audio.json` (music, SFX-bank, wave-bank and
-menu-sound tables read from the user's `SLUS_010.40`). `DataStore` validates both with precise `file: pointer: rule`
-errors, and the hosts refuse to start without them. The audio slice requests catalog handles through
-`DiscFileExtent::asset`; stale handles and mixed sector/asset requests are rejected.
-Sound dispatch is typed. Actor/model, room/zone, menu, screen-effect overlay and movie consumers still request sectors;
-`MOV/TITLE.STR` has
-no asset ID, while the ending requests `ENDING.XA` as `audio.xa.ending` (#62, ASSET_PIPELINE §6.6.1); other
-[remaining module copies](../ledgers/MODULE_DATA.csv) and relocations use BATTLE and SLUS, not PLG.
+**#47:** `VS.Extract catalogs` imports `catalogs/assets.json` (stable IDs, source LBAs and paths)
+and `catalogs/audio.json` (music, SFX, wave banks and menu sounds). Both must validate at startup.
+`DiscFileExtent::asset` rejects stale handles and mixed sector/asset requests. Sector requests remain
+outside these paths. `MOV/TITLE.STR` has no asset ID; the ending requests `audio.xa.ending` (#62, §6.6.1).
+The [remaining module copies](../ledgers/MODULE_DATA.csv) and relocations use BATTLE and SLUS, not PLG.
 [Native renderer templates and battle styles](../pipeline/EFFECTS.md#renderer-templates)
 replace the effect data copies ([#502](https://github.com/JEschete/VS-NativePort/issues/502)).
 
@@ -87,8 +83,9 @@ Partial typed adoptions that do **not** retire any row above:
   Item lists and Status use catalog leases, typed equipment values and owned layouts instead of the
   ITEMNAME/ITEMHELP heap and registered byte formatters. EVT lines use shared roles;
   script text boxes retain typed runs across selection and VM replacement.
-  This is not EC-01, EC-04, #54,
-  #498 or whole-module/font-source retirement (ASSET_PIPELINE §5.1).
+- **[UI artwork](../pipeline/IMAGES.md) ([#498](https://github.com/JEschete/VS-NativePort/issues/498)):**
+  menus, Game Over, title, credits and system UI bind native images and metrics by role.
+  No module image or compressed blob feeds these uploads. Renderer placement remains EC-01.
 - **G01905 materials (#499):** raw module-data storage and address mapping are removed; the workshop reads
   `MaterialCatalog` definitions from the layered SQLite cache with no runtime material encoder. Native modifiers are
   signed 32-bit with checked 64-bit sums stored in native instances. Native material IDs, names and saved values

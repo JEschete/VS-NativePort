@@ -1096,25 +1096,7 @@ std::string StaffRollImageRefusal(std::string_view id,
   }
   const Content::NativeImage* image = host.StaffRollImage(id);
   if (image == nullptr) return std::format("image {} is not loaded", id);
-  if (auto valid = Content::ValidateImage(*image); !valid) {
-    return std::format("image {} is malformed: {}", id, valid.error());
-  }
-  const Content::TimRect& pixels = art->origin.image;
-  const Content::TimRect& clut = *art->origin.clut;
-  const std::uint32_t width =
-      pixels.width * Content::PixelsPerHalfword(art->depth);
-  if (image->depth != art->depth || image->width != width ||
-      image->height != pixels.height || image->palettes.size() != clut.height ||
-      image->PaletteEntries() != clut.width) {
-    return std::format(
-        "image {} is {}-bit and {}x{} with {} palettes of {} colors; its VRAM "
-        "rectangles take {}-bit and {}x{} with {} palettes of {} colors",
-        id, Content::BitsPerPixel(image->depth), image->width, image->height,
-        image->palettes.size(), image->PaletteEntries(),
-        Content::BitsPerPixel(art->depth), width, pixels.height, clut.height,
-        clut.width);
-  }
-  return {};
+  return Content::EndingImageRefusal(*art, *image);
 }
 
 // decomp: ENDING.PRG loadTim (src/ENDING/ENDING.PRG/D4.c:1102; was

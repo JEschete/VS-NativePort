@@ -25,7 +25,6 @@ constexpr std::uint32_t kHalfwordMask = 0xFFFF;
 constexpr unsigned kRunControlBits = 16;
 constexpr unsigned kByteBits = 8;
 constexpr std::size_t kBackgroundHalfwords = std::size_t{544} * 512;
-constexpr std::string_view kSaveFontPageOne = "image.title.save-menu-font-1";
 // The menus' cursor and frame palette: CLUT (896, 223), save-font page 1's
 // palette 12 (Menu\Framework.cpp kCursorClut, kClutRow).
 constexpr std::uint32_t kMenuUiPalette = 12;
@@ -85,9 +84,9 @@ constexpr std::array kImages{
         .height = 24,
         .placement = "blended into the capture of VRAM (678,376) 180x24"},
     TitleImageIdentity{
-        .id = "image.title.save-menu-font-0",
-        .stem = "save-menu-font-0",
-        .display_name = "Save menu font page 0",
+        .id = kTitlePrimaryFont,
+        .stem = "save-menu-primary-font",
+        .display_name = "Save menu primary glyphs and palettes",
         .offset = 0x46B68,
         .layout = kPixelsThenPalettes,
         .depth = ImageDepth::kIndexed4,
@@ -96,9 +95,9 @@ constexpr std::array kImages{
         .palettes = 16,
         .placement = "pixels and palettes to VRAM (832,0) 64x224"},
     TitleImageIdentity{
-        .id = kSaveFontPageOne,
-        .stem = "save-menu-font-1",
-        .display_name = "Save menu font page 1",
+        .id = kTitleSecondaryFont,
+        .stem = "save-menu-secondary-font",
+        .display_name = "Save menu secondary font and interface palettes",
         .offset = 0x4DB68,
         .layout = kPixelsThenPalettes,
         .depth = ImageDepth::kIndexed4,
@@ -117,26 +116,26 @@ constexpr std::array kImages{
         .height = 154,
         .palettes = 16,
         .placement = "pixels and palettes to VRAM (960,66) 64x158"},
-    TitleImageIdentity{.id = "image.title.save-menu-ui-0",
-                       .stem = "save-menu-ui-0",
-                       .display_name = "Save menu UI page 0",
+    TitleImageIdentity{.id = kTitleSaveIcons,
+                       .stem = "save-menu-icons",
+                       .display_name = "Save menu icons and compact glyphs",
                        .offset = 0x59A68,
                        .layout = kPixelsOnly,
                        .depth = ImageDepth::kIndexed4,
                        .width = 256,
                        .height = 224,
-                       .preview_image = kSaveFontPageOne,
+                       .preview_image = kTitleSecondaryFont,
                        .preview_row = kMenuUiPalette,
                        .placement = "pixels to VRAM (768,0) 64x224"},
-    TitleImageIdentity{.id = "image.title.save-menu-ui-1",
-                       .stem = "save-menu-ui-1",
-                       .display_name = "Save menu UI page 1",
+    TitleImageIdentity{.id = kTitleSaveLabels,
+                       .stem = "save-menu-labels",
+                       .display_name = "Save menu labels and interface artwork",
                        .offset = 0x60A68,
                        .layout = kPixelsOnly,
                        .depth = ImageDepth::kIndexed4,
                        .width = 256,
                        .height = 256,
-                       .preview_image = kSaveFontPageOne,
+                       .preview_image = kTitleSecondaryFont,
                        .preview_row = kMenuUiPalette,
                        .placement = "pixels to VRAM (448,256) 64x256"},
     TitleImageIdentity{

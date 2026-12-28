@@ -602,6 +602,7 @@
     <ClCompile Include="..\Tools\Extract\src\ShpModelConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\TimImage.cpp" />
     <ClCompile Include="..\Tools\Extract\src\TitleImageConversion.cpp" />
+    <ClCompile Include="..\Tools\Extract\src\UiImageAuthoring.cpp" />
     <ClCompile Include="..\Tools\Extract\src\WepModelConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\WorkshopRecipeConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\MaterialConversion.cpp" />

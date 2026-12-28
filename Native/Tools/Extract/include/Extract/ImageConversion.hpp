@@ -125,6 +125,13 @@ struct ImageConversionReport {
 [[nodiscard]] std::expected<ImageConversionReport, std::string>
 ConvertDiscMenuImages(const std::filesystem::path& root, bool force);
 
+// Move owned v1 artwork, font bindings and credits holds together without
+// decoding the original programs over authored pixels or metrics.
+[[nodiscard]] std::expected<void, std::string> UpgradeUiImageAuthoring(
+    const std::filesystem::path& root);
+[[nodiscard]] std::expected<void, std::string> CheckUiArtwork(
+    std::string_view id, const Content::ImageDocument& image);
+
 // Converts every standalone TIM, effect FBC/FBT, GIM, menu and configured DIS
 // file files.tsv lists under `root`, then records them in root\manifest.json.
 // An output whose source, dependencies and converter version are unchanged

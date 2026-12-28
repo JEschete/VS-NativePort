@@ -25,11 +25,11 @@
 namespace VS::Content {
 
 inline constexpr std::string_view kEndingArtConverterName = "ending-art-png";
-inline constexpr std::uint32_t kEndingArtConverterVersion = 1;
+inline constexpr std::uint32_t kEndingArtConverterVersion = 2;
 inline constexpr std::string_view kEndingIllustrationConverterName{
     "ending-illust-png",
 };
-inline constexpr std::uint32_t kEndingIllustrationConverterVersion = 1;
+inline constexpr std::uint32_t kEndingIllustrationConverterVersion = 2;
 inline constexpr std::string_view kEndingArtSource = "ENDING/ENDING.PRG";
 inline constexpr std::string_view kEndingIllustrationPrefix = "ENDING/ILLUST";
 inline constexpr std::string_view kEndingIllustrationExtension = ".BIN";
@@ -49,7 +49,7 @@ inline constexpr std::size_t kEndingIllustrationBytes = 72224;
 struct EndingArtIdentity {
   std::string source;      // ENDING/ENDING.PRG or ENDING/ILLUSTnn.BIN
   std::size_t offset = 0;  // the TIM's first byte in ENDING.PRG; 0 otherwise
-  std::string id;          // e.g. image.ending.illustration-06
+  std::string id;          // e.g. image.ending.armored-giant
   std::string stem;        // under kEndingArtDirectory
   std::string display_name;
   ImageDepth depth = ImageDepth::kIndexed4;
@@ -67,6 +67,9 @@ struct EndingArtIdentity {
 // The images `source` holds: 12 for ENDING.PRG, 1 for an illustration file,
 // else 0.
 [[nodiscard]] std::size_t EndingArtCount(std::string_view source);
+// Empty when the image fits both upload rectangles.
+[[nodiscard]] std::string EndingImageRefusal(const EndingArtIdentity& art,
+                                             const NativeImage& image);
 
 // An illustration file decoded: the TIM bytes and the input bytes the codec
 // read, up to and including the end code.

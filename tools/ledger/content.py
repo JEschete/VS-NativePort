@@ -179,11 +179,11 @@ TITLE_SECTIONS = {
     "image.title.background": "G02020 encoded run at 0xE2D4, decoded halfwords 0-278527",
     "image.title.menu-strip": "G02020 encoded run at 0xE2D4, decoded halfwords 278528-313343",
     "image.title.copyright": "G02021 at 0x449A8, 180x24 direct pixels",
-    "image.title.save-menu-font-0": "G02022 at 0x46B68, 256x220 4-bit pixels and 16 palettes",
-    "image.title.save-menu-font-1": "G02022 at 0x4DB68, 256x220 4-bit pixels and 16 palettes",
+    "image.title.save-menu-primary-font": "G02022 at 0x46B68, 256x220 4-bit pixels and 16 palettes",
+    "image.title.save-menu-secondary-font": "G02022 at 0x4DB68, 256x220 4-bit pixels and 16 palettes",
     "image.title.debug-font": "G02023 at 0x54B68, 256x154 4-bit pixels and 16 palettes",
-    "image.title.save-menu-ui-0": "G02024 at 0x59A68, 256x224 4-bit pixels",
-    "image.title.save-menu-ui-1": "G02024 at 0x60A68, 256x256 4-bit pixels",
+    "image.title.save-menu-icons": "G02024 at 0x59A68, 256x224 4-bit pixels",
+    "image.title.save-menu-labels": "G02024 at 0x60A68, 256x256 4-bit pixels",
     "image.title.save-menu-background": "G02089 at 0x68A68, a 256-color palette and 192x240 8-bit pixels",
 }
 

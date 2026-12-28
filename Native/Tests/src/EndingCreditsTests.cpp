@@ -1049,7 +1049,7 @@ TEST_CASE("UploadTexture refuses absent, unknown and mis-shaped images",
   narrow.indices.resize(std::size_t{narrow.width} * narrow.height);
   host.stored_images.insert_or_assign(font.id, narrow);
   auto eight_bit = BlankStaffRollImage(
-      *VS::Content::EndingArtById("image.ending.illustration-01"));
+      *VS::Content::EndingArtById("image.ending.clawed-hand"));
   host.stored_images.insert_or_assign("image.ending.copyright", eight_bit);
   host.stored_images.erase("image.ending.fin-caption");
   host.stored_images.at("image.ending.title-logo").palettes.pop_back();
@@ -1310,7 +1310,7 @@ TEST_CASE(
     "[ending][ending-results-credits][ending-art]") {
   const ChannelWarnings warnings("ending");
   FakeCreditsHost host;
-  host.stored_images.erase("image.ending.illustration-11");
+  host.stored_images.erase("image.ending.across-the-table");
   Credits::State state;
   CHECK(Credits::RunStaffRoll(state, host));
   const std::vector<std::string> tail{"load images", "release images",
@@ -1321,7 +1321,7 @@ TEST_CASE(
   CHECK(host.loaded_areas.empty());
   CHECK(warnings.messages ==
         std::vector<std::string>{
-            "Staff roll skipped: image image.ending.illustration-11 is not "
+            "Staff roll skipped: image image.ending.across-the-table is not "
             "loaded"});
 }
 

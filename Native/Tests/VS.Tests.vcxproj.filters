@@ -2037,6 +2037,9 @@
     <ClCompile Include="..\Tools\Extract\src\TitleImageConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\UiImageAuthoring.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\WepModelConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>

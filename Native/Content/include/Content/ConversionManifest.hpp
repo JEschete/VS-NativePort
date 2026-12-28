@@ -94,7 +94,7 @@ inline constexpr std::array kCreditsFontCatalogConverters{
     ConverterVersion{.name = "credits-font-csv", .version = 1},
 };
 inline constexpr std::array kCreditsTimelineConverters{
-    ConverterVersion{.name = "credits-timeline-json", .version = 1},
+    ConverterVersion{.name = "credits-timeline-json", .version = 2},
 };
 // The save screens' images and messages (SaveScreenAssets.hpp), required
 // once the disc holds their sources.
@@ -118,12 +118,12 @@ inline constexpr std::array kRequiredConverters{
     ConverterVersion{.name = "fbt-texture-png", .version = 1},
     ConverterVersion{.name = "dis-png", .version = 2},
     kPuzzleChallengeCatalogConverters.front(),
-    ConverterVersion{.name = "title-png", .version = 1},
+    ConverterVersion{.name = "title-png", .version = 2},
     kMenuBackgroundConverter,
     kGameOverImageConverter,
     kSystemImageConverter,
-    ConverterVersion{.name = "ending-art-png", .version = 1},
-    ConverterVersion{.name = "ending-illust-png", .version = 1},
+    ConverterVersion{.name = "ending-art-png", .version = 2},
+    ConverterVersion{.name = "ending-illust-png", .version = 2},
     ConverterVersion{.name = "syd-recipe-csv", .version = 1},
     ConverterVersion{.name = "shp-gltf", .version = 9},
     ConverterVersion{.name = "seq-gltf", .version = 2},

@@ -6,10 +6,11 @@
 
 `VS.Extract credits-timeline <datadir>` imports ENDING.PRG's staff-roll script (G00787, 7040 bytes at `0x5BFC`) and
 the illustrations' starting hold times (G00803, 32 bytes at `0x72FB4`). Bundle `credits-timeline-json`
-(`catalog.ending.credits-timeline`) writes `catalogs\ending\credits-timeline.json`. Its schema is committed in
+version 2 (`catalog.ending.credits-timeline`) writes `catalogs\ending\credits-timeline.json`. Its schema is committed in
 [schemas/catalogs/ending](../../Native/Content/schemas/catalogs/ending/) and must equal the generated one.
 
-The document holds `hold_frames`, the starting hold time (1-65535 frames) of `illustration-01` to `illustration-16`,
+The document holds `hold_frames`, the starting hold time (1-65535 frames) of each
+[illustration by artwork name](ENDING_ART.md), for example `armored-giant`,
 and `events`, which the staff roll runs in order until an event yields the frame:
 
 | Event | Fields | Effect |
@@ -54,7 +55,7 @@ selected these records.
 
 | Event | Value | Meaning and edit intent |
 |---|---|---|
-| 7 | `hold`, `illustration-08`, 800 | The eighth of sixteen holds at the start; illustration 8 stays 800 frames instead of 1600. |
+| 7 | `hold`, `arched-window`, 800 | The eighth of sixteen holds at the start; the window scene stays 800 frames instead of 1600. |
 | 28 | `wait`, 16 | The pause after Ashley Riot's line before `illustrations` starts the images; a longer wait starts them later. |
 | 137 | `wait`, 104 | The gap before the `Programmer (Logic)` group; a section break is a long wait, not a blank line. |
 | 701 | `wait`, 24 | The usual 24-frame step between lines; a line removed with its wait shortens the roll by 24 frames. |

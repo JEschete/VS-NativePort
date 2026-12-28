@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <format>
 #include <iterator>
 #include <set>
 #include <span>
@@ -24,6 +25,7 @@
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/CreditsFontConversion.hpp"
 #include "Extract/CreditsTimelineConversion.hpp"
+#include "Extract/ImageConversion.hpp"
 #include "TestSupport/EndingDisplayRecorder.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
 #include "TestSupport/StaffRollImages.hpp"
@@ -178,7 +180,7 @@ std::string Document(std::string_view events) {
     holds += std::string(index == 0 ? "" : ",") + "\"" +
              content::CreditsIllustrationIdentity(index) + "\":100";
   }
-  return std::string(R"({"schema":"vs.credits-timeline","schema_version":1,)") +
+  return std::string(R"({"schema":"vs.credits-timeline","schema_version":2,)") +
          R"("hold_frames":{)" + holds + R"(},"events":[)" +
          std::string(events) + "]}";
 }
@@ -527,12 +529,12 @@ TEST_CASE("Credits timeline refuses events the staff roll cannot play",
             .contains("a wait of 70000 frames is over 65535"));
   CHECK(
       ParseRefusal(
-          R"({"event":"hold","illustration":"illustration-03","frames":0},{"event":"end"})")
+          R"({"event":"hold","illustration":"dragon-duel","frames":0},{"event":"end"})")
           .contains("a hold of 0 frames is outside 1 to 65535"));
   CHECK(
       ParseRefusal(
           R"({"event":"hold","illustration":"illustration-17","frames":9},{"event":"end"})")
-          .contains("illustrations are illustration-01 to illustration-16"));
+          .contains("unknown staff-roll illustration"));
   CHECK(ParseRefusal(R"({"event":"wait","frames":2})")
             .contains("must close with exactly one end event"));
   CHECK(ParseRefusal(R"({"event":"end"},{"event":"wait","frames":2})")
@@ -570,9 +572,9 @@ TEST_CASE("Credits timeline refuses overlong lines and missing holds",
   CHECK(content::ValidateCreditsTimeline(long_line).has_value());
   long_line.hold_frames[3] = 0;
   CHECK(content::ValidateCreditsTimeline(long_line).error().contains(
-      "illustration-04 holds for 0 frames"));
+      "checkered-skirt holds for 0 frames"));
   const std::string missing_hold = ReplacedOnce(
-      Document(R"({"event":"end"})"), R"(,"illustration-16":100)", "");
+      Document(R"({"event":"end"})"), R"(,"family-portrait":100)", "");
   CHECK_FALSE(
       content::ParseCreditsTimeline(std::as_bytes(std::span(missing_hold)))
           .has_value());
@@ -653,6 +655,45 @@ TEST_CASE("Credits timeline converter publishes authored edits to the store",
   REQUIRE(loaded != nullptr);
   CHECK(loaded->events.at(3).line.text == "Starring, at length");
   CHECK(loaded->hold_frames[5] == 900);
+}
+
+namespace {
+void LegacyTimeline(const VS::test_support::ScratchDataRoot& root) {
+  Source(root, "source", SourceFile(Sample()));
+  const auto dir = root.Root() / "source";
+  REQUIRE(extract::ConvertDiscCreditsTimeline(dir, false));
+  auto manifest = content::LoadConversionManifest(dir);
+  if (!manifest || !*manifest) FAIL("missing timeline");
+  (*manifest)->converters.at("credits-timeline-json") = 1;
+  REQUIRE(extract::WriteConversionManifest(dir, **manifest));
+  auto legacy = Document(
+      R"({"event":"hold","illustration":"illustration-06","frames":271},{"event":"end"})");
+  legacy =
+      ReplacedOnce(legacy, R"("schema_version":2)",
+                   R"("schema_version":1,"display_name":"My illustration-06")");
+  for (std::size_t i = 0; i < content::kCreditsIllustrationCount; ++i) {
+    legacy = ReplacedOnce(legacy, content::CreditsIllustrationIdentity(i),
+                          std::format("illustration-{:02}", i + 1));
+  }
+  VS::test_support::WriteTestFile(dir, content::kCreditsTimelinePath, legacy);
+}
+}  // namespace
+
+TEST_CASE("Credits hold keys and events migrate together without changing text",
+          "[credits-timeline][ui-image-upgrade]") {
+  VS::test_support::ScratchDataRoot root("test-credits-timeline");
+  LegacyTimeline(root);
+  const auto dir = root.Root() / "source";
+  auto upgraded = extract::UpgradeUiImageAuthoring(dir);
+  if (!upgraded) FAIL(upgraded.error());
+  const auto text = ReadTestFile(dir / content::kCreditsTimelinePath);
+  const auto parsed =
+      content::ParseCreditsTimeline(std::as_bytes(std::span(text)));
+  if (!parsed) FAIL(parsed.error());
+  CHECK(parsed->events.front().illustration == 5);
+  CHECK(parsed->events.front().frames == 271);
+  CHECK(text.contains("My illustration-06"));
+  CHECK(text.contains("armored-giant"));
 }
 
 TEST_CASE("Credits timeline converter refuses script bytes it cannot author",

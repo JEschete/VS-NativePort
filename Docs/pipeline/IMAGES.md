@@ -26,6 +26,7 @@ the other DIS files (#211) and the ending program's staff-roll art (§6.4.2, #62
 `ending-illust-png` decodes (§6.4.2).
 
 **Menu images ([#498](https://github.com/JEschete/VS-NativePort/issues/498)):**
+For numbered title or ending artwork, [upgrade the image IDs](TITLE_ART.md#upgrading-interface-artwork).
 `VS.Extract menu-images <datadir>`, `images` and full extraction publish these `image.ui.*`
 assets under `textures\ui`. Keep each sidecar's STP information and material settings.
 

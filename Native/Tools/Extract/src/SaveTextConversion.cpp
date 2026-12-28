@@ -159,10 +159,7 @@ std::expected<Content::ImageDocument, std::string> FontImage(
   image.provenance.source = source.path;
   image.provenance.source_sha256 = HashOf(source);
   image.provenance.offset = kFontOffset;
-  image.provenance.note =
-      "G02022 base bank: 128*108 bytes at 0x46B68; 16 palette words at "
-      "each of 8 palette rows starting at 0x54A68. Remaining TITLE font "
-      "banks/images and SYSTEM.DAT are not converted.";
+  image.provenance.note = kSaveFontOrigin;
   return image;
 }
 
@@ -218,6 +215,10 @@ struct SaveOutputBatch {
         .alias_of = {}};
     auto expected = output;
     expected.files.clear();
+    if (id == text::kSaveFontImageId) {
+      // A provenance caption change does not invalidate edited font pixels.
+      if (const auto* prior = previous.Find(id)) expected.note = prior->note;
+    }
     const auto* old = MatchingOutput(previous, root, expected);
     const bool reuse = batch.reuse && old && old->files == output.files;
     batch.outputs.push_back(reuse ? *old : output);
@@ -240,6 +241,9 @@ std::expected<void, std::string> ConvertSaveText(
   if (!image) return std::unexpected(image.error());
   auto images = EncodeImageFiles(*image, kImageStem);
   if (!images) return std::unexpected(images.error());
+  if (auto named = NameImageSidecar(*images, kSaveFontLabel); !named) {
+    return std::unexpected(named.error());
+  }
   auto decoded_image =
       Content::DecodeImageFiles(kImageStem, Content::FileListReader(*images));
   if (!decoded_image || *decoded_image != *image) {

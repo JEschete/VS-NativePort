@@ -14,12 +14,9 @@ inline constexpr ConverterVersion kFileFontConverter{
     .version = 1,
 };
 inline constexpr FontMetricsSpec kTitleFileFont{
-    "font.ui.title-files",
-    "text/fonts/title-files.font.json",
-    "image.title.save-menu-font-0",
-    kFileFontConverter,
-    "file-fonts",
-    kTitleImageSource,
+    "font.ui.title-files", "text/fonts/title-files.font.json",
+    kTitlePrimaryFont,     kFileFontConverter,
+    "file-fonts",          kTitleImageSource,
 };
 inline constexpr FontMetricsSpec kDataFileFont{
     "font.ui.data-files", "text/fonts/data-files.font.json",

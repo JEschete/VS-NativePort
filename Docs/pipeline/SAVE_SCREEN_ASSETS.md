@@ -76,7 +76,7 @@ Their original advances match, but editing one file never changes the other:
 
 | Owner | File | Pixel source |
 | --- | --- | --- |
-| `font.ui.title-files` | `text\fonts\title-files.font.json` | `image.title.save-menu-font-0` |
+| `font.ui.title-files` | `text\fonts\title-files.font.json` | `image.title.save-menu-primary-font` |
 | `font.ui.data-files` | `text\fonts\data-files.font.json` | `image.system.primary-font` |
 
 Both use the [variable font schema](../../Native/Content/schemas/variable-font.schema.json).

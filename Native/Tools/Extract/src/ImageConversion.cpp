@@ -16,6 +16,7 @@
 
 #include "Content/AssetCatalog.hpp"
 #include "Content/BackgroundAssets.hpp"
+#include "Content/ConvertedImages.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EndingArt.hpp"
 #include "Content/JsonText.hpp"
@@ -573,19 +574,34 @@ using OutputsOf = std::vector<ConversionOutput> (*)(const SourceFile&);
 using ConvertFile = std::expected<std::vector<ConvertedImage>, std::string> (*)(
     const SourceFile&);
 
-// Keeps every image of `source` when all of them are unchanged, else converts
-// the whole file.
+// A missing companion must not cause an unforced rebuild over edited artwork.
 std::expected<void, std::string> RecordImageFile(
     ConversionRun& run, ConverterBatch& batch,
     const ConversionManifest& previous, const fs::path& root,
-    const SourceFile& source, OutputsOf outputs_of, ConvertFile convert) {
+    const SourceFile& source, OutputsOf outputs_of, ConvertFile convert,
+    bool force) {
+  const bool artwork = batch.name == Content::kTitleImageConverterName ||
+                       batch.name == Content::kEndingArtConverterName ||
+                       batch.name == Content::kEndingIllustrationConverterName;
   std::vector<const ConversionOutput*> kept;
   if (batch.reuse) {
     for (const ConversionOutput& expected : outputs_of(source)) {
       const ConversionOutput* output = MatchingOutput(previous, root, expected);
       if (output == nullptr) {
+        if (artwork && previous.FindSource(batch.name, source.path)) {
+          return std::unexpected(expected.id +
+                                 ": incomplete or stale artwork; restore the "
+                                 "files or back up edits before --force");
+        }
         kept.clear();
         break;
+      }
+      if (artwork) {
+        auto image =
+            Content::LoadConvertedImageById(root, previous, output->id);
+        if (!image) return std::unexpected(image.error());
+        if (auto valid = CheckUiArtwork(output->id, *image); !valid)
+          return valid;
       }
       kept.push_back(output);
     }
@@ -600,6 +616,10 @@ std::expected<void, std::string> RecordImageFile(
   auto images = convert(source);
   if (!images) return std::unexpected(images.error());
   for (ConvertedImage& image : *images) {
+    if (artwork) {
+      auto owned = CheckAuthoringOwnership(previous, root, image.output, force);
+      if (!owned) return owned;
+    }
     batch.outputs.push_back(image.output);
     run.converted.push_back(std::move(image));
   }
@@ -618,7 +638,7 @@ std::expected<ConverterBatch, std::string> ConvertDisFiles(
                                     Content::kDisImageConverterVersion, force);
   for (const SourceFile& source : *sources) {
     if (auto recorded = RecordImageFile(run, batch, previous, root, source,
-                                        &DisOutputsOf, &ConvertDisFile);
+                                        &DisOutputsOf, &ConvertDisFile, force);
         !recorded) {
       return std::unexpected(recorded.error());
     }
@@ -691,7 +711,7 @@ std::expected<ConverterBatch, std::string> ConvertEndingArt(
   for (const SourceFile& source : *sources) {
     if (auto recorded =
             RecordImageFile(run, batch, previous, root, source,
-                            &EndingArtOutputsOf, &ConvertEndingArtFile);
+                            &EndingArtOutputsOf, &ConvertEndingArtFile, force);
         !recorded) {
       return std::unexpected(recorded.error());
     }
@@ -715,7 +735,7 @@ std::expected<ConverterBatch, std::string> ConvertTitleImageFiles(
   if (!source->has_value()) return batch;
   if (auto recorded =
           RecordImageFile(run, batch, previous, root, **source,
-                          &TitleImageOutputsOf, &ConvertTitleImages);
+                          &TitleImageOutputsOf, &ConvertTitleImages, force);
       !recorded) {
     return std::unexpected(recorded.error());
   }
@@ -1062,6 +1082,9 @@ std::expected<ImageConversionReport, std::string> ConvertDiscSystemImages(
 
 std::expected<ImageConversionReport, std::string> ConvertDiscImages(
     const fs::path& root, bool force) {
+  if (auto migration = UpgradeUiImageAuthoring(root); !migration) {
+    return std::unexpected(migration.error());
+  }
   if (auto migration = UpgradeBackgroundAuthoring(root); !migration) {
     return std::unexpected(migration.error());
   }

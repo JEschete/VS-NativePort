@@ -85,6 +85,31 @@ constexpr auto kEmbeddedIllustrationOffsets = std::to_array<std::size_t>({
 static_assert(kEmbeddedIllustrationOffsets.size() ==
               kEndingEmbeddedIllustrationCount);
 
+// Visible subjects in staff-roll order, independent of source file and slot.
+struct IllustrationName {
+  std::string_view stem;
+  std::string_view caption;
+};
+constexpr auto kIllustrations = std::to_array<IllustrationName>({
+    {"clawed-hand", "Outstretched arm with a clawed hand"},
+    {"kneeling-figure", "Figure kneeling with bowed head"},
+    {"dragon-duel", "Sword drawn beneath a dragon"},
+    {"checkered-skirt", "Figure in a checkered skirt"},
+    {"armored-trio", "Three armored figures"},
+    {"armored-giant", "A figure facing an armored giant"},
+    {"arched-passage", "Figure leaning against an arched passage"},
+    {"arched-window", "A man and child at an arched window"},
+    {"staring-face", "Staring face in the dark"},
+    {"family-outdoors", "Family seated outdoors"},
+    {"across-the-table", "Two figures across a table"},
+    {"pointing-at-night", "Three figures, one pointing into the night"},
+    {"cloaked-figure", "Cloaked figure in a doorway"},
+    {"beside-the-sword", "Two figures beside an upright sword"},
+    {"resting-with-dog", "Man resting with a dog"},
+    {"family-portrait", "Framed portrait of a family"},
+});
+static_assert(kIllustrations.size() == kEndingIllustrationCount);
+
 // Illustration `index` is drawn from one of five 8-bit slots: a 160x224
 // halfword image at x = slot * 192, y = 256, with its CLUT on row 480 + slot.
 constexpr std::size_t kIllustrationSlots = 5;
@@ -112,12 +137,12 @@ TimOrigin IllustrationOrigin(std::size_t index) {
 
 EndingArtIdentity Illustration(std::size_t index, std::string source,
                                std::size_t offset) {
-  const std::string stem = std::format("illustration-{:02}", index + 1);
+  const auto& [stem, caption] = kIllustrations.at(index);
   return {.source = std::move(source),
           .offset = offset,
           .id = std::format("image.ending.{}", stem),
-          .stem = stem,
-          .display_name = std::format("Ending illustration {}", index + 1),
+          .stem = std::string(stem),
+          .display_name = std::string(caption),
           .depth = ImageDepth::kIndexed8,
           .origin = IllustrationOrigin(index)};
 }
@@ -297,6 +322,28 @@ const EndingArtIdentity* EndingIllustration(std::size_t index) {
 std::size_t EndingArtCount(std::string_view source) {
   return static_cast<std::size_t>(
       std::ranges::count(All(), source, &EndingArtIdentity::source));
+}
+
+std::string EndingImageRefusal(const EndingArtIdentity& art,
+                               const NativeImage& image) {
+  if (!art.origin.clut) return art.id + " is not a staff-roll image";
+  if (auto valid = ValidateImage(image); !valid) {
+    return std::format("image {} is malformed: {}", art.id, valid.error());
+  }
+  const auto& pixels = art.origin.image;
+  const auto& clut = *art.origin.clut;
+  const auto width = pixels.width * PixelsPerHalfword(art.depth);
+  if (image.depth != art.depth || image.width != width ||
+      image.height != pixels.height || image.palettes.size() != clut.height ||
+      image.PaletteEntries() != clut.width) {
+    return std::format(
+        "image {} is {}-bit and {}x{} with {} palettes of {} colors; its VRAM "
+        "rectangles take {}-bit and {}x{} with {} palettes of {} colors",
+        art.id, BitsPerPixel(image.depth), image.width, image.height,
+        image.palettes.size(), image.PaletteEntries(), BitsPerPixel(art.depth),
+        width, pixels.height, clut.height, clut.width);
+  }
+  return {};
 }
 
 std::expected<DecodedIllustration, std::string> DecodeEndingIllustration(

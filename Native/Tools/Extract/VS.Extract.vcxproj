@@ -110,6 +110,7 @@
     <ClCompile Include="src\TextContribution.cpp" />
     <ClCompile Include="src\TimImage.cpp" />
     <ClCompile Include="src\TitleImageConversion.cpp" />
+    <ClCompile Include="src\UiImageAuthoring.cpp" />
     <ClCompile Include="src\VariableFontConversion.cpp" />
     <ClCompile Include="src\WepModelConversion.cpp" />
     <ClCompile Include="src\WorkshopAuthoring.cpp" />

@@ -201,6 +201,9 @@
     <ClCompile Include="src\TitleImageConversion.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\UiImageAuthoring.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\VariableFontConversion.cpp">
       <Filter>src</Filter>
     </ClCompile>

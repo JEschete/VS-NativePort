@@ -24,7 +24,19 @@
 namespace VS::Content {
 
 inline constexpr std::string_view kTitleImageConverterName = "title-png";
-inline constexpr std::uint32_t kTitleImageConverterVersion = 1;
+inline constexpr std::uint32_t kTitleImageConverterVersion = 2;
+inline constexpr std::string_view kTitlePrimaryFont{
+    "image.title.save-menu-primary-font",
+};
+inline constexpr std::string_view kTitleSecondaryFont{
+    "image.title.save-menu-secondary-font",
+};
+inline constexpr std::string_view kTitleSaveIcons{
+    "image.title.save-menu-icons",
+};
+inline constexpr std::string_view kTitleSaveLabels{
+    "image.title.save-menu-labels",
+};
 inline constexpr std::string_view kTitleImageSource = "TITLE/TITLE.PRG";
 inline constexpr std::string_view kTitleImageDirectory = "textures/title";
 // The encoded background: its words and the 544x576 halfwords they decode

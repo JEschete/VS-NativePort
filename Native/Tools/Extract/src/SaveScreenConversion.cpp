@@ -602,6 +602,8 @@ std::expected<void, std::string> ConvertSaveScreen(
   }
   const std::array<const Content::ImageDocument*, 3> documents{
       &import->image, &import->palettes, &import->icons};
+  const std::array<std::string_view, 3> labels{label, kLocationPalettesLabel,
+                                               kFileIconsLabel};
   const std::array<const SourceFile*, 3> sources{&*image, &*data, &*data};
   auto batch = StartBatch(start->previous, screen::kSaveScreenConverter.name,
                           screen::kSaveScreenConverter.version, force);
@@ -609,9 +611,8 @@ std::expected<void, std::string> ConvertSaveScreen(
   std::vector<Content::ImageFile> files;
   for (std::size_t at = 0; at < documents.size(); ++at) {
     const auto& doc = *documents.at(at);
-    auto saved =
-        RecordImage(outputs, doc, *sources.at(at), kImageStems.at(at),
-                    doc.id == screen::kSaveScreenImageId ? label : "", files);
+    auto saved = RecordImage(outputs, doc, *sources.at(at), kImageStems.at(at),
+                             labels.at(at), files);
     if (!saved) return saved;
   }
   if (auto icons = RecordSnapshotIcons(*start, outputs, files); !icons)

@@ -122,6 +122,7 @@ PROJECTS = [
                 r"Tools\Extract\src\ShpModelConversion.cpp",
                 r"Tools\Extract\src\TimImage.cpp",
                 r"Tools\Extract\src\TitleImageConversion.cpp",
+                r"Tools\Extract\src\UiImageAuthoring.cpp",
                 r"Tools\Extract\src\WepModelConversion.cpp",
                 r"Tools\Extract\src\WorkshopRecipeConversion.cpp",
                 r"Tools\Extract\src\MaterialConversion.cpp",

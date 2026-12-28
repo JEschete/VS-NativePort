@@ -2892,6 +2892,24 @@ TEST_CASE("Menu image import rejects malformed zero and literal runs",
   CHECK(converted.error().contains("MENU/MENUBG.BIN"));
 }
 
+void CheckMenuBackground(const Content::NativeImage& image,
+                         const Bytes& bytes) {
+  CHECK(image.palettes.front() ==
+        WordsOf(Bytes(bytes.begin(), bytes.begin() + 512)));
+  std::vector<std::uint8_t> expected(std::size_t{192} * 240);
+  expected[5] = 1;
+  expected[6] = 2;
+  expected[7] = 255;
+  CHECK(image.indices == expected);
+}
+
+void WriteMenuEdit(const TemporaryData& data,
+                   const Content::ImageDocument& document) {
+  const auto edited = Extract::EncodeImageFiles(document, "menu-background");
+  if (!edited) FAIL(edited.error());
+  REQUIRE(Extract::WriteImageFiles(data.Root() / "textures" / "ui", *edited));
+}
+
 TEST_CASE("Menu image reimport preserves palette bits and native pixel edits",
           "[menu-background][image-conversion]") {
   TemporaryData data;
@@ -2902,18 +2920,9 @@ TEST_CASE("Menu image reimport preserves palette bits and native pixel edits",
   const auto manifest = RequiredManifest(data.Root());
   auto document =
       RequiredImage(data.Root(), manifest, Content::kMainMenuImage.id);
-  const auto& image = document.image;
-  CHECK(image.palettes.front() ==
-        WordsOf(Bytes(bytes.begin(), bytes.begin() + 512)));
-  std::vector<std::uint8_t> expected(192 * 240);
-  expected[5] = 1;
-  expected[6] = 2;
-  expected[7] = 255;
-  CHECK(image.indices == expected);
+  CheckMenuBackground(document.image, bytes);
   document.image.indices[0] = 42;
-  const auto edited = Extract::EncodeImageFiles(document, "menu-background");
-  if (!edited) FAIL(edited.error());
-  REQUIRE(Extract::WriteImageFiles(data.Root() / "textures" / "ui", *edited));
+  WriteMenuEdit(data, document);
   report = Extract::ConvertDiscMenuImages(data.Root(), false);
   if (!report) FAIL(report.error());
   CHECK(report->unchanged == 1);
@@ -2983,8 +2992,8 @@ TEST_CASE("Extracted menu background converts to the exact indexed image",
         WordsOf(Bytes(bytes.begin(), bytes.begin() + 512)));
   std::vector<std::uint16_t> indices;
   for (std::size_t at = 512; at < bytes.size();) {
-    const auto zeros = Read16(bytes, at);
-    const auto copies = Read16(bytes, at + 2);
+    const std::size_t zeros = Read16(bytes, at);
+    const std::size_t copies = Read16(bytes, at + 2);
     at += 4;
     indices.insert(indices.end(), 2U * zeros, 0);
     const auto words = WordsOf(
@@ -3449,7 +3458,7 @@ TEST_CASE(
       RequiredImage(data.Root(), manifest, "image.ending.title-logo");
   CHECK(logo.image.palettes.size() == 2);
   const auto first =
-      RequiredImage(data.Root(), manifest, "image.ending.illustration-01");
+      RequiredImage(data.Root(), manifest, "image.ending.clawed-hand");
   CHECK(first.provenance.source == "ENDING/ENDING.PRG");
   CHECK((first.image.depth == Content::ImageDepth::kIndexed8 &&
          first.image.width == 320 && first.image.height == 224));
@@ -3462,7 +3471,7 @@ TEST_CASE("Staff-roll art converts a coded illustration file to its TIM",
   ConvertEndingArt(data, files);
   const auto manifest = RequiredManifest(data.Root());
   const auto sixth =
-      RequiredImage(data.Root(), manifest, "image.ending.illustration-06");
+      RequiredImage(data.Root(), manifest, "image.ending.armored-giant");
   const Bytes tim = IllustrationTimBytes(5);
   CHECK(sixth.provenance.source == "ENDING/ILLUST06.BIN");
   CHECK(sixth.provenance.note ==
@@ -3477,11 +3486,11 @@ TEST_CASE("Staff-roll art converts a coded illustration file to its TIM",
             Slice(tim, kTimDataOffset + 512 + 12, std::size_t{160} * 224 * 2)));
   const auto name =
       Content::ParseJsonText(ReadBytes(data.Root() / "textures" / "ending" /
-                                       "illustration-06.image.json"),
-                             "illustration-06.image.json");
+                                       "armored-giant.image.json"),
+                             "armored-giant.image.json");
   REQUIRE(name.has_value());
   CHECK(name->value(std::string(Content::kDisplayName), std::string{}) ==
-        "Ending illustration 6");
+        "A figure facing an armored giant");
 }
 
 TEST_CASE("Staff-roll art converts stably and keeps unchanged sources",
@@ -3499,6 +3508,31 @@ TEST_CASE("Staff-roll art converts stably and keeps unchanged sources",
   CHECK(RequiredImageConversion(data.Root(), true).converted == 14);
   CHECK(ReadBytes(manifest_path) == published);
   CHECK(ReadBytes(png) == image);
+}
+
+void EditCreditsFont(const fs::path& directory) {
+  auto art = Content::LoadImageFiles(directory, "credits-font");
+  if (!art) FAIL(art.error());
+  art->image.indices.front() ^= 1;
+  auto files = Extract::EncodeImageFiles(*art, "credits-font");
+  if (!files) FAIL(files.error());
+  REQUIRE(Extract::WriteImageFiles(directory, *files));
+}
+
+TEST_CASE("A missing staff-roll image cannot erase an authored sibling",
+          "[ending-art][ui-image-upgrade]") {
+  TemporaryData data;
+  ConvertEndingArt(data, EndingArtFiles());
+  const auto directory = data.Root() / "textures" / "ending";
+  EditCreditsFont(directory);
+  const auto saved = ReadBytes(directory / "credits-font.png");
+  const auto manifest = ReadBytes(data.Root() / "manifest.json");
+  REQUIRE(fs::remove(directory / "title-logo.png"));
+  CHECK_FALSE(Extract::ConvertDiscImages(data.Root(), false));
+  CHECK(ReadBytes(directory / "credits-font.png") == saved);
+  CHECK(ReadBytes(data.Root() / "manifest.json") == manifest);
+  CHECK(RequiredImageConversion(data.Root(), true).converted == 14);
+  CHECK(ReadBytes(directory / "credits-font.png") != saved);
 }
 
 TEST_CASE("Staff-roll art conversion refuses sources it cannot rebuild",
@@ -3521,7 +3555,7 @@ TEST_CASE("Staff-roll art conversion refuses sources it cannot rebuild",
     Bytes encoded = EncodeIllustration(IllustrationTimBytes(6));
     encoded.pop_back();
     CHECK(EndingArtError("ENDING/ILLUST07.BIN", encoded) ==
-          std::format("ENDING/ILLUST07.BIN: image.ending.illustration-07: "
+          std::format("ENDING/ILLUST07.BIN: image.ending.arched-passage: "
                       "decode refused: its input ends without an end code "
                       "(input {0} of {0}, output 72224 of 72224)",
                       encoded.size()));
@@ -3530,16 +3564,16 @@ TEST_CASE("Staff-roll art conversion refuses sources it cannot rebuild",
     Bytes encoded = EncodeIllustration(IllustrationTimBytes(6), 2);
     encoded.back() = std::byte{1};
     CHECK(EndingArtError("ENDING/ILLUST07.BIN", encoded) ==
-          std::format("ENDING/ILLUST07.BIN: image.ending.illustration-07: "
+          std::format("ENDING/ILLUST07.BIN: image.ending.arched-passage: "
                       "non-zero bytes follow the end code at byte {}",
                       encoded.size() - 2));
   }
   SECTION("an illustration shorter than its TIM") {
     Bytes tim = IllustrationTimBytes(6);
     tim.resize(tim.size() - 2);
-    CHECK(EndingArtError("ENDING/ILLUST07.BIN", EncodeIllustration(tim))
-              .starts_with(
-                  "ENDING/ILLUST07.BIN: image.ending.illustration-07: "));
+    CHECK(
+        EndingArtError("ENDING/ILLUST07.BIN", EncodeIllustration(tim))
+            .starts_with("ENDING/ILLUST07.BIN: image.ending.arched-passage: "));
   }
   SECTION("an illustration the staff roll does not name") {
     CHECK(EndingArtError("ENDING/ILLUST17.BIN",
@@ -3590,7 +3624,7 @@ TEST_CASE("Data stores require the converted image of an illustration file",
   auto& outputs = (*json)["outputs"];
   const auto removed =
       std::find_if(outputs.begin(), outputs.end(), [](const auto& output) {
-        return output["id"] == "image.ending.illustration-09";
+        return output["id"] == "image.ending.staring-face";
       });
   REQUIRE(removed != outputs.end());
   outputs.erase(removed);
@@ -3608,14 +3642,82 @@ TEST_CASE("Data stores require the converted image of an illustration file",
 Content::NativeImage AuthorIllustration(const TemporaryData& data) {
   ConvertEndingArt(data, EndingArtFiles());
   const fs::path directory = data.Root() / "textures" / "ending";
-  auto authored = Content::LoadImageFiles(directory, "illustration-06");
+  auto authored = Content::LoadImageFiles(directory, "armored-giant");
   REQUIRE(authored.has_value());
   std::ranges::reverse(authored->image.indices);
   authored->image.palettes.front().front() = 0x7C1F;
-  auto files = Extract::EncodeImageFiles(*authored, "illustration-06");
+  auto files = Extract::EncodeImageFiles(*authored, "armored-giant");
   REQUIRE(files.has_value());
   REQUIRE(Extract::WriteImageFiles(directory, *files).has_value());
   return authored->image;
+}
+
+Content::NativeImage LegacyIllustration(const TemporaryData& data) {
+  const std::string source = "ENDING/ILLUST06.BIN";
+  const auto encoded = EncodeIllustration(IllustrationTimBytes(5));
+  data.WriteManifest({{source, encoded}});
+  const auto converted = Extract::ConvertEndingArtFile({source, encoded});
+  if (!converted) FAIL(converted.error());
+  const auto& imported = converted->front();
+  auto art = Content::DecodeImageFiles(imported.location.stem,
+                                       Content::FileListReader(imported.files));
+  if (!art) FAIL(art.error());
+  art->id = "image.ending.illustration-06";
+  art->image.palettes.front().front() ^= 0x8000;
+  auto files = Extract::EncodeImageFiles(*art, "illustration-06");
+  if (!files) FAIL(files.error());
+  REQUIRE(Extract::NameImageSidecar(*files, "My giant"));
+  REQUIRE(
+      Extract::WriteImageFiles(data.Root() / "textures" / "ending", *files));
+  auto owner = imported.output;
+  owner.id = art->id;
+  owner.files.clear();
+  for (const auto& file : *files) {
+    owner.files.push_back("textures/ending/" + file.name);
+  }
+  Content::ConversionManifest manifest;
+  manifest.converters[owner.converter] = 1;
+  manifest.outputs.push_back(std::move(owner));
+  REQUIRE(Extract::WriteConversionManifest(data.Root(), manifest));
+  return art->image;
+}
+
+void CheckAuthoredGiant(const fs::path& root,
+                        const Content::NativeImage& authored) {
+  const auto manifest = RequiredManifest(root);
+  CHECK(RequiredImage(root, manifest, "image.ending.armored-giant").image ==
+        authored);
+  auto sidecar = Content::ParseJsonText(
+      ReadBytes(root / "textures" / "ending" / "armored-giant.image.json"),
+      "art");
+  if (!sidecar) FAIL(sidecar.error());
+  CHECK(sidecar->at("display_name") == "My giant");
+  CHECK(RequiredImageConversion(root, false).unchanged == 1);
+}
+
+TEST_CASE("Artwork identity upgrades preserve authored pixels and names",
+          "[ending-art][ui-image-upgrade]") {
+  TemporaryData data;
+  const auto authored = LegacyIllustration(data);
+  const auto dir = data.Root() / "textures" / "ending";
+  const auto old = dir / "illustration-06.png";
+  const auto target = dir / "armored-giant.png";
+  const auto bytes = ReadBytes(old);
+  SECTION("a foreign semantic path blocks publication") {
+    const auto manifest = ReadBytes(data.Root() / "manifest.json");
+    OverwriteFile(target, {std::byte{1}});
+    CHECK_FALSE(Extract::UpgradeUiImageAuthoring(data.Root()));
+    CHECK(ReadBytes(data.Root() / "manifest.json") == manifest);
+    CHECK(ReadBytes(old) == bytes);
+    CHECK(ReadBytes(target) == Bytes{std::byte{1}});
+  }
+  SECTION("unforced import rebinds the files and preserves the label") {
+    auto upgraded = Extract::ConvertDiscImages(data.Root(), false);
+    if (!upgraded) FAIL(upgraded.error());
+    CHECK_FALSE(fs::exists(old));
+    CHECK(ReadBytes(target) == bytes);
+    CheckAuthoredGiant(data.Root(), authored);
+  }
 }
 
 TEST_CASE("An authored staff-roll illustration loads back as authored",
@@ -3623,7 +3725,7 @@ TEST_CASE("An authored staff-roll illustration loads back as authored",
   TemporaryData data;
   const Content::NativeImage authored = AuthorIllustration(data);
   const auto manifest = RequiredManifest(data.Root());
-  CHECK(RequiredImage(data.Root(), manifest, "image.ending.illustration-06")
+  CHECK(RequiredImage(data.Root(), manifest, "image.ending.armored-giant")
             .image == authored);
 }
 
@@ -3634,11 +3736,9 @@ TEST_CASE("An authored staff-roll illustration reaches the staff roll's upload",
   const auto manifest = RequiredManifest(data.Root());
   ArtUploadHost host;
   host.images.emplace(
-      "image.ending.illustration-06",
-      RequiredImage(data.Root(), manifest, "image.ending.illustration-06")
-          .image);
-  CHECK(
-      VS::Ending::Credits::UploadTexture("image.ending.illustration-06", host));
+      "image.ending.armored-giant",
+      RequiredImage(data.Root(), manifest, "image.ending.armored-giant").image);
+  CHECK(VS::Ending::Credits::UploadTexture("image.ending.armored-giant", host));
   REQUIRE(host.loaded_pixels.size() == 2);
   const auto colors = Content::PaletteWords(authored);
   const auto words = Content::PackedWords(authored);

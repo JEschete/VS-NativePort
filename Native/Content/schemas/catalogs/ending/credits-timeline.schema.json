@@ -11,89 +11,92 @@
       "const": "vs.credits-timeline"
     },
     "schema_version": {
-      "const": 1
+      "const": 2
+    },
+    "display_name": {
+      "type": "string"
     },
     "hold_frames": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["illustration-01", "illustration-02", "illustration-03", "illustration-04", "illustration-05", "illustration-06", "illustration-07", "illustration-08", "illustration-09", "illustration-10", "illustration-11", "illustration-12", "illustration-13", "illustration-14", "illustration-15", "illustration-16"],
+      "required": ["clawed-hand", "kneeling-figure", "dragon-duel", "checkered-skirt", "armored-trio", "armored-giant", "arched-passage", "arched-window", "staring-face", "family-outdoors", "across-the-table", "pointing-at-night", "cloaked-figure", "beside-the-sword", "resting-with-dog", "family-portrait"],
       "properties": {
-        "illustration-01": {
+        "clawed-hand": {
           "type": "integer",
           "minimum": 1,
           "maximum": 65535
         },
-        "illustration-02": {
+        "kneeling-figure": {
           "type": "integer",
           "minimum": 1,
           "maximum": 65535
         },
-        "illustration-03": {
+        "dragon-duel": {
           "type": "integer",
           "minimum": 1,
           "maximum": 65535
         },
-        "illustration-04": {
+        "checkered-skirt": {
           "type": "integer",
           "minimum": 1,
           "maximum": 65535
         },
-        "illustration-05": {
+        "armored-trio": {
           "type": "integer",
           "minimum": 1,
           "maximum": 65535
         },
-        "illustration-06": {
+        "armored-giant": {
           "type": "integer",
           "minimum": 1,
           "maximum": 65535
         },
-        "illustration-07": {
+        "arched-passage": {
           "type": "integer",
           "minimum": 1,
           "maximum": 65535
         },
-        "illustration-08": {
+        "arched-window": {
           "type": "integer",
           "minimum": 1,
           "maximum": 65535
         },
-        "illustration-09": {
+        "staring-face": {
           "type": "integer",
           "minimum": 1,
           "maximum": 65535
         },
-        "illustration-10": {
+        "family-outdoors": {
           "type": "integer",
           "minimum": 1,
           "maximum": 65535
         },
-        "illustration-11": {
+        "across-the-table": {
           "type": "integer",
           "minimum": 1,
           "maximum": 65535
         },
-        "illustration-12": {
+        "pointing-at-night": {
           "type": "integer",
           "minimum": 1,
           "maximum": 65535
         },
-        "illustration-13": {
+        "cloaked-figure": {
           "type": "integer",
           "minimum": 1,
           "maximum": 65535
         },
-        "illustration-14": {
+        "beside-the-sword": {
           "type": "integer",
           "minimum": 1,
           "maximum": 65535
         },
-        "illustration-15": {
+        "resting-with-dog": {
           "type": "integer",
           "minimum": 1,
           "maximum": 65535
         },
-        "illustration-16": {
+        "family-portrait": {
           "type": "integer",
           "minimum": 1,
           "maximum": 65535
@@ -243,7 +246,7 @@
               },
               "illustration": {
                 "type": "string",
-                "pattern": "^illustration-(0[1-9]|1[0-6])$"
+                "enum": ["clawed-hand", "kneeling-figure", "dragon-duel", "checkered-skirt", "armored-trio", "armored-giant", "arched-passage", "arched-window", "staring-face", "family-outdoors", "across-the-table", "pointing-at-night", "cloaked-figure", "beside-the-sword", "resting-with-dog", "family-portrait"]
               },
               "frames": {
                 "type": "integer",

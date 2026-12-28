@@ -394,6 +394,11 @@ std::expected<TableConversionReport, std::string> ConvertDiscCreditsTimeline(
   auto batch =
       StartBatch(start->previous, Content::kCreditsTimelineConverter.name,
                  Content::kCreditsTimelineConverter.version, force);
+  if (!force && !batch.reuse &&
+      start->previous.Find(Content::kCreditsTimelineOutputId)) {
+    return std::unexpected(
+        "upgrade the credits artwork and holds with VS.Extract images <dir>");
+  }
   const auto entry =
       std::ranges::find(start->entries, Content::kCreditsTimelineSource,
                         &Content::DataStore::Entry::path);

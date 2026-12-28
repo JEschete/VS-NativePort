@@ -140,6 +140,7 @@ int Usage() {
       "  VS.Extract banks    <datadir> [--force]\n"
       "  VS.Extract labels   <datadir> [--force]\n"
       "  VS.Extract authoring <datadir>\n"
+      "  VS.Extract ui-authoring <datadir>\n"
       "  VS.Extract workshop-authoring <datadir>\n"
       "      Form 1 files are copied as they are; movies (*.STR) are converted "
       "to Matroska (AV1 + FLAC)\n"
@@ -348,6 +349,10 @@ int UpgradeWorkshop(const fs::path& root) {
 }
 
 int UpgradeAuthoring(const fs::path& root) {
+  if (auto images = Extract::UpgradeUiImageAuthoring(root); !images) {
+    VS::Core::LogError("extract", "UI image authoring: {}", images.error());
+    return 1;
+  }
   if (auto categories = Extract::ConvertDiscActionCategories(root, false);
       !categories) {
     VS::Core::LogError("extract", "action categories: {}", categories.error());
@@ -1324,6 +1329,18 @@ int Run(int argc, char** argv) {
         cmd == "text"
             ? Extract::ConvertSaveText(Platform::Utf8Path(argv[2]), *force)
             : Extract::ConvertBestiary(Platform::Utf8Path(argv[2]), *force);
+    if (!result) VS::Core::LogError("extract", "{}", result.error());
+    return result ? 0 : 1;
+  }
+  if (cmd == "ui-authoring") {
+    if (argc != kCatalogArguments) return Usage();
+    const auto root = Platform::Utf8Path(argv[2]);
+    if (!fs::is_regular_file(root / Content::kConversionManifestName)) {
+      VS::Core::LogError("extract",
+                         "UI authoring requires a converted data root");
+      return 1;
+    }
+    const auto result = Extract::UpgradeUiImageAuthoring(root);
     if (!result) VS::Core::LogError("extract", "{}", result.error());
     return result ? 0 : 1;
   }

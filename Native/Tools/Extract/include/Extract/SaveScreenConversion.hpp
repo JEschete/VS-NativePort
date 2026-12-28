@@ -4,6 +4,7 @@
 #include <expected>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "Content/ImageFiles.hpp"
@@ -17,6 +18,12 @@
 // entry's bytes and padding, the location names). Each output is checked to
 // rebuild its source bytes exactly; a source that does not is refused.
 namespace VS::Extract {
+inline constexpr std::string_view kLocationPalettesLabel{
+    "Save location thumbnail palettes",
+};
+inline constexpr std::string_view kFileIconsLabel{
+    "Memory card file icons and palettes",
+};
 
 struct SaveScreenImport {
   Content::ImageDocument image;      // image.ui.save-screen

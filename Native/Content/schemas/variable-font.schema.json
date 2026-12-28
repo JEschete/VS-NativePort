@@ -10,7 +10,7 @@
     "schema_version": {"const": 1},
     "id": {"enum": ["font.ui.variable", "font.ui.data-files", "font.ui.title-files"]},
     "display_name": {"type": "string"},
-    "image": {"enum": ["image.system.primary-font", "image.title.save-menu-font-0"]},
+    "image": {"enum": ["image.system.primary-font", "image.title.save-menu-primary-font"]},
     "glyphs": {
       "description": "Each character's advance in the base and alternate fixed-cell grids. Space has a fixed six-pixel step.",
       "type": "object",
@@ -32,7 +32,7 @@
   "allOf": [
     {
       "if": {"properties": {"id": {"const": "font.ui.title-files"}}},
-      "then": {"properties": {"image": {"const": "image.title.save-menu-font-0"}}},
+      "then": {"properties": {"image": {"const": "image.title.save-menu-primary-font"}}},
       "else": {"properties": {"image": {"const": "image.system.primary-font"}}}
     },
     {

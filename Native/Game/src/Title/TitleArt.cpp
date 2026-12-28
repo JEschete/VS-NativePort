@@ -30,13 +30,13 @@ struct ImagePart {
 };
 
 constexpr std::array kParts{
-    ImagePart{Image::kSaveUiPageZero, "image.title.save-menu-ui-0",
+    ImagePart{Image::kSaveUiPageZero, Content::kTitleSaveIcons,
               TitleImagePart::kPixels},
-    ImagePart{Image::kSaveUiPageOne, "image.title.save-menu-ui-1",
+    ImagePart{Image::kSaveUiPageOne, Content::kTitleSaveLabels,
               TitleImagePart::kPixels},
-    ImagePart{Image::kSaveFontPageZero, "image.title.save-menu-font-0",
+    ImagePart{Image::kSaveFontPageZero, Content::kTitlePrimaryFont,
               TitleImagePart::kModule},
-    ImagePart{Image::kSaveFontPageOne, "image.title.save-menu-font-1",
+    ImagePart{Image::kSaveFontPageOne, Content::kTitleSecondaryFont,
               TitleImagePart::kModule},
     ImagePart{Image::kDebugFont, "image.title.debug-font",
               TitleImagePart::kModule},

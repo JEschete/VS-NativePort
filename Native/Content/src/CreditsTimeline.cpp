@@ -11,11 +11,13 @@
 #include <iterator>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "Content/EndingArt.hpp"
 #include "Content/JsonText.hpp"
 
 namespace VS::Content {
@@ -29,9 +31,7 @@ constexpr std::array<std::string_view, kCreditsEventKindCount> kEventNames{
     "title-logo", "fin-caption",   "ripple",        "fade-in",
     "fade-out",   "freeze-scroll", "hold",          "end",
 };
-constexpr std::string_view kIllustrationPrefix = "illustration-";
-constexpr std::size_t kIllustrationDigits = 2;
-constexpr int kDecimalBase = 10;
+static_assert(kCreditsIllustrationCount == kEndingIllustrationCount);
 constexpr std::string_view kSecondFace = "second";
 constexpr std::string_view kFirstFace = "first";
 
@@ -252,9 +252,9 @@ Result<std::size_t> IllustrationOf(const JsonMembers& members) {
   if (!identity) return std::unexpected(identity.error());
   const auto index = CreditsIllustrationIndex(*identity);
   if (!index) {
-    return std::unexpected(std::format(
-        "{} is \"{}\"; illustrations are illustration-01 to illustration-{:02}",
-        members.Where("illustration"), *identity, kCreditsIllustrationCount));
+    return std::unexpected(
+        std::format("{}: unknown staff-roll illustration \"{}\"",
+                    members.Where("illustration"), *identity));
   }
   return *index;
 }
@@ -332,7 +332,11 @@ Json SchemaEvent(std::string_view name, Json properties,
 }
 
 Json IllustrationIdentitySchema() {
-  return {{"type", "string"}, {"pattern", "^illustration-(0[1-9]|1[0-6])$"}};
+  auto names = Json::array();
+  for (std::size_t i = 0; i < kCreditsIllustrationCount; ++i) {
+    names.push_back(CreditsIllustrationIdentity(i));
+  }
+  return {{"type", "string"}, {"enum", std::move(names)}};
 }
 
 Json EventsSchema() {
@@ -394,21 +398,16 @@ std::string_view CreditsEventName(CreditsEventKind kind) {
 }
 
 std::string CreditsIllustrationIdentity(std::size_t index) {
-  return std::format("{}{:02}", kIllustrationPrefix, index + 1);
+  const auto* art = EndingIllustration(index);
+  if (!art) throw std::out_of_range("staff-roll illustration");
+  return art->stem;
 }
 
 std::optional<std::size_t> CreditsIllustrationIndex(std::string_view identity) {
-  if (!identity.starts_with(kIllustrationPrefix) ||
-      identity.size() != kIllustrationPrefix.size() + kIllustrationDigits) {
-    return std::nullopt;
+  for (std::size_t i = 0; i < kCreditsIllustrationCount; ++i) {
+    if (CreditsIllustrationIdentity(i) == identity) return i;
   }
-  std::size_t number = 0;
-  for (const char digit : identity.substr(kIllustrationPrefix.size())) {
-    if (digit < '0' || digit > '9') return std::nullopt;
-    number = (number * kDecimalBase) + static_cast<std::size_t>(digit - '0');
-  }
-  if (number == 0 || number > kCreditsIllustrationCount) return std::nullopt;
-  return number - 1;
+  return std::nullopt;
 }
 
 std::span<const std::uint8_t> EncodeCreditsText(const CreditsTextLine& line,
@@ -541,6 +540,7 @@ std::string FormatCreditsTimelineSchema() {
   Json properties = Json::object();
   properties["schema"] = {{"const", kCreditsTimelineSchema}};
   properties["schema_version"] = {{"const", kCreditsTimelineSchemaVersion}};
+  properties["display_name"] = {{"type", "string"}};
   properties["hold_frames"] = {{"type", "object"},
                                {"additionalProperties", false},
                                {"required", names},
