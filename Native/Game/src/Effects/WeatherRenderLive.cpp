@@ -26,21 +26,13 @@
 #include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Field/Weather.hpp"
-#include "Legacy/Psx.hpp"
 #include "Render/FieldDraws.hpp"
-#include "Render/Frame.hpp"
 #include "Render/FrameProjection.hpp"
-#include "Render/LegacyPackets.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomTextures.hpp"
-#include "Render/SpritesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
-#include "Render/UiPrimitives.hpp"
 #include "State/Timers.hpp"
 
 using VS::Core::Math::VECTOR;
-
-using VS::Legacy::GpuHandle;
 
 namespace VS::Effects {
 namespace {
@@ -48,13 +40,10 @@ namespace {
 constexpr std::size_t kVelocityXWord = 0;
 constexpr std::size_t kVelocityYWord = 1;
 constexpr std::size_t kVelocityZWord = 2;
-constexpr std::uint32_t kLinkMask = 0xFFFFFF;
-constexpr std::uint32_t kLengthShift = 24;
 constexpr std::uint32_t kHighHalfShift = 16;
 constexpr int kCollisionLayer = 0;
 
 std::uint64_t refusedCalls = 0;
-std::uint64_t droppedPackets = 0;
 
 // True on the 1st, 2nd, 4th, 8th... occurrence, to keep repeated
 // diagnostics readable.
@@ -124,29 +113,11 @@ class LiveRenderHost final : public WeatherRenderHost {
     }
   }
 
-  // addPrim in front of the scene table's entry. The original wrote past the
-  // table or the primitive buffer; such a packet is dropped here.
-  void Submit(std::int32_t slot, const WeatherPacket& packet) override {
-    std::uint32_t* const entry =
-        Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kScene, slot);
-    const std::size_t words = std::size_t{packet.size} + 1;
-    std::uint32_t* const tag =
-        entry != nullptr ? Render::ReserveLivePrimitiveWords(words) : nullptr;
-    if (tag == nullptr || packet.size > kWeatherPacketMaxWords) {
-      if (ShouldReport(droppedPackets)) {
-        VS::Core::LogWarn(
-            "effects",
-            "weather draw: packet at slot {} has no ordering entry or "
-            "buffer room; dropped ({} drops)",
-            slot, droppedPackets);
-      }
-      return;
+  void Submit(std::int32_t depth, const Render::DrawPolygon& draw) override {
+    if (depth < 0 ||
+        !Render::SubmitFieldDraw(draw, static_cast<std::uint32_t>(depth))) {
+      Refuse("weather geometry", "invalid depth or field draw capacity");
     }
-    const auto link = static_cast<std::uint32_t>(*entry);
-    tag[0] = (std::uint32_t{packet.size} << kLengthShift) | (link & kLinkMask);
-    std::copy_n(packet.words.begin(), packet.size, tag + 1);
-    *entry = (link & ~kLinkMask) | (GpuHandle(tag) & kLinkMask);
-    VS::Render::FrameScratchpad().primitive_cursor = tag + words;
   }
 
  private:

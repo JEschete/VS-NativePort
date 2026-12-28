@@ -2,11 +2,13 @@
 // Hand-maintained (tools/port/owned.csv).
 
 #include "Effects/Templates/ParticleCore.hpp"
+#include "Render/DrawPolygon.hpp"
 
 // The line particle-set render stage (decomp src/EFFECT/particleLineRender.h:
 // 13): draws each ribbon as eight semi-transparent lines between nine
 // projected points of its Lagrange curve.
 namespace VS::Effects::Templates {
+[[nodiscard]] Render::DrawPolygon ParticleLineDraw(const ParticleLine& line);
 void ParticleLineRender(ParticleSetFrame& frame, ParticleSetHost& host);
 }  // namespace VS::Effects::Templates
 

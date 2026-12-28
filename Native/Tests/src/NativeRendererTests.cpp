@@ -120,13 +120,7 @@ std::array<render::NativeVertex, 4> NativeVertices(
   return vertices;
 }
 
-std::vector<std::uint32_t> ReferencePixels(const render::DrawPolygon& polygon,
-                                           bool dither) {
-  render::PageSpace reference;
-  reference.Fill({0, 0, 32, 24}, 40, 56, 72);
-  reference.SetDrawArea(0, 0, 31, 23);
-  reference.SetDither(dither);
-  REQUIRE(reference.Draw(polygon));
+std::vector<std::uint32_t> VisibleReference(render::PageSpace& reference) {
   reference.DisplayState() = {
       .area = {0, 0, 32, 24}, .screenH = 24, .enabled = true};
   std::vector<std::uint32_t> expected;
@@ -135,6 +129,16 @@ std::vector<std::uint32_t> ReferencePixels(const render::DrawPolygon& polygon,
   REQUIRE(reference.Present(expected, width, height));
   expected.resize(std::size_t{32} * 24);
   return expected;
+}
+
+std::vector<std::uint32_t> ReferencePixels(const render::DrawPolygon& polygon,
+                                           bool dither) {
+  render::PageSpace reference;
+  reference.Fill({0, 0, 32, 24}, 40, 56, 72);
+  reference.SetDrawArea(0, 0, 31, 23);
+  reference.SetDither(dither);
+  REQUIRE(reference.Draw(polygon));
+  return VisibleReference(reference);
 }
 
 struct LogoReference {
@@ -900,6 +904,46 @@ TEST_CASE(
     REQUIRE(renderer.EndFrame());
     const auto actual = Required(renderer.Readback(target));
     CHECK(std::ranges::equal(actual.rgba, ReferencePixels(polygon, true)));
+  }
+}
+
+TEST_CASE("Native lines keep both endpoints and the original signed gradient",
+          "[native-renderer][gpu][field-lines]") {
+  GpuFixture fixture;
+  auto& renderer = fixture.renderer;
+  const auto material = Required(
+      renderer.CreateMaterial({.blend = render::BlendMode::kAddQuarter,
+                               .shading = render::NativeShading::kGouraud,
+                               .translucent = true,
+                               .dither = true}));
+  const auto target = Required(renderer.CreateTarget({{32, 24}, {32, 24}}));
+  constexpr std::array<std::array<int, 2>, 9> kEnds{{{16, 12},
+                                                     {16, 0},
+                                                     {3, 12},
+                                                     {26, 17},
+                                                     {6, 17},
+                                                     {11, 2},
+                                                     {21, 2},
+                                                     {-10, 25},
+                                                     {44, -2}}};
+  for (const auto& [x, y] : kEnds) {
+    CAPTURE(x, y);
+    const std::array<render::NativeVertex, 2> line{
+        {{16, 12, 0, 0, {96, 96, 128}},
+         {static_cast<float>(x), static_cast<float>(y), 0, 0, {32, 32, 100}}}};
+    RequireSuccess(renderer.BeginFrame(
+        target, {.clear = render::NativeColor{40, 56, 72}}));
+    RequireSuccess(renderer.Submit(material, line));
+    REQUIRE(renderer.EndFrame());
+    render::PageSpace reference;
+    reference.Fill({0, 0, 32, 24}, 40, 56, 72);
+    reference.SetDrawArea(0, 0, 31, 23);
+    reference.Execute(std::array{0xE1000260U});
+    const auto end =
+        static_cast<std::uint32_t>(y) << 16 | static_cast<std::uint16_t>(x);
+    reference.Execute(std::array{0x52806060U, 0x000C0010U, 0x00642020U, end});
+    const auto actual = Required(renderer.Readback(target));
+    CHECK(std::ranges::equal(actual.rgba, VisibleReference(reference)));
   }
 }
 

@@ -91,6 +91,11 @@ std::optional<std::size_t> FrameDrawList::SlotOf(
 
 std::optional<std::size_t> FrameDrawList::Submit(const DrawPolygon& polygon,
                                                  std::size_t slot) {
+  return Append(polygon, slot, false);
+}
+
+std::optional<std::size_t> FrameDrawList::Append(const DrawPolygon& polygon,
+                                                 std::size_t slot, bool field) {
   if (!open_) {
     Refuse("no frame is open", slot);
     return std::nullopt;
@@ -99,7 +104,7 @@ std::optional<std::size_t> FrameDrawList::Submit(const DrawPolygon& polygon,
     Refuse("slot outside the scene table", slot);
     return std::nullopt;
   }
-  if (!polygon.HasValidCornerCount()) {
+  if (!polygon.HasValidCornerCount() && !(field && IsFieldLine(polygon))) {
     Refuse("invalid corner count", slot);
     return std::nullopt;
   }
@@ -122,7 +127,8 @@ std::optional<std::size_t> FrameDrawList::Submit(const DrawPolygon& polygon,
   items_.push_back(Item{.polygon = polygon,
                         .entry = entry,
                         .slot = slot,
-                        .older = added ? kNoItem : head->second});
+                        .older = added ? kNoItem : head->second,
+                        .field = field});
   head->second = index;
   ++live_;
   return index;
@@ -130,9 +136,7 @@ std::optional<std::size_t> FrameDrawList::Submit(const DrawPolygon& polygon,
 
 std::optional<std::size_t> FrameDrawList::SubmitField(
     const DrawPolygon& polygon, std::size_t slot) {
-  const auto index = Submit(polygon, slot);
-  if (index) items_.at(*index).field = true;
-  return index;
+  return Append(polygon, slot, true);
 }
 
 void FrameDrawList::DrawBefore(std::uint32_t link,

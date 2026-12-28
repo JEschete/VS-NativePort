@@ -111,6 +111,8 @@ class FrameDrawList {
   std::size_t DiscardEntries(const std::uint32_t* first, std::size_t count);
 
  private:
+  std::optional<std::size_t> Append(const DrawPolygon& polygon,
+                                    std::size_t slot, bool field);
   static constexpr std::uint32_t kNoItem =
       std::numeric_limits<std::uint32_t>::max();
   static constexpr std::uint32_t kLinkMask = 0xFFFFFF;

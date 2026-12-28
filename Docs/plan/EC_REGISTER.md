@@ -123,7 +123,7 @@ retain image-local texels and animated palettes. Shared UI around the previews b
 
 | Family | Remaining boundary | Owner |
 |---|---|---|
-| Effects, particles, trails/rings/surfaces and weather | Effect live queues and `WeatherRenderLive` packet links | [#639](https://github.com/JEschete/VS-NativePort/issues/639) |
+| Effects, particles, trails/rings/surfaces | Weather and ribbon lines use native field primitives. Textured effects and package image ownership remain. | [#639](https://github.com/JEschete/VS-NativePort/issues/639) |
 | Framebuffer-dependent effects and transitions | `ScreenOverlaysLive`, `FrameCaptureLive`, screen-transition packets and capture lifetimes | #639 with the shared integration gate #637 |
 | HUD, targeting/labels, menus, text/fonts, maps, save/file UI | `HudRenderingLive`, `UiPacketsLive`, `MapTerminalLive` and other screen adapters | [#636](https://github.com/JEschete/VS-NativePort/issues/636); reuse converted fonts/layouts/images |
 | Shared frame/display and host presentation; incidental legacy-header dependencies | `DrawList`, `Frame`, `Display`, `LegacyPackets`, `GameplayLoopLive`, Desktop and CombatLab | [#637](https://github.com/JEschete/VS-NativePort/issues/637) |

@@ -61,7 +61,19 @@ float4 main(Input input) : SV_Target0 {
     int3 color = int3(floor(input.color + 0.5));
     int2 texel = int2(floor(input.uv + 0.5));
     int i = input.firstCorner;
-    if (i >= 0) {
+    if (i == -2) {
+        int2 pixel = int2(input.position.xy) - origin;
+        int2 logicalPixel = pixel * corners[2].xy / corners[2].zw;
+        int2 delta = corners[1].xy - corners[0].xy;
+        int2 traveled = abs(logicalPixel - corners[0].xy);
+        int steps = max(abs(delta.x), abs(delta.y));
+        int progress = abs(delta.x) >= abs(delta.y) ? traveled.x : traveled.y;
+        int divisor = max(steps, 1);
+        int2 rounding = int2(sign(float2(delta))) * (steps / 2);
+        int2 samplePoint = corners[0].xy + (delta * progress + rounding) / divisor;
+        if (progress > steps || any(logicalPixel != samplePoint)) discard;
+        color = tints[0].rgb + (tints[1].rgb - tints[0].rgb) * progress / divisor;
+    } else if (i >= 0) {
         int2 p = int2(input.position.xy) - origin;
         int4 a = corners[i], b = corners[i + 1], c = corners[i + 2];
         int x = edgeWeight(b.xy - p, c.xy - p);

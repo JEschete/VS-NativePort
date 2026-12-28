@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "Content/NativeImage.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/FieldGeometry.hpp"
 #include "Render/FrameCapture.hpp"
 #include "Render/GameFont.hpp"
@@ -228,8 +229,7 @@ void DrawFeedback(Resources& assets, NativeTargetHandle target,
   }
 }
 
-bool WithinProjectionRange(
-    std::span<const NativeVertex, kDrawTriangleCorners> vertices) {
+bool WithinProjectionRange(std::span<const NativeVertex> vertices) {
   constexpr float kHorizontalLimit = 1024;
   constexpr float kVerticalLimit = 512;
   const auto [left, right] =
@@ -364,6 +364,12 @@ class Layers final : public PageSpace::FragmentObserver {
                              {v.red, v.green, v.blue}};
     }
     const auto vertices = std::span(draw.vertices);
+    if (IsFieldLine(polygon)) {
+      if (WithinProjectionRange(vertices.first<kFieldLineEndpoints>())) {
+        draws_.emplace_back(draw);
+      }
+      return;
+    }
     const bool first =
         WithinProjectionRange(vertices.first<kDrawTriangleCorners>());
     const bool second =
@@ -800,7 +806,8 @@ void VisitFieldTextBoundary(const void* next) {
 }
 
 void VisitFieldPolygon(const DrawPolygon& polygon) {
-  if (!session || !session->drawing_area || !polygon.HasValidCornerCount()) {
+  if (!session || !session->drawing_area ||
+      (!polygon.HasValidCornerCount() && !IsFieldLine(polygon))) {
     throw std::logic_error("invalid geometry or missing field target");
   }
   if (!session->layers) {

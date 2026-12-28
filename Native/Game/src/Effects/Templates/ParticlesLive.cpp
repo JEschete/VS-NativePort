@@ -45,10 +45,12 @@
 #include "Effects/Plugins/Plg301.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/Templates/ParticleCore.hpp"
+#include "Effects/Templates/ParticleLineRender.hpp"
 #include "Effects/Templates/TemplateServicesLive.hpp"
 #include "Effects/TransformsLiveState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Camera.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/Frame.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/LegacyPackets.hpp"
@@ -90,8 +92,6 @@ constexpr unsigned kBlendMask = 3;
 static_assert(sizeof(LiveParticleDefinition) == kParticleDefinitionBytes);
 static_assert(sizeof(VS::Render::ParticleQuadPacket) ==
               kParticleQuadWords * sizeof(std::uint32_t));
-static_assert(sizeof(VS::Render::ParticleLinePacket) ==
-              kParticleLineWords * sizeof(std::uint32_t));
 static_assert(sizeof(SVECTOR) * kParticleControlPoints ==
               kParticleControlPointBytes);
 
@@ -631,20 +631,16 @@ void LiveParticleHost::SubmitQuad(const ParticleQuad& quad,
 
 void LiveParticleHost::SubmitLine(const ParticleLine& line,
                                   std::int32_t depth) {
-  const auto reserved = Reserve(depth, kParticleLineWords);
-  if (!reserved) {
-    return;
+  if (depth < 0 || line.blend > kBlendMask ||
+      !Render::SubmitFieldDraw(ParticleLineDraw(line),
+                               static_cast<std::uint32_t>(depth))) {
+    if (ShouldReport(droppedPackets)) {
+      VS::Core::LogWarn(
+          "effects",
+          "particle line refused at depth {} with blend {} ({} drops)", depth,
+          line.blend, droppedPackets);
+    }
   }
-  const auto [entry, packet] = *reserved;
-  // The original stepped the linked packet's second point (func_800CFAAC);
-  // the step is applied before encoding, which the link does not read.
-  ParticleLine stepped = line;
-  stepped.screens[1] =
-      VS::Effects::StepScreenPointToward(line.screens[1], line.screens[0]);
-  std::ranges::copy(
-      EncodeParticleLinePacket(stepped, static_cast<std::uint32_t>(*entry)),
-      packet);
-  Link(entry, packet, kParticleLineWords);
 }
 
 }  // namespace

@@ -574,6 +574,22 @@ TEST_CASE("Particle packets encode quads and lines between draw-mode words",
             0x05CDEF01, 0xE1000060, 0x42030201, 0x10, 0x20, 0xE1000200});
 }
 
+TEST_CASE("Native ribbon segments stop short of the next inclusive endpoint",
+          "[effects-particles][field-lines]") {
+  const auto blend = GENERATE(0U, 1U, 2U, 3U);
+  const auto segment =
+      particles::ParticleLineDraw({.screens = {0xFFFE0004, 0x0004FFFE},
+                                   .color = {42, 27, 16},
+                                   .blend = static_cast<std::uint8_t>(blend)});
+  CHECK(segment.corner_count == 2);
+  CHECK(segment.corners[0] == VS::Render::DrawCorner{4, -2, 42, 27, 16});
+  CHECK(segment.corners[1] == VS::Render::DrawCorner{-1, 3, 42, 27, 16});
+  CHECK(segment.material ==
+        VS::Render::DrawMaterial{
+            .semi_transparent = true,
+            .solid_blend = static_cast<VS::Render::BlendMode>(blend)});
+}
+
 TEST_CASE("Particle dispatch creates sets only for definitions it holds",
           "[effects-particles][effects]") {
   FakeParticleHost refused;

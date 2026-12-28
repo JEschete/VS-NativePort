@@ -9,6 +9,13 @@
 #include "Render/TextureInstance.hpp"
 
 namespace VS::Render {
+inline constexpr std::size_t kFieldLineEndpoints = 2;
+
+[[nodiscard]] constexpr bool IsFieldLine(const DrawPolygon& draw) noexcept {
+  return draw.corner_count == kFieldLineEndpoints && !draw.material.textured &&
+         draw.material.solid_blend.has_value();
+}
+
 struct TextureCopy {
   std::shared_ptr<TextureInstance> target;
   TexturePatch patch;

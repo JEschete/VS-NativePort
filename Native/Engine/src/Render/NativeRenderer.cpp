@@ -45,6 +45,8 @@ constexpr std::uint32_t kRgbMask = (1U << kAlphaShift) - 1;
 constexpr std::uint32_t kMarkedAlpha = 128;
 constexpr double kHalfPixel = 0.5;
 constexpr std::uint32_t kMinimumVertexBytes = 4096;
+constexpr std::size_t kLineEndpoints = 2;
+constexpr float kLineShaderSelector = -2.0f;
 constexpr std::size_t kTriangleCorners = 3;
 constexpr std::size_t kQuadCorners = 4;
 constexpr std::size_t kColorComponents = 3;
@@ -473,6 +475,18 @@ std::expected<std::array<NativeVertex, kQuadCorners>, std::string> GlyphQuad(
        {x1, y1, u1, v1, gray(modulation.bottom)}}};
 }
 
+// Rasterize a line's inclusive bounds and let the shader keep the exact
+// major-axis samples. Hardware line primitives can omit the last endpoint.
+std::array<NativeVertex, kQuadCorners> LineBounds(const Draw& draw) {
+  const auto& a = draw.vertices[0];
+  const auto& b = draw.vertices[1];
+  const auto x = std::min(a.x, b.x);
+  const auto y = std::min(a.y, b.y);
+  const auto right = std::max(a.x, b.x) + 1;
+  const auto bottom = std::max(a.y, b.y) + 1;
+  return {{{x, y}, {right, y}, {x, bottom}, {right, bottom}}};
+}
+
 NativeRect RectangleFootprint(const Draw& draw, const NativeRect& view,
                               NativeExtent logical) {
   // Include the vertex shader's half-pixel shift.
@@ -483,8 +497,10 @@ NativeRect RectangleFootprint(const Draw& draw, const NativeRect& view,
         kHalfPixel + static_cast<double>(coordinate) * extent / size, 0.0,
         static_cast<double>(extent));
   };
-  const auto& first = draw.vertices.front();
-  const auto& last = draw.vertices.back();
+  const auto corners =
+      draw.count == kLineEndpoints ? LineBounds(draw) : draw.vertices;
+  const auto& first = corners.front();
+  const auto& last = corners.back();
   const auto x =
       static_cast<std::uint32_t>(edge(first.x, view.width, logical.width));
   const auto y =
@@ -593,6 +609,13 @@ struct NativeRenderer::Impl {
                             logical.height == pending.viewport.height;
     for (const auto& draw : pending.draws) {
       const auto& material = materials.at(draw.material);
+      if (draw.count == kLineEndpoints) {
+        const auto bounds = LineBounds(draw);
+        for (const auto index : kQuadIndices) {
+          result.push_back(VertexOf(bounds.at(index), {}, kLineShaderSelector));
+        }
+        continue;
+      }
       const bool integral = unit_scale && IntegralDraw(draw);
       const auto count = draw.count == kTriangleCorners ? kTriangleCorners
                                                         : kQuadIndices.size();
@@ -690,6 +713,12 @@ struct NativeRenderer::Impl {
                                 static_cast<std::int32_t>(vertex.u),
                                 static_cast<std::int32_t>(vertex.v)};
       uniforms.tints.at(i) = {color.red, color.green, color.blue, 0};
+    }
+    if (draw.count == kLineEndpoints) {
+      const auto logical = target.description.logical;
+      uniforms.corners[kLineEndpoints] = {
+          static_cast<int>(logical.width), static_cast<int>(logical.height),
+          static_cast<int>(viewport.width), static_cast<int>(viewport.height)};
     }
     SDL_PushGPUFragmentUniformData(command, 0, &uniforms, sizeof(uniforms));
     SDL_DrawGPUPrimitives(pass, count, 1, first, 0);
@@ -978,8 +1007,8 @@ std::expected<void, std::string> NativeRenderer::Submit(
   if (!impl_->frame) {
     return std::unexpected("native draw requires an open frame");
   }
-  if (vertices.size() != kTriangleCorners && vertices.size() != kQuadCorners) {
-    return std::unexpected("native draw requires three or four vertices");
+  if (vertices.size() < kLineEndpoints || vertices.size() > kQuadCorners) {
+    return std::unexpected("native draw requires two to four vertices");
   }
   if (!std::ranges::all_of(vertices, Finite)) {
     return std::unexpected("native draw has an invalid coordinate");
@@ -1011,7 +1040,13 @@ std::expected<void, std::string> NativeRenderer::Submit(
             .clip = region,
             .count = vertices.size()};
   std::ranges::copy(vertices, draw.vertices.begin());
-  if (draw.count == kQuadCorners) {
+  if (draw.count == kLineEndpoints) {
+    if (texture != NativeTextureHandle::kNone || !IntegralDraw(draw)) {
+      return std::unexpected(
+          "native line needs bounded integral endpoints and no texture");
+    }
+    draw.rectangle = true;
+  } else if (draw.count == kQuadCorners) {
     const auto& [tl, tr, bl, br] = draw.vertices;
     draw.rectangle = tl.x < tr.x && tl.y < bl.y && tl.y == tr.y &&
                      bl.y == br.y && tl.x == bl.x && tr.x == br.x;

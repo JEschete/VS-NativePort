@@ -46,7 +46,9 @@ These are target designs, not an implemented-feature inventory. See §0.2 and §
     blend mode and explicit blend coverage. The base path keeps affine mapping and five-bit colour rules.
     At unit scale, integral base polygons use integer triangle weights for half-up texel and tint rounding
     ([#677](https://github.com/JEschete/VS-NativePort/issues/677)). Scaled or fractional draws retain
-    floating-point interpolation.
+    floating-point interpolation. Untextured lines cover both integer endpoints. The fragment
+    shader selects major-axis samples with signed rounding and interpolates channel differences
+    toward zero, so adjacent ribbon segments shorten the second endpoint before submission.
   - **Images:** decoded native images, with an explicit palette row, or RGBA plus a coverage mask become
     texture handles. Handles are never recycled, including after reset or across renderer instances.
     Texture updates replace GPU storage transactionally. Texture-page/CLUT lookup belongs only to the

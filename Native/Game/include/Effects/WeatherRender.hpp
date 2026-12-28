@@ -18,7 +18,7 @@
 // and submits draws at the projected depth. The rules work on the
 // typed particles of WeatherPool.hpp and reach the random generator and the
 // sine table through WeatherPoolHost, and projection, the collision map, the
-// floor heights and the ordering table through WeatherRenderHost. Projection
+// floor heights and the field scene through WeatherRenderHost. Projection
 // results are inputs: the rules never compute screen coordinates or depths
 // themselves. WeatherRenderLive.hpp binds them to the copied globals.
 namespace VS::Effects {
@@ -64,17 +64,7 @@ struct WeatherTransform {
                          const WeatherTransform&) = default;
 };
 
-// One GPU packet: `size` words after its tag (the tag's length byte). Bytes
-// the original left unwritten (pads) are zero.
-inline constexpr std::size_t kWeatherPacketMaxWords = 9;
-struct WeatherPacket {
-  std::array<std::uint32_t, kWeatherPacketMaxWords> words{};
-  std::uint8_t size = 0;
-
-  friend bool operator==(const WeatherPacket&, const WeatherPacket&) = default;
-};
-
-// The screen weather's ordering table entry.
+// Screen weather draws at a fixed foreground depth.
 inline constexpr std::int32_t kScreenWeatherSlot = 4;
 
 // What the draws read from the frame: whether room updates are paused
@@ -113,8 +103,7 @@ class WeatherRenderHost {
   // func_8008DC7C.
   [[nodiscard]] virtual std::int32_t FloorHeight(std::int16_t x,
                                                  std::int16_t z) = 0;
-  // addPrim of `packet` in front of ordering table entry `slot`.
-  virtual void Submit(std::int32_t slot, const WeatherPacket& packet) = 0;
+  virtual void Submit(std::int32_t depth, const Render::DrawPolygon& draw) = 0;
   virtual void SubmitSplash(std::uint32_t depth,
                             Render::DrawPolygon splash) = 0;
 };

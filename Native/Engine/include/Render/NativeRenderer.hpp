@@ -159,6 +159,8 @@ class NativeRenderer {
 
   std::expected<void, std::string> BeginFrame(
       NativeTargetHandle target, const NativeFrameOptions& options = {});
+  // Two integral vertices describe an inclusive untextured line. Three or
+  // four describe a triangle or a quad.
   std::expected<void, std::string> Submit(
       NativeMaterialHandle material, std::span<const NativeVertex> vertices,
       NativeSortKey order = {}, std::optional<NativeRect> clip = {});

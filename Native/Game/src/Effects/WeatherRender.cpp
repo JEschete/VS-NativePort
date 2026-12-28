@@ -5,13 +5,13 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <initializer_list>
 #include <optional>
 #include <span>
 
 #include "Core/Math/ScalarMath.hpp"
 #include "Effects/WeatherPool.hpp"
 #include "Field/Background.hpp"
+#include "Render/FieldDraws.hpp"
 
 namespace VS::Effects {
 namespace {
@@ -26,20 +26,6 @@ constexpr std::int32_t kFarDepth = 2048;
 constexpr std::int32_t kNearDepth = 5;
 constexpr std::int32_t kEmberNearDepth = 65;
 
-// The packets: their GPU codes (semi-transparent), word byte lanes and
-// colours.
-constexpr std::uint32_t kLineCode = 0x52;
-constexpr std::uint32_t kGradientQuadCode = 0x3A;
-constexpr std::uint32_t kTileCode = 0x62;
-constexpr std::uint32_t kSecondByteShift = 8;
-constexpr std::uint32_t kHighHalfShift = 16;
-constexpr std::uint32_t kTopByteShift = 24;
-constexpr std::uint32_t kTexturePageCommand = 0xE1000200;
-constexpr std::uint32_t kTexturePageModeMask = 0x1FF;
-constexpr std::uint32_t kAdditiveTexturePage = 0x60;
-constexpr std::uint32_t kSnowTexturePage = 0x71;
-constexpr std::uint32_t kEmberTexturePage = 0x20;
-constexpr std::uint32_t kScreenTexturePage = 0x31;
 constexpr std::uint8_t kSplashTop = 0xC0;
 constexpr std::uint8_t kSplashBottom = 0xD0;
 constexpr std::uint8_t kSplashCell = 16;
@@ -121,50 +107,27 @@ constexpr std::int32_t kTrailScale = 2;
                                    << (shift & kShiftMask));
 }
 
-[[nodiscard]] constexpr std::uint32_t PointWord(std::int32_t x,
-                                                std::int32_t y) noexcept {
-  return static_cast<std::uint16_t>(x) |
-         (static_cast<std::uint32_t>(static_cast<std::uint16_t>(y))
-          << kHighHalfShift);
-}
-
-[[nodiscard]] constexpr std::uint32_t PointWord(
-    WeatherScreenPoint point) noexcept {
-  return PointWord(point.x, point.y);
-}
-
-[[nodiscard]] constexpr std::uint32_t ColorWord(Rgb color,
-                                                std::uint32_t code) noexcept {
-  return color.r | (static_cast<std::uint32_t>(color.g) << kSecondByteShift) |
-         (static_cast<std::uint32_t>(color.b) << kHighHalfShift) |
-         (code << kTopByteShift);
-}
-
 [[nodiscard]] constexpr Rgb Gray(std::int32_t shade) noexcept {
   const auto value = static_cast<std::uint8_t>(shade);
   return {.r = value, .g = value, .b = value};
 }
 
-// A packet of the given words; the packets here never exceed the maximum.
-[[nodiscard]] WeatherPacket PacketOf(
-    std::initializer_list<std::uint32_t> words) {
-  WeatherPacket packet{};
-  const std::size_t count = std::min(words.size(), packet.words.size());
-  std::copy_n(words.begin(), count, packet.words.begin());
-  packet.size = static_cast<std::uint8_t>(count);
-  return packet;
+[[nodiscard]] Render::DrawCorner Corner(WeatherScreenPoint point, Rgb color) {
+  return {point.x, point.y, color.r, color.g, color.b};
 }
 
-// _insertTPage: a draw-mode command and a NOP.
-[[nodiscard]] WeatherPacket TexturePagePacket(std::uint32_t mode) {
-  return PacketOf({kTexturePageCommand | (mode & kTexturePageModeMask), 0});
-}
-
-// A TILE of `size` pixels on each side.
-[[nodiscard]] WeatherPacket TilePacket(std::int32_t x, std::int32_t y,
-                                       std::int16_t size, Rgb color) {
-  return PacketOf(
-      {ColorWord(color, kTileCode), PointWord(x, y), PointWord(size, size)});
+[[nodiscard]] Render::DrawPolygon Tile(std::int32_t x, std::int32_t y,
+                                       std::int16_t size, Rgb color,
+                                       Render::BlendMode blend) {
+  const auto left = Half(x);
+  const auto top = Half(y);
+  const auto right = AddHalf(left, size);
+  const auto bottom = AddHalf(top, size);
+  return {.material = {.semi_transparent = true, .solid_blend = blend},
+          .corner_count = kWeatherQuadCorners,
+          .corners = {Corner({left, top}, color), Corner({right, top}, color),
+                      Corner({left, bottom}, color),
+                      Corner({right, bottom}, color)}};
 }
 
 [[nodiscard]] constexpr bool OnScreen(WeatherScreenPoint point) noexcept {
@@ -260,10 +223,13 @@ void Drift(WeatherPoolHost& pool, WeatherParticle& particle,
   return particle.sway_phase < kSplashFrames;
 }
 
-[[nodiscard]] WeatherPacket StreakPacket(WeatherScreenPoint head,
+[[nodiscard]] Render::DrawPolygon Streak(WeatherScreenPoint head,
                                          WeatherScreenPoint tail) {
-  return PacketOf({ColorWord(kStreakHead, kLineCode), PointWord(head),
-                   ColorWord(kStreakTail, 0), PointWord(tail)});
+  return {.material = {.gouraud = true,
+                       .semi_transparent = true,
+                       .solid_blend = Render::BlendMode::kAddQuarter},
+          .corner_count = Render::kFieldLineEndpoints,
+          .corners = {Corner(head, kStreakHead), Corner(tail, kStreakTail)}};
 }
 
 [[nodiscard]] Render::DrawPolygon SplashDraw(const WeatherQuadProjection& quad,
@@ -307,8 +273,7 @@ void FallRain(WeatherPoolHost& pool, WeatherRenderHost& render,
         render.Project({.x = AddHalf(particle.x, -frame.velocity.x),
                         .y = AddHalf(particle.y, -frame.velocity.y),
                         .z = AddHalf(particle.z, -frame.velocity.z)});
-    render.Submit(head.depth, StreakPacket(head.screen, tail.screen));
-    render.Submit(head.depth, TexturePagePacket(kAdditiveTexturePage));
+    render.Submit(head.depth, Streak(head.screen, tail.screen));
     particle.fall_shift = 0;
   }
   if (particle.y <= 0) return;
@@ -347,13 +312,16 @@ void SplashRain(WeatherPoolHost& pool, WeatherRenderHost& render,
   Respawn(pool, particle, area);
 }
 
-[[nodiscard]] WeatherPacket FlamePacket(
+[[nodiscard]] Render::DrawPolygon Flame(
     const std::array<WeatherScreenPoint, kWeatherQuadCorners>& corners) {
-  return PacketOf({ColorWord(kFlameEdge, kGradientQuadCode),
-                   PointWord(corners[0]), ColorWord(kFlameCore, 0),
-                   PointWord(corners[1]), ColorWord(kFlameTip, 0),
-                   PointWord(corners[2]), ColorWord(kFlameEdge, 0),
-                   PointWord(corners.back())});
+  return {
+      .material = {.gouraud = true,
+                   .semi_transparent = true,
+                   .solid_blend = Render::BlendMode::kAdd},
+      .corner_count = kWeatherQuadCorners,
+      .corners = {Corner(corners[0], kFlameEdge),
+                  Corner(corners[1], kFlameCore), Corner(corners[2], kFlameTip),
+                  Corner(corners.back(), kFlameEdge)}};
 }
 
 void FallSnow(WeatherPoolHost& pool, WeatherRenderHost& render,
@@ -377,8 +345,9 @@ void FallSnow(WeatherPoolHost& pool, WeatherRenderHost& render,
   } else if (flake.depth >= kNearDepth) {
     const bool odd = IsOdd(index);
     if (OnScreen(flake.screen)) {
-      render.Submit(flake.depth, TilePacket(flake.screen.x, flake.screen.y,
-                                            odd ? 2 : 1, Gray(kFlakeShade)));
+      render.Submit(flake.depth,
+                    Tile(flake.screen.x, flake.screen.y, odd ? 2 : 1,
+                         Gray(kFlakeShade), Render::BlendMode::kAddQuarter));
       particle.fall_shift = 0;
     }
     const auto angle = static_cast<std::int32_t>(index) << kSpeedAngleShift;
@@ -387,12 +356,9 @@ void FallSnow(WeatherPoolHost& pool, WeatherRenderHost& render,
     const std::int32_t y =
         flake.screen.y - (pool.Cosine(angle) >> kFlakeOffsetShift);
     if (y > 0 && y < kScreenHeight && x > 0 && x < kScreenWidth) {
-      render.Submit(flake.depth,
-                    TilePacket(x, y, odd ? 1 : 2, Gray(kFlakeShade)));
+      render.Submit(flake.depth, Tile(x, y, odd ? 1 : 2, Gray(kFlakeShade),
+                                      Render::BlendMode::kAddQuarter));
       particle.fall_shift = 0;
-    }
-    if (particle.fall_shift == 0) {
-      render.Submit(flake.depth, TexturePagePacket(kSnowTexturePage));
     }
   }
   if (particle.y <= 0) return;
@@ -413,8 +379,8 @@ void SettledSnow(WeatherPoolHost& pool, WeatherRenderHost& render,
     const std::int32_t shade =
         kSettledShade - (particle.sway_phase * kSettledShadeStep);
     render.Submit(flake.depth,
-                  TilePacket(flake.screen.x, flake.screen.y, 2, Gray(shade)));
-    render.Submit(flake.depth, TexturePagePacket(kAdditiveTexturePage));
+                  Tile(flake.screen.x, flake.screen.y, 2, Gray(shade),
+                       Render::BlendMode::kAddQuarter));
     if (AdvanceSettled(frame, particle)) return;
   }
   Respawn(pool, particle, area);
@@ -554,14 +520,12 @@ bool DrawRisingEmberParticles(WeatherPoolHost& pool, WeatherRenderHost& render,
     const std::int32_t dy =
         (tip.screen.y - ember.screen.y) / kFlameWidthDivisor;
     const WeatherScreenPoint base = ember.screen;
-    render.Submit(
-        tip.depth,
-        FlamePacket({WeatherScreenPoint{.x = Half(base.x + dx + dy),
-                                        .y = Half(base.y + dy - dx)},
-                     base, tip.screen,
-                     WeatherScreenPoint{.x = Half(base.x + dx - dy),
-                                        .y = Half(dx + base.y + dy)}}));
-    render.Submit(tip.depth, TexturePagePacket(kEmberTexturePage));
+    render.Submit(tip.depth,
+                  Flame({WeatherScreenPoint{.x = Half(base.x + dx + dy),
+                                            .y = Half(base.y + dy - dx)},
+                         base, tip.screen,
+                         WeatherScreenPoint{.x = Half(base.x + dx - dy),
+                                            .y = Half(dx + base.y + dy)}}));
   }
   return Fits(particles, count);
 }
@@ -612,26 +576,26 @@ bool DrawScreenWeatherParticles(WeatherPoolHost& pool,
     const std::int16_t size = IsOdd(index) ? 2 : 1;
     if (static_cast<std::uint32_t>(x) < kScreenWidth &&
         static_cast<std::uint32_t>(y) < kScreenHeight) {
-      render.Submit(kScreenWeatherSlot, TilePacket(x, y, size, Gray(shade)));
+      render.Submit(kScreenWeatherSlot,
+                    Tile(x, y, size, Gray(shade), Render::BlendMode::kAdd));
     }
     if (static_cast<std::uint16_t>(particle.screen_x) < kScreenWidth &&
         static_cast<std::uint16_t>(particle.screen_y) < kScreenHeight) {
       shade >>= 1;
-      render.Submit(
-          kScreenWeatherSlot,
-          TilePacket(particle.screen_x, particle.screen_y, size, Gray(shade)));
+      render.Submit(kScreenWeatherSlot,
+                    Tile(particle.screen_x, particle.screen_y, size,
+                         Gray(shade), Render::BlendMode::kAdd));
       shade >>= 1;
       render.Submit(
           kScreenWeatherSlot,
-          TilePacket(TrailOf(x, particle.screen_x),
-                     TrailOf(y, particle.screen_y), size, Gray(shade)));
+          Tile(TrailOf(x, particle.screen_x), TrailOf(y, particle.screen_y),
+               size, Gray(shade), Render::BlendMode::kAdd));
     }
     if (!frame.paused) {
       particle.screen_x = Half(x);
       particle.screen_y = Half(y);
     }
   }
-  render.Submit(kScreenWeatherSlot, TexturePagePacket(kScreenTexturePage));
   return Fits(particles, state.particle_count);
 }
 }  // namespace VS::Effects

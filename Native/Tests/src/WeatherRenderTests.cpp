@@ -3,7 +3,6 @@
 #include <cstdint>
 #include <deque>
 #include <format>
-#include <map>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -27,7 +26,9 @@
 #include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameDrawListProbe.hpp"
 #include "Render/FrameProjection.hpp"
+#include "Render/PageSpace.hpp"
 #include "Render/Render.hpp"
 #include "State/Timers.hpp"
 #include "TestSupport/LiveProjection.hpp"
@@ -82,9 +83,7 @@ class FakePoolHost final : public fx::WeatherPoolHost {
 
 struct Submitted {
   std::int32_t slot = 0;
-  Words words;
-
-  friend bool operator==(const Submitted&, const Submitted&) = default;
+  render::DrawPolygon draw;
 };
 
 class FakeRenderHost : public fx::WeatherRenderHost {
@@ -128,11 +127,9 @@ class FakeRenderHost : public fx::WeatherRenderHost {
                     VS::Render::DrawPolygon splash) override {
     splashes.emplace_back(depth, splash);
   }
-  void Submit(std::int32_t slot, const fx::WeatherPacket& packet) override {
+  void Submit(std::int32_t slot, const render::DrawPolygon& draw) override {
     calls_.push_back(std::format("Submit {}", slot));
-    submitted.push_back({.slot = slot,
-                         .words = Words(packet.words.begin(),
-                                        packet.words.begin() + packet.size)});
+    submitted.push_back({slot, draw});
   }
 
   std::deque<fx::WeatherProjection> projections;
@@ -164,7 +161,21 @@ constexpr fx::WeatherFrame Running(std::int32_t tick_speed,
 }
 
 constexpr fx::WeatherFrame kPaused{.paused = true, .tick_speed = 4};
-Words RainPage() { return {0xE1000260, 0}; }
+
+void CheckTile(const Submitted& submitted, int depth, int x, int y, int size,
+               std::uint8_t brightness, render::BlendMode blend) {
+  const auto& draw = submitted.draw;
+  CHECK(submitted.slot == depth);
+  CHECK(draw.material ==
+        render::DrawMaterial{.semi_transparent = true, .solid_blend = blend});
+  REQUIRE(draw.corner_count == 4);
+  for (std::size_t i = 0; i < draw.corners.size(); ++i) {
+    CHECK(draw.corners.at(i) ==
+          render::DrawCorner{static_cast<std::int16_t>(x + (i % 2 ? size : 0)),
+                             static_cast<std::int16_t>(y + (i >= 2 ? size : 0)),
+                             brightness, brightness, brightness});
+  }
+}
 
 fx::WeatherScreenPoint WeatherScreen(std::int32_t screen) {
   return {static_cast<std::int16_t>(screen),
@@ -258,6 +269,7 @@ struct LiveWeatherFixture {
     ResetDraw(false);
   }
   ~LiveWeatherFixture() {
+    static_cast<void>(render::GameFrameDrawList().Abandon());
     render::FrameScratchpad() = saved_frame;
     render::frameBuf = saved_framebuffer;
     render::legacyPrimitiveBuffers[0] = saved_buffer;
@@ -298,6 +310,9 @@ struct LiveWeatherFixture {
     VS::Core::BiosRand().Seed(495);
     render::FrameScratchpad().primitive_cursor = storage.data();
     VS::Legacy::ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
+    auto& list = render::GameFrameDrawList();
+    static_cast<void>(list.Abandon());
+    REQUIRE(list.Open(ordering, {.surface = &render::GamePages()}));
   }
   fx::WeatherFrame Frame() const {
     return {.paused = field::areRoomUpdatesPaused != 0,
@@ -348,24 +363,25 @@ void DrawLiveWeather(WeatherDraw draw) {
   }
 }
 
-void CheckWeatherPackets(const LiveWeatherFixture& fixture,
-                         const std::vector<Submitted>& submitted) {
-  std::size_t offset = 0;
-  std::map<std::int32_t, const void*> last;
-  for (const auto& packet : submitted) {
-    REQUIRE(offset + packet.words.size() + 1 <= fixture.storage.size());
-    CHECK((fixture.storage[offset] >> 24) == packet.words.size());
-    const auto actual =
-        std::span(fixture.storage).subspan(offset + 1, packet.words.size());
-    CHECK(std::ranges::equal(actual, packet.words));
-    last[packet.slot] = fixture.storage.data() + offset;
-    offset += packet.words.size() + 1;
+void CheckWeatherDraws(const LiveWeatherFixture& fixture,
+                       const std::vector<Submitted>& submitted) {
+  const auto items = render_tests::ListedItems();
+  std::size_t index = 0;
+  for (const auto& expected : submitted) {
+    constexpr int kSceneStart = 18;
+    if (expected.slot < 0 || static_cast<std::size_t>(expected.slot) >=
+                                 fixture.ordering.size() - kSceneStart) {
+      continue;
+    }
+    REQUIRE(index < items.size());
+    CHECK(items.at(index).slot ==
+          static_cast<std::size_t>(kSceneStart + expected.slot));
+    CHECK(items.at(index).polygon == expected.draw);
+    ++index;
   }
-  CHECK(render::FrameScratchpad().primitive_cursor ==
-        fixture.storage.data() + offset);
-  for (const auto& [slot, packet] : last) {
-    CHECK(VS::Legacy::nextPrim(fixture.ordering.data() + 18 + slot) == packet);
-  }
+  CHECK(items.size() == index);
+  CHECK(std::ranges::all_of(fixture.storage,
+                            [](auto word) { return word == 0; }));
 }
 
 void CheckLiveWeatherDraw(WeatherDraw draw, LiveWeatherFixture& fixture) {
@@ -377,11 +393,13 @@ void CheckLiveWeatherDraw(WeatherDraw draw, LiveWeatherFixture& fixture) {
   const auto expected_random = VS::Core::BiosRand().State();
   VS::Core::BiosRand().Seed(495);
   const VS::test_support::FrameViewProbe independent;
+  const auto ordering = fixture.ordering;
   DrawLiveWeather(draw);
   CHECK(fx::weather_live::LoadParticles(fixture.particles) == particles);
   CHECK(fx::weather_live::LoadState() == state);
   CHECK(VS::Core::BiosRand().State() == expected_random);
-  CheckWeatherPackets(fixture, reference.submitted);
+  CheckWeatherDraws(fixture, reference.submitted);
+  CHECK(fixture.ordering == ordering);
   independent.Check();
 }
 }  // namespace
@@ -426,6 +444,7 @@ TEST_CASE("Live weather refusals preserve independent transforms",
   CHECK(render::FrameScratchpad().primitive_cursor == cursor);
   CHECK(fixture.storage == storage);
   CHECK(fixture.ordering == ordering);
+  CHECK(render::GameFrameDrawList().ItemCount() == 0);
   independent.Check();
 }
 
@@ -440,12 +459,16 @@ TEST_CASE("Rain draws a streak back along the velocity after its ticks",
                               Running(5, {.x = 3, .y = 10, .z = -4}), particles,
                               1, std::nullopt));
   CHECK(hosts.calls == Calls{"Begin", "Project 106 -480 192",
-                             "Project 103 -490 196", "Submit 300",
-                             "Submit 300"});
-  REQUIRE(hosts.render.submitted.size() == 2);
-  CHECK(hosts.render.submitted[0].words ==
-        Words{0x52806060, 0x003C0032, 0x00642020, 0x002D0028});
-  CHECK(hosts.render.submitted[1].words == RainPage());
+                             "Project 103 -490 196", "Submit 300"});
+  REQUIRE(hosts.render.submitted.size() == 1);
+  const auto& line = hosts.render.submitted.front().draw;
+  CHECK(line.material ==
+        render::DrawMaterial{.gouraud = true,
+                             .semi_transparent = true,
+                             .solid_blend = render::BlendMode::kAddQuarter});
+  CHECK(line.corner_count == 2);
+  CHECK(line.corners[0] == render::DrawCorner{50, 60, 96, 96, 128});
+  CHECK(line.corners[1] == render::DrawCorner{40, 45, 32, 32, 100});
   CHECK(particles[0].fall_shift == 0);
 }
 
@@ -617,14 +640,21 @@ TEST_CASE("Embers rise and draw a flame to the point 192 below",
 
   CHECK(fx::DrawRisingEmberParticles(hosts.pool, hosts.render, Running(3),
                                      particles, 2, area));
-  CHECK(hosts.calls == Calls{"Begin", "Project 1 70 2", "Project 1 262 2",
-                             "Submit 5000", "Submit 5000"});
+  CHECK(hosts.calls ==
+        Calls{"Begin", "Project 1 70 2", "Project 1 262 2", "Submit 5000"});
   CHECK(particles[0].y == 70);
-  REQUIRE(hosts.render.submitted.size() == 2);
-  CHECK(hosts.render.submitted[0].words ==
-        Words{0x3A200820, 0x00650067, 0x004040C0, 0x00640064, 0x00000000,
-              0x00A40084, 0x00200820, 0x00670063});
-  CHECK(hosts.render.submitted[1].words == Words{0xE1000220, 0});
+  REQUIRE(hosts.render.submitted.size() == 1);
+  const auto& flame = hosts.render.submitted.front().draw;
+  CHECK(flame.material ==
+        render::DrawMaterial{.gouraud = true,
+                             .semi_transparent = true,
+                             .solid_blend = render::BlendMode::kAdd});
+  CHECK(flame.corner_count == 4);
+  CHECK(flame.corners ==
+        std::array<render::DrawCorner, 4>{{{103, 101, 32, 8, 32},
+                                           {100, 100, 192, 64, 64},
+                                           {132, 164, 0, 0, 0},
+                                           {99, 103, 32, 8, 32}}});
 }
 
 TEST_CASE("Embers above the ceiling respawn and near embers are not drawn",
@@ -684,12 +714,11 @@ TEST_CASE("Snow draws a flake pair and settles odd flakes",
                               std::nullopt));
   // The first flake is beyond the far plane and respawns.
   CHECK(particles[0].y == 3 - 2560);
-  REQUIRE(hosts.render.submitted.size() == 3);
-  CHECK(hosts.render.submitted[0].words ==
-        Words{0x62FFFFFF, 0x00640064, 0x00020002});
-  CHECK(hosts.render.submitted[1].words ==
-        Words{0x62FFFFFF, 0x0050006E, 0x00010001});
-  CHECK(hosts.render.submitted[2].words == Words{0xE1000271, 0});
+  REQUIRE(hosts.render.submitted.size() == 2);
+  CheckTile(hosts.render.submitted[0], 50, 100, 100, 2, 255,
+            render::BlendMode::kAddQuarter);
+  CheckTile(hosts.render.submitted[1], 50, 110, 80, 1, 255,
+            render::BlendMode::kAddQuarter);
   CHECK(particles[1].has_landed == 1);
   CHECK(particles[1].y == 0x10);
   CHECK(hosts.calls.back() == "Floor 5 6");
@@ -704,10 +733,9 @@ TEST_CASE("Settled snow fades out over its frames", "[weather-render]") {
 
   CHECK(fx::DrawSnowParticles(hosts.pool, hosts.render, Running(10), particles,
                               1, std::nullopt));
-  REQUIRE(hosts.render.submitted.size() == 2);
-  CHECK(hosts.render.submitted[0] ==
-        Submitted{.slot = 40, .words = {0x62505050, 0x001E0014, 0x00020002}});
-  CHECK(hosts.render.submitted[1].words == RainPage());
+  REQUIRE(hosts.render.submitted.size() == 1);
+  CheckTile(hosts.render.submitted[0], 40, 20, 30, 2, 80,
+            render::BlendMode::kAddQuarter);
   // Three plus five frames is past the fourth: respawned.
   CHECK(particles[0].has_landed == 0);
   CHECK(particles[0].y == 3 - 2560);
@@ -737,12 +765,10 @@ TEST_CASE("Screen weather divides like the R3000 and wraps its fade",
 TEST_CASE("Screen weather draws a fading trail of tiles", "[weather-render]") {
   const ScreenTrailRun run;
   const std::vector<Submitted>& submitted = run.hosts.render.submitted;
-  REQUIRE(submitted.size() == 4);
-  CHECK(submitted[0] ==
-        Submitted{.slot = 4, .words = {0x62232323, 0x0079009F, 0x00010001}});
-  CHECK(submitted[1].words == Words{0x62111111, 0x00640096, 0x00010001});
-  CHECK(submitted[2].words == Words{0x62080808, 0x004F008D, 0x00010001});
-  CHECK(submitted[3] == Submitted{.slot = 4, .words = {0xE1000231, 0}});
+  REQUIRE(submitted.size() == 3);
+  CheckTile(submitted[0], 4, 159, 121, 1, 35, render::BlendMode::kAdd);
+  CheckTile(submitted[1], 4, 150, 100, 1, 17, render::BlendMode::kAdd);
+  CheckTile(submitted[2], 4, 141, 79, 1, 8, render::BlendMode::kAdd);
 }
 
 TEST_CASE("Screen weather drifts by the transformed velocity and wraps",

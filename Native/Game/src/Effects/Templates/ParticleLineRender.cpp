@@ -7,7 +7,9 @@
 #include <optional>
 
 #include "Core/Math/ScalarMath.hpp"
+#include "Effects/ParticleMotion.hpp"
 #include "Effects/Templates/ParticleCore.hpp"
+#include "Render/FieldDraws.hpp"
 
 namespace VS::Effects::Templates {
 namespace {
@@ -59,6 +61,21 @@ void DrawLines(const ParticleControlSet& points, const ParticleLine& paint,
   }
 }
 }  // namespace
+
+Render::DrawPolygon ParticleLineDraw(const ParticleLine& line) {
+  const auto corner = [&](std::uint32_t screen) {
+    constexpr unsigned kHalfwordBits = 16;
+    return Render::DrawCorner{math::WrapSigned16(screen),
+                              math::WrapSigned16(screen >> kHalfwordBits),
+                              line.color.r, line.color.g, line.color.b};
+  };
+  const auto end = StepScreenPointToward(line.screens[1], line.screens[0]);
+  return {
+      .material = {.semi_transparent = true,
+                   .solid_blend = static_cast<Render::BlendMode>(line.blend)},
+      .corner_count = Render::kFieldLineEndpoints,
+      .corners = {corner(line.screens[0]), corner(end)}};
+}
 
 // decomp: EFFECT VS_PARTICLE_RENDER_FUNCTION
 // (src/EFFECT/particleLineRender.h:13).
