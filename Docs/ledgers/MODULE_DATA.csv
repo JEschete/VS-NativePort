@@ -1,0 +1,409 @@
+module,offset,ledger_or_extent,original_disposition,load,destination,owner,reason
+BATTLE/BATTLE.PRG,0x13BC,G00013,constexpr,module-copy,constexpr,Battle::Ai::kTimedStatusFlags,Gives the five status flags the planning simulation clears once their status timers run out.
+BATTLE/BATTLE.PRG,0x1418,G00014,constexpr,module-copy,catalog,Battle::Ai::kTerrainRejectMasks,Terrain reject masks selected by AI settings bits 30-31; tiles whose flag bits 8-15 match one are not walkable (skipped when movement flags bits 6-7 are set).
+BATTLE/BATTLE.PRG,0x141C,G00015,constexpr,module-copy,catalog,Battle::Ai::kPerceptionRangesSquared,Gives the squared perception range selected by bits 18-20 of the AI settings word.
+BATTLE/BATTLE.PRG,0x143C,G00016,constexpr,module-copy,catalog,Battle::Ai::kWanderTimingPresets,"Gives the wander move period, rest period and chance exponent selected by bits 4-6 of the AI settings word."
+BATTLE/BATTLE.PRG,0x2C7AC,G00017,drop,replaced,drop,Audio::legacyUnreferencedTable,No reader of the reserved sample remap table
+BATTLE/BATTLE.PRG,0x2C7FC,G00018,drop,replaced,drop,Audio::legacyUnreferencedWord,No reader of the reserved sample remap word
+BATTLE/BATTLE.PRG,0x7F984,G00019,catalog,replaced,catalog,Content::ActionCategoryCatalog,Content::ActionCategoryCatalog
+BATTLE/BATTLE.PRG,0x7F994,G00020,catalog,replaced,catalog,Content::ActionCategoryCatalog,Content::ActionCategoryCatalog
+BATTLE/BATTLE.PRG,0x7F9B4,G00021,catalog,replaced,catalog,Content::ActionCategoryCatalog,Content::ActionCategoryCatalog
+BATTLE/BATTLE.PRG,0x7F9C4,G00022,catalog,replaced,catalog,Content::ActionCategoryCatalog,Content::ActionCategoryCatalog
+BATTLE/BATTLE.PRG,0x7F9D4,G00023,catalog,replaced,catalog,Content::ActionCategoryCatalog,Content::ActionCategoryCatalog
+BATTLE/BATTLE.PRG,0x7F9E4,G00024,catalog,module-copy,catalog,Items::weaponCategoryUpperIds,Gives the highest weapon identifier in each weapon category.
+BATTLE/BATTLE.PRG,0x7FA00,G00025,catalog,module-copy,catalog,Battle::limbInjuryStatusIds,Gives the status effect each limb's injury applies or clears when its HP crosses 1.
+BATTLE/BATTLE.PRG,0x7FA04,G00026,catalog,module-copy,catalog,Battle::limbStatusFlags,Gives the status flag for each of the first four limbs; a set flag is kept only while that limb has at least 2 HP.
+BATTLE/BATTLE.PRG,0x7FA14,G00027,catalog,replaced,catalog,Items::itemCategoryUpperIds,Content::ItemCatalog kind lookup in Items::InventoryItemCount
+BATTLE/BATTLE.PRG,0x7FAF4,G00030,catalog,module-copy,catalog,Battle::bladePpDamageBonuses,"Gives the damage bonus a blade category gains at full PP, scaled by current PP over maximum PP."
+BATTLE/BATTLE.PRG,0x7FC90,G00033,state,native-reset,state,Battle::vitalsTickCounter,"Counts game ticks modulo 720; HP, MP, PP and Risk recovery happen on multiples of 30 to 240."
+BATTLE/BATTLE.PRG,0x7FC94,G00034,state,native-reset,state,Battle::regeneratingLimb,Advances the HP recovery phase every 240 ticks; each native body selects the phase modulo its own part count.
+BATTLE/BATTLE.PRG,0x7FC98,G00035,state,native-reset,state,Battle::targetingRiskTimer,Counts ticks modulo 30 while targeting; the player's Risk rises when it wraps to zero.
+BATTLE/BATTLE.PRG,0x7FC9C,G00036,catalog,module-copy,catalog,Field::lockedDoorIndexRanges,Gives per-key start indices into the locked-door room-pair table.
+BATTLE/BATTLE.PRG,0x7FCAC,G00037,catalog,module-copy,catalog,Field::lockedDoorRoomPairs,Lists the two zone and room pairs on either side of each locked door.
+BATTLE/BATTLE.PRG,0x7FD08,G00038,catalog,replaced,catalog,Content::FieldLocationCatalog,Content::FieldLocationCatalog
+BATTLE/BATTLE.PRG,0x7FDA0,G00041,state,module-copy,state,Field::triggerMarkerRecordTail,Original marker-record interior label retained in legacy module data/address bindings.
+BATTLE/BATTLE.PRG,0x7FDBC,G00042,drop,module-copy,state,Field::triggerMarkerTextureSource,Selects the VRAM source frame of the animated trigger-marker texture.
+BATTLE/BATTLE.PRG,0x7FDC4,G00043,drop,module-copy,state,Field::triggerMarkerPaletteSource,Selects the VRAM source of the animated trigger-marker palette strip.
+BATTLE/BATTLE.PRG,0x7FE1C,G00046,catalog,module-copy,catalog,Battle::valueCaptionRects,Gives the caption texture rectangle index for each floating value label kind from 3 up.
+BATTLE/BATTLE.PRG,0x7FE34,G00047,catalog,module-copy,catalog,Battle::lockedLabelHalfHeights,Gives the locked label's half height for each of its five open and close steps.
+BATTLE/BATTLE.PRG,0x7FE40,G00048,catalog,module-copy,catalog,Battle::lockedLabelPieces,Gives the texture rectangles of the four pieces drawn side by side as the locked label.
+BATTLE/BATTLE.PRG,0x7FE60,G00049,drop,module-copy,catalog,Content::legacyShpDiscOffsets,Gives each actor model's SHP file sector offset on the disc.
+BATTLE/BATTLE.PRG,0x80060,G00050,drop,module-copy,catalog,Content::legacyShpSectorCounts,Gives each actor model's SHP file size in sectors.
+BATTLE/BATTLE.PRG,0x80160,G00051,catalog,replaced,catalog,Actors::sharedSequenceIdsByKind,VS::Content::LoadAnimationSetRequests and native shared-set publication (catalog.actors.animation-set-requests
+BATTLE/BATTLE.PRG,0x80260,G00052,drop,replaced,drop,Content::legacySequenceDiscOffsets,VS::Content::LoadAnimationSetRequests and native shared-set publication (catalog.actors.animation-set-requests
+BATTLE/BATTLE.PRG,0x80340,G00053,drop,replaced,drop,Content::legacySequenceSectorCounts,VS::Content::LoadAnimationSetRequests and native shared-set publication (catalog.actors.animation-set-requests
+BATTLE/BATTLE.PRG,0x803B0,G00054,drop,replaced,drop,Content::legacyEtmDiscOffsets,VS::Content::LoadAnimationSetRequests and native shared-set publication (catalog.actors.animation-set-requests
+BATTLE/BATTLE.PRG,0x80490,G00055,drop,replaced,drop,Content::legacyEtmSectorCounts,VS::Content::LoadAnimationSetRequests and native shared-set publication (catalog.actors.animation-set-requests
+BATTLE/BATTLE.PRG,0x80500,G00056,drop,module-copy,catalog,Content::legacyWepDiscOffsets,Gives each weapon model's WEP file sector offset.
+BATTLE/BATTLE.PRG,0x80600,G00057,drop,module-copy,catalog,Content::legacyWepSectorCounts,Gives each weapon model's WEP file size in sectors.
+BATTLE/BATTLE.PRG,0x80680,G00058,catalog,module-copy,catalog,Battle::chainAbilityAnimationGroups,"Gives each Chain Ability's animation group; the animation is 0xCA plus six per group, varied by pitch and side."
+BATTLE/BATTLE.PRG,0x8068E,G00059,drop,module-copy,catalog,Content::legacyMaterialSequenceDiscOffsets,Gives per-material animation sequence file sector offsets.
+BATTLE/BATTLE.PRG,0x806A3,G00060,drop,module-copy,catalog,Content::legacyMaterialSequenceSectorCounts,Gives per-material animation sequence file sizes in sectors.
+BATTLE/BATTLE.PRG,0x806A8,G00061,drop,module-copy,catalog,Content::legacyMaterialModelSequenceDiscOffsets,Gives per-material and per-model animation sequence sector offsets.
+BATTLE/BATTLE.PRG,0x806FC,G00062,drop,module-copy,catalog,Content::legacyMaterialModelSequenceSectorCounts,Gives per-material and per-model animation sequence sizes in sectors.
+BATTLE/BATTLE.PRG,0x80728,G00063,state,native-reset,state,Content::objectDataLoadStep,Steps reloading the equipment models after an equipment change.
+BATTLE/BATTLE.PRG,0x8072A,G00065,drop,native-reset,state,Content::legacyModelLoadPhase,Sequences the shared disc-load state machine for models and sequences.
+BATTLE/BATTLE.PRG,0x8072B,G00066,drop,replaced,drop,Content::legacySequenceParsePhase,VS::Content::LoadAnimationSetRequests and native shared-set publication (catalog.actors.animation-set-requests
+BATTLE/BATTLE.PRG,0x8072C,G00067,state,native-reset,state,Actors::sharedSequenceBankIndex,Selects which of three shared animation-sequence banks is active.
+BATTLE/BATTLE.PRG,0x8072D,G00068,drop,native-reset,state,Content::legacyEtmLoadPhase,Sequences loading of an effect texture file.
+BATTLE/BATTLE.PRG,0x80730,G00069,catalog,module-copy,catalog,Actors::textureSlotOrigins,Gives the VRAM texture-page origin of each of the 24 actor texture slots.
+BATTLE/BATTLE.PRG,0x80790,G00070,catalog,module-copy,catalog,Actors::textureSlotRowOffsets,Gives the vertical offset within its texture page for each actor texture slot.
+BATTLE/BATTLE.PRG,0x807A8,G00071,catalog,module-copy,catalog,Field::gimmickPaletteParameters,Provides two palette parameters per gimmick kind applied when building a gimmick mesh.
+BATTLE/BATTLE.PRG,0x807C0,G00073,state,native-reset,state,Actors::forcedModelOverrides,Nonzero while the first-person camera transition runs; forces actor models through the override drawers.
+BATTLE/BATTLE.PRG,0x807C8,G00075,catalog,module-copy,catalog,Items::weaponMaterialPaletteIndices,Maps each weapon material to its palette.
+BATTLE/BATTLE.PRG,0x807D0,G00076,constexpr,module-copy,constexpr,Field::kGimmickRollOrientations,Maps a gimmick orientation and push direction to the orientation after it rolls.
+BATTLE/BATTLE.PRG,0x80830,G00077,constexpr,module-copy,constexpr,Field::kGimmickOrientationRotations,Gives quarter-turn rotations about each axis for every gimmick orientation.
+BATTLE/BATTLE.PRG,0x80890,G00078,catalog,module-copy,catalog,Actors::drawnWeaponAnimationBases,Gives per-actor-kind animation bases used when the weapon is drawn.
+BATTLE/BATTLE.PRG,0x8089C,G00079,catalog,module-copy,catalog,Actors::sheathedWeaponAnimationBases,Row 0 gives the weapon draw/sheathe sound base by weapon category (base+1 on sheathe); the block's 28-key rows are channel-0 texture animation timelines.
+BATTLE/BATTLE.PRG,0x808A8,G00080,state,native-reset,state,Field::interactingGimmickId,Identifies the gimmick an actor is currently pushing or interacting with.
+BATTLE/BATTLE.PRG,0x808AC,G00081,constexpr,module-copy,catalog,Actors::jumpHangFrames,Gives the extra airborne frames for each jump case.
+BATTLE/BATTLE.PRG,0x808B4,G00082,constexpr,module-copy,catalog,Actors::jumpHeightAdjustments,Gives the height adjustment applied for each jump case.
+BATTLE/BATTLE.PRG,0x808C3,G00084,constexpr,module-copy,catalog,Actors::motionResultAnimations,Maps a blocked terrain-motion result to the animation the actor plays.
+BATTLE/BATTLE.PRG,0x808C4,G00085,constexpr,module-copy,catalog,Actors::motionResultOneAnimationId,"Gives the animation an actor plays when it begins a step-up climb from outside its walk, step and push animations."
+BATTLE/BATTLE.PRG,0x808C6,G00086,constexpr,module-copy,catalog,Actors::hangMotionAnimationId,Gives the animation played when a blocked motion leaves the actor in the ledge-hang state.
+BATTLE/BATTLE.PRG,0x808CC,G00087,constexpr,module-copy,catalog,Actors::slowQuadrantMoveAnimations,Gives quadrant animations for slow movement in the alternate movement mode.
+BATTLE/BATTLE.PRG,0x808D0,G00088,constexpr,module-copy,catalog,Actors::fastQuadrantMoveAnimations,Gives quadrant animations for movement at or above the run-speed threshold in the alternate movement mode.
+BATTLE/BATTLE.PRG,0x8096C,G00089,catalog,module-copy,catalog,Actors::secondarySlotSequences,Provides the second bank of eight-step animation-slot sequences.
+BATTLE/BATTLE.PRG,0x8099C,G00090,catalog,module-copy,catalog,Field::gimmickTemplateIndices,Maps each gimmick kind to its model template entry.
+BATTLE/BATTLE.PRG,0x809A4,G00091,catalog,module-copy,catalog,Audio::objectSurfaceSoundIds,Gives the contact sound played when an actor stands on a room object of each kind.
+BATTLE/BATTLE.PRG,0x809AC,G00092,constexpr,module-copy,catalog,Field::kGimmickSpinHeightSteps,Gives per-frame height steps of gimmick motion mode 0xFD.
+BATTLE/BATTLE.PRG,0x809BC,G00093,constexpr,module-copy,catalog,Field::kGimmickSpinPitchSteps,Gives per-frame X-rotation steps of gimmick motion mode 0xFD.
+BATTLE/BATTLE.PRG,0x809CC,G00094,constexpr,module-copy,catalog,Field::kGimmickSpinYawSteps,Gives per-frame Y-rotation steps of gimmick motion mode 0xFD.
+BATTLE/BATTLE.PRG,0x809DC,G00095,constexpr,module-copy,catalog,Field::kGimmickSpinRollSteps,Gives per-frame Z-rotation steps of gimmick motion mode 0xFD.
+BATTLE/BATTLE.PRG,0x809EC,G00096,constexpr,module-copy,catalog,Field::kGimmickBounceHeightSteps,Gives per-frame height steps of the three-frame gimmick motion mode 0xFA.
+BATTLE/BATTLE.PRG,0x809F0,G00097,constexpr,module-copy,catalog,Field::kGimmickTiltDepthSteps,Gives per-frame depth steps of the nine-frame gimmick motion mode 0xFB.
+BATTLE/BATTLE.PRG,0x809FC,G00098,constexpr,module-copy,catalog,Field::kGimmickTiltAngleSteps,Gives per-frame tilt steps of gimmick motion mode 0xFB signed by orientation.
+BATTLE/BATTLE.PRG,0x80A08,G00099,constexpr,module-copy,catalog,Field::kGimmickRollHeightSteps,Gives per-frame height steps of gimmick motion mode 0xF9.
+BATTLE/BATTLE.PRG,0x80A18,G00100,constexpr,module-copy,catalog,Field::kGimmickRollDisplacementSteps,Gives per-frame horizontal displacement of the fifteen-frame gimmick motion mode 0xF9 signed by orientation.
+BATTLE/BATTLE.PRG,0x80A28,G00101,constexpr,module-copy,catalog,Field::kGimmickRollAngleSteps,Gives per-frame rotation steps of gimmick motion mode 0xF9 signed by orientation.
+BATTLE/BATTLE.PRG,0x80A38,G00102,constexpr,module-copy,catalog,Field::kGimmickSquashHeightSteps,Gives per-frame height steps of the fifteen-frame gimmick motion mode 0xF7.
+BATTLE/BATTLE.PRG,0x80A48,G00103,constexpr,module-copy,catalog,Field::kGimmickSquashScaleX,Gives per-frame X scale of gimmick motion mode 0xF7.
+BATTLE/BATTLE.PRG,0x80A58,G00104,constexpr,module-copy,catalog,Field::kGimmickSquashScaleY,Gives per-frame Y scale of gimmick motion mode 0xF7.
+BATTLE/BATTLE.PRG,0x80A68,G00105,constexpr,module-copy,catalog,Field::kGimmickSquashScaleZ,Gives per-frame Z scale of gimmick motion mode 0xF7.
+BATTLE/BATTLE.PRG,0x80A78,G00106,catalog,module-copy,catalog,Field::tileSurfaceIds,Maps a collision tile's five-bit surface kind to the surface identifier used for footsteps and ground-plane impacts.
+BATTLE/BATTLE.PRG,0x80A98,G00107,catalog,replaced,catalog,Actors::animationEventLengths,Content::SeqEvent (SeqFile.hpp) (#205)
+BATTLE/BATTLE.PRG,0x80ADC,G00108,catalog,module-copy,catalog,Actors::drawnWeaponSoundIds,"Gives the sound ID animation sound event 4 plays for argument 0x58, indexed by the actor's weapon category (0x5B1) when its weapon is drawn, entry 0 otherwise."
+BATTLE/BATTLE.PRG,0x80AE8,G00109,constexpr,module-copy,catalog,Actors::airTimerEndAnimations,Gives per-profile animations played when the airborne timer expires.
+BATTLE/BATTLE.PRG,0x80AF0,G00110,constexpr,module-copy,catalog,Actors::softLandingAnimations,Gives per-profile animations for landing within the vertical-speed limit.
+BATTLE/BATTLE.PRG,0x80AF8,G00111,constexpr,module-copy,catalog,Actors::hardLandingAnimations,Gives per-profile animations for landing above the vertical-speed limit.
+BATTLE/BATTLE.PRG,0x80B00,G00112,constexpr,module-copy,catalog,Actors::landingRecoveryAnimations,Gives per-profile animations played after landing flags are reset.
+BATTLE/BATTLE.PRG,0x81228,G00114,catalog,module-copy,catalog,Actors::animationEventPoints,"Gives the x, z and heading an animation event 60 moves the actor's motion toward."
+BATTLE/BATTLE.PRG,0x8134C,G00116,catalog,module-copy,catalog,Event::weaponDrawStates,Maps script operands to actor weapon-drawn states.
+BATTLE/BATTLE.PRG,0x81358,G00117,catalog,module-copy,catalog,Event::animationBankBases,Provides animation-ID bases selected by the top two bits of animation commands.
+BATTLE/BATTLE.PRG,0x8135C,G00118,catalog,replaced,drop,Event::specialSubroutineScript,"Content::kEventSubroutineId (events/subroutine.json, imported by evt-json from BATTLE.PRG and loaded by ScriptVmLive's AllocateEventBuffers as a typed ScriptProgram, #202)"
+BATTLE/BATTLE.PRG,0x81430,G00132,constexpr,replaced,drop,Event::opcodeSizes,"Content::FindEventOpcode (EventOpcodeCatalog.hpp, #202): the catalog records each opcode's encoded length for the offline EVT codec, and the event VM runs decoded instructions, so no runtime length table remains"
+BATTLE/BATTLE.PRG,0x81A34,G00134,catalog,module-copy,catalog,Battle::sphereArcBases,Gives the three basis components and radius of each arc a wireframe command 0 appends.
+BATTLE/BATTLE.PRG,0x81AC4,G00135,state,module-copy,state,Battle::sphereMirroredVertices,"Gives vertex runs a wireframe command 2 emits twice, the second time mirrored in x and z."
+BATTLE/BATTLE.PRG,0x81C38,G00136,catalog,module-copy,catalog,Battle::sphereShapeCommandStarts,Gives each wireframe shape's first command index; the next entry ends it.
+BATTLE/BATTLE.PRG,0x81C6C,G00137,catalog,module-copy,catalog,Battle::sphereWireframeCommands,"Gives the packed wireframe commands (arc, ring or mirrored vertex run) of every shape."
+BATTLE/BATTLE.PRG,0x81E70,G00139,catalog,module-copy,catalog,Battle::positionCursorSpriteOffsets,Gives the screen offset of each position cursor sprite.
+BATTLE/BATTLE.PRG,0x81E84,G00140,catalog,module-copy,catalog,Battle::positionCursorSpriteSizes,Gives the packed width and height of each position cursor sprite.
+BATTLE/BATTLE.PRG,0x81E98,G00141,catalog,module-copy,catalog,Battle::positionCursorSpriteTexCoords,Gives the packed texture coordinates and CLUT of each position cursor sprite.
+BATTLE/BATTLE.PRG,0x81EAC,G00142,state,native-reset,state,Battle::positionCursorBlinkFrame,Steps through the 16-frame brightness animation of the position cursor's third sprite.
+BATTLE/BATTLE.PRG,0x82068,G00143,asset,replaced,asset,Content::kTargetTextIds,text.target.*
+BATTLE/BATTLE.PRG,0x82184,G00144,drop,replaced,drop,Content::kTargetSummary,text.target.summary
+BATTLE/BATTLE.PRG,0x821B6,G00145,drop,replaced,drop,Content::kStatusDetail,text.target.detail.status
+BATTLE/BATTLE.PRG,0x82254,G00146,drop,replaced,drop,Content::kEmptyTarget,text.target.empty
+BATTLE/BATTLE.PRG,0x823AA,G00147,state,native-reset,state,Battle::targetSelectionStep,"Steps the target selection menu: rows 0-15 are opened one per frame, then 16-21 handle input and closing."
+BATTLE/BATTLE.PRG,0x82F08,G00149,catalog,replaced,catalog,Content::CompactFont::trims,font.ui.compact kerning (#498)
+BATTLE/BATTLE.PRG,0x82FB4,G00150,catalog,replaced,catalog,Content::GlyphMetric::advance,font.ui.compact glyph advances (#498)
+BATTLE/BATTLE.PRG,0x82FD4,G00151,catalog,replaced,catalog,Content::CompactFont::glyphs,font.ui.compact atlas rectangles (#498)
+BATTLE/BATTLE.PRG,0x83010,G00152,catalog,replaced,catalog,Content::VariableFontAdvances,font.ui.variable advances and continuation frames (#498)
+BATTLE/BATTLE.PRG,0x8318C,G00153,constexpr,module-copy,constexpr,Render::kGlyphPixelExpansion,Expands a four-bit glyph source value for blending into framebuffer pixels.
+BATTLE/BATTLE.PRG,0x831AC,G00154,state,native-reset,state,Battle::reuseSphereVolumes,Set when target selection closes on a type-2 primary volume; the next SetSphereVolumes keeps the current volume transition and only replaces the secondary volume.
+BATTLE/BATTLE.PRG,0x831AE,G00156,state,native-reset,state,Battle::hudStatusIconsHidden,Hides the HUD status icons while the status menu is open.
+BATTLE/BATTLE.PRG,0x831AF,G00157,state,native-reset,state,Battle::hudHidden,Slides the battle HUD offscreen while set.
+BATTLE/BATTLE.PRG,0x831B0,G00158,state,native-reset,state,Battle::hudSlideOffset,Gives how far the HUD has slid offscreen (0 shown).
+BATTLE/BATTLE.PRG,0x831CC,G00165,state,native-reset,state,Battle::hudBattleMode,Selects the battle-mode limb display and slides in the weapon-state indicator when 1.
+BATTLE/BATTLE.PRG,0x831CD,G00166,state,native-reset,state,Battle::battleModeIndicatorStep,Slides the weapon-state indicator in over four steps while in battle mode and back out otherwise.
+BATTLE/BATTLE.PRG,0x831DC,G00171,asset,replaced,asset,Content::kActionMessages,text.battle.menu.*
+BATTLE/BATTLE.PRG,0x833B8,G00173,catalog,module-copy,catalog,Menu::Framework::gradientTopColors,Gives the top gradient color of menu row colors 16 and up.
+BATTLE/BATTLE.PRG,0x833C0,G00174,catalog,module-copy,catalog,Menu::Framework::gradientBottomColors,Gives the bottom gradient color of menu row colors 16 and up.
+BATTLE/BATTLE.PRG,0x833C8,G00175,catalog,module-copy,catalog,Menu::Framework::rowAnimationSteps,Gives the x offset of each menu row slide step.
+BATTLE/BATTLE.PRG,0x833DC,G00176,catalog,module-copy,catalog,Battle::hudGaugePositions,"Gives the packed screen position of each HUD gauge (HP, MP, Risk and a fourth)."
+BATTLE/BATTLE.PRG,0x833EC,G00177,catalog,module-copy,catalog,Battle::hudGaugeLabelPositions,Gives the packed screen position of each HUD gauge's label sprite.
+BATTLE/BATTLE.PRG,0x833FC,G00178,catalog,module-copy,catalog,Battle::hudGaugeLabelWidths,Gives the width of each HUD gauge's label sprite; the height is 9.
+BATTLE/BATTLE.PRG,0x83400,G00179,catalog,module-copy,catalog,Battle::hudGaugeLabelTexU,Gives the texture u coordinate of each HUD gauge's label sprite.
+BATTLE/BATTLE.PRG,0x83404,G00180,constexpr,module-copy,catalog,Render::kStatGaugeColors,Gives the gradient colors of stat gauges.
+BATTLE/BATTLE.PRG,0x83414,G00181,catalog,module-copy,catalog,Battle::statusIconTexOffsets,Gives the texture offset of each status icon.
+BATTLE/BATTLE.PRG,0x83454,G00182,catalog,module-copy,catalog,Battle::limbStatusColors,Gives the color for each limb condition; the status menu shifts it to subdue it.
+BATTLE/BATTLE.PRG,0x83468,G00183,catalog,module-copy,catalog,Battle::upperStatusIconFlags,Gives the icon flags (shifted to bits 16 up) for each of the eight upper status bits.
+BATTLE/BATTLE.PRG,0x83478,G00184,state,native-reset,state,Battle::shortcutHudRequested,Requests the shortcut HUD's opening animation for the current frame; cleared after drawing.
+BATTLE/BATTLE.PRG,0x8347C,G00185,catalog,module-copy,catalog,Menu::Framework::animationIndices,Gives the next step of each menu slide animation.
+BATTLE/BATTLE.PRG,0x83488,G00186,catalog,module-copy,catalog,Battle::firstShortcutDigitOffsets,Gives the packed offsets of the number sprites of shortcuts 0-3.
+BATTLE/BATTLE.PRG,0x83498,G00187,catalog,module-copy,catalog,Battle::secondShortcutMarkerPositions,Gives the x then y positions of the button markers of shortcuts 4-7.
+BATTLE/BATTLE.PRG,0x834A0,G00188,catalog,module-copy,catalog,Battle::secondShortcutIconPositions,Gives the x then y positions of the icons of shortcuts 4-7.
+BATTLE/BATTLE.PRG,0x834A8,G00189,catalog,module-copy,catalog,Battle::secondShortcutIconSizes,Gives the packed width and height of the icons of shortcuts 4-7.
+BATTLE/BATTLE.PRG,0x834B8,G00190,catalog,module-copy,catalog,Battle::secondShortcutIconTexCoords,Gives the texture coordinates of the icons of shortcuts 4-7.
+BATTLE/BATTLE.PRG,0x834C0,G00191,catalog,module-copy,catalog,Battle::firstShortcutMarkerPositions,Gives the x then y positions of the button markers of shortcuts 0-3.
+BATTLE/BATTLE.PRG,0x834C8,G00192,catalog,module-copy,catalog,Battle::firstShortcutIconPositions,Gives the x then y positions of the icons of shortcuts 0-3.
+BATTLE/BATTLE.PRG,0x834D0,G00193,catalog,module-copy,catalog,Battle::firstShortcutIconSizes,Gives the packed width and height of the icons of shortcuts 0-3.
+BATTLE/BATTLE.PRG,0x834E0,G00194,catalog,module-copy,catalog,Battle::firstShortcutIconTexCoords,Gives the texture coordinates of the icons of shortcuts 0-3.
+BATTLE/BATTLE.PRG,0x834E8,G00195,state,native-reset,state,Battle::shortcutHudAnimationStep,"Steps the shortcut HUD slide: counts down to 0 while requested, else follows the closing sequence to 10 (hidden)."
+BATTLE/BATTLE.PRG,0x834EC,G00196,catalog,module-copy,catalog,Battle::limbDisplaySpriteOffsets,Gives the screen offset of each limb sprite of the HUD limb display; five per battle mode.
+BATTLE/BATTLE.PRG,0x83514,G00197,catalog,module-copy,catalog,Battle::limbDisplaySpriteSizes,Gives the packed width and height of each limb sprite of the HUD limb display.
+BATTLE/BATTLE.PRG,0x8353C,G00198,catalog,module-copy,catalog,Battle::limbDisplaySpriteTexCoords,Gives the texture coordinates and CLUT of each limb sprite of the HUD limb display.
+BATTLE/BATTLE.PRG,0x83564,G00199,state,native-reset,state,Battle::battleModeIndicatorWobble,Advances the sine phase that bobs the weapon-state indicator.
+BATTLE/BATTLE.PRG,0x83568,G00200,catalog,module-copy,catalog,Menu::Framework::abilityGroupActionRanges,Gives the action id range of three ability groups; a group's menu flag is set once any of its actions is learned.
+BATTLE/BATTLE.PRG,0x83570,G00201,catalog,module-copy,catalog,Menu::Magic::warlockSpellIds,Lists the Warlock spell action ids.
+BATTLE/BATTLE.PRG,0x83584,G00202,catalog,module-copy,catalog,Menu::Magic::shamanSpellIds,Lists the Shaman spell action ids.
+BATTLE/BATTLE.PRG,0x8358C,G00203,catalog,module-copy,catalog,Menu::Magic::sorcererSpellIds,Lists the Sorcerer spell action ids.
+BATTLE/BATTLE.PRG,0x835A0,G00204,catalog,module-copy,catalog,Menu::Magic::enchanterSpellIds,Lists the Enchanter spell action ids.
+BATTLE/BATTLE.PRG,0x835A8,G00205,catalog,module-copy,catalog,Battle::spellClassCounts,Gives the number of spells in each spell class.
+BATTLE/BATTLE.PRG,0x835BC,G00207,catalog,module-copy,catalog,Battle::chainAbilityActionIds,Lists the action ids of the 14 Chain Abilities.
+BATTLE/BATTLE.PRG,0x835CC,G00208,catalog,module-copy,catalog,Battle::defenseAbilityActionIds,Lists the action ids of the 14 Defense Abilities.
+BATTLE/BATTLE.PRG,0x835DC,G00209,asset,replaced,asset,Battle::NoticePages,text.battle.notices (#500)
+BATTLE/BATTLE.PRG,0x83758,G00210,constexpr,replaced,catalog,Content::ItemCatalog,shared item catalog names (#500)
+BATTLE/BATTLE.PRG,0x83A6C,G00213,state,native-reset,state,Core::interfaceRandomState,Holds the multiplicative random state used for interface effects in the gameplay overlay.
+BATTLE/BATTLE.PRG,0x83A70,G00214,catalog,module-copy,catalog,Menu::Framework::cursorBrightnessAnimation,Gives the brightness of each cursor blink step.
+BATTLE/BATTLE.PRG,0x83A84,G00216,catalog,module-copy,catalog,Menu::textBoxAnchors,Gives the two anchor offsets of each text box kind.
+BATTLE/BATTLE.PRG,0x83ACC,G00217,catalog,module-copy,catalog,Menu::informationHeaderPositions,Gives the sprite position of each information box header.
+BATTLE/BATTLE.PRG,0x83AD8,G00218,constexpr,module-copy,catalog,Menu::kInformationHeaderSpriteWords,Gives the fifth sprite word of each of the 3 information box headers (pairs with informationHeaderPositions).
+BATTLE/BATTLE.PRG,0x83AE4,G00219,state,native-reset,state,Effects::effectBufferIndex,Alternates each frame between the two effect render buffers.
+BATTLE/BATTLE.PRG,0x83AE8,G00220,catalog,module-copy,catalog,Effects::trailAdditiveColors,"Gives each textured bone trail colour, scaled by eighths of the head and tail fade."
+BATTLE/BATTLE.PRG,0x83B08,G00221,catalog,module-copy,catalog,Effects::trailColors,"Gives each distortion (texture 6) bone trail colour, scaled by the head and tail fade."
+BATTLE/BATTLE.PRG,0x83B28,G00223,state,native-reset,state,Effects::emissionCounter,Steps the box corner (0-7) or ring position the next particle is emitted from.
+BATTLE/BATTLE.PRG,0x83B2C,G00224,catalog,module-copy,catalog,Effects::actionVariantValues,Gives the script register value for each action variant below 4.
+BATTLE/BATTLE.PRG,0x83B30,G00225,catalog,module-copy,catalog,Effects::pairedParticleColorPresets,"Gives two particles' red, green and blue curves for each target color preset."
+BATTLE/BATTLE.PRG,0x83B68,G00226,catalog,module-copy,catalog,Effects::particleColorPresetTable,"Gives five particles' definition index and red, green and blue curves for each target color preset."
+BATTLE/BATTLE.PRG,0x83CB8,G00228,state,native-reset,state,Effects::lastReactionSoundVariant,Keeps the last random reaction sound so the next one differs.
+BATTLE/BATTLE.PRG,0x83CBC,G00229,state,replaced,state,Effects::emptyPackage,"nothing (#216) packages bind from typed definitions, and an unbound package is empty rather than an embedded default"
+BATTLE/BATTLE.PRG,0x88EEC,G00230,catalog,module-copy,catalog,Battle::Ai::directionDeltas,Gives the tile x and z step of each AI direction; the flood fill steps through every second entry.
+BATTLE/BATTLE.PRG,0x88EF4,G00231,state,native-reset,state,Battle::Ai::frameTickBudget,Skips an actor's AI work for the frame once the elapsed root-counter ticks exceed it.
+BATTLE/BATTLE.PRG,0x88F5C,G00232,catalog,module-copy,catalog,Battle::Ai::routeStepDirections,Maps a route edge's two direction bits (bits 11-12) to an AI direction index.
+BATTLE/BATTLE.PRG,0x88FB8,G00234,catalog,module-copy,catalog,Battle::Ai::viewAngles,"Gives the view angle in degrees selected by bits 16-17 of the AI settings word (360, 190, 85, 40 in BATTLE.PRG)."
+BATTLE/BATTLE.PRG,0x88FC8,G00235,catalog,module-copy,catalog,Battle::Ai::stepHeights,Step heights selected by AI settings bits 8-9 (AI state 0xB0): the largest height change a ground route accepts.
+BATTLE/BATTLE.PRG,0x88FD8,G00236,catalog,module-copy,catalog,Battle::Ai::facingDelayScales,"Gives the facing delay scale (sixteenths of 128, or 32 for large actors) selected by bits 2-3 of the AI settings word."
+BATTLE/BATTLE.PRG,0x88FDC,G00237,catalog,module-copy,catalog,Battle::Ai::radialRetreatPath,Gives a retreating boss's radial distance and height for each frame; an all-zero entry ends the retreat.
+EFFECT/PLG045.BIN,0x1DB4,G00634,state,native-reset,state,Effects::Plg045::particleEmissionCounter,Steps the box corner (0-7) or ring position the particle template emits from next.
+EFFECT/PLG049.BIN,0x4BD4,G00637,state,native-reset,state,Effects::Plg049::trailEmissionCounter,Steps the box corner (0-7) or ring position the trail template emits from next.
+EFFECT/PLG049.BIN,0x4BD8,G00638,catalog,module-copy,catalog,Effects::Plg049::ringColorFactors,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG049.BIN,0x4BF8,G00639,catalog,module-copy,catalog,Effects::Plg049::tiledRingColorFactors,Gives the tiled ring template's color factors for each transparency mode.
+EFFECT/PLG050.BIN,0x2E24,G00640,catalog,module-copy,catalog,Effects::Plg050::ringColorFactors,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG050.BIN,0x2E44,G00641,state,native-reset,state,Effects::Plg050::trailEmissionCounter,Steps the box corner (0-7) or ring position the trail template emits from next.
+EFFECT/PLG053.BIN,0x1AD4,G00644,catalog,module-copy,catalog,Effects::Plg053::closedRingColorFactors,Gives the closed ring template's color factors for each transparency mode.
+EFFECT/PLG057.BIN,0x61B4,G00645,state,native-reset,state,Effects::Plg057::particleEmissionCounter,Steps the box corner (0-7) or ring position the particle template emits from next.
+EFFECT/PLG057.BIN,0x61B8,G00646,state,native-reset,state,Effects::Plg057::trailEmissionCounter,Steps the box corner (0-7) or ring position the trail template emits from next.
+EFFECT/PLG057.BIN,0x61BC,G00647,state,native-reset,state,Effects::Plg057::trailEmissionCounter2,Steps the box corner (0-7) or ring position the trail template emits from next.
+EFFECT/PLG061.BIN,0x3290,G00648,catalog,module-copy,catalog,Effects::Plg061::surfaceVertices,"Gives the surface template's 5 by 16 unit vertices, scaled by radius and height."
+EFFECT/PLG061.BIN,0x3510,G00649,catalog,module-copy,catalog,Effects::Plg061::ringColorFactors,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG061.BIN,0x3530,G00650,catalog,module-copy,catalog,Effects::Plg061::closedRingColorFactors,Gives the closed ring template's color factors for each transparency mode.
+EFFECT/PLG065.BIN,0x4134,G00651,catalog,module-copy,catalog,Effects::Plg065::closedRingColorFactors,Gives the closed ring template's color factors for each transparency mode.
+EFFECT/PLG065.BIN,0x4154,G00652,catalog,module-copy,catalog,Effects::Plg065::ringColorFactors,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG065.BIN,0x4174,G00653,state,native-reset,state,Effects::Plg065::particleEmissionCounter,Steps the box corner (0-7) or ring position the particle template emits from next.
+EFFECT/PLG069.BIN,0x3C24,G00654,catalog,module-copy,catalog,Effects::Plg069::mesh10Vertices,Gives the mesh template's unit vertices (pad selects the vertex color).
+EFFECT/PLG069.BIN,0x3C74,G00655,catalog,module-copy,catalog,Effects::Plg069::mesh10Faces,Gives the mesh template's triangles: three vertex indices and three texture offsets.
+EFFECT/PLG069.BIN,0x3CD4,G00656,state,native-reset,state,Effects::Plg069::trailEmissionCounter,Steps the box corner (0-7) or ring position the trail template emits from next.
+EFFECT/PLG069.BIN,0x3CD8,G00657,catalog,module-copy,catalog,Effects::Plg069::tiledRingColorFactors,Gives the tiled ring template's color factors for each transparency mode.
+EFFECT/PLG073.BIN,0x573C,G00658,catalog,module-copy,catalog,Effects::Plg073::tiledRingColorFactors,Gives the tiled ring template's color factors for each transparency mode.
+EFFECT/PLG073.BIN,0x575C,G00659,catalog,module-copy,catalog,Effects::Plg073::ringColorFactors,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG073.BIN,0x577C,G00660,state,native-reset,state,Effects::Plg073::trailEmissionCounter,Steps the box corner (0-7) or ring position the trail template emits from next.
+EFFECT/PLG077.BIN,0x4108,G00661,catalog,module-copy,catalog,Effects::Plg077::mesh10Vertices,Gives the mesh template's unit vertices (pad selects the vertex color).
+EFFECT/PLG077.BIN,0x4158,G00662,catalog,module-copy,catalog,Effects::Plg077::mesh10Faces,Gives the mesh template's triangles: three vertex indices and three texture offsets.
+EFFECT/PLG077.BIN,0x41B8,G00663,catalog,module-copy,catalog,Effects::Plg077::ringColorFactors,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG077.BIN,0x41D8,G00664,catalog,module-copy,catalog,Effects::Plg077::surfaceVertices,"Gives the surface template's 5 by 16 unit vertices, scaled by radius and height."
+EFFECT/PLG077.BIN,0x4458,G00665,catalog,module-copy,catalog,Effects::Plg077::ringColorFactors2,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG081.BIN,0x2A4C,G00666,catalog,module-copy,catalog,Effects::Plg081::ringColorFactors,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG081.BIN,0x2A6C,G00667,catalog,module-copy,catalog,Effects::Plg081::closedRingColorFactors,Gives the closed ring template's color factors for each transparency mode.
+EFFECT/PLG082.BIN,0x3888,G00668,state,native-reset,state,Effects::Plg082::particleEmissionCounter,Steps the box corner (0-7) or ring position the particle template emits from next.
+EFFECT/PLG082.BIN,0x388C,G00669,catalog,module-copy,catalog,Effects::Plg082::closedRingColorFactors,Gives the closed ring template's color factors for each transparency mode.
+EFFECT/PLG085.BIN,0x1A60,G00670,catalog,module-copy,catalog,Effects::Plg085::tiledRingColorFactors,Gives the tiled ring template's color factors for each transparency mode.
+EFFECT/PLG086.BIN,0x4B90,G00671,catalog,module-copy,catalog,Effects::Plg086::closedRingColorFactors,Gives the closed ring template's color factors for each transparency mode.
+EFFECT/PLG086.BIN,0x4BB0,G00672,state,native-reset,state,Effects::Plg086::trailEmissionCounter,Steps the box corner (0-7) or ring position the trail template emits from next.
+EFFECT/PLG087.BIN,0x5F5C,G00673,catalog,module-copy,catalog,Effects::Plg087::surfaceVertices,"Gives the surface template's 5 by 16 unit vertices, scaled by radius and height."
+EFFECT/PLG087.BIN,0x61DC,G00674,catalog,module-copy,catalog,Effects::Plg087::closedRingColorFactors,Gives the closed ring template's color factors for each transparency mode.
+EFFECT/PLG087.BIN,0x61FC,G00675,state,native-reset,state,Effects::Plg087::trailEmissionCounter,Steps the box corner (0-7) or ring position the trail template emits from next.
+EFFECT/PLG087.BIN,0x6200,G00676,state,native-reset,state,Effects::Plg087::particleEmissionCounter,Steps the box corner (0-7) or ring position the particle template emits from next.
+EFFECT/PLG114.BIN,0x34A0,G00677,state,native-reset,state,Effects::Plg114::particleEmissionCounter,Steps the box corner (0-7) or ring position the particle template emits from next.
+EFFECT/PLG114.BIN,0x34A4,G00678,state,native-reset,state,Effects::Plg114::particleEmissionCounter2,Steps the box corner (0-7) or ring position the particle template emits from next.
+EFFECT/PLG128.BIN,0x6CF0,G00679,catalog,module-copy,catalog,Effects::Plg128::surfaceVertices,"Gives the surface template's 5 by 16 unit vertices, scaled by radius and height."
+EFFECT/PLG128.BIN,0x6F70,G00680,catalog,module-copy,catalog,Effects::Plg128::closedRingColorFactors,Gives the closed ring template's color factors for each transparency mode.
+EFFECT/PLG128.BIN,0x6F90,G00681,catalog,module-copy,catalog,Effects::Plg128::surfaceVertices2,"Gives the surface template's 5 by 16 unit vertices, scaled by radius and height."
+EFFECT/PLG128.BIN,0x7210,G00682,state,native-reset,state,Effects::Plg128::trailEmissionCounter,Steps the box corner (0-7) or ring position the trail template emits from next.
+EFFECT/PLG129.BIN,0x3DA8,G00683,catalog,module-copy,catalog,Effects::Plg129::ringColorFactors,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG129.BIN,0x3DE8,G00684,catalog,module-copy,catalog,Effects::Plg129::mesh10Vertices,Gives the mesh template's unit vertices (pad selects the vertex color).
+EFFECT/PLG129.BIN,0x3E38,G00685,catalog,module-copy,catalog,Effects::Plg129::mesh10Faces,Gives the mesh template's triangles: three vertex indices and three texture offsets.
+EFFECT/PLG129.BIN,0x3E98,G00686,catalog,module-copy,catalog,Effects::Plg129::surfaceVertices,"Gives the surface template's 5 by 16 unit vertices, scaled by radius and height."
+EFFECT/PLG129.BIN,0x4118,G00687,catalog,module-copy,catalog,Effects::Plg129::ringColorFactors2,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG134.BIN,0x316C,G00688,state,native-reset,state,Effects::Plg134::trailEmissionCounter,Steps the box corner (0-7) or ring position the trail template emits from next.
+EFFECT/PLG134.BIN,0x3170,G00689,catalog,module-copy,catalog,Effects::Plg134::closedRingColorFactors,Gives the closed ring template's color factors for each transparency mode.
+EFFECT/PLG135.BIN,0x316C,G00690,catalog,module-copy,catalog,Effects::Plg135::closedRingColorFactors,Gives the closed ring template's color factors for each transparency mode.
+EFFECT/PLG135.BIN,0x318C,G00691,state,native-reset,state,Effects::Plg135::trailEmissionCounter,Steps the box corner (0-7) or ring position the trail template emits from next.
+EFFECT/PLG137.BIN,0x478C,G00692,catalog,module-copy,catalog,Effects::Plg137::mesh10Vertices,Gives the mesh template's unit vertices (pad selects the vertex color).
+EFFECT/PLG137.BIN,0x47DC,G00693,catalog,module-copy,catalog,Effects::Plg137::mesh10Faces,Gives the mesh template's triangles: three vertex indices and three texture offsets.
+EFFECT/PLG137.BIN,0x483C,G00694,state,native-reset,state,Effects::Plg137::trailEmissionCounter,Steps the box corner (0-7) or ring position the trail template emits from next.
+EFFECT/PLG137.BIN,0x4840,G00695,catalog,module-copy,catalog,Effects::Plg137::tiledRingColorFactors,Gives the tiled ring template's color factors for each transparency mode.
+EFFECT/PLG138.BIN,0x353C,G00696,catalog,module-copy,catalog,Effects::Plg138::ringColorFactors,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG138.BIN,0x355C,G00697,catalog,module-copy,catalog,Effects::Plg138::tiledRingColorFactors,Gives the tiled ring template's color factors for each transparency mode.
+EFFECT/PLG141.BIN,0x2200,G00698,state,native-reset,state,Effects::Plg141::trailEmissionCounter,Steps the box corner (0-7) or ring position the trail template emits from next.
+EFFECT/PLG142.BIN,0x35B8,G00699,catalog,module-copy,catalog,Effects::Plg142::closedRingColorFactors,Gives the closed ring template's color factors for each transparency mode.
+EFFECT/PLG142.BIN,0x35D8,G00700,catalog,module-copy,catalog,Effects::Plg142::ringColorFactors,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG143.BIN,0x1E64,G00701,catalog,module-copy,catalog,Effects::Plg143::tiledRingColorFactors,Gives the tiled ring template's color factors for each transparency mode.
+EFFECT/PLG143.BIN,0x1E84,G00702,catalog,module-copy,catalog,Effects::Plg143::closedRingColorFactors,Gives the closed ring template's color factors for each transparency mode.
+EFFECT/PLG146.BIN,0x607C,G00703,catalog,module-copy,catalog,Effects::Plg146::tiledRingColorFactors,Gives the tiled ring template's color factors for each transparency mode.
+EFFECT/PLG146.BIN,0x609C,G00704,catalog,module-copy,catalog,Effects::Plg146::mirrorSurfaceVertices,Gives the mirrored surface template's 5 by 16 unit vertices; the lower half is mirrored in height.
+EFFECT/PLG146.BIN,0x631C,G00705,state,native-reset,state,Effects::Plg146::particleEmissionCounter,Steps the box corner (0-7) or ring position the particle template emits from next.
+EFFECT/PLG146.BIN,0x6320,G00706,catalog,module-copy,catalog,Effects::Plg146::ringColorFactors,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG146.BIN,0x6340,G00707,state,native-reset,state,Effects::Plg146::trailEmissionCounter,Steps the box corner (0-7) or ring position the trail template emits from next.
+EFFECT/PLG147.BIN,0x2310,G00708,catalog,module-copy,catalog,Effects::Plg147::ringColorFactors,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG147.BIN,0x2330,G00709,state,native-reset,state,Effects::Plg147::particleEmissionCounter,Steps the box corner (0-7) or ring position the particle template emits from next.
+EFFECT/PLG148.BIN,0x30F8,G00710,state,native-reset,state,Effects::Plg148::trailEmissionCounter,Steps the box corner (0-7) or ring position the trail template emits from next.
+EFFECT/PLG148.BIN,0x30FC,G00711,catalog,module-copy,catalog,Effects::Plg148::tiledRingColorFactors,Gives the tiled ring template's color factors for each transparency mode.
+EFFECT/PLG149.BIN,0xC24,G00712,catalog,module-copy,catalog,Effects::Plg149::ringColorFactors,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG150.BIN,0x321C,G00713,catalog,module-copy,catalog,Effects::Plg150::tiledRingColorFactors,Gives the tiled ring template's color factors for each transparency mode.
+EFFECT/PLG150.BIN,0x323C,G00714,catalog,module-copy,catalog,Effects::Plg150::surfaceVertices,"Gives the surface template's 5 by 16 unit vertices, scaled by radius and height."
+EFFECT/PLG150.BIN,0x34BC,G00715,catalog,module-copy,catalog,Effects::Plg150::ringColorFactors,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG153.BIN,0x3504,G00716,catalog,module-copy,catalog,Effects::Plg153::mesh10Vertices,Gives the mesh template's unit vertices (pad selects the vertex color).
+EFFECT/PLG153.BIN,0x3554,G00717,catalog,module-copy,catalog,Effects::Plg153::mesh10Faces,Gives the mesh template's triangles: three vertex indices and three texture offsets.
+EFFECT/PLG153.BIN,0x35B4,G00718,catalog,module-copy,catalog,Effects::Plg153::ringColorFactors,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG153.BIN,0x35D4,G00719,state,native-reset,state,Effects::Plg153::particleEmissionCounter,Steps the box corner (0-7) or ring position the particle template emits from next.
+EFFECT/PLG154.BIN,0x1A9C,G00720,catalog,module-copy,catalog,Effects::Plg154::mesh10Vertices,Gives the mesh template's unit vertices (pad selects the vertex color).
+EFFECT/PLG154.BIN,0x1AEC,G00721,catalog,module-copy,catalog,Effects::Plg154::mesh10Faces,Gives the mesh template's triangles: three vertex indices and three texture offsets.
+EFFECT/PLG154.BIN,0x1B4C,G00722,catalog,module-copy,catalog,Effects::Plg154::closedRingColorFactors,Gives the closed ring template's color factors for each transparency mode.
+EFFECT/PLG156.BIN,0x291C,G00723,state,native-reset,state,Effects::Plg156::particleEmissionCounter,Steps the box corner (0-7) or ring position the particle template emits from next.
+EFFECT/PLG158.BIN,0x3638,G00724,catalog,module-copy,catalog,Effects::Plg158::surfaceVertices,"Gives the surface template's 5 by 16 unit vertices, scaled by radius and height."
+EFFECT/PLG158.BIN,0x38B8,G00725,catalog,module-copy,catalog,Effects::Plg158::mirrorSurfaceVertices,Gives the mirrored surface template's 5 by 16 unit vertices; the lower half is mirrored in height.
+EFFECT/PLG158.BIN,0x3B38,G00726,catalog,module-copy,catalog,Effects::Plg158::closedRingColorFactors,Gives the closed ring template's color factors for each transparency mode.
+EFFECT/PLG160.BIN,0x1B1C,G00727,catalog,module-copy,catalog,Effects::Plg160::tiledRingColorFactors,Gives the tiled ring template's color factors for each transparency mode.
+EFFECT/PLG160.BIN,0x1B3C,G00728,catalog,module-copy,catalog,Effects::Plg160::ringColorFactors,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG161.BIN,0x5468,G00729,catalog,module-copy,catalog,Effects::Plg161::ringColorFactors,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG161.BIN,0x5488,G00730,state,native-reset,state,Effects::Plg161::trailEmissionCounter,Steps the box corner (0-7) or ring position the trail template emits from next.
+EFFECT/PLG161.BIN,0x548C,G00731,catalog,module-copy,catalog,Effects::Plg161::ringColorFactors2,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG162.BIN,0x398C,G00732,catalog,module-copy,catalog,Effects::Plg162::ringColorFactors,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG162.BIN,0x39AC,G00733,catalog,module-copy,catalog,Effects::Plg162::ringColorFactors2,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG162.BIN,0x39CC,G00734,catalog,module-copy,catalog,Effects::Plg162::closedRingColorFactors,Gives the closed ring template's color factors for each transparency mode.
+EFFECT/PLG165.BIN,0x4B8C,G00735,state,native-reset,state,Effects::Plg165::trailEmissionCounter,Steps the box corner (0-7) or ring position the trail template emits from next.
+EFFECT/PLG166.BIN,0x36C0,G00736,catalog,module-copy,catalog,Effects::Plg166::mirrorSurfaceVertices,Gives the mirrored surface template's 5 by 16 unit vertices; the lower half is mirrored in height.
+EFFECT/PLG166.BIN,0x3940,G00737,catalog,module-copy,catalog,Effects::Plg166::closedRingColorFactors,Gives the closed ring template's color factors for each transparency mode.
+EFFECT/PLG166.BIN,0x3960,G00738,catalog,module-copy,catalog,Effects::Plg166::ringColorFactors,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG167.BIN,0x4024,G00739,catalog,module-copy,catalog,Effects::Plg167::closedRingColorFactors,Gives the closed ring template's color factors for each transparency mode.
+EFFECT/PLG167.BIN,0x4044,G00740,state,native-reset,state,Effects::Plg167::trailEmissionCounter,Steps the box corner (0-7) or ring position the trail template emits from next.
+EFFECT/PLG168.BIN,0x4454,G00741,state,native-reset,state,Effects::Plg168::trailEmissionCounter,Steps the box corner (0-7) or ring position the trail template emits from next.
+EFFECT/PLG168.BIN,0x4458,G00742,state,native-reset,state,Effects::Plg168::particleEmissionCounter,Steps the box corner (0-7) or ring position the particle template emits from next.
+EFFECT/PLG169.BIN,0x3D90,G00743,state,native-reset,state,Effects::Plg169::trailEmissionCounter,Steps the box corner (0-7) or ring position the trail template emits from next.
+EFFECT/PLG169.BIN,0x3D94,G00744,catalog,module-copy,catalog,Effects::Plg169::ringColorFactors,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG169.BIN,0x3DB4,G00745,catalog,module-copy,catalog,Effects::Plg169::closedRingColorFactors,Gives the closed ring template's color factors for each transparency mode.
+EFFECT/PLG170.BIN,0x4DC4,G00746,catalog,module-copy,catalog,Effects::Plg170::mirrorSurfaceVertices,Gives the mirrored surface template's 5 by 16 unit vertices; the lower half is mirrored in height.
+EFFECT/PLG170.BIN,0x5044,G00747,catalog,module-copy,catalog,Effects::Plg170::ringColorFactors,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG170.BIN,0x5064,G00748,catalog,module-copy,catalog,Effects::Plg170::surfaceVertices,"Gives the surface template's 5 by 16 unit vertices, scaled by radius and height."
+EFFECT/PLG170.BIN,0x52E4,G00749,catalog,module-copy,catalog,Effects::Plg170::closedRingColorFactors,Gives the closed ring template's color factors for each transparency mode.
+EFFECT/PLG224.BIN,0x16EC,G00750,state,native-reset,state,Effects::Plg224::particleEmissionCounter,Steps the box corner (0-7) or ring position the particle template emits from next.
+EFFECT/PLG232.BIN,0x2200,G00751,state,native-reset,state,Effects::Plg232::trailEmissionCounter,Steps the box corner (0-7) or ring position the trail template emits from next.
+EFFECT/PLG236.BIN,0x3990,G00752,catalog,module-copy,catalog,Effects::Plg236::closedRingColorFactors,Gives the closed ring template's color factors for each transparency mode.
+EFFECT/PLG236.BIN,0x39B0,G00753,catalog,module-copy,catalog,Effects::Plg236::ringColorFactors,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG236.BIN,0x39D0,G00754,catalog,module-copy,catalog,Effects::Plg236::ringColorFactors2,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG242.BIN,0x3C60,G00755,catalog,module-copy,catalog,Effects::Plg242::tiledRingColorFactors,Gives the tiled ring template's color factors for each transparency mode.
+EFFECT/PLG242.BIN,0x3C80,G00756,state,native-reset,state,Effects::Plg242::trailEmissionCounter,Steps the box corner (0-7) or ring position the trail template emits from next.
+EFFECT/PLG250.BIN,0x1E28,G00757,catalog,module-copy,catalog,Effects::Plg250::closedRingColorFactors,Gives the closed ring template's color factors for each transparency mode.
+EFFECT/PLG255.BIN,0x38EC,G00758,state,native-reset,state,Effects::Plg255::trailEmissionCounter,Steps the box corner (0-7) or ring position the trail template emits from next.
+EFFECT/PLG255.BIN,0x38F0,G00759,state,native-reset,state,Effects::Plg255::particleEmissionCounter,Steps the box corner (0-7) or ring position the particle template emits from next.
+EFFECT/PLG260.BIN,0xB2C,G00760,catalog,module-copy,catalog,Effects::Plg260::mesh10Vertices,Gives the mesh template's unit vertices (pad selects the vertex color).
+EFFECT/PLG260.BIN,0xB7C,G00761,catalog,module-copy,catalog,Effects::Plg260::mesh10Faces,Gives the mesh template's triangles: three vertex indices and three texture offsets.
+EFFECT/PLG263.BIN,0x44B0,G00762,catalog,module-copy,catalog,Effects::Plg263::surfaceVertices,"Gives the surface template's 5 by 16 unit vertices, scaled by radius and height."
+EFFECT/PLG263.BIN,0x4730,G00763,catalog,module-copy,catalog,Effects::Plg263::ringColorFactors,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG263.BIN,0x4750,G00764,catalog,module-copy,catalog,Effects::Plg263::ringColorFactors2,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG263.BIN,0x4770,G00765,state,native-reset,state,Effects::Plg263::particleEmissionCounter,Steps the box corner (0-7) or ring position the particle template emits from next.
+EFFECT/PLG265.BIN,0x6598,G00766,catalog,module-copy,catalog,Effects::Plg265::tiledRingColorFactors,Gives the tiled ring template's color factors for each transparency mode.
+EFFECT/PLG265.BIN,0x65B8,G00767,state,native-reset,state,Effects::Plg265::particleEmissionCounter,Steps the box corner (0-7) or ring position the particle template emits from next.
+EFFECT/PLG265.BIN,0x65BC,G00768,state,native-reset,state,Effects::Plg265::trailEmissionCounter,Steps the box corner (0-7) or ring position the trail template emits from next.
+EFFECT/PLG265.BIN,0x65C0,G00769,state,native-reset,state,Effects::Plg265::particleEmissionCounter2,Steps the box corner (0-7) or ring position the particle template emits from next.
+EFFECT/PLG266.BIN,0x56A0,G00770,state,native-reset,state,Effects::Plg266::particleEmissionCounter,Steps the box corner (0-7) or ring position the particle template emits from next.
+EFFECT/PLG266.BIN,0x56A4,G00771,state,native-reset,state,Effects::Plg266::particleEmissionCounter2,Steps the box corner (0-7) or ring position the particle template emits from next.
+EFFECT/PLG266.BIN,0x56A8,G00772,state,native-reset,state,Effects::Plg266::trailEmissionCounter,Steps the box corner (0-7) or ring position the trail template emits from next.
+EFFECT/PLG272.BIN,0x2670,G00773,catalog,module-copy,catalog,Effects::Plg272::closedRingColorFactors,Gives the closed ring template's color factors for each transparency mode.
+EFFECT/PLG272.BIN,0x2690,G00774,catalog,module-copy,catalog,Effects::Plg272::surfaceVertices,"Gives the surface template's 5 by 16 unit vertices, scaled by radius and height."
+EFFECT/PLG273.BIN,0xC74,G00775,catalog,module-copy,catalog,Effects::Plg273::mirrorSurfaceVertices,Gives the mirrored surface template's 5 by 16 unit vertices; the lower half is mirrored in height.
+EFFECT/PLG291.BIN,0x3CD8,G00776,state,native-reset,state,Effects::Plg291::trailEmissionCounter,Steps the box corner (0-7) or ring position the trail template emits from next.
+EFFECT/PLG291.BIN,0x3CDC,G00777,catalog,module-copy,catalog,Effects::Plg291::closedRingColorFactors,Gives the closed ring template's color factors for each transparency mode.
+EFFECT/PLG297.BIN,0x3370,G00778,catalog,module-copy,catalog,Effects::Plg297::mirrorSurfaceVertices,Gives the mirrored surface template's 5 by 16 unit vertices; the lower half is mirrored in height.
+EFFECT/PLG297.BIN,0x35F0,G00779,catalog,module-copy,catalog,Effects::Plg297::closedRingColorFactors,Gives the closed ring template's color factors for each transparency mode.
+EFFECT/PLG297.BIN,0x3610,G00780,catalog,module-copy,catalog,Effects::Plg297::ringColorFactors,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG300.BIN,0x48CC,G00781,catalog,module-copy,catalog,Effects::Plg300::mirrorSurfaceVertices,Gives the mirrored surface template's 5 by 16 unit vertices; the lower half is mirrored in height.
+EFFECT/PLG300.BIN,0x4B4C,G00782,state,native-reset,state,Effects::Plg300::particleEmissionCounter,Steps the box corner (0-7) or ring position the particle template emits from next.
+EFFECT/PLG300.BIN,0x4B50,G00783,catalog,module-copy,catalog,Effects::Plg300::ringColorFactors,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG300.BIN,0x4B70,G00784,catalog,module-copy,catalog,Effects::Plg300::ringColorFactors2,Gives the ring template's color factors for each transparency mode.
+EFFECT/PLG301.BIN,0x2D24,G00785,state,native-reset,state,Effects::Plg301::particleEmissionCounter,Steps the box corner (0-7) or ring position the particle template emits from next.
+EFFECT/PLG301.BIN,0x2D28,G00786,catalog,module-copy,catalog,Effects::Plg301::closedRingColorFactors,Gives the closed ring template's color factors for each transparency mode.
+ENDING/ENDING.PRG,0x5BFC,G00787,catalog,replaced,catalog,Content::CreditsTimeline,Content::CreditsTimeline
+ENDING/ENDING.PRG,0x777C,G00788,catalog,replaced,catalog,Content::CreditsFont,Content::CreditsFont
+ENDING/ENDING.PRG,0x72FB4,G00803,state,replaced,state,Content::CreditsTimeline::hold_frames,Content::CreditsTimeline::hold_frames
+ENDING/ENDING.PRG,0x72FD4,G00804,catalog,replaced,catalog,Content::FieldLocationCatalog,Content::FieldLocationCatalog (G00038)
+ENDING/ENDING.PRG,0x73014,G00805,catalog,replaced,catalog,Content::EndingResultsCatalog,Content::EndingResultsCatalog
+ENDING/ENDING.PRG,0x7323C,G00808,catalog,replaced,catalog,Content::EndingResultsCatalog,Content::EndingResultsCatalog
+ENDING/ENDING.PRG,0x7327C,G00809,state,replaced,catalog,Content::EndingResultsCatalog,Content::EndingResultsCatalog
+ENDING/ENDING.PRG,0x73288,G00810,state,replaced,catalog,Content::EndingResultsCatalog,Content::EndingResultsCatalog
+ENDING/ENDING.PRG,0x73290,G00811,state,replaced,catalog,Content::EndingResultsCatalog,Content::EndingResultsCatalog
+ENDING/ENDING.PRG,0x73298,G00812,state,replaced,catalog,Content::EndingResultsCatalog,Content::EndingResultsCatalog
+ENDING/ENDING.PRG,0x732A0,G00813,state,replaced,catalog,Content::EndingResultsCatalog,Content::EndingResultsCatalog
+ENDING/ENDING.PRG,0x732A8,G00814,state,replaced,catalog,Content::EndingResultsCatalog,Content::EndingResultsCatalog
+ENDING/ENDING.PRG,0x732B0,G00815,state,replaced,catalog,Content::EndingResultsCatalog,Content::EndingResultsCatalog
+ENDING/ENDING.PRG,0x732B8,G00816,catalog,replaced,catalog,Content::EndingResultsCatalog,Content::EndingResultsCatalog
+ENDING/ENDING.PRG,0x732D8,G00817,catalog,replaced,catalog,Content::EndingResultsCatalog,Content::EndingResultsCatalog
+MENU/MENU0.PRG,0x2258,G00978,state,replaced,asset,Content::kMagicTextIds,text.magic.*
+MENU/MENU0.PRG,0x3594,G00980,state,replaced,asset,Content::kTeleportTextIds,text.teleport.*
+MENU/MENU1.PRG,0xC78,G01004,state,replaced,asset,Content::kBreakArtTextIds,text.break-arts.*
+MENU/MENU2.PRG,0x1E90,G01025,state,replaced,asset,Content::kAbilityTextIds,text.ability.*
+MENU/MENU2.PRG,0x26D8,G01024,state,replaced,asset,Content::kAbilityUnlockIds,text.ability.unlock.*
+MENU/MENU3.PRG,0x6BB8,G01068,state,replaced,asset,Content::kInventoryTextIds,text.inventory.*
+MENU/MENU4.PRG,0x4C48,G01183,state,replaced,asset,Content::kStatusTextIds,text.menu.status.*
+MENU/MENU5.PRG,0x5BFC,G01228,state,replaced,asset,Content::kMapAreaIds,text.map.area.*
+MENU/MENU5.PRG,0x5E30,G01213,state,replaced,asset,Content::kMapExitIds,text.map.exit.*
+MENU/MENU5.PRG,0x60B0,G01218,state,replaced,asset,Content::kMapDoorIds,text.map.door.*
+MENU/MENU7.PRG,0x81B0,G01269,state,replaced,asset,Content::kStoragePromptIds,text.storage.*
+MENU/MENU8.PRG,0x2D58,G01393,state,replaced,asset,Content::kOptionsTextIds,text.options.*
+MENU/MENU8.PRG,0x35B4,G01396,state,replaced,asset,Content::kRenameTextIds,text.rename.*
+MENU/MENU9.PRG,0x5D20,G01449,state,replaced,asset,Content::kScoreChoices,text.menu.score.choice.*
+MENU/MENU9.PRG,0x5D64,G01463,state,replaced,catalog,Content::ResolveScoreRank,text.riskbreaker-rank.*
+MENU/MENU9.PRG,0x5EE4,G01474,state,replaced,asset,Content::kScoreTitles,text.score.title.*
+MENU/MENU9.PRG,0x61BC,G01473,state,replaced,asset,Content::kScoreTitles,text.score.title.*.help
+MENU/MENU9.PRG,0x67DC,G01469,state,replaced,asset,Content::kScoreStatistics,text.score.stat.*
+MENU/MENU9.PRG,0x6A00,G01468,state,replaced,asset,Content::kScoreStatistics,text.score.stat.*.help
+MENU/MENU9.PRG,0x6D98,G01472,state,replaced,asset,Content::kScoreTrials,text.score.trial.*
+MENU/MENU9.PRG,0x6E0C,G01470,state,replaced,asset,Content::kScoreTrials,text.score.trial.*.help
+MENU/MENU9.PRG,0x6FDC,G01450,state,replaced,asset,Content::kScoreMissing,text.score.locked.*
+MENU/MENUD.PRG,0x6D2C,G01739,state,replaced,asset,Content::kTransferTextIds,text.transfer.*
+MENU/MENUE.PRG,0x2654,G01765,state,replaced,catalog,Content::ManualTopicText,text.menu.manual.* (#500)
+SLUS_010.40,0x1FD44,G01826,drop,replaced,state,Audio::Driver::tickEvent,replaced-by:native audio thread
+SLUS_010.40,0x1FD48,G01827,drop,native-reset,state,Audio::Driver::recentTickCostTotal,Sums the root-counter cost of the last four driver ticks.
+SLUS_010.40,0x1FD4C,G01828,state,native-reset,state,Audio::Seq::tickCounter,Counts driver ticks; every fourth tick advances the secondary music fade.
+SLUS_010.40,0x1FD50,G01829,drop,native-reset,state,Audio::Driver::recentTickCosts,Keeps the root-counter cost of the last four driver ticks.
+SLUS_010.40,0x1FD60,G01830,drop,replaced,drop,Audio::Driver::legacySpuFlushBytes,The native output driver does not flush SPU RAM
+SLUS_010.40,0x1FDA0,G01831,constexpr,module-copy,constexpr,Audio::Seq::kOpcodeLengths,Gives the byte length of AKAO opcodes 0xA0 to 0xFF; zero marks opcodes that need special handling.
+SLUS_010.40,0x1FE00,G01832,constexpr,module-copy,constexpr,Audio::Seq::kExtendedOpcodeLengths,Gives the byte length of 0xFE-prefixed AKAO opcodes; zero marks opcodes that need special handling.
+SLUS_010.40,0x1FE20,G01833,constexpr,module-copy,constexpr,Audio::Seq::kNoteLengths,Gives the note length selected by a note opcode's remainder modulo 11 when no fixed length is set.
+SLUS_010.40,0x1FE38,G01834,constexpr,module-copy,constexpr,Audio::Seq::kIdleProgram,Is the program word a released or idle channel points at instead of real bytecode.
+SLUS_010.40,0x1FE3C,G01835,constexpr,module-copy,constexpr,Audio::Seq::kSemitonePitches,Gives the pitch of each of the twelve semitones before octave shifting and fine tuning.
+SLUS_010.40,0x1FE6C,G01836,constexpr,module-copy,constexpr,Audio::Seq::kNoteRemapTables,Holds key remap tables that opcode 0xFE1C selects for the active music by byte offset.
+SLUS_010.40,0x1FE9C,G01837,constexpr,module-copy,constexpr,Audio::Seq::kRandomPitchOffsets,Gives signed random pitch offsets indexed by the global phase; bit 7 selects a downward shift.
+SLUS_010.40,0x1FF9C,G01838,constexpr,module-copy,constexpr,Audio::Mixer::kPanGains,Gives the Q15 left or right gain for each of 256 pan positions.
+SLUS_010.40,0x31214,G01903,constexpr,module-copy,constexpr,Core::Math::kArcTangentTable,"Gives the arctangent for a ratio scaled to 0-512, used by the fixed-point atan2."
+SLUS_010.40,0x39950,G02006,drop,replaced,drop,Content::NativeImage,Content decoded texture dimensions (#498)
+SLUS_010.40,0x39954,G02005,asset,replaced,asset,Content::SystemImage::kLoading,image.ui.loading at textures/ui/loading.png (#498)
+SLUS_010.40,0x3C1DC,G01904,catalog,replaced,catalog,Content::ActionCatalog,"Content::ActionCatalog rules read through Battle::LiveActionRule and RequireLiveActionRule (Battle/ActionCatalogLive.hpp), effect package numbers through DataStore::ActionEffect and unlocks through State::unlockedActionIds"
+SLUS_010.40,0x3F5DC,G01905,catalog,replaced,catalog,Content::MaterialCatalog,Content::MaterialCatalog with ModuleData/ModulePointers/raw storage removed
+SLUS_010.40,0x3F6CC,G01906,catalog,replaced,catalog,Content::StatusCatalog,Content::StatusCatalog
+SLUS_010.40,0x3F8CC,G01913,catalog,replaced,catalog,Content::FieldLocationCatalog,Content::FieldLocationCatalog
+SLUS_010.40,0x404CC,G01914,catalog,module-copy,catalog,Field::zoneMusicIds,Selects the expected music for a zone when deciding whether its current track must fade.
+SLUS_010.40,0x405D0,G01915,catalog,module-copy,catalog,Actors::placeholderActorName,"Gives the actor-name entry `cube` that a one-HP placeholder actor's name is copied from (24 bytes, past the entry's end)."
+SLUS_010.40,0x405E4,G01916,catalog,replaced,catalog,Content::LearningCatalog,Content::LearningCatalog
+SLUS_010.40,0x4065C,G01917,catalog,replaced,catalog,Content::LearningCatalog,Content::LearningCatalog
+SLUS_010.40,0x40688,G01918,catalog,module-copy,catalog,Actors::usesSecondaryBodyModel,Marks character kinds that load a second body model instead of weapon and shield models.
+TITLE/TITLE.PRG,0xA70C,G02143,asset,replaced,asset,Title::TitleArt,Title::TitleArt (the title loads image.title.publisher by semantic ID from the data store's title-png conversion)
+TITLE/TITLE.PRG,0xBF2C,G02019,asset,replaced,asset,Title::TitleArt,Title::TitleArt (the title loads image.title.developer by semantic ID from the data store's title-png conversion)
+TITLE/TITLE.PRG,0xE2D4,G02020,asset,replaced,asset,Title::TitleArt,Title::TitleArt (the title loads image.title.background and image.title.menu-strip by semantic ID from the data store's title-png conversion
+TITLE/TITLE.PRG,0x449A8,G02021,asset,replaced,asset,Title::TitleArt,Title::TitleArt (the title loads image.title.copyright by semantic ID from the data store's title-png conversion)
+TITLE/TITLE.PRG,0x46B68,G02022,asset,replaced,asset,Title::TitleArt,Title::TitleArt (the title loads image.title.save-menu-font-0 and -1 by semantic ID from the data store's title-png conversion
+TITLE/TITLE.PRG,0x54B68,G02023,asset,replaced,asset,Title::TitleArt,Title::TitleArt (the title loads image.title.debug-font by semantic ID from the data store's title-png conversion)
+TITLE/TITLE.PRG,0x59A68,G02024,asset,replaced,asset,Title::TitleArt,Title::TitleArt (the title loads image.title.save-menu-ui-0 and -1 by semantic ID from the data store's title-png conversion)
+TITLE/TITLE.PRG,0x68A68,G02089,asset,replaced,asset,Title::TitleArt,Title::TitleArt (the title loads image.title.save-menu-background by semantic ID from the data store's title-png conversion)
+EFFECT/PLG074.BIN,0x577C,plg074TrailEmissionCounter,,native-reset,state,Content::plg074TrailEmissionCounter,Independent five-sample trail origin even when overlay images match
+BATTLE/BATTLE.PRG,0x81268,battleShadowVertices,,module-copy,asset,Content::battleShadowVertices,Shadow projection uses signed X/Z points
+BATTLE/BATTLE.PRG,0x812D4,battleShadowFaces,,module-copy,asset,Content::battleShadowFaces,Shadow triangles select projected points
+BATTLE/BATTLE.PRG,0x88F58,battleAiHesitationLengths,,module-copy,catalog,Content::battleAiHesitationLengths,AI hesitation duration choices
+BATTLE/BATTLE.PRG,0x83278,battleMainMenuHelpText,,replaced,catalog,Content::NativeTextCatalog,Main menu help moved to the battle command text catalog (#500)
+BATTLE/BATTLE.PRG,0x1060,battleLimbNameBytes,,module-copy,catalog,Content::battleLimbNameBytes,Limb labels addressed by the limb name table
+BATTLE/BATTLE.PRG,0x80B0C,battleGimmickTemplateBytes,,module-copy,asset,Content::battleGimmickTemplateBytes,Gimmick instances use the model bodies pointed to by G00072
+BATTLE/BATTLE.PRG,0x823AC,battleTextboxFrameBytes,,module-copy,asset,Content::battleTextboxFrameBytes,Frame style geometry referenced by G00148
+BATTLE/BATTLE.PRG,0x7FD48,battleTriggerMarkerBytes,,module-copy,asset,Content::battleTriggerMarkerBytes,Complete trigger marker geometry including interior aliases
+BATTLE/BATTLE.PRG,0x41C,battleSkyDome,,module-copy,asset,Content::battleSkyDome,Sky geometry with room-dependent vertex colors
+SLUS_010.40,0x800,residentLfoSamples,,module-copy,asset,Content::residentLfoSamples,Bounded sample and control runs selected by G01840

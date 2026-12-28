@@ -29,8 +29,14 @@
 #include "Actors/Animation.hpp"
 #include "Actors/SequencePlaybackLive.hpp"
 #include "Audio/AudioDevice.hpp"
+#include "Audio/Driver/SoundDriver.hpp"
 #include "Audio/Seq/Sequencer.hpp"
+#include "Battle/Ai/Perception.hpp"
 #include "Battle/Damage.hpp"
+#include "Battle/Hud.hpp"
+#include "Battle/Sphere.hpp"
+#include "Battle/StatusEffects.hpp"
+#include "Battle/TargetingState.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/DataAccess.hpp"
 #include "Content/DataStore.hpp"
@@ -40,11 +46,15 @@
 #include "Content/MpdFile.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
 #include "Core/Log.hpp"
+#include "Core/RandomLive.hpp"
 #include "Effects/EffectTransformDefinitions.hpp"
+#include "Effects/Particles.hpp"
 #include "Effects/Plugins/Plg044.hpp"
+#include "Effects/Plugins/Plg045.hpp"
 #include "Effects/Plugins/Plg049.hpp"
 #include "Effects/Plugins/Plg050.hpp"
 #include "Effects/Plugins/Plg053.hpp"
+#include "Effects/Plugins/Plg057.hpp"
 #include "Effects/Plugins/Plg061.hpp"
 #include "Effects/Plugins/Plg065.hpp"
 #include "Effects/Plugins/Plg069.hpp"
@@ -55,12 +65,14 @@
 #include "Effects/Plugins/Plg085.hpp"
 #include "Effects/Plugins/Plg086.hpp"
 #include "Effects/Plugins/Plg087.hpp"
+#include "Effects/Plugins/Plg114.hpp"
 #include "Effects/Plugins/Plg128.hpp"
 #include "Effects/Plugins/Plg129.hpp"
 #include "Effects/Plugins/Plg134.hpp"
 #include "Effects/Plugins/Plg135.hpp"
 #include "Effects/Plugins/Plg137.hpp"
 #include "Effects/Plugins/Plg138.hpp"
+#include "Effects/Plugins/Plg141.hpp"
 #include "Effects/Plugins/Plg142.hpp"
 #include "Effects/Plugins/Plg143.hpp"
 #include "Effects/Plugins/Plg146.hpp"
@@ -70,27 +82,36 @@
 #include "Effects/Plugins/Plg150.hpp"
 #include "Effects/Plugins/Plg153.hpp"
 #include "Effects/Plugins/Plg154.hpp"
+#include "Effects/Plugins/Plg156.hpp"
 #include "Effects/Plugins/Plg158.hpp"
 #include "Effects/Plugins/Plg160.hpp"
 #include "Effects/Plugins/Plg161.hpp"
 #include "Effects/Plugins/Plg162.hpp"
+#include "Effects/Plugins/Plg165.hpp"
 #include "Effects/Plugins/Plg166.hpp"
 #include "Effects/Plugins/Plg167.hpp"
+#include "Effects/Plugins/Plg168.hpp"
 #include "Effects/Plugins/Plg169.hpp"
 #include "Effects/Plugins/Plg170.hpp"
+#include "Effects/Plugins/Plg224.hpp"
+#include "Effects/Plugins/Plg232.hpp"
 #include "Effects/Plugins/Plg236.hpp"
 #include "Effects/Plugins/Plg242.hpp"
 #include "Effects/Plugins/Plg250.hpp"
+#include "Effects/Plugins/Plg255.hpp"
 #include "Effects/Plugins/Plg260.hpp"
 #include "Effects/Plugins/Plg263.hpp"
 #include "Effects/Plugins/Plg265.hpp"
+#include "Effects/Plugins/Plg266.hpp"
 #include "Effects/Plugins/Plg272.hpp"
 #include "Effects/Plugins/Plg291.hpp"
 #include "Effects/Plugins/Plg297.hpp"
 #include "Effects/Plugins/Plg300.hpp"
 #include "Effects/Plugins/Plg301.hpp"
+#include "Effects/Runtime.hpp"
 #include "Effects/TrailEmitterLive.hpp"
 #include "Effects/Transforms.hpp"
+#include "Field/Gimmicks.hpp"
 #include "Legacy/Psx.hpp"
 #include "Movie/MoviePlayer.hpp"
 #include "Render/PageSpace.hpp"
@@ -110,6 +131,287 @@ int TestsDiscReadSizeContract(void);
 int CheckMenuDiscStringsLoaded(void);
 
 namespace {
+constexpr auto kOriginalDefaults = std::to_array<Content::ModuleDataEntry>({
+    {"BATTLE/BATTLE.PRG", 0x7FC90, sizeof VS::Battle::vitalsTickCounter,
+     &VS::Battle::vitalsTickCounter,
+     sizeof VS::Battle::vitalsTickCounter},  // G00033 D_800E8490
+    {"BATTLE/BATTLE.PRG", 0x7FC94, sizeof VS::Battle::regeneratingLimb,
+     &VS::Battle::regeneratingLimb,
+     sizeof VS::Battle::regeneratingLimb},  // G00034 D_800E8494
+    {"BATTLE/BATTLE.PRG", 0x7FC98, sizeof VS::Battle::targetingRiskTimer,
+     &VS::Battle::targetingRiskTimer,
+     sizeof VS::Battle::targetingRiskTimer},  // G00035 D_800E8498
+    {"BATTLE/BATTLE.PRG", 0x80728, sizeof VS::Content::objectDataLoadStep,
+     &VS::Content::objectDataLoadStep,
+     sizeof VS::Content::objectDataLoadStep},  // G00063
+                                               // vs_battle_loadObjectDataState
+    {"BATTLE/BATTLE.PRG", 0x8072A, sizeof VS::Content::legacyModelLoadPhase,
+     &VS::Content::legacyModelLoadPhase,
+     sizeof VS::Content::legacyModelLoadPhase},  // G00065 _loadShpState
+    {"BATTLE/BATTLE.PRG", 0x8072C, sizeof VS::Actors::sharedSequenceBankIndex,
+     &VS::Actors::sharedSequenceBankIndex,
+     sizeof VS::Actors::sharedSequenceBankIndex},  // G00067 D_800E8F2C
+    {"BATTLE/BATTLE.PRG", 0x8072D, sizeof VS::Content::legacyEtmLoadPhase,
+     &VS::Content::legacyEtmLoadPhase,
+     sizeof VS::Content::legacyEtmLoadPhase},  // G00068 _loadEtmState
+    {"BATTLE/BATTLE.PRG", 0x807C0, sizeof VS::Actors::forcedModelOverrides,
+     &VS::Actors::forcedModelOverrides,
+     sizeof VS::Actors::forcedModelOverrides},  // G00073 D_800E8FC0
+    {"BATTLE/BATTLE.PRG", 0x808A8, sizeof VS::Field::interactingGimmickId,
+     &VS::Field::interactingGimmickId,
+     sizeof VS::Field::interactingGimmickId},  // G00080 D_800E90A8
+    {"BATTLE/BATTLE.PRG", 0x81EAC, sizeof VS::Battle::positionCursorBlinkFrame,
+     &VS::Battle::positionCursorBlinkFrame,
+     sizeof VS::Battle::positionCursorBlinkFrame},  // G00142 D_800EA6AC
+    {"BATTLE/BATTLE.PRG", 0x823AA, sizeof VS::Battle::targetSelectionStep,
+     &VS::Battle::targetSelectionStep,
+     sizeof VS::Battle::targetSelectionStep},  // G00147 D_800EABAA
+    {"BATTLE/BATTLE.PRG", 0x831AC, sizeof VS::Battle::reuseSphereVolumes,
+     &VS::Battle::reuseSphereVolumes,
+     sizeof VS::Battle::reuseSphereVolumes},  // G00154 D_800EB9AC
+    {"BATTLE/BATTLE.PRG", 0x831AE, sizeof VS::Battle::hudStatusIconsHidden,
+     &VS::Battle::hudStatusIconsHidden,
+     sizeof VS::Battle::hudStatusIconsHidden},  // G00156 D_800EB9AE
+    {"BATTLE/BATTLE.PRG", 0x831AF, sizeof VS::Battle::hudHidden,
+     &VS::Battle::hudHidden,
+     sizeof VS::Battle::hudHidden},  // G00157 D_800EB9AF
+    {"BATTLE/BATTLE.PRG", 0x831B0, sizeof VS::Battle::hudSlideOffset,
+     &VS::Battle::hudSlideOffset,
+     sizeof VS::Battle::hudSlideOffset},  // G00158 D_800EB9B0
+    {"BATTLE/BATTLE.PRG", 0x831CC, sizeof VS::Battle::hudBattleMode,
+     &VS::Battle::hudBattleMode,
+     sizeof VS::Battle::hudBattleMode},  // G00165 D_800EB9CC
+    {"BATTLE/BATTLE.PRG", 0x831CD, sizeof VS::Battle::battleModeIndicatorStep,
+     &VS::Battle::battleModeIndicatorStep,
+     sizeof VS::Battle::battleModeIndicatorStep},  // G00166 D_800EB9CD
+    {"BATTLE/BATTLE.PRG", 0x83478, sizeof VS::Battle::shortcutHudRequested,
+     &VS::Battle::shortcutHudRequested,
+     sizeof VS::Battle::shortcutHudRequested},  // G00184 D_800EBC78
+    {"BATTLE/BATTLE.PRG", 0x834E8, sizeof VS::Battle::shortcutHudAnimationStep,
+     &VS::Battle::shortcutHudAnimationStep,
+     sizeof VS::Battle::shortcutHudAnimationStep},  // G00195 D_800EBCE8
+    {"BATTLE/BATTLE.PRG", 0x83564, sizeof VS::Battle::battleModeIndicatorWobble,
+     &VS::Battle::battleModeIndicatorWobble,
+     sizeof VS::Battle::battleModeIndicatorWobble},  // G00199 D_800EBD64
+    {"BATTLE/BATTLE.PRG", 0x83A6C, sizeof VS::Core::interfaceRandomState,
+     &VS::Core::interfaceRandomState,
+     sizeof VS::Core::interfaceRandomState},  // G00213 _keystreamState
+    {"BATTLE/BATTLE.PRG", 0x83AE4, sizeof VS::Effects::effectBufferIndex,
+     &VS::Effects::effectBufferIndex,
+     sizeof VS::Effects::effectBufferIndex},  // G00219 D_800EC2E4
+    {"BATTLE/BATTLE.PRG", 0x83B28, sizeof VS::Effects::emissionCounter,
+     &VS::Effects::emissionCounter,
+     sizeof VS::Effects::emissionCounter},  // G00223 D_800EC328
+    {"BATTLE/BATTLE.PRG", 0x83CB8, sizeof VS::Effects::lastReactionSoundVariant,
+     &VS::Effects::lastReactionSoundVariant,
+     sizeof VS::Effects::lastReactionSoundVariant},  // G00228 D_800EC4B8
+    {"BATTLE/BATTLE.PRG", 0x88EF4, sizeof VS::Battle::Ai::frameTickBudget,
+     &VS::Battle::Ai::frameTickBudget,
+     sizeof VS::Battle::Ai::frameTickBudget},  // G00231 D_800F16F4
+    {"EFFECT/PLG045.BIN", 0x1DB4,
+     sizeof VS::Effects::Plg045::particleEmissionCounter,
+     &VS::Effects::Plg045::particleEmissionCounter,
+     sizeof VS::Effects::Plg045::particleEmissionCounter},  // G00634 D_800FB5B4
+    {"EFFECT/PLG049.BIN", 0x4BD4,
+     sizeof VS::Effects::Plg049::trailEmissionCounter,
+     &VS::Effects::Plg049::trailEmissionCounter,
+     sizeof VS::Effects::Plg049::trailEmissionCounter},  // G00637 D_800FE3D4
+    {"EFFECT/PLG050.BIN", 0x2E44,
+     sizeof VS::Effects::Plg050::trailEmissionCounter,
+     &VS::Effects::Plg050::trailEmissionCounter,
+     sizeof VS::Effects::Plg050::trailEmissionCounter},  // G00641 D_800FC644
+    {"EFFECT/PLG057.BIN", 0x61B4,
+     sizeof VS::Effects::Plg057::particleEmissionCounter,
+     &VS::Effects::Plg057::particleEmissionCounter,
+     sizeof VS::Effects::Plg057::particleEmissionCounter},  // G00645 D_800FF9B4
+    {"EFFECT/PLG057.BIN", 0x61B8,
+     sizeof VS::Effects::Plg057::trailEmissionCounter,
+     &VS::Effects::Plg057::trailEmissionCounter,
+     sizeof VS::Effects::Plg057::trailEmissionCounter},  // G00646 D_800FF9B8
+    {"EFFECT/PLG057.BIN", 0x61BC,
+     sizeof VS::Effects::Plg057::trailEmissionCounter2,
+     &VS::Effects::Plg057::trailEmissionCounter2,
+     sizeof VS::Effects::Plg057::trailEmissionCounter2},  // G00647 D_800FF9BC
+    {"EFFECT/PLG065.BIN", 0x4174,
+     sizeof VS::Effects::Plg065::particleEmissionCounter,
+     &VS::Effects::Plg065::particleEmissionCounter,
+     sizeof VS::Effects::Plg065::particleEmissionCounter},  // G00653 D_800FD974
+    {"EFFECT/PLG069.BIN", 0x3CD4,
+     sizeof VS::Effects::Plg069::trailEmissionCounter,
+     &VS::Effects::Plg069::trailEmissionCounter,
+     sizeof VS::Effects::Plg069::trailEmissionCounter},  // G00656 D_800FD4D4
+    {"EFFECT/PLG073.BIN", 0x577C,
+     sizeof VS::Effects::Plg073::trailEmissionCounter,
+     &VS::Effects::Plg073::trailEmissionCounter,
+     sizeof VS::Effects::Plg073::trailEmissionCounter},  // G00660 D_800FEF7C
+    {"EFFECT/PLG082.BIN", 0x3888,
+     sizeof VS::Effects::Plg082::particleEmissionCounter,
+     &VS::Effects::Plg082::particleEmissionCounter,
+     sizeof VS::Effects::Plg082::particleEmissionCounter},  // G00668 D_800FD088
+    {"EFFECT/PLG086.BIN", 0x4BB0,
+     sizeof VS::Effects::Plg086::trailEmissionCounter,
+     &VS::Effects::Plg086::trailEmissionCounter,
+     sizeof VS::Effects::Plg086::trailEmissionCounter},  // G00672 D_800FE3B0
+    {"EFFECT/PLG087.BIN", 0x61FC,
+     sizeof VS::Effects::Plg087::trailEmissionCounter,
+     &VS::Effects::Plg087::trailEmissionCounter,
+     sizeof VS::Effects::Plg087::trailEmissionCounter},  // G00675 D_800FF9FC
+    {"EFFECT/PLG087.BIN", 0x6200,
+     sizeof VS::Effects::Plg087::particleEmissionCounter,
+     &VS::Effects::Plg087::particleEmissionCounter,
+     sizeof VS::Effects::Plg087::particleEmissionCounter},  // G00676 D_800FFA00
+    {"EFFECT/PLG114.BIN", 0x34A0,
+     sizeof VS::Effects::Plg114::particleEmissionCounter,
+     &VS::Effects::Plg114::particleEmissionCounter,
+     sizeof VS::Effects::Plg114::particleEmissionCounter},  // G00677 D_800FCCA0
+    {"EFFECT/PLG114.BIN", 0x34A4,
+     sizeof VS::Effects::Plg114::particleEmissionCounter2,
+     &VS::Effects::Plg114::particleEmissionCounter2,
+     sizeof VS::Effects::Plg114::particleEmissionCounter2},  // G00678
+                                                             // D_800FCCA4
+    {"EFFECT/PLG128.BIN", 0x7210,
+     sizeof VS::Effects::Plg128::trailEmissionCounter,
+     &VS::Effects::Plg128::trailEmissionCounter,
+     sizeof VS::Effects::Plg128::trailEmissionCounter},  // G00682 D_80100A10
+    {"EFFECT/PLG134.BIN", 0x316C,
+     sizeof VS::Effects::Plg134::trailEmissionCounter,
+     &VS::Effects::Plg134::trailEmissionCounter,
+     sizeof VS::Effects::Plg134::trailEmissionCounter},  // G00688 D_800FC96C
+    {"EFFECT/PLG135.BIN", 0x318C,
+     sizeof VS::Effects::Plg135::trailEmissionCounter,
+     &VS::Effects::Plg135::trailEmissionCounter,
+     sizeof VS::Effects::Plg135::trailEmissionCounter},  // G00691 D_800FC98C
+    {"EFFECT/PLG137.BIN", 0x483C,
+     sizeof VS::Effects::Plg137::trailEmissionCounter,
+     &VS::Effects::Plg137::trailEmissionCounter,
+     sizeof VS::Effects::Plg137::trailEmissionCounter},  // G00694 D_800FE03C
+    {"EFFECT/PLG141.BIN", 0x2200,
+     sizeof VS::Effects::Plg141::trailEmissionCounter,
+     &VS::Effects::Plg141::trailEmissionCounter,
+     sizeof VS::Effects::Plg141::trailEmissionCounter},  // G00698 D_800FBA00
+    {"EFFECT/PLG146.BIN", 0x631C,
+     sizeof VS::Effects::Plg146::particleEmissionCounter,
+     &VS::Effects::Plg146::particleEmissionCounter,
+     sizeof VS::Effects::Plg146::particleEmissionCounter},  // G00705 D_800FFB1C
+    {"EFFECT/PLG146.BIN", 0x6340,
+     sizeof VS::Effects::Plg146::trailEmissionCounter,
+     &VS::Effects::Plg146::trailEmissionCounter,
+     sizeof VS::Effects::Plg146::trailEmissionCounter},  // G00707 D_800FFB40
+    {"EFFECT/PLG147.BIN", 0x2330,
+     sizeof VS::Effects::Plg147::particleEmissionCounter,
+     &VS::Effects::Plg147::particleEmissionCounter,
+     sizeof VS::Effects::Plg147::particleEmissionCounter},  // G00709 D_800FBB30
+    {"EFFECT/PLG148.BIN", 0x30F8,
+     sizeof VS::Effects::Plg148::trailEmissionCounter,
+     &VS::Effects::Plg148::trailEmissionCounter,
+     sizeof VS::Effects::Plg148::trailEmissionCounter},  // G00710 D_800FC8F8
+    {"EFFECT/PLG153.BIN", 0x35D4,
+     sizeof VS::Effects::Plg153::particleEmissionCounter,
+     &VS::Effects::Plg153::particleEmissionCounter,
+     sizeof VS::Effects::Plg153::particleEmissionCounter},  // G00719 D_800FCDD4
+    {"EFFECT/PLG156.BIN", 0x291C,
+     sizeof VS::Effects::Plg156::particleEmissionCounter,
+     &VS::Effects::Plg156::particleEmissionCounter,
+     sizeof VS::Effects::Plg156::particleEmissionCounter},  // G00723 D_800FC11C
+    {"EFFECT/PLG161.BIN", 0x5488,
+     sizeof VS::Effects::Plg161::trailEmissionCounter,
+     &VS::Effects::Plg161::trailEmissionCounter,
+     sizeof VS::Effects::Plg161::trailEmissionCounter},  // G00730 D_800FEC88
+    {"EFFECT/PLG165.BIN", 0x4B8C,
+     sizeof VS::Effects::Plg165::trailEmissionCounter,
+     &VS::Effects::Plg165::trailEmissionCounter,
+     sizeof VS::Effects::Plg165::trailEmissionCounter},  // G00735 D_800FE38C
+    {"EFFECT/PLG167.BIN", 0x4044,
+     sizeof VS::Effects::Plg167::trailEmissionCounter,
+     &VS::Effects::Plg167::trailEmissionCounter,
+     sizeof VS::Effects::Plg167::trailEmissionCounter},  // G00740 D_800FD844
+    {"EFFECT/PLG168.BIN", 0x4454,
+     sizeof VS::Effects::Plg168::trailEmissionCounter,
+     &VS::Effects::Plg168::trailEmissionCounter,
+     sizeof VS::Effects::Plg168::trailEmissionCounter},  // G00741 D_800FDC54
+    {"EFFECT/PLG168.BIN", 0x4458,
+     sizeof VS::Effects::Plg168::particleEmissionCounter,
+     &VS::Effects::Plg168::particleEmissionCounter,
+     sizeof VS::Effects::Plg168::particleEmissionCounter},  // G00742 D_800FDC58
+    {"EFFECT/PLG169.BIN", 0x3D90,
+     sizeof VS::Effects::Plg169::trailEmissionCounter,
+     &VS::Effects::Plg169::trailEmissionCounter,
+     sizeof VS::Effects::Plg169::trailEmissionCounter},  // G00743 D_800FD590
+    {"EFFECT/PLG224.BIN", 0x16EC,
+     sizeof VS::Effects::Plg224::particleEmissionCounter,
+     &VS::Effects::Plg224::particleEmissionCounter,
+     sizeof VS::Effects::Plg224::particleEmissionCounter},  // G00750 D_800FAEEC
+    {"EFFECT/PLG232.BIN", 0x2200,
+     sizeof VS::Effects::Plg232::trailEmissionCounter,
+     &VS::Effects::Plg232::trailEmissionCounter,
+     sizeof VS::Effects::Plg232::trailEmissionCounter},  // G00751 D_800FBA00
+    {"EFFECT/PLG242.BIN", 0x3C80,
+     sizeof VS::Effects::Plg242::trailEmissionCounter,
+     &VS::Effects::Plg242::trailEmissionCounter,
+     sizeof VS::Effects::Plg242::trailEmissionCounter},  // G00756 D_800FD480
+    {"EFFECT/PLG255.BIN", 0x38EC,
+     sizeof VS::Effects::Plg255::trailEmissionCounter,
+     &VS::Effects::Plg255::trailEmissionCounter,
+     sizeof VS::Effects::Plg255::trailEmissionCounter},  // G00758 D_800FD0EC
+    {"EFFECT/PLG255.BIN", 0x38F0,
+     sizeof VS::Effects::Plg255::particleEmissionCounter,
+     &VS::Effects::Plg255::particleEmissionCounter,
+     sizeof VS::Effects::Plg255::particleEmissionCounter},  // G00759 D_800FD0F0
+    {"EFFECT/PLG263.BIN", 0x4770,
+     sizeof VS::Effects::Plg263::particleEmissionCounter,
+     &VS::Effects::Plg263::particleEmissionCounter,
+     sizeof VS::Effects::Plg263::particleEmissionCounter},  // G00765 D_800FDF70
+    {"EFFECT/PLG265.BIN", 0x65B8,
+     sizeof VS::Effects::Plg265::particleEmissionCounter,
+     &VS::Effects::Plg265::particleEmissionCounter,
+     sizeof VS::Effects::Plg265::particleEmissionCounter},  // G00767 D_800FFDB8
+    {"EFFECT/PLG265.BIN", 0x65BC,
+     sizeof VS::Effects::Plg265::trailEmissionCounter,
+     &VS::Effects::Plg265::trailEmissionCounter,
+     sizeof VS::Effects::Plg265::trailEmissionCounter},  // G00768 D_800FFDBC
+    {"EFFECT/PLG265.BIN", 0x65C0,
+     sizeof VS::Effects::Plg265::particleEmissionCounter2,
+     &VS::Effects::Plg265::particleEmissionCounter2,
+     sizeof VS::Effects::Plg265::particleEmissionCounter2},  // G00769
+                                                             // D_800FFDC0
+    {"EFFECT/PLG266.BIN", 0x56A0,
+     sizeof VS::Effects::Plg266::particleEmissionCounter,
+     &VS::Effects::Plg266::particleEmissionCounter,
+     sizeof VS::Effects::Plg266::particleEmissionCounter},  // G00770 D_800FEEA0
+    {"EFFECT/PLG266.BIN", 0x56A4,
+     sizeof VS::Effects::Plg266::particleEmissionCounter2,
+     &VS::Effects::Plg266::particleEmissionCounter2,
+     sizeof VS::Effects::Plg266::particleEmissionCounter2},  // G00771
+                                                             // D_800FEEA4
+    {"EFFECT/PLG266.BIN", 0x56A8,
+     sizeof VS::Effects::Plg266::trailEmissionCounter,
+     &VS::Effects::Plg266::trailEmissionCounter,
+     sizeof VS::Effects::Plg266::trailEmissionCounter},  // G00772 D_800FEEA8
+    {"EFFECT/PLG291.BIN", 0x3CD8,
+     sizeof VS::Effects::Plg291::trailEmissionCounter,
+     &VS::Effects::Plg291::trailEmissionCounter,
+     sizeof VS::Effects::Plg291::trailEmissionCounter},  // G00776 D_800FD4D8
+    {"EFFECT/PLG300.BIN", 0x4B4C,
+     sizeof VS::Effects::Plg300::particleEmissionCounter,
+     &VS::Effects::Plg300::particleEmissionCounter,
+     sizeof VS::Effects::Plg300::particleEmissionCounter},  // G00782 D_800FE34C
+    {"EFFECT/PLG301.BIN", 0x2D24,
+     sizeof VS::Effects::Plg301::particleEmissionCounter,
+     &VS::Effects::Plg301::particleEmissionCounter,
+     sizeof VS::Effects::Plg301::particleEmissionCounter},  // G00785 D_800FC524
+    {"SLUS_010.40", 0x1FD48, sizeof VS::Audio::Driver::recentTickCostTotal,
+     &VS::Audio::Driver::recentTickCostTotal,
+     sizeof VS::Audio::Driver::recentTickCostTotal},  // G01827 D_8002F548
+    {"SLUS_010.40", 0x1FD4C, sizeof VS::Audio::Seq::tickCounter,
+     &VS::Audio::Seq::tickCounter,
+     sizeof VS::Audio::Seq::tickCounter},  // G01828 D_8002F54C
+    {"SLUS_010.40", 0x1FD50, sizeof VS::Audio::Driver::recentTickCosts,
+     &VS::Audio::Driver::recentTickCosts,
+     sizeof VS::Audio::Driver::recentTickCosts},  // G01829 D_8002F550
+    {"EFFECT/PLG074.BIN", 0x577C, 4u, VS::Content::plg074TrailEmissionCounter,
+     sizeof VS::Content::plg074TrailEmissionCounter},
+});
+
 constexpr auto kMesh10Data = std::to_array<VS::Content::ModuleDataEntry>({
     {"EFFECT/PLG069.BIN", 0x3C24, 80, VS::Effects::Plg069::mesh10Vertices, 80},
     {"EFFECT/PLG069.BIN", 0x3C74, 96, VS::Effects::Plg069::mesh10Faces, 96},
@@ -1313,27 +1615,36 @@ TEST_CASE("Original LFO source aliases retain every bounded sample and loop",
 }
 
 namespace {
-void CheckPlg074CursorReload(std::span<const u8> image) {
-  const auto entries = VS::Content::ModuleDataEntries();
-  const auto cursor = std::ranges::find(
-      entries, static_cast<void*>(VS::Content::plg074TrailEmissionCounter),
-      &VS::Content::ModuleDataEntry::target);
-  REQUIRE(cursor != entries.end());
-  CHECK(std::string_view(cursor->module) == "EFFECT/PLG074.BIN");
-  CHECK(cursor->offset == 0x577C);
-  CHECK(cursor->size == 4);
-  CHECK(cursor->capacity == sizeof(int));
-  const auto saved_first = VS::Effects::Plg073::trailEmissionCounter;
-  const auto saved_second = VS::Content::plg074TrailEmissionCounter[0];
+void CheckIndependentTrailCursors() {
   VS::Effects::Plg073::trailEmissionCounter = 5;
   VS::Content::plg074TrailEmissionCounter[0] = 7;
-  CHECK(Content::CopyModuleDataEntry(*cursor, image));
-  CHECK(VS::Content::plg074TrailEmissionCounter[0] == 0);
   CHECK(VS::Effects::Plg073::trailEmissionCounter == 5);
-  VS::Effects::Plg073::trailEmissionCounter = saved_first;
-  VS::Content::plg074TrailEmissionCounter[0] = saved_second;
+  CHECK(VS::Content::plg074TrailEmissionCounter[0] == 7);
+  Content::ResetModuleDefaults();
+  CHECK(VS::Effects::Plg073::trailEmissionCounter == 0);
+  CHECK(VS::Content::plg074TrailEmissionCounter[0] == 0);
 }
 }  // namespace
+
+TEST_CASE("Native module defaults restore dirty state without overlay copies",
+          "[content][module][module-defaults][disc]") {
+  LoadOriginalLfoModules();
+  const auto& store = *Content::DataStore::Get();
+  const auto copies = Content::ModuleDataEntries();
+  for (const auto& original : kOriginalDefaults) {
+    INFO(original.module << " offset " << original.offset);
+    REQUIRE(std::ranges::find(copies, original.target,
+                              &Content::ModuleDataEntry::target) ==
+            copies.end());
+    CheckTemplateSourceBytes(store, original);
+    std::ranges::fill(
+        std::span(static_cast<u8*>(original.target), original.size), u8{0x55});
+  }
+  REQUIRE(Content::LoadModuleData() == 0);
+  for (const auto& original : kOriginalDefaults) {
+    CheckTemplateSourceBytes(store, original);
+  }
+}
 
 TEST_CASE(
     "PLG074 source sharing preserves identical code and independent state",
@@ -1350,7 +1661,7 @@ TEST_CASE(
   REQUIRE(duplicate.has_value());
   REQUIRE(original->size() == 22400);
   CHECK(*original == *duplicate);
-  CheckPlg074CursorReload(*duplicate);
+  CheckIndependentTrailCursors();
 }
 
 TEST_CASE("PLG073 and PLG074 import all eight ring-arc color rows",

@@ -371,6 +371,7 @@ int VS::Content::LoadModuleData(void) {
                             VS::Content::kModulePointerCount);
   }
   Modules modules(*store);
+  ResetModuleDefaults();
   const int data_failed = LoadData(modules) + LoadCatalogBackedGlobals(*store);
   const int pointers_failed = RelocatePointers(modules);
   const std::size_t captured = VS::Content::CaptureModuleImageState();

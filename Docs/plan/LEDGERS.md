@@ -93,6 +93,14 @@ pass fills `disposition`, `final_name`, `final_location`, `purpose` and `confide
 | `asset` | A reference to graphics/audio; it becomes an `AssetId`/handle into `Native\data\`. |
 | `drop` | Hardware buffers, OTs, packet pools and anything else with no native meaning. |
 
+[MODULE_DATA.csv](../ledgers/MODULE_DATA.csv) tracks the startup copy inventory
+at `4b8991185` ([#502](https://github.com/JEschete/VS-NativePort/issues/502)).
+`module` and `offset` identify the original copy, including supplemental extents
+without a G number. A destination is not proof of conversion: `module-copy`
+still reads the image, `native-reset` is initialized by the owning code on
+each boot, and `replaced` has already left the copy table. Relocated pointers
+are a separate list in `ModulePointers.cpp`.
+
 ### 4.5 Ledgers added after the baseline
 
 | Ledger | Generated from | Purpose |
