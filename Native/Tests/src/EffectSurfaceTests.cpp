@@ -10,6 +10,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -81,6 +82,24 @@ struct Packet {
   std::int32_t depth{};
 };
 
+std::array<std::uint32_t, 15> GridReference(const surfaces::GridQuad& quad) {
+  const auto& surface = quad.material.surface;
+  const auto palette = static_cast<std::uint16_t>(0x3C30U | (surface.row << 6));
+  const auto page = static_cast<std::uint16_t>(
+      0x18U + surface.sheet + (std::to_underlying(quad.material.blend) << 5) +
+      (surface.depth == VS::Content::ImageDepth::kIndexed8 ? 128U : 0U));
+  std::array<std::uint32_t, 15> words{
+      0x0B000000U, surfaces::kRingDrawModeWord,
+      surfaces::SurfaceColorWord(quad.color, 0x2E)};
+  const std::array<std::uint16_t, 4> high{palette, page, 0, 0};
+  for (std::size_t i = 0; i < quad.screens.size(); ++i) {
+    words.at(3 + i * 2) = quad.screens.at(i);
+    words.at(4 + i * 2) = surfaces::SurfaceUvWord(quad.uvs.at(i), high.at(i));
+  }
+  words[11] = surfaces::kRingRestoreModeWord;
+  return words;
+}
+
 struct Emission {
   std::uint8_t event{};
   Vec3 position{};
@@ -107,6 +126,7 @@ class FakeSurfaceHost final : public surfaces::SurfaceRecordHost<Record> {
   std::int32_t depth = kSceneDepth;
   std::optional<RingTexture> texture = kTexture;
   std::vector<Packet> packets;
+  std::vector<typename Record::Primitive> draws;
   std::vector<RingPoint> transformed;
   std::vector<Emission> emissions;
 
@@ -151,7 +171,18 @@ class FakeSurfaceHost final : public surfaces::SurfaceRecordHost<Record> {
   [[nodiscard]] std::optional<RingTexture> AdvanceTexture() override {
     return texture;
   }
-  void Submit(std::span<const std::uint32_t> packet, std::int32_t at) override {
+  void Submit(const typename Record::Primitive& draw,
+              std::int32_t at) override {
+    draws.push_back(draw);
+    const auto packet = [&] {
+      if constexpr (std::is_same_v<Record, GridState>) {
+        return GridReference(draw);
+      } else if constexpr (std::is_same_v<Record, Mesh10State>) {
+        return surfaces::EncodeMesh10Packet(draw);
+      } else {
+        return surfaces::EncodeRingPacket(draw, 0);
+      }
+    }();
     packets.push_back({{packet.begin(), packet.end()}, at});
   }
   [[nodiscard]] Vec3 TransformByActor(RingPoint point) override {
@@ -406,8 +437,9 @@ TEST_CASE("Grid creates take the page and CLUT from the definition",
   CHECK(state.definition_index == 2);
   CHECK(state.u == 7);
   CHECK(state.v == 9);
-  CHECK(state.tpage == 0x7A);
-  CHECK(state.clut == 0x3D70);
+  CHECK(state.material.surface ==
+        VS::Effects::EffectSurface{.sheet = 2, .row = 5});
+  CHECK(state.material.blend == VS::Render::BlendMode::kAddQuarter);
   CHECK_FALSE(host.animation.has_value());
 }
 
@@ -418,9 +450,10 @@ TEST_CASE("Grid packets carry one flat colour and four textured corners",
       .color = {.r = 1, .g = 2, .b = 3},
       .uvs = {surfaces::RingUv{1, 2}, surfaces::RingUv{3, 4},
               surfaces::RingUv{5, 6}, surfaces::RingUv{7, 8}},
-      .clut = 0x3C30,
-      .tpage = 0x7A};
-  const auto words = surfaces::EncodeGridPacket(quad);
+      .material = {.surface = {.sheet = 2},
+                   .blend = VS::Render::BlendMode::kAddQuarter,
+                   .semi_transparent = true}};
+  const auto words = GridReference(quad);
   CHECK(words[0] == 0x0B000000U);
   CHECK(words[1] == surfaces::kRingDrawModeWord);
   CHECK(words[2] == 0x2E030201U);
@@ -460,9 +493,10 @@ TEST_CASE("Grid texture scroll advances by the definition's step",
   FakeGridHost host;
   ScrollGrid(host);
   CHECK(VS::Effects::Plg073::Grid(SurfaceCommand::kTick, 0, host));
-  REQUIRE_FALSE(host.packets.empty());
-  CHECK(Word(host.packets.front(), 4) == 0x0810U);
-  CHECK(Word(host.packets.front(), 6) == 0x0818U);
+  REQUIRE_FALSE(host.draws.empty());
+  CHECK(host.draws.front().uvs[0] == surfaces::RingUv{16, 8});
+  CHECK(host.draws.front().uvs[1] == surfaces::RingUv{24, 8});
+  CHECK(host.draws.front().material == Present(host.state).material);
   CHECK(Present(host.state).u_scroll == 5);
   CHECK(Present(host.state).v_scroll == 3);
 }
@@ -472,10 +506,11 @@ TEST_CASE("Grid texture scroll accumulates from tick to tick",
   FakeGridHost host;
   ScrollGrid(host);
   CHECK(VS::Effects::Plg073::Grid(SurfaceCommand::kTick, 0, host));
-  host.packets.clear();
+  host.draws.clear();
   CHECK(VS::Effects::Plg073::Grid(SurfaceCommand::kTick, 0, host));
-  REQUIRE_FALSE(host.packets.empty());
-  CHECK(Word(host.packets.front(), 4) == 0x0B15U);
+  REQUIRE_FALSE(host.draws.empty());
+  CHECK(host.draws.front().uvs[0] == surfaces::RingUv{21, 11});
+  CHECK(host.draws.front().material == Present(host.state).material);
   // A zero texture height leaves the scroll unwrapped, as the DIV did.
   CHECK(Present(host.state).v_scroll == 6);
 }

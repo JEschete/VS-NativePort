@@ -19,6 +19,7 @@
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/CurvesLive.hpp"
 #include "Effects/EffectInstances.hpp"
+#include "Effects/EffectResourcesLive.hpp"
 #include "Effects/Instance.hpp"
 #include "Effects/Package.hpp"
 #include "Effects/ParticleEmitterLive.hpp"
@@ -26,24 +27,19 @@
 #include "Effects/Particles.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/TransformsLiveState.hpp"
-#include "Legacy/Psx.hpp"
 #include "Render/Camera.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
-#include "Render/SpritesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
 
 using VS::Core::Math::MATRIX;
 using VS::Core::Math::SVECTOR;
-
-using VS::Legacy::GpuHandle;
 
 namespace VS::Effects::Templates {
 namespace {
 namespace math = Core::Math;
 using math::Vec3;
 
-constexpr std::uint32_t kOrderingHighMask = ~kRingLinkMask;
 // vectorRanges[] and pairRanges[] rows of a particle definition the
 // templates read.
 constexpr std::size_t kDirectionRange = 0;
@@ -326,7 +322,8 @@ std::optional<RingTexture> LiveTemplateServices::AdvanceTexture(
   }
   const Content::EffectSpriteFrame* frame =
       bound ? animation.texture_info : nullptr;
-  if (frame == nullptr || frame->first >= package.textures.size()) {
+  if (frame == nullptr || frame->first >= package.textures.size() ||
+      frame->first >= package.materials.size()) {
     if (ShouldReport(refusedTextures)) {
       VS::Core::LogWarn(
           "effects",
@@ -337,40 +334,34 @@ std::optional<RingTexture> LiveTemplateServices::AdvanceTexture(
     return std::nullopt;
   }
   const LivePackageTexture& texture = package.textures[frame->first];
-  return RingTexture{.clut = texture.clut,
-                     .tpage = texture.tpage,
-                     .u = texture.u,
+  return RingTexture{.u = texture.u,
                      .v = texture.v,
                      .w = texture.w,
-                     .h = texture.h};
+                     .h = texture.h,
+                     .material = package.materials[frame->first]};
 }
 
 // decomp: src/EFFECT/grids.h:237-257, src/EFFECT/meshes10.h:208-233,
 // src/EFFECT/surfaces.h:200-247, mirroredSurfaces.h:220-268 and
 // src/EFFECT/rotatingSurfaces.h:236-286 (addPrim at the primitive's depth). The
-// original wrote past the primitive buffer when it was full; a primitive
-// without room or outside the scene table is dropped here.
-void LiveTemplateServices::Submit(std::span<const std::uint32_t> words,
-                                  std::int32_t depth) const {
-  std::uint32_t* const entry =
-      Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kScene, depth);
-  std::uint32_t* const packet =
-      entry != nullptr ? Render::ReserveLivePrimitiveWords(words.size())
-                       : nullptr;
-  if (packet == nullptr) {
+// renderer keeps submitted textures alive even if the slot is released.
+void SubmitEffectDraw(std::string_view name, Render::DrawPolygon draw,
+                      const EffectMaterial& material, std::int32_t depth) {
+  auto texture = BindLiveEffectSurface(material.surface, material.blend);
+  if (!texture) {
     if (ShouldReport(droppedPrimitives)) {
-      VS::Core::LogWarn(
-          "effects",
-          "{}: primitive at depth {} has no ordering entry or buffer "
-          "room; dropped ({} drops)",
-          name_, depth, droppedPrimitives);
+      Core::LogWarn("effects",
+                    "{}: material refused at depth {}: {} ({} drops)", name,
+                    depth, texture.error(), droppedPrimitives);
     }
     return;
   }
-  std::ranges::copy(words, packet);
-  packet[0] |= *entry & kRingLinkMask;
-  *entry = (*entry & kOrderingHighMask) | (GpuHandle(packet) & kRingLinkMask);
-  VS::Render::FrameScratchpad().primitive_cursor = packet + words.size();
+  draw.material.native_texture = *texture;
+  if (!Render::SubmitFieldDraw(draw, depth) &&
+      ShouldReport(droppedPrimitives)) {
+    Core::LogWarn("effects", "{}: field draw refused at depth {} ({} drops)",
+                  name, depth, droppedPrimitives);
+  }
 }
 
 // decomp: src/EFFECT/meshes10.h:236-248 (the tick event through the transform's

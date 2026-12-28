@@ -1,8 +1,8 @@
 #pragma once
 // The Live services the ring and surface template hosts share (RingsLive.cpp,
 // SurfacesLive.cpp): the current package's particle definitions and curves,
-// the emitter scratch, explicit projection, texture animation and frame's scene
-// ordering table. The particle-set host (ParticlesLive.cpp) and the Analyze
+// the emitter scratch, explicit projection, texture animation and field scene.
+// The particle-set host (ParticlesLive.cpp) and the Analyze
 // grid host (AnalyzeGridLive.cpp) reuse the definition, range and
 // scratch helpers.
 
@@ -27,6 +27,40 @@ struct LiveParticleTextureAnimation;
 }  // namespace VS::Effects
 
 namespace VS::Effects::Templates {
+void SubmitEffectDraw(std::string_view name, Render::DrawPolygon draw,
+                      const EffectMaterial& material, std::int32_t depth);
+
+template <typename Face>
+void SubmitEffectFace(std::string_view name, const Face& face,
+                      std::int32_t depth, bool gouraud) {
+  constexpr unsigned kHalfwordBits = 16;
+  Render::DrawPolygon draw{
+      .material = {.gouraud = gouraud,
+                   .textured = true,
+                   .semi_transparent = true,
+                   .dither = false},
+      .corner_count = static_cast<std::uint8_t>(face.screens.size())};
+  for (std::size_t index = 0; index < face.screens.size(); ++index) {
+    const auto color = [&] {
+      if constexpr (requires { face.colors; }) {
+        return face.colors.at(index);
+      } else {
+        return face.color;
+      }
+    }();
+    const auto screen = face.screens.at(index);
+    const auto uv = face.uvs.at(index);
+    draw.corners.at(index) = {Core::Math::WrapSigned16(screen),
+                              Core::Math::WrapSigned16(screen >> kHalfwordBits),
+                              color.r,
+                              color.g,
+                              color.b,
+                              uv.u,
+                              uv.v};
+  }
+  SubmitEffectDraw(name, draw, face.material, depth);
+}
+
 // True on the 1st, 2nd, 4th, 8th... occurrence, to keep repeated
 // diagnostics readable.
 [[nodiscard]] bool ShouldReport(std::uint64_t& count);
@@ -70,9 +104,10 @@ class LiveTemplateServices {
   [[nodiscard]] RingProjection Project(RingPoint point) const;
   [[nodiscard]] std::optional<RingTexture> AdvanceTexture(
       LiveParticleTextureAnimation& animation) const;
-  // Links `words` into the scene ordering table at `depth`: the first word
-  // carries the length above an empty link filled in here.
-  void Submit(std::span<const std::uint32_t> words, std::int32_t depth) const;
+  template <typename Face>
+  void Submit(const Face& face, std::int32_t depth, bool gouraud = true) const {
+    SubmitEffectFace(name_, face, depth, gouraud);
+  }
   [[nodiscard]] Core::Math::Vec3 TransformByActor(RingPoint point) const;
   void EmitParticleEvent(std::uint8_t event, Core::Math::Vec3 position) const;
   // A state record of `bytes`, or null with a diagnostic.

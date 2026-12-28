@@ -263,8 +263,15 @@ bool SubmitFieldTextureCopy(const TextureCopy& copy) {
 bool SubmitFieldDraw(const DrawPolygon& polygon, std::int64_t depth) {
   const auto slot = FieldSlot(depth);
   if (!slot) return false;
-  const auto mode_words =
-      polygon.material.solid_blend ? (polygon.material.gouraud ? 1U : 2U) : 0U;
+  const auto& style = polygon.material;
+  std::size_t mode_words = 0;
+  if (style.solid_blend) {
+    mode_words = style.gouraud ? 1U : 2U;
+  } else if (style.native_texture && style.dither == false) {
+    // The two template state changes, plus three unused words on flat grids.
+    constexpr std::size_t kGridPadding = 3;
+    mode_words = 2 + (style.gouraud ? 0 : kGridPadding);
+  }
   const auto words = RoomPacketEquivalentWords(polygon) + mode_words;
   auto* storage = ReserveLivePrimitiveWords(words);
   if (!storage || !GameFrameDrawList().SubmitField(polygon, *slot)) {

@@ -26,17 +26,11 @@
 #include "Effects/Templates/TemplateServicesLive.hpp"
 #include "Effects/TransformsLiveState.hpp"
 #include "Render/Camera.hpp"
-#include "Render/Frame.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
-#include "Render/SpritesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
-#include "Render/UiPrimitives.hpp"
 
 using VS::Core::Math::MATRIX;
 using VS::Core::Math::SVECTOR;
-
-using VS::Legacy::GpuHandle;
 
 namespace VS::Effects {
 namespace {
@@ -47,7 +41,6 @@ using grid::VectorRange;
 
 using InstanceTransforms = decltype(LiveEffectInstance::transforms);
 constexpr std::size_t kTransformCount = std::tuple_size_v<InstanceTransforms>;
-constexpr unsigned kHalfwordBits = 16;
 constexpr std::size_t kDirectionRange = 0;
 constexpr std::size_t kJitterRange = 1;
 constexpr std::size_t kForceMinRange = 2;
@@ -240,33 +233,21 @@ class LiveAnalyzeGridHost final : public AnalyzeGridHost {
 };
 
 void LiveAnalyzeGridHost::Draw(const AnalyzeGridQuad& quad) {
-  std::uint32_t* entry = Render::LiveFrameOrderingEntry(
-      Render::LiveOrderingBase::kScene, quad.depth);
-  std::uint32_t* packet =
-      entry != nullptr
-          ? Render::ReserveLivePrimitiveWords(grid::kGridPacketWords)
-          : nullptr;
-  if (packet == nullptr) {
-    Refuse("quad outside the ordering table or primitive capacity");
-    return;
-  }
-  grid::GridQuad encoded{.color = quad.color,
-                         .uvs = quad.texture_coordinates,
-                         .clut = quad.palette,
-                         .tpage = quad.texture_page};
+  Render::DrawPolygon draw{
+      .material = {.textured = true, .semi_transparent = true, .dither = false},
+      .corner_count = grid::kRingQuadCorners};
   for (std::size_t corner = 0; corner < quad.corners.size(); ++corner) {
     const math::Vec2 at = quad.corners.at(corner);
-    encoded.screens.at(corner) =
-        static_cast<std::uint16_t>(at.x) |
-        (static_cast<std::uint32_t>(static_cast<std::uint16_t>(at.y))
-         << kHalfwordBits);
+    const auto uv = quad.texture_coordinates.at(corner);
+    draw.corners.at(corner) = {static_cast<std::int16_t>(at.x),
+                               static_cast<std::int16_t>(at.y),
+                               quad.color.r,
+                               quad.color.g,
+                               quad.color.b,
+                               uv.u,
+                               uv.v};
   }
-  const auto words = grid::EncodeGridPacket(encoded);
-  std::ranges::copy(words, packet);
-  packet[0] |= *entry & grid::kRingLinkMask;
-  *entry = (*entry & ~grid::kRingLinkMask) |
-           (GpuHandle(packet) & grid::kRingLinkMask);
-  VS::Render::FrameScratchpad().primitive_cursor = packet + words.size();
+  grid::SubmitEffectDraw("analyze grid", draw, quad.material, quad.depth);
 }
 
 }  // namespace

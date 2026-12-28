@@ -193,7 +193,10 @@ decoded index sheets and emitted palette rows. The system sheet and colors suppl
 between loads. Eight-bit sprites can cross into an adjacent 128-pixel sheet; four-bit sheets
 are already 256 pixels wide. A draw retains its image and colors across palette replacement
 or release. Unavailable sheets and colors refuse the entire sprite run, not just one quad.
-The remaining template renderers still use the shared upload path during migration.
+Ribbons, rings, repeating rings, five- and nine-sample trails, grids, Analyze grids,
+meshes and animated sheets submit their projected faces with explicit native materials.
+The grid selects its sheet and palette row from the low three bits of the segment and
+position selectors; the transparency selector supplies two blend bits and an index-depth bit.
 
 Unforced conversion migrates the previous block 12 programs to separately
 editable `.seq.json` tracks. The original `.P` layout is reconstruction-only.

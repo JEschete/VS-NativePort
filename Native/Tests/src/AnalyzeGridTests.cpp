@@ -97,12 +97,18 @@ void CheckCreate(Entry update) {
   REQUIRE(update(Command::kCreate, {2, {255}}, world));
   const auto state = Present(world.state);
   CHECK(world.requested_definition == 255);
-  CHECK(state == effects::AnalyzeGridState{.lifetime = 2,
-                                           .definition_index = 255,
-                                           .u = 241,
-                                           .v = 253,
-                                           .tpage = 0xFA,
-                                           .clut = 0x3CB0});
+  CHECK(
+      state ==
+      effects::AnalyzeGridState{
+          .lifetime = 2,
+          .definition_index = 255,
+          .u = 241,
+          .v = 253,
+          .material = {.surface = {.sheet = 2,
+                                   .row = 2,
+                                   .depth = VS::Content::ImageDepth::kIndexed8},
+                       .blend = VS::Render::BlendMode::kAddQuarter,
+                       .semi_transparent = true}});
   CHECK(world.points.empty());
   CHECK(world.quads.empty());
   CHECK_FALSE(world.scratch.has_value());
@@ -157,12 +163,16 @@ void CheckDepth(Entry update) {
 }
 
 void ConfigureTexture(GridWorld& world) {
-  world.state = effects::AnalyzeGridState{.u = 250,
-                                          .v = 3,
-                                          .u_scroll = 10,
-                                          .v_scroll = 255,
-                                          .tpage = 0xFA,
-                                          .clut = 0x3CB0};
+  world.state = effects::AnalyzeGridState{
+      .u = 250,
+      .v = 3,
+      .u_scroll = 10,
+      .v_scroll = 255,
+      .material = {.surface = {.sheet = 2,
+                               .row = 2,
+                               .depth = VS::Content::ImageDepth::kIndexed8},
+                   .blend = VS::Render::BlendMode::kAddQuarter,
+                   .semi_transparent = true}};
   auto& definition = world.inputs.definition;
   definition.grid_width = 64;
   definition.grid_height = -64;
@@ -185,8 +195,8 @@ void CheckTexture(Entry update) {
   CHECK(world.quads.back().texture_coordinates.back() == grid::RingUv{68, 194});
   CHECK(Present(world.state).u_scroll == 246);
   CHECK(Present(world.state).v_scroll == 0);
-  CHECK(first.palette == 0x3CB0);
-  CHECK(first.texture_page == 0xFA);
+  CHECK(first.material.surface.row == 2);
+  CHECK(first.material == Present(world.state).material);
 }
 
 void CheckAnchorsAndWrapping(Entry update) {

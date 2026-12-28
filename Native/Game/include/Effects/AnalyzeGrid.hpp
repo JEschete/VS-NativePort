@@ -29,13 +29,12 @@ struct AnalyzeGridQuad {
   std::array<Core::Math::Vec2, Templates::kRingQuadCorners> corners{};
   Templates::RingColor color{};
   Templates::RingQuadUvs texture_coordinates{};
-  std::uint16_t palette{};
-  std::uint16_t texture_page{};
+  EffectMaterial material{};
   std::int32_t depth{};
 };
 
 // The owned grid kernel supplies the lattice, sampling and lifetime rules.
-// Its packet representation stays private; callers supply points and receive
+// Callers supply points and receive
 // quads, without scratch addresses, ordering-table links or register state.
 class AnalyzeGridHost {
  public:

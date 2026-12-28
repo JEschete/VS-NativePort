@@ -26,7 +26,10 @@ constexpr auto kRepeatColumns = std::to_underlying(ClosedRingColumns::kFour);
 void SubmitForeground(const RingFrame& frame, RingProjectedGrid grid,
                       const RingQuadCorners& corners, const RingQuadUvs& uvs,
                       const RingTexture& texture, RingHost& host) {
-  RingQuad quad{.uvs = uvs, .clut = texture.clut, .tpage = texture.tpage};
+  RingQuad quad{.uvs = uvs,
+                .clut = texture.clut,
+                .tpage = texture.tpage,
+                .material = texture.material};
   std::int32_t sum = 0;
   for (std::size_t corner = 0; corner < corners.size(); ++corner) {
     const auto at = corners.at(corner);

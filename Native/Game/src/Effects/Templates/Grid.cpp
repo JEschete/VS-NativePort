@@ -20,13 +20,9 @@ constexpr std::size_t kGridCentre = kGridLines / 2;
 constexpr std::size_t kGridSpans = kGridLines - 1;
 constexpr std::int32_t kGridSpanDivisor = static_cast<std::int32_t>(kGridSpans);
 constexpr std::int32_t kGridQuadDivisor = 4;
-// The texture page's blend mode bits and the base page and CLUT words
-// (decomp src/EFFECT/grids.h:68-70).
-constexpr unsigned kBlendShift = 5;
 constexpr std::uint8_t kLowBits = 7;
-constexpr std::uint16_t kGridPageBase = 0x18;
-constexpr unsigned kClutRowShift = 6;
-constexpr std::uint16_t kGridClutBase = 0x3C30;
+constexpr std::uint8_t kBlendMask = 3;
+constexpr std::uint8_t kWideIndex = 4;
 // GridDepthMode slots: the farthest scene slot, three slots in front of the
 // scene, and the step a nudged quad moves nearer.
 constexpr std::int32_t kFarthestSlot = 0x7FE;
@@ -34,14 +30,6 @@ constexpr std::int32_t kFront15Slot = -15;
 constexpr std::int32_t kFront13Slot = -13;
 constexpr std::int32_t kFront11Slot = -11;
 constexpr std::int32_t kNudge = 16;
-// POLY_FT4 below the packet's link word: the length, the flat colour code
-// and where each corner's two words start.
-constexpr std::uint32_t kGridPacketLength = 0x0B000000;
-constexpr std::uint8_t kGridQuadCode = 0x2E;
-constexpr std::size_t kColorWord = 2;
-constexpr std::size_t kFirstCornerWord = 3;
-constexpr std::size_t kGridCornerWords = 2;
-constexpr std::size_t kGridRestoreWord = 11;
 
 [[nodiscard]] constexpr std::int16_t Halfword(std::int32_t value) noexcept {
   return math::WrapSigned16(static_cast<std::uint32_t>(value));
@@ -213,8 +201,7 @@ void DrawGrid(GridFrame& frame,
                             RingUv{u.at(column + 1), v.at(row)},
                             RingUv{u.at(column), v.at(row + 1)},
                             RingUv{u.at(column + 1), v.at(row + 1)}},
-                    .clut = state.clut,
-                    .tpage = state.tpage};
+                    .material = state.material};
       std::int32_t total = 0;
       for (std::size_t corner = 0; corner < kRingQuadCorners; ++corner) {
         const RingProjection& at = projected.at(corners.at(corner));
@@ -224,7 +211,7 @@ void DrawGrid(GridFrame& frame,
       const std::int32_t depth =
           math::WrappingAdd(total / kGridQuadDivisor, frame.scratch.extent.z);
       if (SurfaceDepthVisible(depth, frame.inputs.near_clip)) {
-        host.Submit(EncodeGridPacket(quad),
+        host.Submit(quad,
                     GridDepth(depth, frame.depth_mode, frame.inputs.near_clip));
       }
     }
@@ -235,18 +222,20 @@ void DrawGrid(GridFrame& frame,
 // decomp: src/EFFECT/grids.h:59-74 (the create command).
 GridState CreateGridState(RingPlan plan,
                           const SurfaceDefinition& definition) noexcept {
-  const auto blend = static_cast<std::uint16_t>(
-      (definition.transparency_curve & kLowBits) << kBlendShift);
-  const auto page =
-      static_cast<std::uint16_t>((definition.ring_segments & kLowBits) | blend);
-  const auto clut_row = static_cast<std::uint16_t>(
-      (definition.ring_positions & kLowBits) << kClutRowShift);
-  return {.lifetime = plan.lifetime,
-          .definition_index = plan.definition_index,
-          .u = definition.grid_u,
-          .v = definition.grid_v,
-          .tpage = static_cast<std::uint16_t>(page + kGridPageBase),
-          .clut = static_cast<std::uint16_t>(clut_row | kGridClutBase)};
+  const auto mode = definition.transparency_curve;
+  const EffectSurface surface{
+      .sheet = static_cast<std::uint8_t>(definition.ring_segments & kLowBits),
+      .row = static_cast<std::uint16_t>(definition.ring_positions & kLowBits),
+      .depth = (mode & kWideIndex) != 0 ? Content::ImageDepth::kIndexed8
+                                        : Content::ImageDepth::kIndexed4};
+  return {
+      .lifetime = plan.lifetime,
+      .definition_index = plan.definition_index,
+      .u = definition.grid_u,
+      .v = definition.grid_v,
+      .material = {.surface = surface,
+                   .blend = static_cast<Render::BlendMode>(mode & kBlendMask),
+                   .semi_transparent = true}};
 }
 
 std::int32_t GridDepth(std::int32_t depth, std::int32_t mode,
@@ -266,24 +255,6 @@ std::int32_t GridDepth(std::int32_t depth, std::int32_t mode,
     default:
       return depth;
   }
-}
-
-std::array<std::uint32_t, kGridPacketWords> EncodeGridPacket(
-    const GridQuad& quad) noexcept {
-  std::array<std::uint32_t, kGridPacketWords> words{};
-  words[0] = kGridPacketLength;
-  words[1] = kRingDrawModeWord;
-  words[kColorWord] = SurfaceColorWord(quad.color, kGridQuadCode);
-  // Only the first two corners' texture words carry the CLUT and the page.
-  const std::array<std::uint16_t, kRingQuadCorners> high = {quad.clut,
-                                                            quad.tpage, 0, 0};
-  for (std::size_t corner = 0; corner < kRingQuadCorners; ++corner) {
-    const std::size_t word = kFirstCornerWord + (corner * kGridCornerWords);
-    words.at(word) = quad.screens.at(corner);
-    words.at(word + 1) = SurfaceUvWord(quad.uvs.at(corner), high.at(corner));
-  }
-  words[kGridRestoreWord] = kRingRestoreModeWord;
-  return words;
 }
 
 // decomp: EFFECT VS_GRID_FUNCTION (src/EFFECT/grids.h:40).

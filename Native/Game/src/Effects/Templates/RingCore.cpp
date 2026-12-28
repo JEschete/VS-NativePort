@@ -296,7 +296,10 @@ RingQuadCorners ClosedRingCorners(std::size_t band,
 void SubmitRingQuad(const RingFrame& frame, RingProjectedGrid grid,
                     const RingQuadCorners& corners, const RingQuadUvs& uvs,
                     const RingTexture& texture, RingHost& host) {
-  RingQuad quad{.uvs = uvs, .clut = texture.clut, .tpage = texture.tpage};
+  RingQuad quad{.uvs = uvs,
+                .clut = texture.clut,
+                .tpage = texture.tpage,
+                .material = texture.material};
   std::int32_t depth_sum = 0;
   for (std::size_t corner = 0; corner < kRingQuadCorners; ++corner) {
     const RingCorner& at = corners.at(corner);

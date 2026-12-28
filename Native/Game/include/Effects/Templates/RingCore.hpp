@@ -11,6 +11,7 @@
 #include "Content/EffectTemplates.hpp"
 #include "Core/Math/Interpolation.hpp"
 #include "Core/Math/ScalarMath.hpp"
+#include "Effects/EffectResources.hpp"
 
 // The state, motion, geometry, colour and packet rules shared by the three
 // ring effect templates (decomp src/EFFECT/rings.h, src/EFFECT/closedRings.h
@@ -188,6 +189,7 @@ struct RingTexture {
   std::uint8_t v{};
   std::uint8_t w{};
   std::uint8_t h{};
+  EffectMaterial material{};
 };
 
 using RingColor = Content::TrailColor;
@@ -218,6 +220,7 @@ struct RingQuad {
   RingQuadUvs uvs{};
   std::uint16_t clut{};
   std::uint16_t tpage{};
+  EffectMaterial material{};
 
   friend bool operator==(const RingQuad&, const RingQuad&) = default;
 };

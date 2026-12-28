@@ -148,7 +148,7 @@ class LiveRingHost final : public RingHost {
   // original wrote past the primitive buffer when it was full; a quad without
   // room or outside the scene table is dropped here.
   void Submit(const RingQuad& quad, std::int32_t depth) override {
-    services_.Submit(EncodeRingPacket(quad, 0), depth);
+    services_.Submit(quad, depth);
   }
 
   // decomp: src/EFFECT/rings.h:283-293 (the tick event through the transform's

@@ -27,6 +27,7 @@
 #include "Effects/Runtime.hpp"
 #include "Effects/Templates/RingCore.hpp"
 #include "Effects/Templates/TemplateLiveState.hpp"
+#include "Effects/Templates/TemplateServicesLive.hpp"
 #include "Effects/Templates/TrailControl.hpp"
 #include "Effects/Templates/TrailCore.hpp"
 #include "Effects/Templates/TrailInit.hpp"
@@ -36,19 +37,12 @@
 #include "Effects/TrailEmitterLive.hpp"
 #include "Effects/Trails.hpp"
 #include "Effects/TransformsLiveState.hpp"
-#include "Legacy/Psx.hpp"
 #include "Render/Camera.hpp"
-#include "Render/Frame.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
-#include "Render/SpritesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
-#include "Render/UiPrimitives.hpp"
 
 using VS::Core::Math::MATRIX;
 using VS::Core::Math::SVECTOR;
-
-using VS::Legacy::GpuHandle;
 
 namespace VS::Effects::Templates {
 namespace {
@@ -119,7 +113,6 @@ static_assert(sizeof(LiveParticleDefinition) == kParticleDefinitionBytes);
 std::uint64_t refusedCurves = 0;
 std::uint64_t refusedTransforms = 0;
 std::uint64_t undrawnTextures = 0;
-std::uint64_t droppedQuads = 0;
 std::uint64_t skippedTrails = 0;
 
 // Repeated diagnostics are kept at the 1st, 2nd, 4th, 8th... occurrence.
@@ -476,7 +469,8 @@ std::optional<RingTexture> LiveTrailHost<History>::AdvanceTexture() {
     LiveAdvanceParticleTextureAnimation(&animation);
     frame = animation.texture_info;
   }
-  if (frame == nullptr || frame->first >= textures.size()) {
+  if (frame == nullptr || frame->first >= textures.size() ||
+      frame->first >= VS::Effects::package->materials.size()) {
     if (Reportable(undrawnTextures)) {
       VS::Core::LogWarn(
           "effects",
@@ -488,8 +482,7 @@ std::optional<RingTexture> LiveTrailHost<History>::AdvanceTexture() {
   }
   const LivePackageTexture& source = textures[frame->first];
   RingTexture texture;
-  texture.clut = source.clut;
-  texture.tpage = source.tpage;
+  texture.material = VS::Effects::package->materials[frame->first];
   texture.u = source.u;
   texture.v = source.v;
   texture.w = source.w;
@@ -508,31 +501,9 @@ std::array<std::uint8_t, History> LiveTrailHost<History>::Transparency() {
 
 // decomp: src/EFFECT/trailEffect.h:495-711 and 646-659,
 // src/EFFECT/trailEffect.h:495-711 and 653-666 (addPrim at the quad's depth).
-// The original wrote past the primitive buffer when it was full and indexed the
-// ordering table unchecked; such a quad is dropped here.
 template <std::size_t History>
 void LiveTrailHost<History>::Submit(const RingQuad& quad, std::int32_t depth) {
-  std::uint32_t* const bucket =
-      Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kScene, depth);
-  std::uint32_t* const words =
-      bucket == nullptr ? nullptr
-                        : Render::ReserveLivePrimitiveWords(kRingPacketWords);
-  if (words == nullptr) {
-    if (Reportable(droppedQuads)) {
-      VS::Core::LogWarn(
-          "effects",
-          "trail: no ordering entry or primitive room for a quad at "
-          "depth {}; dropped ({} drops)",
-          depth, droppedQuads);
-    }
-    return;
-  }
-  const std::uint32_t previous = static_cast<std::uint32_t>(*bucket);
-  const auto packet = EncodeRingPacket(quad, previous);
-  std::ranges::copy(packet, words);
-  const std::uint32_t handle = GpuHandle(words);
-  *bucket = (previous & ~kRingLinkMask) | (handle & kRingLinkMask);
-  VS::Render::FrameScratchpad().primitive_cursor = words + packet.size();
+  SubmitEffectFace("trail", quad, depth, true);
 }
 
 template <std::size_t History>

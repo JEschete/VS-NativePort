@@ -301,7 +301,8 @@ void DrawSheet(const SheetFrame& frame, std::span<const RingPoint> points,
       RingQuad quad{.uvs = SheetQuadUvs(*texture, span, rows,
                                         {.row = band, .column = column}),
                     .clut = texture->clut,
-                    .tpage = texture->tpage};
+                    .tpage = texture->tpage,
+                    .material = texture->material};
       std::int32_t total = 0;
       for (std::size_t corner = 0; corner < kRingQuadCorners; ++corner) {
         const RingCorner at = corners.at(corner);
@@ -313,7 +314,7 @@ void DrawSheet(const SheetFrame& frame, std::span<const RingPoint> points,
       }
       const std::int32_t depth = total / kQuadDepthDivisor;
       if (SurfaceDepthVisible(depth, frame.inputs.near_clip)) {
-        host.Submit(EncodeRingPacket(quad, 0), depth);
+        host.Submit(quad, depth);
       }
     }
   }

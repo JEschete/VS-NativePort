@@ -66,7 +66,6 @@
 #include "Render/FieldDraws.hpp"
 #include "Render/Frame.hpp"
 #include "Render/FrameDrawListProbe.hpp"
-#include "Render/LegacyPackets.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
@@ -81,8 +80,6 @@ using VS::test_support::SetProjectionDistance;
 using VS::test_support::SetScreenOffset;
 
 using VS::Legacy::ClearOTagR;
-using VS::Legacy::GpuHandle;
-using VS::Legacy::POLY_GT4;
 using VS::test_support::RunBehavior;
 using VS::test_support::SlotState;
 
@@ -927,12 +924,10 @@ TEST_CASE("Untextured line dispatchers retain only the complete native prefix",
 }
 
 namespace {
-// A particle-set entry, the GPU words and code of each segment it draws and
-// the overlay global its origin steps.
+// A particle-set entry, its segment type and the cursor its origin steps.
 struct LiveParticleCase {
   std::string_view dispatch;
-  std::size_t words;
-  std::uint32_t code;
+  bool line;
   int* counter;
 };
 
@@ -961,17 +956,32 @@ void PrepareLiveCornerSet(EmissionFixture& fixture) {
   definition.vector_ranges[6][4] = definition.vector_ranges[6][5] = 1024;
 }
 
-// The set's first segment was linked at the scene table's head: its packet
-// opens with its draw-mode word, carries the set's grey and the segment's GPU
-// code, and closes with the reset word, and the primitive cursor stands past
-// all eight segments.
-void CheckLiveSegmentPacket(const std::uint32_t* packet,
-                            const LiveParticleCase& live) {
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        packet + (8 * live.words));
-  CHECK(packet[1] >> 24 == 0xE1);
-  CHECK(packet[2] == ((live.code << 24) | 0x808080));
-  CHECK(packet[live.words - 1] == 0xE1000200);
+void CheckTemplateMaterial(const VS::Render::DrawPolygon& draw) {
+  CHECK(draw.corner_count == 4);
+  CHECK(draw.material.textured);
+  CHECK(draw.material.gouraud);
+  CHECK(draw.material.semi_transparent);
+  CHECK(draw.material.dither == false);
+  if (!draw.material.native_texture) FAIL("missing effect image");
+  const auto& binding = *draw.material.native_texture;
+  CHECK(binding.blend == VS::Render::BlendMode::kAdd);
+  CHECK(binding.texture->Image().palettes.at(binding.palette_row).at(1) ==
+        0x801F);
+}
+
+void CheckTexturedSegments(const ParticleFixture& fixture) {
+  const auto draws = render_tests::ListedItems();
+  REQUIRE(draws.size() == 8);
+  for (const auto& item : draws) {
+    CheckTemplateMaterial(item.polygon);
+    for (const auto& corner : item.polygon.corners) {
+      CHECK(corner.red == 128);
+      CHECK(corner.green == 128);
+      CHECK(corner.blue == 128);
+    }
+  }
+  CHECK(std::ranges::all_of(fixture.storage,
+                            [](auto word) { return word == 0xDEADBEEF; }));
 }
 
 void CheckLineSegments(const ParticleFixture& fixture, int bias) {
@@ -1028,19 +1038,18 @@ TEST_CASE("Live particle ticks link every ribbon segment into the scene table",
           "[effects][particle-dispatch][effects-particles][template-explicit-"
           "projection]") {
   const auto live =
-      GENERATE(LiveParticleCase{"PLG045.ParticleDispatch", 15, 0x3E,
+      GENERATE(LiveParticleCase{"PLG045.ParticleDispatch", false,
                                 &VS::Effects::Plg045::particleEmissionCounter},
-               LiveParticleCase{"PLG065.ParticleDispatch", 6, 0x42,
+               LiveParticleCase{"PLG065.ParticleDispatch", true,
                                 &VS::Effects::Plg065::particleEmissionCounter},
-               LiveParticleCase{"PLG152.ParticleDispatch", 15, 0x3E,
+               LiveParticleCase{"PLG152.ParticleDispatch", false,
                                 &VS::Effects::Plg082::particleEmissionCounter});
   EmissionFixture fixture;
   DispatchHeap heap;
   const SavedCounter saved{*live.counter};
   *live.counter = 3;
   PrepareLiveCornerSet(fixture);
-  const bool line = live.code == 0x42;
-  const int bias = line ? GENERATE(0, 1, 2, 3, 4) : 0;
+  const int bias = live.line ? GENERATE(0, 1, 2, 3, 4) : 0;
   fixture.definitions[0].vector_ranges[5][0] = static_cast<std::int16_t>(bias);
   CAPTURE(live.dispatch, bias);
   VS::Effects::LiveRendererSlot renderer{};
@@ -1049,10 +1058,10 @@ TEST_CASE("Live particle ticks link every ribbon segment into the scene table",
   REQUIRE(RunBehavior(live.dispatch, renderer, 2, 0));
   independent.Check();
   CheckRibbonState(renderer, live);
-  if (line) {
+  if (live.line) {
     CheckLineSegments(fixture, bias);
   } else {
-    CheckLiveSegmentPacket(fixture.storage.data() + 1, live);
+    CheckTexturedSegments(fixture);
   }
   CHECK_FALSE(RunBehavior(live.dispatch, renderer, 4, 0));
   renderer.state.Release();
@@ -1552,32 +1561,27 @@ TEST_CASE("Nine-sample trails preserve source trajectory and separate history",
 }
 
 namespace {
-void CheckTrailReferenceQuad(const POLY_GT4& quad, int x, int y, int fade,
-                             int samples) {
-  CHECK(quad.tag == 0xE1000000);
-  CHECK(quad.code ==
-        std::to_underlying(VS::Render::LegacyPrimitiveCode::kPolyGt4SemiTrans));
-  const std::array<int, 8> positions{quad.x0, quad.y0, quad.x1, quad.y1,
-                                     quad.x2, quad.y2, quad.x3, quad.y3};
+void CheckTrailReferenceQuad(const VS::Render::DrawPolygon& quad, int x, int y,
+                             int fade, int samples) {
+  CheckTemplateMaterial(quad);
+  const auto& [a, b, c, d] = quad.corners;
+  const std::array<int, 8> positions{a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y};
   const std::array expected_positions{x, y - 4, x + 8, y - 4,
                                       x, y + 4, x + 8, y + 4};
   CHECK(positions == expected_positions);
   const auto u0 = 16 + 8 * fade / (samples - 1);
   const auto u1 = 16 + 8 * (fade - 1) / (samples - 1);
-  const std::array<int, 8> texture{quad.u0, quad.v0, quad.u1, quad.v1,
-                                   quad.u2, quad.v2, quad.u3, quad.v3};
+  const std::array<int, 8> texture{a.u, a.v, b.u, b.v, c.u, c.v, d.u, d.v};
   const std::array expected_texture{u0, 32, u1, 32, u0, 40, u1, 40};
   CHECK(texture == expected_texture);
   const auto start = (fade + 1) * 8;
   const auto end = fade * 8;
-  const std::array<int, 12> colors{quad.r0, quad.g0, quad.b0, quad.r1,
-                                   quad.g1, quad.b1, quad.r2, quad.g2,
-                                   quad.b2, quad.r3, quad.g3, quad.b3};
+  const std::array<int, 12> colors{a.red,   a.green, a.blue,  b.red,
+                                   b.green, b.blue,  c.red,   c.green,
+                                   c.blue,  d.red,   d.green, d.blue};
   const std::array expected_colors{start, start, start, end, end, end,
                                    start, start, start, end, end, end};
   CHECK(colors == expected_colors);
-  CHECK(quad.clut == 0x1234);
-  CHECK(quad.tpage == 0x567);
 }
 
 template <class Trail>
@@ -1615,33 +1619,29 @@ void CheckTrailRefusedRenderState(
   CHECK(VS::Render::FrameScratchpad().primitive_cursor == begin);
 }
 
-template <class Trail, class Packet, class ReadQuad>
-void CheckTrailReferencePackets(const std::uint32_t* begin,
-                                std::size_t trail_count, std::size_t count,
-                                int origin_x, ReadQuad read_quad) {
-  constexpr auto kPacketWords = sizeof(Packet) / sizeof(std::uint32_t);
+template <class Trail>
+void CheckTrailReferenceDraws(std::size_t trail_count, std::size_t count,
+                              int origin_x) {
+  const auto draws = render_tests::ListedItems();
+  REQUIRE(draws.size() == trail_count * (count - 1));
   constexpr auto kSamples = std::size(Trail{}.spline_samples);
   for (std::size_t actor = 0; actor < trail_count; ++actor) {
     for (std::size_t segment = 0; segment < count - 1; ++segment) {
-      const auto packet_index = actor * (count - 1) + segment;
-      Packet packet{};
-      std::memcpy(&packet, begin + packet_index * kPacketWords, sizeof(packet));
-      const auto& quad = read_quad(packet);
+      const auto& item = draws.at(actor * (count - 1) + segment);
       const auto x = origin_x + static_cast<int>(segment * 8);
       const auto y = 120 + static_cast<int>(actor * 16);
-      CHECK(packet.word_count == 14);
-      CHECK(static_cast<std::uint32_t>(packet.draw_mode) == 0xE1000200u);
+      CHECK(item.slot == 16 + 256);
       const auto fade = count - 1 - segment;
-      CheckTrailReferenceQuad(quad, x, y, static_cast<int>(fade),
+      CheckTrailReferenceQuad(item.polygon, x, y, static_cast<int>(fade),
                               static_cast<int>(kSamples));
     }
   }
 }
 
-template <class Trail, class Packet, class State, class Render, class ReadQuad>
+template <class Trail, class State, class Render>
 void CheckTrailReferenceRendering(
     State& state, VS::Effects::LiveParticleTextureAnimation& animation,
-    std::span<std::uint8_t> transparency, Render render, ReadQuad read_quad) {
+    std::span<std::uint8_t> transparency, Render render) {
   constexpr auto kSamples = std::size(Trail{}.spline_samples);
   const bool attached = GENERATE(false, true);
   const bool clipped = GENERATE(false, true);
@@ -1668,7 +1668,7 @@ void CheckTrailReferenceRendering(
       VS::Render::FrameScratchpad().view_matrix;
   fixture.instance.transforms[1].view.t[0] = 128;
   VS::Render::nearClip = clipped ? 256 : 255;
-  constexpr auto kPacketWords = sizeof(Packet) / sizeof(std::uint32_t);
+  constexpr std::size_t kPacketWords = 15;
   const auto packets = trails.size() * (count - 1);
   auto* begin = fixture.storage.data() + 1;
   if (at_boundary) begin += 0x8000 - packets * kPacketWords;
@@ -1686,11 +1686,9 @@ void CheckTrailReferenceRendering(
 
   // trails5.h:449 / trails9.h:456: horizontal samples at Z1024 project at
   // one quarter scale; width8 gives +/-4 pixels and SZ3/4 gives depth256.
-  CheckTrailReferencePackets<Trail, Packet>(begin, trails.size(), count,
-                                            attached ? 192 : 144, read_quad);
-  const auto* last = begin + (packets - 1) * kPacketWords;
-  CHECK((fixture.ordering[16 + 256] & 0xFFFFFF) ==
-        (GpuHandle(last) & 0xFFFFFF));
+  CheckTrailReferenceDraws<Trail>(trails.size(), count, attached ? 192 : 144);
+  CHECK(std::ranges::all_of(fixture.storage,
+                            [](auto word) { return word == 0xDEADBEEF; }));
   VS::Render::FrameScratchpad().view_matrix.t[0] = -128;
   fixture.instance.transforms[1].view.t[0] = 256;
   VS::Render::FrameScratchpad().primitive_cursor = begin;
@@ -1701,8 +1699,7 @@ void CheckTrailReferenceRendering(
   repeated.Check();
   CheckTrailReferenceRenderState(animation, fixture,
                                  begin + packets * kPacketWords, 6);
-  CheckTrailReferencePackets<Trail, Packet>(begin, trails.size(), count,
-                                            attached ? 224 : 128, read_quad);
+  CheckTrailReferenceDraws<Trail>(trails.size(), count, attached ? 224 : 128);
 }
 }  // namespace
 
@@ -1711,11 +1708,9 @@ TEST_CASE(
     "[effects][trails][reference][trail-render][trail-explicit-projection]") {
   VS::Effects::LiveTrailState state{};
   state.trail_count = 2;
-  CheckTrailReferenceRendering<VS::Effects::LiveTrail,
-                               VS::Render::EffectGouraudQuadPacket>(
+  CheckTrailReferenceRendering<VS::Effects::LiveTrail>(
       state, state.texture, state.transparency,
-      RunTrailStage<&VS::Effects::Plg057::TrailRender>,
-      [](const auto& packet) -> const POLY_GT4& { return packet.opaque4; });
+      RunTrailStage<&VS::Effects::Plg057::TrailRender>);
 }
 
 TEST_CASE(
@@ -1723,11 +1718,9 @@ TEST_CASE(
     "[effects][trails][reference][trail-render][trail-explicit-projection]") {
   VS::Effects::LiveTrailNineState state{};
   state.trail_count = 2;
-  CheckTrailReferenceRendering<VS::Effects::LiveTrail9,
-                               VS::Render::Trail9Packet>(
+  CheckTrailReferenceRendering<VS::Effects::LiveTrail9>(
       state, state.texture, state.transparency,
-      RunTrailNineStage<&VS::Effects::Templates::TrailNineRender>,
-      [](const auto& packet) -> const POLY_GT4& { return packet.poly; });
+      RunTrailNineStage<&VS::Effects::Templates::TrailNineRender>);
 }
 
 namespace {
@@ -1798,6 +1791,7 @@ struct Plg074Fixture : EmissionFixture {
   void ResetPackets() {
     VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
+    CHECK(VS::Render::GameFrameDrawList().LiveCount() == 0);
   }
 
   void CheckGuards() const {
@@ -1849,51 +1843,52 @@ void CheckPlg074RingLifecycle(std::string_view renderer,
   }
 }
 
-void CheckPlg074TiledRingPackets(const VS::Render::TiledRingPacket* packets) {
-  for (int index = 0; index < 32; ++index) {
-    const auto& quad = packets[index].poly;
-    CHECK(quad.u0 == 16);
-    CHECK(quad.u1 == 24);
-    CHECK(quad.v0 == (index < 16 ? 32 : 36));
-    CHECK(quad.v2 == (index < 16 ? 36 : 40));
-    CHECK(quad.r0 == (index < 16 ? 32 : 64));
-    CHECK(quad.r2 == (index < 16 ? 64 : 96));
-    CHECK(quad.clut == 0x1234);
-    CHECK(quad.tpage == 0x567);
-    CHECK(quad.code == std::to_underlying(
-                           VS::Render::LegacyPrimitiveCode::kPolyGt4SemiTrans));
+void CheckPlg074TiledRing(std::span<const render_tests::ListedItem> draws) {
+  REQUIRE(draws.size() == 32);
+  for (std::size_t index = 0; index < draws.size(); ++index) {
+    const auto& quad = draws[index].polygon;
+    CheckTemplateMaterial(quad);
+    const auto& corners = quad.corners;
+    CHECK(corners[0].u == 16);
+    CHECK(corners[1].u == 24);
+    CHECK(corners[0].v == (index < 16 ? 32 : 36));
+    CHECK(corners[2].v == (index < 16 ? 36 : 40));
+    CHECK(corners[0].red == (index < 16 ? 32 : 64));
+    CHECK(corners[2].red == (index < 16 ? 64 : 96));
   }
 }
 
-void CheckPlg074TiledRingGeometry(const VS::Render::TiledRingPacket* packets) {
-  CHECK(packets[0].poly.x0 == 192);
-  CHECK(packets[0].poly.y0 == 120);
-  CHECK(packets[0].poly.y2 == 128);
-  CHECK(packets[15].poly.x1 == packets[0].poly.x0);
-  CHECK(packets[15].poly.y1 == packets[0].poly.y0);
+void CheckPlg074TiledRingGeometry(
+    std::span<const render_tests::ListedItem> draws) {
+  const auto& corners = draws.front().polygon.corners;
+  CHECK(corners[0].x == 192);
+  CHECK(corners[0].y == 120);
+  CHECK(corners[2].y == 128);
+  CHECK(draws[15].polygon.corners[1].x == corners[0].x);
+  CHECK(draws[15].polygon.corners[1].y == corners[0].y);
 }
 
-void CheckPlg074RingArcPackets(const VS::Render::RingPacket* packets,
-                               int mode) {
-  for (int index = 0; index < 16; ++index) {
-    const auto& quad = packets[index].poly;
-    CHECK(quad.u0 == 16 + index % 8);
-    CHECK(quad.u1 == 17 + index % 8);
-    CHECK(quad.v0 == (index < 8 ? 32 : 36));
-    CHECK(quad.v2 == (index < 8 ? 36 : 40));
-    CHECK(quad.r0 == (index < 8 ? 32 : 64) + mode);
-    CHECK(quad.r2 == (index < 8 ? 64 : 96) + mode);
+void CheckPlg074RingArc(std::span<const render_tests::ListedItem> draws,
+                        int mode) {
+  REQUIRE(draws.size() == 16);
+  for (std::size_t index = 0; index < draws.size(); ++index) {
+    const auto& corners = draws[index].polygon.corners;
+    CHECK(corners[0].u == 16 + index % 8);
+    CHECK(corners[1].u == 17 + index % 8);
+    CHECK(corners[0].v == (index < 8 ? 32 : 36));
+    CHECK(corners[2].v == (index < 8 ? 36 : 40));
+    CHECK(corners[0].red == (index < 8 ? 32 : 64) + mode);
+    CHECK(corners[2].red == (index < 8 ? 64 : 96) + mode);
   }
 }
 
-void CheckGravityRingMaterial(const VS::Render::ClosedRingPacket* packets) {
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == packets + 32);
-  CHECK(packets[0].poly.clut == 0x1234);
-  CHECK(packets[0].poly.tpage == 0x567);
-  CHECK(packets[0].poly.u0 == 16);
-  CHECK(packets[0].poly.v0 == 32);
-  CHECK(packets[0].poly.code ==
-        std::to_underlying(VS::Render::LegacyPrimitiveCode::kPolyGt4SemiTrans));
+void CheckGravityRingMaterial() {
+  const auto draws = render_tests::ListedItems();
+  REQUIRE(draws.size() == 32);
+  const auto& quad = draws.front().polygon;
+  CheckTemplateMaterial(quad);
+  CHECK(quad.corners[0].u == 16);
+  CHECK(quad.corners[0].v == 32);
 }
 }  // namespace
 
@@ -1908,11 +1903,9 @@ TEST_CASE("PLG074 F01986 draws tiled rings through the production slot",
   const ParticleProjectionProbe independent;
   REQUIRE(RunBehavior(entry, slot, 2, 0));
   independent.Check();
-  const auto* packets = reinterpret_cast<const VS::Render::TiledRingPacket*>(
-      fixture.storage.data() + 1);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == packets + 32);
-  CheckPlg074TiledRingGeometry(packets);
-  CheckPlg074TiledRingPackets(packets);
+  const auto draws = render_tests::ListedItems();
+  CheckPlg074TiledRing(draws);
+  CheckPlg074TiledRingGeometry(draws);
   fixture.CheckGuards();
   slot.state.Release();
   fixture.ResetPackets();
@@ -1930,13 +1923,11 @@ TEST_CASE("PLG074 F01987 draws an eight-segment arc with continuous UVs",
   VS::Effects::LiveRendererSlot slot{};
   REQUIRE(RunBehavior(entry, slot, 1, 2));
   REQUIRE(RunBehavior(entry, slot, 2, 0));
-  const auto* packets = reinterpret_cast<const VS::Render::RingPacket*>(
-      fixture.storage.data() + 1);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == packets + 16);
-  CheckPlg074RingArcPackets(packets, mode);
-  CHECK(packets[0].poly.x0 == 192);
-  CHECK(packets[0].poly.y0 == 120);
-  CHECK(packets[7].poly.x1 == packets[0].poly.x0);
+  const auto draws = render_tests::ListedItems();
+  CheckPlg074RingArc(draws, mode);
+  CHECK(draws[0].polygon.corners[0].x == 192);
+  CHECK(draws[0].polygon.corners[0].y == 120);
+  CHECK(draws[7].polygon.corners[1].x == draws[0].polygon.corners[0].x);
   fixture.CheckGuards();
   slot.state.Release();
   fixture.ResetPackets();
@@ -2148,18 +2139,21 @@ void StopPlg074Emitter(std::string_view entry,
   }
 }
 
-void CheckPlg074SurfacePackets(
-    const VS::Render::RotatingSurfacePacket* packets) {
-  for (std::ptrdiff_t row = 0; row < 4; ++row) {
-    const auto& quad = packets[row * 16].poly;
-    CHECK(quad.x0 == 192);
-    CHECK(quad.y0 == 120 + row * 16);
-    CHECK(quad.y2 == 136 + row * 16);
-    CHECK(quad.r0 == 255);
-    CHECK(quad.r2 == 255);
-    CHECK(quad.u0 == 16);
-    CHECK(quad.v0 == 32 + row * 2);
-    CHECK(quad.v2 == 34 + row * 2);
+void CheckPlg074SurfaceDraws() {
+  const auto draws = render_tests::ListedItems();
+  REQUIRE(draws.size() == 64);
+  for (int row = 0; row < 4; ++row) {
+    const auto& quad = draws.at(static_cast<std::size_t>(row) * 16).polygon;
+    CheckTemplateMaterial(quad);
+    const auto& corners = quad.corners;
+    CHECK(corners[0].x == 192);
+    CHECK(corners[0].y == 120 + row * 16);
+    CHECK(corners[2].y == 136 + row * 16);
+    CHECK(corners[0].red == 255);
+    CHECK(corners[2].red == 255);
+    CHECK(corners[0].u == 16);
+    CHECK(corners[0].v == 32 + row * 2);
+    CHECK(corners[2].v == 34 + row * 2);
   }
 }
 }  // namespace
@@ -2199,10 +2193,8 @@ TEST_CASE(
   const auto entry = RunTrailStage<&VS::Effects::Plg073::TrailRender>;
   VS::Effects::LiveTrailState state{};
   state.trail_count = 2;
-  CheckTrailReferenceRendering<VS::Effects::LiveTrail,
-                               VS::Render::EffectGouraudQuadPacket>(
-      state, state.texture, state.transparency, entry,
-      [](const auto& packet) -> const POLY_GT4& { return packet.opaque4; });
+  CheckTrailReferenceRendering<VS::Effects::LiveTrail>(
+      state, state.texture, state.transparency, entry);
 }
 
 TEST_CASE("PLG074 F01994 owns trail buffers across expiry cancel and reentry",
@@ -2725,11 +2717,7 @@ TEST_CASE("PLG074 F01995 draws five accelerating surface rows",
   const ParticleProjectionProbe independent;
   REQUIRE(RunBehavior(entry, slot, 2, 0));
   independent.Check();
-  const auto* packets =
-      reinterpret_cast<const VS::Render::RotatingSurfacePacket*>(
-          fixture.storage.data() + 1);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == packets + 64);
-  CheckPlg074SurfacePackets(packets);
+  CheckPlg074SurfaceDraws();
   fixture.CheckGuards();
   slot.state.Release();
   fixture.ResetPackets();
@@ -2781,9 +2769,7 @@ TEST_CASE("Gravity closed rings emit textured geometry and release on reentry",
         &fixture.instance, VS::test_support::Behavior("PLG053.ClosedRing"), 2);
     REQUIRE(slot != nullptr);
     CHECK(VS::Effects::LiveTickEffectRenderers(&fixture.instance) == 1);
-    const auto* packets = reinterpret_cast<const VS::Render::ClosedRingPacket*>(
-        fixture.storage.data() + 1);
-    CheckGravityRingMaterial(packets);
+    CheckGravityRingMaterial();
     fixture.ResetPackets();
     CHECK(VS::Effects::LiveTickEffectRenderers(&fixture.instance) == 1);
     CHECK(fixture.instance.context.renderer == nullptr);

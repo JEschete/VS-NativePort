@@ -12,7 +12,6 @@
 #include "Effects/Templates/SurfaceCore.hpp"
 #include "Effects/TrailEmitter.hpp"
 #include "Effects/Trails.hpp"
-#include "Legacy/Psx.hpp"
 
 namespace VS::Effects {
 // decomp: vs_RingState (src/EFFECT/effectCommon.h:22): the state of the ring
@@ -53,9 +52,10 @@ struct LiveGridState {
   // (grids.h:186-194).
   std::uint8_t u_scroll;
   std::uint8_t v_scroll;
-  // Texture page and palette of the grid's quads (grids.h:79-81).
-  std::int16_t tpage;
-  std::int16_t clut;
+  std::uint8_t sheet;
+  std::uint8_t row;
+  Content::ImageDepth depth = Content::ImageDepth::kIndexed4;
+  Render::BlendMode blend;
   // Cell spacing along x and z, each moved by its speed (grids.h:116-121).
   std::int16_t x_spacing;
   std::int16_t x_speed;

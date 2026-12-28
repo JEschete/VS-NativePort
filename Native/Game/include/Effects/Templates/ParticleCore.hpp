@@ -10,6 +10,7 @@
 #include "Core/Math/Interpolation.hpp"
 #include "Core/Math/Matrix.hpp"
 #include "Core/Math/ScalarMath.hpp"
+#include "Effects/EffectResources.hpp"
 
 // The state, sampling and packet rules shared by the particle-set templates
 // (decomp src/EFFECT/particleDispatch.h, src/EFFECT/particleSetup.h,
@@ -323,6 +324,7 @@ struct ParticleTexture {
   std::uint8_t v{};
   std::uint8_t w{};
   std::uint8_t h{};
+  EffectMaterial material{};
 
   friend bool operator==(const ParticleTexture&,
                          const ParticleTexture&) = default;
@@ -353,6 +355,7 @@ struct ParticleQuad {
   ParticleColor color{};
   std::uint16_t clut{};
   std::uint16_t tpage{};
+  EffectMaterial material{};
 
   friend bool operator==(const ParticleQuad&, const ParticleQuad&) = default;
 };

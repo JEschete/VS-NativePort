@@ -140,8 +140,9 @@ std::array<RingPoint, kMesh10Vertices> PlaceMesh10(Mesh10Frame& frame,
 // tables (the original read past them).
 std::optional<DepthTriangle> FaceTriangle(const Mesh10Face& face,
                                           const Mesh10Faces& faces) {
-  DepthTriangle result{
-      .triangle = {.clut = faces.texture.clut, .tpage = faces.texture.tpage}};
+  DepthTriangle result{.triangle = {.clut = faces.texture.clut,
+                                    .tpage = faces.texture.tpage,
+                                    .material = faces.texture.material}};
   std::int32_t total = 0;
   for (std::size_t corner = 0; corner < kMesh10Corners; ++corner) {
     const std::size_t vertex = face.vertices.at(corner);
@@ -168,7 +169,7 @@ std::optional<DepthTriangle> FaceTriangle(const Mesh10Face& face,
 // and the ordered triangles.
 void DrawMesh10(const Mesh10Frame& frame,
                 const std::array<RingPoint, kMesh10Vertices>& placed,
-                const Mesh10Model& model, SurfaceHost& host) {
+                const Mesh10Model& model, Mesh10Host& host) {
   host.BeginProjection((frame.inputs.definition.flags & kRingEffectView) != 0);
   Mesh10Faces faces{.colors = frame.colors};
   std::size_t next = 0;
@@ -189,7 +190,7 @@ void DrawMesh10(const Mesh10Frame& frame,
     const std::optional<DepthTriangle> triangle = FaceTriangle(face, faces);
     if (triangle.has_value() &&
         SurfaceDepthVisible(triangle->depth, frame.inputs.near_clip)) {
-      host.Submit(EncodeMesh10Packet(triangle->triangle), triangle->depth);
+      host.Submit(triangle->triangle, triangle->depth);
     }
   }
 }

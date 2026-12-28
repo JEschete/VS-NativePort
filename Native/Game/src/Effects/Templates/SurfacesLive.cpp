@@ -8,6 +8,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <type_traits>
 
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/RandomLive.hpp"
@@ -18,23 +19,10 @@
 #include "Effects/Templates/SurfaceCore.hpp"
 #include "Effects/Templates/TemplateLiveState.hpp"
 #include "Effects/Templates/TemplateServicesLive.hpp"
-#include "Render/LegacyPackets.hpp"
 
 namespace VS::Effects::Templates {
 namespace {
 using Core::Math::Vec3;
-
-constexpr std::size_t kWordBytes = 4;
-
-static_assert(sizeof(VS::Render::GridPacket) == kGridPacketWords * kWordBytes);
-static_assert(sizeof(VS::Render::Mesh10Packet) ==
-              kMesh10PacketWords * kWordBytes);
-static_assert(sizeof(VS::Render::SurfacePacket) ==
-              kRingPacketWords * kWordBytes);
-static_assert(sizeof(VS::Render::MirrorSurfacePacket) ==
-              kRingPacketWords * kWordBytes);
-static_assert(sizeof(VS::Render::RotatingSurfacePacket) ==
-              kRingPacketWords * kWordBytes);
 
 template <typename Live>
 concept AnimatedRecord = requires(Live& live) { live.texture; };
@@ -49,8 +37,11 @@ concept TurningRecord = requires(Live& live) { live.angle; };
           .v = live.v,
           .u_scroll = live.u_scroll,
           .v_scroll = live.v_scroll,
-          .tpage = static_cast<std::uint16_t>(live.tpage),
-          .clut = static_cast<std::uint16_t>(live.clut),
+          .material = {.surface = {.sheet = live.sheet,
+                                   .row = live.row,
+                                   .depth = live.depth},
+                       .blend = live.blend,
+                       .semi_transparent = true},
           .x_spacing = live.x_spacing,
           .x_speed = live.x_speed,
           .z_spacing = live.z_spacing,
@@ -67,8 +58,10 @@ void StoreRecord(LiveGridState& live, const GridState& state) {
   live.v = state.v;
   live.u_scroll = state.u_scroll;
   live.v_scroll = state.v_scroll;
-  live.tpage = static_cast<std::int16_t>(state.tpage);
-  live.clut = static_cast<std::int16_t>(state.clut);
+  live.sheet = state.material.surface.sheet;
+  live.row = static_cast<std::uint8_t>(state.material.surface.row);
+  live.depth = state.material.surface.depth;
+  live.blend = state.material.blend;
   live.x_spacing = state.x_spacing;
   live.x_speed = state.x_speed;
   live.z_spacing = state.z_spacing;
@@ -210,9 +203,9 @@ class LiveSurfaceHost final : public SurfaceRecordHost<Record> {
     }
     return std::nullopt;
   }
-  void Submit(std::span<const std::uint32_t> packet,
+  void Submit(const typename Record::Primitive& primitive,
               std::int32_t depth) override {
-    services_.Submit(packet, depth);
+    services_.Submit(primitive, depth, !std::is_same_v<Record, GridState>);
   }
   [[nodiscard]] Vec3 TransformByActor(RingPoint point) override {
     return services_.TransformByActor(point);

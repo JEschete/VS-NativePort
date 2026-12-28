@@ -16,19 +16,20 @@
 namespace VS::Effects::Templates {
 inline constexpr std::size_t kGridLines = 9;
 inline constexpr std::size_t kGridPoints = kGridLines * kGridLines;
-inline constexpr std::size_t kGridPacketWords = 15;
 
-// The persistent record (vs_gridState): the texture origin, scroll and
-// VRAM words, the halfword spacing and phase accumulators and the age.
+struct GridQuad;
+
+// The persistent record (vs_gridState): the texture origin, scroll,
+// material, halfword spacing and phase accumulators and age.
 struct GridState {
+  using Primitive = GridQuad;
   std::uint8_t lifetime{};
   std::uint8_t definition_index{};
   std::uint8_t u{};
   std::uint8_t v{};
   std::uint8_t u_scroll{};
   std::uint8_t v_scroll{};
-  std::uint16_t tpage{};
-  std::uint16_t clut{};
+  EffectMaterial material{};
   std::int16_t x_spacing{};
   std::int16_t x_speed{};
   std::int16_t z_spacing{};
@@ -59,8 +60,7 @@ struct GridQuad {
   std::array<std::uint32_t, kRingQuadCorners> screens{};
   RingColor color{};
   RingQuadUvs uvs{};
-  std::uint16_t clut{};
-  std::uint16_t tpage{};
+  EffectMaterial material{};
 };
 
 // The state a create leaves for `definition`: the texture page takes the
@@ -73,10 +73,6 @@ struct GridQuad {
 // sample; values outside the modes keep the depth).
 [[nodiscard]] std::int32_t GridDepth(std::int32_t depth, std::int32_t mode,
                                      std::int32_t near_clip) noexcept;
-
-// The fifteen words of a grid quad, linked to an empty ordering entry.
-[[nodiscard]] std::array<std::uint32_t, kGridPacketWords> EncodeGridPacket(
-    const GridQuad& quad) noexcept;
 
 // One renderer command of a grid; false releases the slot.
 bool Grid(SurfaceCommand command, std::int32_t packed, GridHost& host);

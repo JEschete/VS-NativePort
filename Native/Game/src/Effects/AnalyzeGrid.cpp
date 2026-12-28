@@ -16,11 +16,6 @@ namespace grid = Templates;
 
 constexpr unsigned kByteBits = 8;
 constexpr unsigned kHalfwordBits = 16;
-constexpr std::size_t kColorWord = 2;
-constexpr std::size_t kFirstCornerWord = 3;
-constexpr std::size_t kCornerWords = 2;
-constexpr std::size_t kPaletteWord = 4;
-constexpr std::size_t kTexturePageWord = 6;
 
 class GridHostAdapter final : public grid::GridHost {
  public:
@@ -64,30 +59,15 @@ class GridHostAdapter final : public grid::GridHost {
     return {.screen = x | (static_cast<std::uint32_t>(y) << kHalfwordBits),
             .depth = projected.depth};
   }
-  void Submit(std::span<const std::uint32_t> packet,
-              std::int32_t depth) override {
-    if (packet.size() != grid::kGridPacketWords) {
-      accepted_ = false;
-      return;
-    }
-    const std::uint32_t color = packet[kColorWord];
-    AnalyzeGridQuad quad{
-        .color = {.r = static_cast<std::uint8_t>(color),
-                  .g = static_cast<std::uint8_t>(color >> kByteBits),
-                  .b = static_cast<std::uint8_t>(color >> kHalfwordBits)},
-        .palette =
-            static_cast<std::uint16_t>(packet[kPaletteWord] >> kHalfwordBits),
-        .texture_page = static_cast<std::uint16_t>(packet[kTexturePageWord] >>
-                                                   kHalfwordBits),
-        .depth = depth};
+  void Submit(const grid::GridQuad& draw, std::int32_t depth) override {
+    AnalyzeGridQuad quad{.color = draw.color,
+                         .texture_coordinates = draw.uvs,
+                         .material = draw.material,
+                         .depth = depth};
     for (std::size_t corner = 0; corner < quad.corners.size(); ++corner) {
-      const std::size_t word = kFirstCornerWord + corner * kCornerWords;
-      quad.corners.at(corner) = {
-          math::WrapSigned16(packet[word]),
-          math::WrapSigned16(packet[word] >> kHalfwordBits)};
-      quad.texture_coordinates.at(corner) = {
-          static_cast<std::uint8_t>(packet[word + 1]),
-          static_cast<std::uint8_t>(packet[word + 1] >> kByteBits)};
+      const auto screen = draw.screens.at(corner);
+      quad.corners.at(corner) = {math::WrapSigned16(screen),
+                                 math::WrapSigned16(screen >> kHalfwordBits)};
     }
     host_.Draw(quad);
   }

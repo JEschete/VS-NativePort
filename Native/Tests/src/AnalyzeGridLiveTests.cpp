@@ -3,10 +3,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <map>
 #include <span>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -15,6 +15,7 @@
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/AnalyzeGrid.hpp"
 #include "Effects/AnalyzeGridLive.hpp"
+#include "Effects/EffectResourcesLive.hpp"
 #include "Effects/Package.hpp"
 #include "Effects/Particles.hpp"
 #include "Effects/Runtime.hpp"
@@ -23,7 +24,9 @@
 #include "Render/Camera.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameDrawListProbe.hpp"
 #include "Render/FrameProjection.hpp"
+#include "Render/PageSpace.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "TestSupport/EffectBehaviors.hpp"
@@ -70,10 +73,23 @@ class LiveGrid {
     }
     VS::Render::FrameScratchpad().view_matrix.t[2] = 400;
     ordering.fill(kInitialLink);
+    VS::Content::NativeImage sheet;
+    sheet.depth = VS::Content::ImageDepth::kIndexed4;
+    sheet.width = sheet.height = 256;
+    sheet.indices.resize(std::size_t{256} * 256, 1);
+    sheet.palettes.emplace_back(16);
+    const std::array<std::uint16_t, 256> colors{0, 0x801F};
+    effects::EffectResourceState resources;
+    REQUIRE(resources.images.SetSheet(0, std::move(sheet)));
+    REQUIRE(resources.images.SetColors(0, colors));
+    effects::StoreLiveEffectResourceState(resources);
+    BeginDraw();
     SetProjectionDistance(256);
     SetScreenOffset(160, 120);
   }
   ~LiveGrid() {
+    static_cast<void>(VS::Render::GameFrameDrawList().Abandon());
+    effects::StoreLiveEffectResourceState(saved_resources_);
     ReleaseTestState(slot);
     VS::Effects::package = saved_package_;
     VS::Effects::currentInstance = saved_instance_;
@@ -90,6 +106,12 @@ class LiveGrid {
   LiveGrid& operator=(const LiveGrid&) = delete;
   LiveGrid(LiveGrid&&) = delete;
   LiveGrid& operator=(LiveGrid&&) = delete;
+
+  void BeginDraw() {
+    auto& queue = VS::Render::GameFrameDrawList();
+    static_cast<void>(queue.Abandon());
+    REQUIRE(queue.Open(ordering, {.surface = &VS::Render::GamePages()}));
+  }
 
   effects::AnalyzeGridState& State() {
     const auto capacity = memory::LivePayloadCapacity(slot.state.Payload());
@@ -111,6 +133,8 @@ class LiveGrid {
   std::array<std::uint32_t, kOrderingWords> ordering{};
 
  private:
+  effects::EffectResourceState saved_resources_ =
+      effects::LoadLiveEffectResourceState();
   VS::Effects::LiveEffectPackage* saved_package_ = VS::Effects::package;
   VS::Effects::LiveEffectInstance* saved_instance_ =
       VS::Effects::currentInstance;
@@ -144,45 +168,49 @@ std::array<grid::RingProjection, grid::kGridPoints> ReferenceGridPoints(
   return points;
 }
 
+void CheckGridDraw(const render_tests::ListedItem& item, int depth,
+                   const VS::Render::DrawPolygon& quad) {
+  CHECK(item.slot == kSceneOffset + static_cast<std::size_t>(depth));
+  CHECK(item.polygon.corners == quad.corners);
+  CHECK(item.polygon.material.semi_transparent);
+  CHECK(item.polygon.material.native_texture.has_value());
+}
+
 void CheckGridPackets(
     LiveGrid& live,
     const std::array<grid::RingProjection, grid::kGridPoints>& points) {
-  std::size_t offset = 0;
-  std::map<int, const void*> last;
+  std::size_t index = 0;
+  const auto draws = render_tests::ListedItems();
   for (std::size_t row = 0; row < 8; ++row) {
     for (std::size_t column = 0; column < 8; ++column) {
       const std::size_t first = row * grid::kGridLines + column;
       const std::array corners{first, first + 1, first + grid::kGridLines,
                                first + grid::kGridLines + 1};
-      grid::GridQuad quad{.color = {128, 128, 128},
-                          .clut = live.State().clut,
-                          .tpage = live.State().tpage};
+      VS::Render::DrawPolygon quad{.corner_count = 4};
       int total = 0;
       for (std::size_t corner = 0; corner < corners.size(); ++corner) {
         const auto& point = points[corners[corner]];
-        quad.screens[corner] = point.screen;
         total += point.depth;
-        quad.uvs[corner] = {
+        quad.corners[corner] = {
+            math::WrapSigned16(point.screen),
+            math::WrapSigned16(point.screen >> 16),
+            128,
+            128,
+            128,
             static_cast<std::uint8_t>((column + (corner & 1)) * 8),
             static_cast<std::uint8_t>((row + (corner >> 1)) * 4)};
       }
       const int depth = total / 4 - 3;
       if (!grid::SurfaceDepthVisible(depth, 12)) continue;
-      const auto expected = grid::EncodeGridPacket(quad);
-      const auto actual =
-          std::span(live.primitives).subspan(offset, expected.size());
-      CHECK(std::ranges::equal(actual.subspan(1),
-                               std::span(expected).subspan(1)));
-      last[depth] = live.primitives.data() + offset;
-      offset += expected.size();
+      REQUIRE(index < draws.size());
+      CheckGridDraw(draws.at(index++), depth, quad);
     }
   }
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        live.primitives.data() + offset);
-  for (const auto& [depth, packet] : last) {
-    CHECK(VS::Legacy::nextPrim(live.ordering.data() + kSceneOffset + depth) ==
-          packet);
-  }
+  CHECK(index == draws.size());
+  CHECK(std::ranges::all_of(live.ordering,
+                            [](auto link) { return link == kInitialLink; }));
+  CHECK(std::ranges::all_of(live.primitives,
+                            [](auto word) { return word == 0; }));
 }
 
 void CheckLiveLifecycle(std::string_view entry) {
@@ -289,7 +317,7 @@ void CheckLiveDrawCapacity(std::string_view entry) {
     VS::Render::FrameScratchpad().primitive_cursor =
         live.primitives.data() + live.primitives.size() - 1;
   } else if (capacity == 2) {
-    VS::Render::legacyOrderingTables[0] = nullptr;
+    static_cast<void>(VS::Render::GameFrameDrawList().Abandon());
   }
   void* before = VS::Render::FrameScratchpad().primitive_cursor;
   const VS::test_support::FrameProjectionProbe independent;
@@ -300,11 +328,9 @@ void CheckLiveDrawCapacity(std::string_view entry) {
     CHECK(VS::Render::FrameScratchpad().primitive_cursor == before);
     CHECK(live.ordering[kSceneOffset + 100] == kInitialLink);
   } else {
-    CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-          live.primitives.data() + 64 * effects::Templates::kGridPacketWords);
-    CHECK((live.ordering[kSceneOffset + 100] & 0xFF000000U) ==
-          (kInitialLink & 0xFF000000U));
-    CHECK(live.primitives[2] == 0x2E808080U);
+    CHECK(VS::Render::FieldDrawCount() == 64);
+    CHECK(live.ordering[kSceneOffset + 100] == kInitialLink);
+    CHECK(render_tests::ListedItemAt(0).polygon.corners[0].red == 128);
   }
 }
 }  // namespace
@@ -334,6 +360,7 @@ TEST_CASE("Analyze grids preserve packets and independent projection state",
     attached.t[2] = translation + 64;
     VS::Render::FrameScratchpad().primitive_cursor = live.primitives.data();
     live.ordering.fill(kInitialLink);
+    live.BeginDraw();
     const auto expected = ReferenceGridPoints(effect_view ? attached : camera);
     const VS::test_support::FrameProjectionProbe independent;
     REQUIRE(RunBehavior(entry, live.slot, 2, 0));

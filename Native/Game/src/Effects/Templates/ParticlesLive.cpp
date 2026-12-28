@@ -48,21 +48,13 @@
 #include "Effects/Templates/ParticleLineRender.hpp"
 #include "Effects/Templates/TemplateServicesLive.hpp"
 #include "Effects/TransformsLiveState.hpp"
-#include "Legacy/Psx.hpp"
 #include "Render/Camera.hpp"
 #include "Render/FieldDraws.hpp"
-#include "Render/Frame.hpp"
 #include "Render/FrameProjection.hpp"
-#include "Render/LegacyPackets.hpp"
 #include "Render/Render.hpp"
-#include "Render/SpritesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
-#include "Render/UiPrimitives.hpp"
 
 using VS::Core::Math::MATRIX;
 using VS::Core::Math::SVECTOR;
-
-using VS::Legacy::GpuHandle;
 
 namespace VS::Effects::Templates {
 namespace {
@@ -71,7 +63,6 @@ using math::Vec3;
 
 using InstanceTransforms = decltype(LiveEffectInstance::transforms);
 constexpr std::size_t kTransformCount = std::tuple_size_v<InstanceTransforms>;
-constexpr std::uint32_t kOrderingHighMask = ~kParticleLinkMask;
 // vectorRanges[] and pairRanges[] rows of a particle definition the
 // particle-set stages read; row 5 holds the depth bias and the cooldown.
 constexpr std::size_t kDirectionRange = 0;
@@ -90,14 +81,12 @@ constexpr std::size_t kSpeedRange = 2;
 constexpr unsigned kBlendMask = 3;
 
 static_assert(sizeof(LiveParticleDefinition) == kParticleDefinitionBytes);
-static_assert(sizeof(VS::Render::ParticleQuadPacket) ==
-              kParticleQuadWords * sizeof(std::uint32_t));
 static_assert(sizeof(SVECTOR) * kParticleControlPoints ==
               kParticleControlPointBytes);
 
 std::uint64_t refusedCurves = 0;
 std::uint64_t refusedTextures = 0;
-std::uint64_t droppedPackets = 0;
+std::uint64_t droppedLines = 0;
 
 [[nodiscard]] ParticleSetCurves TypedCurves(
     const LiveParticleDefinition& definition) {
@@ -313,10 +302,6 @@ class LiveParticleHost final : public ParticleSetHost {
   // The control point records the set's buffer holds, at most
   // kParticleSetCapacity ribbons of them.
   [[nodiscard]] std::span<SVECTOR> ControlPoints() const;
-  // Room for `words` words linked at `depth` of the scene table, or nothing.
-  [[nodiscard]] std::optional<std::pair<std::uint32_t*, std::uint32_t*>>
-  Reserve(std::int32_t depth, std::size_t words);
-  void Link(std::uint32_t* entry, std::uint32_t* packet, std::size_t words);
 
   LiveRendererSlot& slot_;
   const LiveParticleDefinition* definition_ = nullptr;
@@ -562,7 +547,8 @@ std::optional<ParticleTexture> LiveParticleHost::AdvanceTexture() {
   }
   const Content::EffectSpriteFrame* frame =
       bound ? animation.texture_info : nullptr;
-  if (frame == nullptr || frame->first >= package.textures.size()) {
+  if (frame == nullptr || frame->first >= package.textures.size() ||
+      frame->first >= package.materials.size()) {
     if (ShouldReport(refusedTextures)) {
       VS::Core::LogWarn(
           "effects",
@@ -573,71 +559,30 @@ std::optional<ParticleTexture> LiveParticleHost::AdvanceTexture() {
     return std::nullopt;
   }
   const LivePackageTexture& texture = package.textures[frame->first];
-  return ParticleTexture{.clut = texture.clut,
-                         .tpage = texture.tpage,
-                         .u = texture.u,
+  return ParticleTexture{.u = texture.u,
                          .v = texture.v,
                          .w = texture.w,
-                         .h = texture.h};
+                         .h = texture.h,
+                         .material = package.materials[frame->first]};
 }
 
 // decomp: src/EFFECT/particleRender.h:166-198 and
 // src/EFFECT/particleLineRender.h:111-126 (addPrim at the segment's depth). The
-// original wrote past the primitive buffer when it was full; a packet without
-// room or outside the scene table is dropped here.
-std::optional<std::pair<std::uint32_t*, std::uint32_t*>>
-LiveParticleHost::Reserve(std::int32_t depth, std::size_t words) {
-  std::uint32_t* const entry =
-      Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kScene, depth);
-  std::uint32_t* const packet =
-      entry != nullptr ? Render::ReserveLivePrimitiveWords(words) : nullptr;
-  if (packet == nullptr) {
-    if (ShouldReport(droppedPackets)) {
-      VS::Core::LogWarn(
-          "effects",
-          "particle set: segment at depth {} has no ordering entry or "
-          "buffer room; dropped ({} drops)",
-          depth, droppedPackets);
-    }
-    return std::nullopt;
-  }
-  return std::pair{entry, packet};
-}
-
-void LiveParticleHost::Link(std::uint32_t* entry, std::uint32_t* packet,
-                            std::size_t words) {
-  *entry =
-      (*entry & kOrderingHighMask) | (GpuHandle(packet) & kParticleLinkMask);
-  VS::Render::FrameScratchpad().primitive_cursor = packet + words;
-}
-
+// textured ribbon uses a uniform tint on all four Gouraud corners.
 void LiveParticleHost::SubmitQuad(const ParticleQuad& quad,
                                   std::int32_t depth) {
-  const auto reserved = Reserve(depth, kParticleQuadWords);
-  if (!reserved) {
-    return;
-  }
-  const auto [entry, packet] = *reserved;
-  // The encoder keeps the high halfwords of the u2v2 and u3v3 words the
-  // buffer held.
-  const std::span<std::uint32_t, kParticleQuadWords> stored(packet,
-                                                            kParticleQuadWords);
-  std::array<std::uint32_t, kParticleQuadWords> words{};
-  std::ranges::copy(stored, words.begin());
-  EncodeParticleQuadPacket(quad, static_cast<std::uint32_t>(*entry), words);
-  std::ranges::copy(words, stored.begin());
-  Link(entry, packet, kParticleQuadWords);
+  SubmitEffectFace("particle set", quad, depth, true);
 }
 
 void LiveParticleHost::SubmitLine(const ParticleLine& line,
                                   std::int32_t depth) {
   if (line.blend > kBlendMask ||
       !Render::SubmitFieldDraw(ParticleLineDraw(line), depth)) {
-    if (ShouldReport(droppedPackets)) {
+    if (ShouldReport(droppedLines)) {
       VS::Core::LogWarn(
           "effects",
           "particle line refused at depth {} with blend {} ({} drops)", depth,
-          line.blend, droppedPackets);
+          line.blend, droppedLines);
     }
   }
 }

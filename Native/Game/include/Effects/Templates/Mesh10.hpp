@@ -25,8 +25,11 @@ inline constexpr std::size_t kMesh10Colors = 2;
 inline constexpr std::size_t kMesh10UvBytes = 12;
 inline constexpr std::size_t kMesh10PacketWords = 12;
 
+struct Mesh10Triangle;
+
 // The persistent record (vs_mesh10State).
 struct Mesh10State {
+  using Primitive = Mesh10Triangle;
   std::uint8_t lifetime{};
   std::uint8_t definition_index{};
   std::int32_t age{};
@@ -56,6 +59,7 @@ struct Mesh10Triangle {
   std::array<RingUv, kMesh10Corners> uvs{};
   std::uint16_t clut{};
   std::uint16_t tpage{};
+  EffectMaterial material{};
 
   friend bool operator==(const Mesh10Triangle&,
                          const Mesh10Triangle&) = default;

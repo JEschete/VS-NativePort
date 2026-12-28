@@ -150,7 +150,8 @@ void DrawRibbon(const ParticleControlSet& points, const RibbonPaint& paint,
                 ParticleUv{trail_u, bottom}, ParticleUv{lead_u, bottom}},
         .color = paint.color,
         .clut = texture.clut,
-        .tpage = texture.tpage};
+        .tpage = texture.tpage,
+        .material = texture.material};
     const std::optional<std::int32_t> depth = ParticleSegmentDepth(
         screens.at(segment).depth, screens.at(segment + 1).depth,
         paint.depth_bias, paint.near_clip);

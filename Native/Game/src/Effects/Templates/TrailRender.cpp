@@ -147,6 +147,7 @@ void SubmitSegment(const TrailEdge& from, const TrailEdge& to,
               RingUv{.u = from.u, .v = bottom}, RingUv{.u = to.u, .v = bottom}};
   quad.clut = texture.clut;
   quad.tpage = texture.tpage;
+  quad.material = texture.material;
   host.Submit(quad, depth);
 }
 

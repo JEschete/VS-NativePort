@@ -184,10 +184,6 @@ class SurfaceHost {
   [[nodiscard]] virtual RingProjection Project(RingPoint point) = 0;
   // Steps the texture animation; nothing when no texture can be drawn.
   [[nodiscard]] virtual std::optional<RingTexture> AdvanceTexture() = 0;
-  // Links `packet` into the scene ordering table at `depth`: its first word
-  // carries the length above an empty link the host fills in.
-  virtual void Submit(std::span<const std::uint32_t> packet,
-                      std::int32_t depth) = 0;
   // `point` through the effect transform's world matrix (rotation and
   // translation, no projection).
   [[nodiscard]] virtual Core::Math::Vec3 TransformByActor(RingPoint point) = 0;
@@ -204,6 +200,8 @@ class SurfaceRecordHost : public SurfaceHost {
                       std::optional<SurfaceAnimation> animation) = 0;
   [[nodiscard]] virtual std::optional<Record> State() const = 0;
   virtual void StoreState(const Record& state) = 0;
+  virtual void Submit(const typename Record::Primitive& draw,
+                      std::int32_t depth) = 0;
 };
 
 [[nodiscard]] constexpr RingPlan PlanSurface(std::int32_t packed) noexcept {
@@ -364,6 +362,7 @@ std::optional<Frame> OpenSurfaceTick(SurfaceRecordHost<Record>& host) {
 // mirrored surface keep no angle, and only the mirrored surface uses all
 // nine row intensities.
 struct SheetState {
+  using Primitive = RingQuad;
   std::uint8_t lifetime{};
   std::uint8_t definition_index{};
   std::int32_t radius{};
