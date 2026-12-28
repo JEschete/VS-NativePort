@@ -580,6 +580,7 @@ class Host {
   virtual void SetBackgroundRaised(bool raised) = 0;
 
   [[nodiscard]] virtual Render::PacketQueue& Queue(Layer layer) = 0;
+  virtual void ShadeField(Layer layer, std::uint8_t brightness) = 0;
   [[nodiscard]] virtual Render::FontStyle& FontStyle() = 0;
   virtual void DrawCompactText(Layer layer, std::string_view text,
                                std::uint32_t position, std::uint32_t color) = 0;

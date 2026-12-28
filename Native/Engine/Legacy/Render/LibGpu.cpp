@@ -343,7 +343,10 @@ DISPENV* SetDefDispEnv(DISPENV* env, int x, int y, int w, int h) {
   return env;
 }
 
-void SetDispMask(int mask) { GamePages().DisplayState().enabled = mask != 0; }
+void SetDispMask(int mask) {
+  GamePages().DisplayState().enabled = mask != 0;
+  if (auto* field = VS::Render::LiveFieldText()) field->SetVisible(mask != 0);
+}
 
 DRAWENV* PutDrawEnv(DRAWENV* env) {
   PageSpace& pages = GamePages();

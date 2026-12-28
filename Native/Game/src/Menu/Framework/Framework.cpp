@@ -3321,8 +3321,6 @@ void LoadBackgroundTexture(Context& ctx) {
 void DrawBackground(Context& ctx, int brightness) {
   const Layer layer{.base = LayerBase::kScene,
                     .slot = ctx.state.main_menu.background_ot_offset};
-  const std::uint32_t bank =
-      ctx.host.FrameBufferIndex() == 0 ? kScreenWidth : 0;
   brightness *= kBackgroundBrightnessScale;
   const bool opaque = brightness == kFullBrightness;
   if (opaque) {
@@ -3351,19 +3349,7 @@ void DrawBackground(Context& ctx, int brightness) {
     return;
   }
   brightness = (kSemiTransparent | kFullBrightness) - brightness;
-  EmitSprite(ctx, layer,
-             {.draw_mode = kFramePageDrawMode | (bank >> kPageColumnShift),
-              .brightness = brightness,
-              .position = 0,
-              .size = left_size,
-              .texture = 0});
-  EmitSprite(ctx, layer,
-             {.draw_mode = kFramePageDrawMode |
-                           ((bank + kBackgroundSplit) >> kPageColumnShift),
-              .brightness = brightness,
-              .position = kBackgroundSplit,
-              .size = right_size,
-              .texture = 0});
+  ctx.host.ShadeField(layer, static_cast<std::uint8_t>(brightness));
 }
 
 // decomp: MAINMENU.PRG renderMenuItems (src/MENU/MAINMENU.PRG/58EC.c:1465; was

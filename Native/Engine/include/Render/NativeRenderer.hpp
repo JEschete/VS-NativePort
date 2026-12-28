@@ -160,7 +160,7 @@ class NativeRenderer {
       NativeTargetHandle target, const NativeFrameOptions& options = {});
   std::expected<void, std::string> Submit(
       NativeMaterialHandle material, std::span<const NativeVertex> vertices,
-      NativeSortKey order = {});
+      NativeSortKey order = {}, std::optional<NativeRect> clip = {});
   // One ordered run; an invalid glyph or palette leaves no partial text.
   std::expected<void, std::string> SubmitText(
       const TextLayout& layout, int x, int y,

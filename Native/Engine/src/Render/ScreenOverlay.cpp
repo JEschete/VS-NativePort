@@ -154,6 +154,7 @@ FramebufferEffectFrame PlanFramebufferEffectFrame(
   const std::size_t source =
       ShowsPreviousFrame(settings) ? (buffer ^ 1U) : buffer;
   FramebufferEffectFrame frame;
+  frame.samples_drawing_buffer = source != buffer;
   frame.layout = FramebufferEffectIsTransformed(settings)
                      ? FramebufferEffectLayout::kTransformed
                      : FramebufferEffectLayout::kFlat;

@@ -367,6 +367,7 @@ struct TargetResource {
 struct Draw {
   NativeMaterialHandle material = NativeMaterialHandle::kNone;
   NativeSortKey key{};
+  NativeRect clip{};
   std::array<NativeVertex, kQuadCorners> vertices{};
   std::size_t count = 0;
   bool rectangle = false;
@@ -630,11 +631,6 @@ struct NativeRenderer::Impl {
                                .min_depth = 0,
                                .max_depth = 1};
     SDL_SetGPUViewport(pass, &view);
-    const auto& clip = pending.clip;
-    const SDL_Rect scissor{static_cast<int>(clip.x), static_cast<int>(clip.y),
-                           static_cast<int>(clip.width),
-                           static_cast<int>(clip.height)};
-    SDL_SetGPUScissor(pass, &scissor);
     SDL_BindGPUGraphicsPipeline(pass, pipeline.get());
     const std::array<float, 4> dimensions{
         static_cast<float>(target.description.logical.width),
@@ -651,6 +647,10 @@ struct NativeRenderer::Impl {
   void DrawItem(SDL_GPUCommandBuffer* command, SDL_GPURenderPass* pass,
                 const TargetResource& target, const NativeRect& viewport,
                 const Draw& draw, std::uint32_t first, std::uint32_t count) {
+    const SDL_Rect scissor{
+        static_cast<int>(draw.clip.x), static_cast<int>(draw.clip.y),
+        static_cast<int>(draw.clip.width), static_cast<int>(draw.clip.height)};
+    SDL_SetGPUScissor(pass, &scissor);
     const auto& material = materials.at(draw.material);
     SDL_GPUTexture* texture = blank.get();
     NativeExtent size{1, 1};
@@ -702,7 +702,7 @@ struct NativeRenderer::Impl {
                                                       ? kTriangleCorners
                                                       : kQuadIndices.size());
     const bool translucent = materials.at(draw.material).translucent;
-    auto area = pending.clip;
+    auto area = draw.clip;
     if (translucent && draw.rectangle) {
       area = RectangleFootprint(draw, pending.viewport,
                                 target.description.logical);
@@ -970,7 +970,7 @@ std::expected<void, std::string> NativeRenderer::BeginFrame(
 
 std::expected<void, std::string> NativeRenderer::Submit(
     NativeMaterialHandle handle, std::span<const NativeVertex> vertices,
-    NativeSortKey order) {
+    NativeSortKey order, std::optional<NativeRect> clip) {
   if (auto ready = impl_->Ready(); !ready) {
     return ready;
   }
@@ -997,7 +997,18 @@ std::expected<void, std::string> NativeRenderer::Submit(
   if (impl_->frame->draws.size() >= kMaximumDraws) {
     return std::unexpected("native frame exceeds GPU vertex capacity");
   }
-  Draw draw{.material = handle, .key = order, .count = vertices.size()};
+  const auto bounds = impl_->frame->clip;
+  const auto region = clip.value_or(bounds);
+  if (region.x < bounds.x || region.y < bounds.y ||
+      !Contains({bounds.width, bounds.height},
+                {region.x - bounds.x, region.y - bounds.y, region.width,
+                 region.height})) {
+    return std::unexpected("native draw clip is outside its frame");
+  }
+  Draw draw{.material = handle,
+            .key = order,
+            .clip = region,
+            .count = vertices.size()};
   std::ranges::copy(vertices, draw.vertices.begin());
   if (draw.count == kQuadCorners) {
     const auto& [tl, tr, bl, br] = draw.vertices;

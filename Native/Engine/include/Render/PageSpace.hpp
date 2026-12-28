@@ -63,6 +63,7 @@ class PageSpace {
   }
   [[nodiscard]] i32 DrawOffsetX() const { return m_offX; }
   [[nodiscard]] i32 DrawOffsetY() const { return m_offY; }
+  [[nodiscard]] bool DitherEnabled() const { return m_dither; }
 
   PageSpace();
 

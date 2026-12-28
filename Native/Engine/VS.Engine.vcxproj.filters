@@ -573,6 +573,12 @@
     <ClCompile Include="src\Render\EncodedTextLive.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
+    <ClCompile Include="src\Render\FieldGeometry.cpp">
+      <Filter>src\Render</Filter>
+    </ClCompile>
+    <ClInclude Include="src\Render\FieldGeometry.hpp">
+      <Filter>src\Render</Filter>
+    </ClInclude>
     <ClCompile Include="src\Render\FieldTextLive.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>

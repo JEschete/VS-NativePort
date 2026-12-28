@@ -111,6 +111,8 @@ struct FramebufferEffectFrame {
   // The ordering-table entry the strips are added to.
   std::uint32_t depth = 0;
   std::array<FramebufferEffectStrip, kFramebufferEffectStripCount> strips{};
+  // The field swaps buffers after planning and before drawing.
+  bool samples_drawing_buffer = false;
 
   friend bool operator==(const FramebufferEffectFrame&,
                          const FramebufferEffectFrame&) = default;

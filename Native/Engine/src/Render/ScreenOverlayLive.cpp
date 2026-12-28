@@ -17,6 +17,7 @@
 #include "Field/TransitionsLiveState.hpp"
 #include "Render/Display.hpp"
 #include "Render/DrawList.hpp"
+#include "Render/FieldTextLive.hpp"
 #include "Render/Frame.hpp"
 #include "Render/FramebufferEffects.hpp"
 #include "Render/Render.hpp"
@@ -188,6 +189,15 @@ class LiveEffectPackets final : public FramebufferEffectPackets {
       return;
     }
     void* entry = OrderingEntry(ordering_table_, frame.depth);
+    if (LiveFieldText() && !frame.samples_drawing_buffer) {
+      constexpr std::uint32_t kBlendMask = 3;
+      const auto mode =
+          static_cast<std::uint32_t>(liveEffect.settings.blend_mode);
+      QueueFieldHistory(
+          VS::Legacy::GpuPointer(*static_cast<std::uint32_t*>(entry)), frame,
+          static_cast<BlendMode>(mode & kBlendMask));
+      return;
+    }
     for (const FramebufferEffectStrip& strip : frame.strips) {
       if (strip.slot >= kFramebufferEffectSlotCount) {
         ReportRefusal("framebuffer effect strip past the packet block");

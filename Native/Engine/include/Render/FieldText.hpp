@@ -10,6 +10,10 @@ struct NativeImage;
 namespace VS::Render {
 class NativeRenderer;
 struct TextLayout;
+struct DrawPolygon;
+
+void VisitFieldPolygon(const DrawPolygon& polygon);
+void QueueFieldShade(const void* boundary, std::uint8_t brightness);
 
 enum class RowFade { kNone, kIn, kOut };
 
@@ -26,6 +30,7 @@ class FieldText {
   void BindFont(const Content::NativeImage& glyphs,
                 const Content::NativeImage& colors);
   void Begin();
+  void SetVisible(bool enabled);
   void Reset();
   void Row(const TextLayout& text, int x, int y, RowFade fade);
 

@@ -20,10 +20,12 @@
 #include <vector>
 
 #include "Content/NativeImage.hpp"
+#include "Render/FieldGeometry.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/NativeRenderer.hpp"
 #include "Render/NativeTextLayout.hpp"
 #include "Render/PageSpace.hpp"
+#include "Render/ScreenOverlay.hpp"
 
 namespace VS::Render {
 namespace {
@@ -34,8 +36,6 @@ constexpr std::size_t kPixels = std::size_t{kWidth} * kHeight;
 constexpr std::size_t kPalettes = 4;
 constexpr std::size_t kPaletteStart = 8;
 constexpr std::size_t kMaxSheetHeight = 16384;
-constexpr std::size_t kQuadCorners = 4;
-constexpr float kHalfTexel = 0.5f;
 constexpr std::uint32_t kOpaqueBlack = 0xFF000000U;
 constexpr NativeExtent kLogical{kWidth, kHeight};
 constexpr NativeExtent kTarget{kWidth, kHeight + 2 * kMargin};
@@ -113,10 +113,115 @@ struct Run {
   }
 };
 
-struct Plane {
-  std::size_t start;
-  std::optional<BlendMode> blend;
+struct Fragment {
+  int x;
+  int y;
+  std::uint32_t color;
 };
+
+struct Plane {
+  std::optional<BlendMode> blend{};
+  int left = kWidth;
+  int top = kHeight;
+  int right = 0;
+  int bottom = 0;
+  NativeRect source{};
+  std::vector<Fragment> fragments{};
+
+  void Add(int x, int y, std::uint32_t color) {
+    left = std::min(left, x);
+    top = std::min(top, y);
+    right = std::max(right, x + 1);
+    bottom = std::max(bottom, y + 1);
+    fragments.push_back({x, y, color});
+  }
+};
+
+struct Geometry {
+  NativeMaterialHandle material;
+  NativeQuad vertices;
+  std::size_t count;
+  NativeRect clip;
+};
+
+struct Feedback {
+  std::optional<FramebufferEffectFrame> history{};
+  BlendMode blend{};
+  std::uint8_t brightness = 0;
+  bool dither = false;
+};
+
+int ScreenCoordinate(std::int16_t value) {
+  constexpr unsigned kShift = 32 - 11;
+  return static_cast<std::int32_t>(static_cast<std::uint32_t>(value)
+                                   << kShift) >>
+         kShift;
+}
+
+void DrawHistory(NativeRenderer& gpu, NativeMaterialHandle material,
+                 const FramebufferEffectFrame& frame, NativeSortKey key) {
+  constexpr auto kStrip = kFramebufferEffectStripWidth;
+  for (std::size_t i = frame.strips.size(); i-- > 0;) {
+    const auto& strip = frame.strips.at(i);
+    const bool rotated = frame.layout == FramebufferEffectLayout::kTransformed;
+    const bool last = i + 1 == frame.strips.size();
+    const auto width =
+        static_cast<unsigned>(kStrip - (rotated && last ? 1 : 0));
+    auto vertices =
+        SpriteVertices({static_cast<unsigned>(i * kStrip), 0, width,
+                        kFramebufferEffectStripHeight},
+                       ScreenCoordinate(strip.origin.x),
+                       ScreenCoordinate(strip.origin.y), frame.tint.red);
+    for (std::size_t corner = 0; corner < vertices.size(); ++corner) {
+      auto& vertex = vertices.at(corner);
+      vertex.color = {frame.tint.red, frame.tint.green, frame.tint.blue};
+      if (rotated) {
+        const auto point = strip.corners.at(corner);
+        vertex.x = static_cast<float>(ScreenCoordinate(point.x));
+        vertex.y = static_cast<float>(ScreenCoordinate(point.y));
+      }
+    }
+    Checked(gpu.Submit(material, vertices, key));
+  }
+}
+
+void DrawFeedback(Resources& assets, NativeTargetHandle target,
+                  NativeTargetHandle previous, const Feedback& feedback,
+                  NativeSortKey key) {
+  auto& gpu = assets.gpu;
+  Checked(gpu.EndFrame());
+  const auto source = feedback.history ? previous : target;
+  const auto texture =
+      assets.textures.emplace_back(Checked(gpu.Capture(source, kView)));
+  const auto material =
+      assets.Material({.texture = texture,
+                       .blend = feedback.blend,
+                       .blend_coverage = NativeBlendCoverage::kAll,
+                       .translucent = feedback.history.has_value(),
+                       .dither = feedback.dither});
+  Checked(gpu.BeginFrame(
+      target, {.clear = std::nullopt, .viewport = kView, .clip = kView}));
+  if (feedback.history) {
+    DrawHistory(gpu, material, *feedback.history, key);
+  } else {
+    Checked(gpu.Submit(
+        material,
+        SpriteVertices({0, 0, kWidth, kHeight}, 0, 0, feedback.brightness),
+        key));
+  }
+}
+
+bool WithinProjectionRange(
+    std::span<const NativeVertex, kDrawTriangleCorners> vertices) {
+  constexpr float kHorizontalLimit = 1024;
+  constexpr float kVerticalLimit = 512;
+  const auto [left, right] =
+      std::ranges::minmax(vertices, {}, &NativeVertex::x);
+  const auto [top, bottom] =
+      std::ranges::minmax(vertices, {}, &NativeVertex::y);
+  return right.x - left.x < kHorizontalLimit &&
+         bottom.y - top.y < kVerticalLimit;
+}
 
 std::uint32_t Opaque(std::uint16_t word) {
   const auto color = Content::ColorOfWord(word);
@@ -131,26 +236,21 @@ std::size_t PixelIndex(int x, int y) {
   return static_cast<std::size_t>(y) * kWidth + x;
 }
 
-std::array<NativeVertex, kQuadCorners> SheetQuad(std::size_t start) {
-  const float v = static_cast<float>(start) / kWidth - kHalfTexel;
-  const float right = kWidth - kHalfTexel;
-  const float bottom = kHeight - kHalfTexel;
-  return {{{-kHalfTexel, -kHalfTexel, -kHalfTexel, v, {}},
-           {right, -kHalfTexel, right, v, {}},
-           {-kHalfTexel, bottom, -kHalfTexel, v + kHeight, {}},
-           {right, bottom, right, v + kHeight, {}}}};
-}
-
 // Software drawing is input only. Save the underlay once where a native
 // glyph can land. Later overlapping fragments must blend with the glyph,
 // not with the software background, even when their RGB did not change.
 class Layers final : public PageSpace::FragmentObserver {
  public:
-  explicit Layers(PageSpace::Rect area) : area_(area), sheet_(kPixels) {
+  explicit Layers(PageSpace::Rect area)
+      : area_(area), sheet_(kPixels), last_plane_(kPixels) {
     if (area.w != kWidth || area.h != kHeight) {
       throw std::runtime_error("field UI requires the base field extent");
     }
-    draws_.emplace_back(Plane{0, {}});
+    draws_.emplace_back(Plane{.left = 0,
+                              .top = 0,
+                              .right = kWidth,
+                              .bottom = kHeight,
+                              .source = {0, 0, kWidth, kHeight}});
   }
 
   void Add(Run run) {
@@ -195,6 +295,66 @@ class Layers final : public PageSpace::FragmentObserver {
     pages.ObserveFragments(this);
   }
 
+  void Add(Feedback feedback) {
+    if (!frozen_) {
+      FreezeUnderlay();
+      GamePages().ObserveFragments(this);
+    }
+    feedback.dither =
+        feedback.history &&
+        feedback.history->layout == FramebufferEffectLayout::kTransformed &&
+        GamePages().DitherEnabled();
+    draws_.emplace_back(std::move(feedback));
+  }
+
+  void Add(const DrawPolygon& polygon, FieldGeometry& assets) {
+    auto& pages = GamePages();
+    const auto clip = pages.DrawArea();
+    const int left = std::max(0, clip.x - area_.x);
+    const int top = std::max(0, clip.y - area_.y);
+    const int right = std::min(kWidth, clip.x + clip.w - area_.x);
+    const int bottom = std::min(kHeight, clip.y + clip.h - area_.y);
+    if (left >= right || top >= bottom) return;
+    if (!frozen_) {
+      FreezeUnderlay();
+      pages.ObserveFragments(this);
+    }
+    const auto& source = polygon.material;
+    const bool dither =
+        pages.DitherEnabled() &&
+        (source.gouraud || (source.textured && !source.raw_texture));
+    Geometry draw{.material = assets.Bind(source, dither),
+                  .vertices = {},
+                  .count = polygon.corner_count,
+                  .clip = {static_cast<unsigned>(left),
+                           static_cast<unsigned>(top + kMargin),
+                           static_cast<unsigned>(right - left),
+                           static_cast<unsigned>(bottom - top)}};
+    for (std::size_t i = 0; i < draw.count; ++i) {
+      const auto& v = polygon.corners.at(i);
+      draw.vertices.at(i) = {static_cast<float>(ScreenCoordinate(v.x) +
+                                                pages.DrawOffsetX() - area_.x),
+                             static_cast<float>(ScreenCoordinate(v.y) +
+                                                pages.DrawOffsetY() - area_.y),
+                             static_cast<float>(v.u),
+                             static_cast<float>(v.v),
+                             {v.red, v.green, v.blue}};
+    }
+    const auto vertices = std::span(draw.vertices);
+    const bool first =
+        WithinProjectionRange(vertices.first<kDrawTriangleCorners>());
+    const bool second =
+        draw.count == kDrawQuadCorners &&
+        WithinProjectionRange(vertices.last<kDrawTriangleCorners>());
+    if (!first && !second) return;
+    if (!first) {
+      if (!source.gouraud) draw.vertices[1].color = draw.vertices[0].color;
+      std::shift_left(draw.vertices.begin(), draw.vertices.end(), 1);
+    }
+    draw.count = first && second ? kDrawQuadCorners : kDrawTriangleCorners;
+    draws_.emplace_back(draw);
+  }
+
   void Observe(int x, int y, std::uint16_t source,
                std::optional<BlendMode> blend) override {
     x -= area_.x;
@@ -204,24 +364,60 @@ class Layers final : public PageSpace::FragmentObserver {
     if (!sheet_[at]) return;
     auto* plane = std::get_if<Plane>(&draws_.back());
     if (!plane || plane->blend != blend ||
-        (blend && sheet_[plane->start + at])) {
-      if (sheet_.size() + kPixels > kWidth * kMaxSheetHeight) {
-        throw std::runtime_error("field UI exceeds the ordered layer extent");
-      }
-      draws_.emplace_back(Plane{sheet_.size(), blend});
+        (blend && last_plane_[at] == draws_.size())) {
+      draws_.emplace_back(Plane{.blend = blend});
       plane = &std::get<Plane>(draws_.back());
-      sheet_.resize(sheet_.size() + kPixels);
     }
-    sheet_[plane->start + at] = Opaque(source);
+    last_plane_[at] = draws_.size();
+    plane->Add(x, y, Opaque(source));
   }
 
-  void Draw(NativeRenderer& gpu, NativeTargetHandle target, const Font& font) {
+  // The underlay occupies the first rows. Most intervening software draws
+  // touch only a few pixels, so pack their bounds instead of whole frames.
+  void PackForeground() {
+    int x = 0;
+    int y = kHeight;
+    int end = y;
+    for (auto& draw : draws_) {
+      auto* plane = std::get_if<Plane>(&draw);
+      if (!plane || plane->fragments.empty()) continue;
+      const int width = plane->right - plane->left;
+      const int height = plane->bottom - plane->top;
+      if (x + width > kWidth) {
+        x = 0;
+        y = end;
+      }
+      end = std::max(end, y + height);
+      if (static_cast<std::size_t>(end) > kMaxSheetHeight) {
+        throw std::runtime_error(
+            "field foreground exceeds the ordered layer extent");
+      }
+      sheet_.resize(static_cast<std::size_t>(end) * kWidth);
+      plane->source = {static_cast<unsigned>(x), static_cast<unsigned>(y),
+                       static_cast<unsigned>(width),
+                       static_cast<unsigned>(height)};
+      for (const auto& fragment : plane->fragments) {
+        sheet_[PixelIndex(x + fragment.x - plane->left,
+                          y + fragment.y - plane->top)] = fragment.color;
+      }
+      x += width;
+    }
+  }
+
+  void FreezeUnderlay() {
     for (int y = 0; y < kHeight; ++y) {
       for (int x = 0; x < kWidth; ++x) {
         auto& pixel = sheet_[PixelIndex(x, y)];
         if (!pixel) pixel = Opaque(GamePages().At(area_.x + x, area_.y + y));
       }
     }
+    frozen_ = true;
+  }
+
+  void Draw(NativeRenderer& gpu, NativeTargetHandle target,
+            NativeTargetHandle previous, const Font* font) {
+    if (!frozen_) FreezeUnderlay();
+    PackForeground();
     Resources assets(gpu, 1, draws_.size());
     const NativeExtent size{kWidth,
                             static_cast<std::uint32_t>(sheet_.size() / kWidth)};
@@ -249,11 +445,21 @@ class Layers final : public PageSpace::FragmentObserver {
     NativeSortKey key;
     for (const auto& draw : draws_) {
       if (const auto* layer = std::get_if<Plane>(&draw)) {
-        Checked(gpu.Submit(planes.at(next++), SheetQuad(layer->start), key));
+        Checked(gpu.Submit(planes.at(next++),
+                           SpriteVertices(layer->source, layer->left,
+                                          layer->top, TextModulation::kNeutral),
+                           key));
+      } else if (const auto* feedback = std::get_if<Feedback>(&draw)) {
+        DrawFeedback(assets, target, previous, *feedback, key);
+      } else if (const auto* item = std::get_if<Geometry>(&draw)) {
+        Checked(gpu.Submit(item->material,
+                           std::span(item->vertices).first(item->count), key,
+                           item->clip));
       } else {
+        if (!font) throw std::logic_error("field text has no bound font");
         const auto& run = std::get<Run>(draw);
         Checked(gpu.SubmitText(run.layout, run.x, run.y,
-                               run.row ? font.rows : font.help, key,
+                               run.row ? font->rows : font->help, key,
                                run.modulation));
       }
       ++key.sequence;
@@ -264,7 +470,9 @@ class Layers final : public PageSpace::FragmentObserver {
  private:
   PageSpace::Rect area_;
   std::vector<std::uint32_t> sheet_;
-  std::vector<std::variant<Run, Plane>> draws_;
+  std::vector<std::size_t> last_plane_;
+  std::vector<std::variant<Run, Plane, Geometry, Feedback>> draws_;
+  bool frozen_ = false;
 };
 
 FieldText::Impl* session = nullptr;
@@ -275,6 +483,8 @@ struct FieldText::Impl {
       : field(owner), gpu(renderer) {}
   FieldText& field;
   NativeRenderer& gpu;
+  FieldGeometry geometry{gpu};
+  std::optional<PageSpace::Rect> drawing_area;
   std::shared_ptr<Font> font;
   std::array<NativeTargetHandle, 2> targets{};
   struct WaitingBuffer {
@@ -283,7 +493,8 @@ struct FieldText::Impl {
     std::shared_ptr<const Font> font;
   };
   std::optional<WaitingBuffer> waiting;
-  std::unordered_map<const void*, std::vector<Run>> pending;
+  std::unordered_map<const void*, std::vector<std::variant<Run, Feedback>>>
+      pending;
   std::unique_ptr<Layers> layers;
   bool building = false;
 
@@ -295,9 +506,17 @@ struct FieldText::Impl {
     pending[boundary].push_back(std::move(run));
   }
 
+  void QueueFeedback(const void* boundary, Feedback feedback) {
+    if (!building || !boundary) {
+      throw std::logic_error("field capture without a frame or layer");
+    }
+    pending[boundary].push_back(std::move(feedback));
+  }
+
   void ClearFrame() {
     if (layers) GamePages().ObserveFragments(nullptr);
     pending.clear();
+    drawing_area.reset();
     layers.reset();
     building = false;
   }
@@ -307,6 +526,7 @@ struct FieldText::Impl {
       GamePages().ObserveFragments(nullptr);
       waiting.reset();
     }
+    geometry.Reset();
     const auto selected = gpu.Presentation();
     if (selected &&
         std::ranges::find(targets, selected->target) != targets.end()) {
@@ -332,7 +552,8 @@ struct FieldText::Impl {
     if (target == NativeTargetHandle::kNone) {
       target = Checked(gpu.CreateTarget({kTarget, kLogical}));
     }
-    buffer.layers->Draw(gpu, target, *buffer.font);
+    buffer.layers->Draw(gpu, target, targets.at(1 - buffer.index),
+                        buffer.font.get());
     return true;
   }
 
@@ -369,6 +590,13 @@ FieldText::~FieldText() {
 void FieldText::Reset() {
   impl_->ClearFrame();
   impl_->ReleaseTargets();
+}
+void FieldText::SetVisible(bool enabled) {
+  const auto selected = impl_->gpu.Presentation();
+  if (selected && std::ranges::find(impl_->targets, selected->target) !=
+                      impl_->targets.end()) {
+    Checked(impl_->gpu.SelectPresentation(selected->target, enabled));
+  }
 }
 void FieldText::Begin() {
   impl_->ClearFrame();
@@ -420,6 +648,17 @@ void QueueInformationGlyphs(const void* boundary, const TextLayout& text, int x,
   const auto level = static_cast<std::uint8_t>(style.color);
   session->Queue(boundary, {text, x, y, false, {level, level}});
 }
+void QueueFieldShade(const void* boundary, std::uint8_t brightness) {
+  if (!session) throw std::logic_error("field shading without a session");
+  session->QueueFeedback(boundary, {.brightness = brightness});
+}
+
+void QueueFieldHistory(const void* boundary,
+                       const FramebufferEffectFrame& frame, BlendMode blend) {
+  if (!session) throw std::logic_error("field history without a session");
+  session->QueueFeedback(boundary, {.history = frame, .blend = blend});
+}
+
 void VisitFieldTextBoundary(const void* next) {
   if (!session || !session->layers || session->pending.empty()) return;
   auto& pending = session->pending;
@@ -427,11 +666,23 @@ void VisitFieldTextBoundary(const void* next) {
   if (found == pending.end()) return;
   auto& runs = found->second;
   while (!runs.empty()) {
-    session->layers->Add(std::move(runs.back()));
+    std::visit([](auto& item) { session->layers->Add(std::move(item)); },
+               runs.back());
     runs.pop_back();
   }
   pending.erase(found);
 }
+
+void VisitFieldPolygon(const DrawPolygon& polygon) {
+  if (!session || !session->drawing_area || !polygon.HasValidCornerCount()) {
+    throw std::logic_error("invalid geometry or missing field target");
+  }
+  if (!session->layers) {
+    session->layers = std::make_unique<Layers>(*session->drawing_area);
+  }
+  session->layers->Add(polygon, session->geometry);
+}
+
 void ComposeFieldText(int drawing, ScreenRect area,
                       void (*draw)(std::uint32_t*), std::uint32_t* ordering) {
   if (!session) {
@@ -443,9 +694,11 @@ void ComposeFieldText(int drawing, ScreenRect area,
   } guard;
   const auto index = static_cast<std::size_t>(drawing);
   const bool displayed = session->SealDisplayed(index);
+  session->geometry.Begin();
+  session->drawing_area =
+      PageSpace::Rect{area.x, area.y, area.width, area.height};
   if (!session->pending.empty()) {
-    session->layers = std::make_unique<Layers>(
-        PageSpace::Rect{area.x, area.y, area.width, area.height});
+    session->layers = std::make_unique<Layers>(*session->drawing_area);
   }
   draw(ordering);
   session->Finish(index, displayed);

@@ -29,11 +29,12 @@ These are target designs, not an implemented-feature inventory. See §0.2 and §
     `SubmitText` submits a laid-out glyph run with an explicit sort key and atlas materials by palette.
     It retains no borrowed text and rejects invalid runs without keeping earlier glyphs. Glyphs can
     interpolate brightness vertically; clipping a feathered row preserves the original scanlines.
-  - **Mixed field frames ([#648](https://github.com/JEschete/VS-NativePort/issues/648)):** Desktop and
-    Combat Lab own `FieldText` inside the renderer lifetime. The adapter takes copies of catalog runs
-    at the row or information layer, observes the existing walk and submits the underlay, text and
-    overlapping foreground fragments in order. Only unmigrated layers supply software pixels. Glyphs
-    never write to PageSpace or enqueue packets. Each drawing buffer has a separate native target;
+  - **Mixed field frames ([#648](https://github.com/JEschete/VS-NativePort/issues/648),
+    [#635](https://github.com/JEschete/VS-NativePort/issues/635)):** Desktop and Combat Lab own
+    `FieldText` inside the renderer lifetime. The adapter submits the underlay, room and sky polygons,
+    catalog text and tightly packed foreground fragments in draw order. Only unmigrated layers supply
+    software pixels. A draw can narrow the frame clip. Menu dimming samples the current native target;
+    displayed-frame feedback samples the prior target, not the software underlay. Each buffer has its own target;
     presentation follows the opposite buffer. The buffer retains its font and records immediate
     picker draws until the next swap ([#667](https://github.com/JEschete/VS-NativePort/issues/667)).
     Replacing the display or releasing the frame cancels

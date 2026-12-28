@@ -431,6 +431,10 @@ class FakeHost final : public fw::Host {
   }
   void ResetBattleInterface() override {}
   void SetBackgroundRaised(bool /*raised*/) override {}
+  std::vector<std::uint8_t> field_shades;
+  void ShadeField(fw::Layer /*layer*/, std::uint8_t brightness) override {
+    field_shades.push_back(brightness);
+  }
   VS::Render::PacketQueue& Queue(fw::Layer layer) override {
     if (queue.packets.empty()) first_layer = layer;
     return queue;
@@ -500,6 +504,16 @@ content::NativeImage ExtractedBackground() {
                                       content::kMainMenuImage);
   if (!image) FAIL(image.error());
   return std::move(*image);
+}
+
+TEST_CASE("Menu background shades the current field only during a fade",
+          "[menu-framework][field-geometry]") {
+  Fixture f;
+  fw::DrawBackground(f.ctx, 16);
+  CHECK(f.host.field_shades.empty());
+  fw::DrawBackground(f.ctx, 2);
+  CHECK(f.host.field_shades == std::vector<std::uint8_t>{112});
+  CHECK(f.host.queue.packets.size() == 4);
 }
 
 TEST_CASE("Menu background uploads the native palette and full index plane",

@@ -124,10 +124,21 @@ std::optional<std::size_t> FrameDrawList::Submit(const DrawPolygon& polygon,
   return index;
 }
 
+std::optional<std::size_t> FrameDrawList::SubmitField(
+    const DrawPolygon& polygon, std::size_t slot) {
+  const auto index = Submit(polygon, slot);
+  if (index) items_.at(*index).field = true;
+  return index;
+}
+
 void FrameDrawList::DrawBefore(std::uint32_t link,
                                const std::unordered_set<const void*>& walked) {
   VisitBefore(link, walked, [this](Item& item) {
-    static_cast<void>(target_.surface->Draw(item.polygon, target_.area));
+    if (item.field && target_.geometry) {
+      target_.geometry(item.polygon);
+    } else {
+      static_cast<void>(target_.surface->Draw(item.polygon, target_.area));
+    }
     item.drawn = true;
   });
 }

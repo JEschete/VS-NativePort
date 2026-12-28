@@ -221,7 +221,8 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
     static_cast<void>(VS::Render::GameFrameDrawList().Open(
         std::span(ordering_table_ + kFieldOrderingTableOffset,
                   kFieldOrderingTableEntries),
-        VS::Render::DrawTarget{.surface = &VS::Render::GamePages()}));
+        VS::Render::DrawTarget{.surface = &VS::Render::GamePages(),
+                               .geometry = VS::Render::VisitFieldPolygon}));
     VS::Render::FrameScratchpad().primitive_cursor =
         VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf];
     AddPrim(ordering_table_,

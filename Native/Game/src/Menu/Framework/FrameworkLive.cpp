@@ -97,6 +97,7 @@
 #include "Render/Display.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/EncodedTextLive.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/Frame.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/GimImagesLive.hpp"
@@ -1248,6 +1249,15 @@ class LiveHost final : public Host {
     VS::Battle::lowerScreenUiState = static_cast<char>(
         raised ? (VS::Battle::lowerScreenUiState | kLowerScreenBackgroundRaised)
                : (VS::Battle::lowerScreenUiState & kLowerScreenKept));
+  }
+
+  void ShadeField(Layer layer, std::uint8_t brightness) override {
+    const auto* entry = Chain(layer);
+    if (!entry || !Render::LiveFieldText()) {
+      Refuse("cannot shade the field without its layer");
+      return;
+    }
+    Render::QueueFieldShade(VS::Legacy::GpuPointer(*entry), brightness);
   }
 
   Render::PacketQueue& Queue(Layer layer) override {

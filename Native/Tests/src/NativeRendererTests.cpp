@@ -30,6 +30,7 @@
 #include "Render/NativeRenderer.hpp"
 #include "Render/NativeTextLayout.hpp"
 #include "Render/PageSpace.hpp"
+#include "Render/ScreenOverlay.hpp"
 #include "Render/TextureInstance.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/NativeGpu.hpp"
@@ -324,8 +325,134 @@ struct FieldFixture {
     if (!selected) FAIL("no displayed field target");
     return Required(gpu.renderer.Readback(selected->target));
   }
+
+  static void DrawClippedTriangle(std::uint32_t*) {
+    auto& source = render::GamePages();
+    source.SetDrawOffset(1, 1);
+    source.SetDither(false);
+    source.SetDrawArea(4, 3, 7, 7);
+    render::DrawPolygon triangle;
+    triangle.corners[0] = {0, 0, 255, 0, 0};
+    triangle.corners[1] = {16, 0};
+    triangle.corners[2] = {0, 16};
+    render::VisitFieldPolygon(triangle);
+    source.SetDrawArea(0, 0, 319, 223);
+    source.SetDrawOffset(0, 0);
+    source.Fill({6, 4, 1, 1}, 0, 255, 0);
+    for (int i = 0; i < 96; ++i) {
+      source.Execute(std::array{0x620000FFU, 0x4000AU, 0x10001U});
+    }
+    source.Execute(std::array{0x62FF0000U, 0x4000AU, 0x10001U});
+  }
 };
 }  // namespace
+
+TEST_CASE(
+    "Native field triangles respect per-draw clipping and ordered overlays",
+    "[native-renderer][gpu][field-geometry]") {
+  FieldFixture fixture;
+  auto& gpu = fixture.gpu.renderer;
+  render::FieldText field(gpu);
+  field.Begin();
+  render::ComposeFieldText(0, {0, 0, 320, 224},
+                           FieldFixture::DrawClippedTriangle,
+                           &fixture.boundary);
+  CHECK(render::GamePages().At(4, 3) == 0);
+  CHECK_FALSE(gpu.Presentation());
+  field.Begin();
+  render::ComposeFieldText(
+      1, {320, 0, 320, 224}, [](std::uint32_t*) {}, &fixture.boundary);
+  const auto image = fixture.Displayed();
+  CHECK(Pixel(image, 3, 11) == 0xFF000000U);
+  CHECK(Pixel(image, 4, 11) == 0xFF0000FFU);
+  CHECK(Pixel(image, 7, 15) == 0xFF0000FFU);
+  CHECK(Pixel(image, 8, 15) == 0xFF000000U);
+  CHECK(Pixel(image, 6, 12) == 0xFF00FF00U);
+  CHECK(Pixel(image, 10, 12) == 0xFF7B007BU);
+  field.Reset();
+  CheckReleased(gpu);
+}
+
+TEST_CASE(
+    "Field feedback samples the shaded scene rather than the software underlay",
+    "[native-renderer][gpu][field-geometry]") {
+  FieldFixture fixture;
+  auto& gpu = fixture.gpu.renderer;
+  render::FieldText field(gpu);
+  field.Begin();
+  render::QueueFieldShade(&fixture.boundary, 64);
+  render::ComposeFieldText(
+      0, {0, 0, 320, 224},
+      [](std::uint32_t* next) {
+        auto& pages = render::GamePages();
+        pages.SetDrawArea(0, 0, 319, 223);
+        pages.SetDither(false);
+        render::DrawPolygon triangle;
+        triangle.corners[0] = {0, 0, 255, 0, 0};
+        triangle.corners[1] = {100, 0};
+        triangle.corners[2] = {0, 100};
+        render::VisitFieldPolygon(triangle);
+        render::VisitFieldTextBoundary(next);
+      },
+      &fixture.boundary);
+  render::FramebufferEffectFrame sample;
+  const bool transformed = GENERATE(false, true);
+  if (transformed) {
+    sample.layout = render::FramebufferEffectLayout::kTransformed;
+  }
+  for (std::size_t i = 0; i < sample.strips.size(); ++i) {
+    auto& strip = sample.strips.at(i);
+    const auto left = static_cast<std::int16_t>(
+        4096 + i * render::kFramebufferEffectStripWidth);
+    const auto right =
+        static_cast<std::int16_t>(left + render::kFramebufferEffectStripWidth);
+    strip.origin = {left, 4096};
+    strip.corners = {
+        {{left, 4096}, {right, 4096}, {left, 4319}, {right, 4319}}};
+  }
+  field.Begin();
+  render::QueueFieldHistory(&fixture.boundary, sample,
+                            render::BlendMode::kAverage);
+  render::ComposeFieldText(
+      1, {320, 0, 320, 224},
+      [](std::uint32_t* next) {
+        render::GamePages().Fill({320, 0, 320, 224}, 0, 0, 255);
+        render::VisitFieldTextBoundary(next);
+      },
+      &fixture.boundary);
+  CHECK(Pixel(fixture.Displayed(), 2, 10) == 0xFF00007BU);
+  field.SetVisible(false);
+  const auto visible = gpu.Presentation();
+  CHECK((visible && !visible->enabled));
+  field.SetVisible(true);
+  field.Begin();
+  render::ComposeFieldText(
+      0, {0, 0, 320, 224}, [](std::uint32_t*) {}, &fixture.boundary);
+  CHECK(Pixel(fixture.Displayed(), 2, 10) == 0xFF7B0039U);
+  field.Reset();
+  CheckReleased(gpu);
+}
+
+TEST_CASE("An invalid draw scissor cannot escape the enclosing frame",
+          "[native-renderer][gpu][field-geometry]") {
+  GpuFixture fixture;
+  auto& gpu = fixture.renderer;
+  const auto target = Required(gpu.CreateTarget({{8, 8}, {8, 8}}));
+  const auto material = Required(gpu.CreateMaterial({}));
+  const auto vertices = Quad(0, 0, 8, 8, {255, 255, 255});
+  RequireSuccess(
+      gpu.BeginFrame(target, {.clip = render::NativeRect{2, 2, 4, 4}}));
+  CHECK_FALSE(
+      gpu.Submit(material, vertices, {}, render::NativeRect{1, 2, 1, 1}));
+  CHECK_FALSE(
+      gpu.Submit(material, vertices, {}, render::NativeRect{5, 4, 2, 1}));
+  RequireSuccess(
+      gpu.Submit(material, vertices, {}, render::NativeRect{2, 2, 1, 1}));
+  CHECK(Required(gpu.EndFrame()).draws == 1);
+  const auto image = Required(gpu.Readback(target));
+  CHECK(Pixel(image, 2, 2) == 0xFFFFFFFFU);
+  CHECK(Pixel(image, 3, 2) == 0xFF000000U);
+}
 
 TEST_CASE("Field text reaches the displayed target below later UI fragments",
           "[native-renderer][gpu][ordered-field-text]") {

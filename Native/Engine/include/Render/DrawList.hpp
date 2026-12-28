@@ -24,6 +24,7 @@ namespace VS::Render {
 struct DrawTarget {
   PageSpace* surface = nullptr;
   PageSpace::Rect area{0, 0, PageSpace::Width, PageSpace::Height};
+  void (*geometry)(const DrawPolygon&) = nullptr;
 };
 
 // Typed polygons a frame submits to its scene ordering table instead of
@@ -72,6 +73,8 @@ class FrameDrawList {
   // polygon is invalid or the list is full.
   std::optional<std::size_t> Submit(const DrawPolygon& polygon,
                                     std::size_t slot);
+  std::optional<std::size_t> SubmitField(const DrawPolygon& polygon,
+                                         std::size_t slot);
 
   // Calls fn(DrawPolygon&, std::size_t slot) for each live item with an index
   // in [first, end), in submission order, so post-passes can adjust items as
@@ -118,6 +121,7 @@ class FrameDrawList {
     std::uint32_t older = kNoItem;  // next item with the same anchor
     bool live = true;
     bool drawn = false;
+    bool field = false;
   };
 
   template <class Fn>

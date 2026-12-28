@@ -1443,7 +1443,7 @@ int func_800F9800(void) {
         submission = flat(live)
         self.assertLess(
             submission.index("textures_->Bind(draw)"),
-            submission.index("GameFrameDrawList().Submit(draw, first_slot_ + slot)"),
+            submission.index("GameFrameDrawList().SubmitField(draw, first_slot_ + slot)"),
         )
         self.assertNotIn("GameFrameDrawList().Submit(polygon,", submission)
         self.assertNotIn("AddPrim", live)

@@ -102,7 +102,11 @@ class LiveRoomDrawQueue final : public RoomDrawQueue {
         return false;
       }
     }
-    if (!GameFrameDrawList().Submit(draw, first_slot_ + slot)) return false;
+    const auto index =
+        textures_ || !draw.material.textured
+            ? GameFrameDrawList().SubmitField(draw, first_slot_ + slot)
+            : GameFrameDrawList().Submit(draw, first_slot_ + slot);
+    if (!index) return false;
     FrameScratchpad().primitive_cursor =
         static_cast<std::byte*>(FrameScratchpad().primitive_cursor) + bytes;
     return true;
