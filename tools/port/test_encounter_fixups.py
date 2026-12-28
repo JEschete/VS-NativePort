@@ -5328,15 +5328,21 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
         # #61: entries name catalogued behaviors instead of code pointers.
         self.assertIn('"PLG198.Ring"', table)
 
-    def test_rank_menu_uses_native_packet_queue_links(self):
+    def test_rank_menu_uses_bounded_native_layers(self):
         root = Path(__file__).resolve().parents[2]
-        source = (root / "Native/Game/src/Menu/MagicMenus.cpp").read_text()
-        arrow = source.split("bool DrawRankArrows(", 1)[1].split("\n}", 1)[0]
-        self.assertIn("queue.ChainLink()", arrow)
-        self.assertIn("queue.Emit(left)", arrow)
-        self.assertIn("queue.Emit(right)", arrow)
-        self.assertNotIn("spell_level_ordering_table", source)
-        self.assertNotRegex(source, r"\b(?:LegacyGpu_Handle|GpuHandle)\b")
+        menu = root / "Native/Game/src/Menu"
+        source = (menu / "MagicMenus.cpp").read_text(encoding="utf-8")
+        live = (menu / "MagicMenusLive.cpp").read_text(encoding="utf-8")
+        self.assertIn("DrawRankArrows(panel, target->art)", source)
+        self.assertIn("kArrowSize - 1 -", source)
+        self.assertIn("if (!host.SubmitRanks(panel))", source)
+        binding = " ".join(live.split())
+        self.assertIn("panel.labels.size() + panel.icons.size() > Render::RemainingFieldDraws()", binding)
+        self.assertIn("return Render::SubmitSceneOverlay(-1, panel.icons) &&", binding)
+        self.assertIn("Render::SubmitFieldOverlay(Render::OverlayLayer::kMenuFront, panel.labels)", binding)
+        for unit in (source, live):
+            self.assertNotIn("spell_level_ordering_table", unit)
+            self.assertNotRegex(unit, r"\b(?:LegacyGpu_Handle|GpuHandle|PacketQueue|LivePacketQueue|ChainLink)\b")
 
     def test_magic_uses_the_owned_framework_screen(self):
         root = Path(__file__).resolve().parents[2]
