@@ -48,6 +48,7 @@ void AbandonFieldFrame();
          (material.gouraud || (material.textured && !material.raw_texture));
 }
 [[nodiscard]] std::size_t FieldDrawCount();
+[[nodiscard]] std::size_t RemainingFieldDraws();
 // Depth is relative to the scene origin. Foreground layers are negative.
 [[nodiscard]] bool SubmitFieldDraw(const DrawPolygon& polygon,
                                    std::int64_t depth);

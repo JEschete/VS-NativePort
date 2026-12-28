@@ -19,6 +19,9 @@
 namespace VS::Render {
 class ScreenPointWarp;
 
+[[nodiscard]] PageSpace::Rect FieldDrawArea(const DrawPolygon& polygon,
+                                            const PageSpace& view);
+
 // Where a frame's typed items are drawn: the surface and the part of it they
 // may write. Items are also clipped to the draw area current when each one is
 // drawn, as packets are, so feedback packets that move the draw area during

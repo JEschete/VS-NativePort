@@ -34,6 +34,7 @@
 #include "Render/FrameCapture.hpp"
 #include "Render/FrameCaptureLive.hpp"
 #include "Render/GameFont.hpp"
+#include "Render/InterfaceArt.hpp"
 #include "Render/NativeRenderer.hpp"
 #include "Render/NativeTextLayout.hpp"
 #include "Render/PageSpace.hpp"
@@ -494,6 +495,44 @@ void ResizeBetweenSwaps(render::FieldText& field, FieldFixture& fixture) {
   CheckRejectedResize(field, fixture);
 }
 }  // namespace
+
+TEST_CASE(
+    "Local field scissors intersect both buffers without clipping the next "
+    "draw",
+    "[native-renderer][gpu][field-geometry][minimap]") {
+  const int index = GENERATE(0, 1);
+  const std::array<render::ScreenRect, 2> targets{
+      {{0, 0, 320, 224}, {320, 0, 320, 224}}};
+  const auto area = targets.at(index);
+  const auto x = area.x;
+  FieldFixture fixture;
+  render::FieldText field(fixture.gpu.renderer);
+  auto& pages = render::GamePages();
+  pages.SetDrawOffset(x, 0);
+  pages.SetDrawArea(x + 5, 0, x + 319, 223);
+  field.Begin();
+  render::ComposeFieldText(
+      index, area,
+      [](std::uint32_t*) {
+        auto quad = render::SolidRectangle({0, 0, 20, 20}, 0x0000FF);
+        quad.clip = render::ScreenRect{3, 4, 5, 4};
+        render::VisitFieldPolygon(quad);
+        render::VisitFieldPolygon(
+            render::SolidRectangle({9, 5, 1, 1}, 0x00FF00));
+      },
+      &fixture.boundary);
+  field.Begin();
+  render::ComposeFieldText(
+      1 - index, targets.at(1 - index), [](std::uint32_t*) {},
+      &fixture.boundary);
+  const auto pixels = fixture.Displayed();
+  CHECK(Pixel(pixels, 4, 13) == 0xFF000000U);
+  CHECK(Pixel(pixels, 5, 12) == 0xFF0000FFU);
+  CHECK(Pixel(pixels, 7, 15) == 0xFF0000FFU);
+  CHECK(Pixel(pixels, 8, 13) == 0xFF000000U);
+  CHECK(Pixel(pixels, 7, 16) == 0xFF000000U);
+  CHECK(Pixel(pixels, 9, 13) == 0xFF00FF00U);
+}
 
 TEST_CASE(
     "Distortion quads sample the displayed strip instead of the active buffer",

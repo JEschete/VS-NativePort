@@ -191,7 +191,6 @@ class LiveSceneHost final : public RoomSceneHost {
   void SetMinimapSlideFrame(std::int16_t frame) override {
     minimapSlideFrame = frame;
   }
-  int DisplayClipX() override { return LiveMinimapClipX(); }
   void DrawMinimap(const MinimapLayout& layout) override {
     DrawLiveMinimap(layout);
   }

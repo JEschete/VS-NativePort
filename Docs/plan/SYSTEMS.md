@@ -32,10 +32,13 @@ These are target designs, not an implemented-feature inventory. See §0.2 and §
   - **Mixed field frames ([#648](https://github.com/JEschete/VS-NativePort/issues/648),
     [#635](https://github.com/JEschete/VS-NativePort/issues/635),
     [#638](https://github.com/JEschete/VS-NativePort/issues/638),
-    [#639](https://github.com/JEschete/VS-NativePort/issues/639)):** Desktop and Combat Lab own
+    [#639](https://github.com/JEschete/VS-NativePort/issues/639),
+    [#636](https://github.com/JEschete/VS-NativePort/issues/636)):** Desktop and Combat Lab own
     `FieldText` inside the renderer lifetime. The adapter submits the underlay, room and sky polygons,
-    actor and equipment meshes, gimmicks, shadows, catalog text and tightly packed foreground fragments in draw order. Only unmigrated layers supply
-    software pixels. A draw can narrow the frame clip. Menu dimming samples the current native target;
+    actor and equipment meshes, gimmicks, shadows, HUD, minimap, targeting, catalog text
+    and foreground fragments in draw order. Only unmigrated layers supply software pixels.
+    An optional draw-local scissor intersects the active clip in either buffer without
+    changing subsequent draws. Menu dimming samples the current native target;
     framebuffer strips sample the displayed target unless the unrolled previous-frame flag
     selects the active draw target after the swap. Each pass samples one owned snapshot.
     Isolated feedback

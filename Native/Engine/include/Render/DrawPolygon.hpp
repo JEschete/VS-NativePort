@@ -9,6 +9,7 @@
 #include <string>
 
 #include "Render/BlendMode.hpp"
+#include "Render/DisplayControl.hpp"
 
 // A typed polygon draw: what a GP0 polygon packet expressed, without the
 // packet. PageSpace rasterizes it directly and FrameDrawList (DrawList.hpp)
@@ -90,6 +91,8 @@ struct DrawPolygon {
   DrawMaterial material{};
   std::uint8_t corner_count = kDrawTriangleCorners;
   std::array<DrawCorner, kDrawQuadCorners> corners{};
+  // Optional local scissor. It belongs to this draw, not the next layer.
+  std::optional<ScreenRect> clip = std::nullopt;
 
   [[nodiscard]] constexpr bool HasValidCornerCount() const noexcept {
     return corner_count == kDrawTriangleCorners ||

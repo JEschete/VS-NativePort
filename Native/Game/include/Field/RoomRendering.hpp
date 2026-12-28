@@ -173,7 +173,7 @@ struct MinimapArea {
   friend bool operator==(const MinimapArea&, const MinimapArea&) = default;
 };
 
-// Where the minimap draws: its clip area on the display buffer being drawn,
+// Where the minimap draws: its clip area in logical picture coordinates,
 // the projection centre sliding in from the right and the map's turn.
 struct MinimapLayout {
   MinimapArea area{};
@@ -184,9 +184,8 @@ struct MinimapLayout {
   friend bool operator==(const MinimapLayout&, const MinimapLayout&) = default;
 };
 
-// The layout for a slide frame, the drawn display's clip x and the camera.
+// Both field targets use the same local clip.
 [[nodiscard]] MinimapLayout MinimapLayoutFor(std::int16_t slide_frame,
-                                             int display_clip_x,
                                              int camera_yaw);
 
 struct FrameColor {
@@ -198,7 +197,7 @@ struct FrameColor {
 };
 
 // The minimap frame: the four corners of its top, right and bottom edges
-// (a LINE_G4 from the top left) and the two ends of its left edge.
+// (from the top left) and the two ends of its left edge.
 inline constexpr std::size_t kMinimapBorderCorners = 4;
 inline constexpr std::size_t kMinimapEdgeEnds = 2;
 
@@ -252,7 +251,6 @@ class RoomSceneHost {
   [[nodiscard]] virtual bool MinimapVisible() = 0;
   [[nodiscard]] virtual std::int16_t MinimapSlideFrame() = 0;
   virtual void SetMinimapSlideFrame(std::int16_t frame) = 0;
-  [[nodiscard]] virtual int DisplayClipX() = 0;
   virtual void DrawMinimap(const MinimapLayout& layout) = 0;
   [[nodiscard]] virtual bool WeaponDrawn() = 0;
   [[nodiscard]] virtual int BorderPulsePhase() = 0;

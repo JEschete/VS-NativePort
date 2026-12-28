@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -13,6 +14,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Content/ModuleData.hpp"
 #include "Content/MpdFile.hpp"
 #include "Content/RoomDefinition.hpp"
@@ -28,13 +30,15 @@
 #include "Field/Map.hpp"
 #include "Field/MinimapScene.hpp"
 #include "Field/MinimapSceneLive.hpp"
+#include "Field/RoomRendering.hpp"
 #include "Field/Transitions.hpp"
 #include "Render/Display.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/Frame.hpp"
 #include "Render/FrameProjection.hpp"
+#include "Render/InterfaceArt.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomDrawLive.hpp"
-#include "Render/UiPrimitives.hpp"
 #include "State/StateFlags.hpp"
 #include "TestSupport/LiveProjection.hpp"
 #include "TestSupport/ModelFixtures.hpp"
@@ -44,14 +48,9 @@
 using VS::test_support::SetProjectionDistance;
 using VS::test_support::SetScreenOffset;
 
-using VS::Legacy::ClearOTagR;
-using VS::Legacy::isendprim;
-using VS::Legacy::nextPrim;
-using VS::Legacy::P_TAG;
-using VS::Legacy::POLY_F4;
-
 namespace {
 namespace math = VS::Core::Math;
+namespace r = VS::Render;
 using MinimapRooms = std::vector<VS::Content::RoomMinimapRoom>;
 
 // Two rooms: record 0 (zone 9, map 1) is a 32-unit square with a
@@ -129,6 +128,7 @@ struct RecordingEntranceDoorHost final : VS::Field::EntranceDoorHost {
 };
 
 struct RenderFixture {
+  hud_rendering_fixture::InterfaceScene scene;
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   math::PerspectiveProjection saved_projection =
       VS::Render::LiveFrameProjection();
@@ -153,7 +153,7 @@ struct RenderFixture {
     VS::Render::FrameScratchpad().ordering_table = ordering.data();
     VS::Field::roomAnimationTicks = 0;
     std::memset(&VS::State::stateFlags, 0, sizeof VS::State::stateFlags);
-    ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
+    scene.Open(ordering);
     packets.back() = 0xDEADBEEF;
   }
 
@@ -169,16 +169,10 @@ struct RenderFixture {
 
   void DrawScene() const { VS::Field::DrawLiveMinimapScene(view, projection); }
 
-  std::vector<const P_TAG*> Commands() {
-    std::vector<const P_TAG*> result;
-    const void* packet = &ordering.back();
-    for (size_t count = 0; packet != nullptr && count < 64; ++count) {
-      const auto* tag = static_cast<const P_TAG*>(packet);
-      if (tag->len != 0) result.push_back(tag);
-      packet = isendprim(packet) ? nullptr : nextPrim(packet);
-    }
-    REQUIRE(packet == nullptr);
-    return result;
+  std::vector<render_tests::ListedItem> Draws() const {
+    CHECK(r::FrameScratchpad().primitive_cursor == packets.data());
+    CHECK(std::ranges::all_of(ordering, [](auto value) { return value == 0; }));
+    return render_tests::ListedItems();
   }
 };
 
@@ -204,13 +198,14 @@ VS::Field::MinimapQuad ReferenceMinimapQuad(const RenderFixture& fixture) {
 }
 
 VS::Field::MinimapQuad DrawnMinimapQuad(RenderFixture& fixture) {
-  const auto packets = fixture.Commands();
-  REQUIRE(packets.size() == 9);
-  const auto* quad = reinterpret_cast<const POLY_F4*>(packets[4]);
-  return {VS::Field::MinimapScreenPoint{quad->x0, quad->y0},
-          {quad->x1, quad->y1},
-          {quad->x2, quad->y2},
-          {quad->x3, quad->y3}};
+  const auto draws = fixture.Draws();
+  REQUIRE(draws.size() == 7);
+  VS::Field::MinimapQuad result{};
+  for (std::size_t i = 0; i < result.size(); ++i) {
+    const auto& point = draws[1].polygon.corners.at(i);
+    result.at(i) = {point.x, point.y};
+  }
+  return result;
 }
 }  // namespace
 
@@ -517,27 +512,27 @@ TEST_CASE("Scene native marking preserves records and halfword store semantics",
   }
 }
 
-TEST_CASE("Minimap geometry, visited connections and markers use native links",
+TEST_CASE("Minimap geometry and visited connections draw behind door markers",
           "[render][minimap]") {
   RenderFixture fixture(GENERATE(0, 1));
   const SceneDoorFixture scene;
   fixture.DrawScene();
-  const auto packets = fixture.Commands();
-  REQUIRE(packets.size() == 9);
-  const std::array<int, 9> commands{0xE1, 0x42, 0x42, 0x42, 0x2A,
-                                    0x22, 0xE1, 0x60, 0x60};
-  for (size_t index = 0; index < packets.size(); ++index) {
+  const auto draws = fixture.Draws();
+  REQUIRE(draws.size() == 7);
+  const std::array<int, 7> corners{3, 4, 2, 2, 2, 4, 4};
+  for (std::size_t index = 0; index < draws.size(); ++index) {
     CAPTURE(index);
-    CHECK(packets[index]->code == commands[index]);
+    const auto& draw = draws.at(index);
+    CHECK(draw.slot == (index < 5 ? 5 : 4));
+    CHECK(draw.polygon.corner_count == corners.at(index));
+    CHECK(draw.polygon.material.semi_transparent == (index < 5));
+    CHECK(draw.polygon.material.solid_blend == r::BlendMode::kAverage);
   }
-  const auto* quad = reinterpret_cast<const POLY_F4*>(packets[4]);
-  const std::array<int16_t, 6> coordinates{quad->x0, quad->y0, quad->x2,
-                                           quad->y2, quad->x3, quad->y3};
-  const std::array<int16_t, 6> expected{248, 180, 248, 212, 280, 212};
-  const std::array<unsigned char, 3> color{quad->r0, quad->g0, quad->b0};
-  const std::array<unsigned char, 3> expected_color{0, 127, 63};
-  CHECK(coordinates == expected);
-  CHECK(color == expected_color);
+  CHECK(draws[1].polygon.corners ==
+        std::array<r::DrawCorner, 4>{{{248, 180, 0, 127, 63},
+                                      {280, 180, 0, 127, 63},
+                                      {248, 212, 0, 127, 63},
+                                      {280, 212, 0, 127, 63}}});
   CHECK(fixture.packets.back() == 0xDEADBEEF);
 }
 
@@ -558,13 +553,49 @@ TEST_CASE(
   VS::Field::roomAnimationTicks = ticks;
   VS::State::stateFlags.door_lock_states[1] = gate;
   fixture.DrawScene();
-  const auto packets = fixture.Commands();
+  const auto draws = fixture.Draws();
   const bool locked = door == Door::kGated && gate == 0;
   const bool hidden = door == Door::kEntered && ticks == 0;
   const int door_kind = static_cast<int>(door);
   CAPTURE(door_kind, ticks, gate);
-  REQUIRE(packets.size() == (hidden ? 6 : locked ? 7 : 8));
-  if (!hidden) CHECK(packets.back()->code == (locked ? 0x74 : 0x60));
+  REQUIRE(draws.size() == (hidden ? 4 : locked ? 5 : 6));
+  if (hidden) return;
+  const auto& marker = draws.back().polygon;
+  CHECK(marker.material.textured == locked);
+  if (locked) {
+    CHECK(marker.material.native_texture ==
+          fixture.scene.field.Art().Material(r::InterfaceSheet::kHud,
+                                             r::InterfacePalette::kStatus));
+    CHECK(marker.corners[0] ==
+          r::DrawCorner{245, 176, 128, 128, 128, 216, 152});
+    CHECK(marker.corners[3] ==
+          r::DrawCorner{253, 184, 128, 128, 128, 224, 160});
+  }
+}
+
+TEST_CASE("The minimap clips the room but not the door or the pulsing frame",
+          "[render][minimap][field-geometry]") {
+  RenderFixture fixture(GENERATE(0, 1));
+  const SceneDoorFixture scene;
+  VS::Field::DrawLiveMinimap(VS::Field::MinimapLayoutFor(1, 0));
+  int phase = 0;
+  VS::Field::DrawLiveMinimapFrame(
+      VS::Field::AdvanceMinimapFrameColors(true, phase, 4));
+  const auto draws = fixture.Draws();
+  REQUIRE(draws.size() == 11);
+  for (std::size_t i = 0; i < 5; ++i) {
+    CHECK(draws.at(i).polygon.clip == r::ScreenRect{216, 156, 96, 64});
+  }
+  for (std::size_t i = 5; i < draws.size(); ++i) {
+    CHECK_FALSE(draws.at(i).polygon.clip);
+  }
+  for (std::size_t i = 7; i < draws.size(); ++i) {
+    const auto& line = draws.at(i).polygon;
+    CHECK(r::IsFieldLine(line));
+    CHECK(line.material.gouraud);
+    CHECK(line.material.solid_blend == r::BlendMode::kAddQuarter);
+    CHECK(line.material.dither == true);
+  }
 }
 
 TEST_CASE("Minimap draws use independent transforms and projections",
@@ -584,23 +615,31 @@ TEST_CASE("Minimap draws use independent transforms and projections",
     VS::test_support::SetProjection(independent);
     const VS::test_support::FrameViewProbe before;
     VS::Render::FrameScratchpad().primitive_cursor = fixture.packets.data();
-    ClearOTagR(fixture.ordering.data(),
-               static_cast<int>(fixture.ordering.size()));
+    fixture.scene.Open(fixture.ordering);
     fixture.DrawScene();
     CHECK(DrawnMinimapQuad(fixture) == expected);
     before.Check();
   }
 }
 
-TEST_CASE("Minimap capacity errors do not overwrite packets or ordering links",
+TEST_CASE("Minimap checks native capacity before drawing any room or door",
           "[render][minimap][bounds]") {
   RenderFixture fixture;
   const SceneDoorFixture scene;
-  VS::Render::FrameScratchpad().primitive_cursor =
-      fixture.packets.data() + 0x20000 / 4 - 1;
+  const auto remaining = GENERATE(6U, 7U);
+  const auto fill = r::SolidRectangle({0, 0, 1, 1}, 0);
+  REQUIRE(r::SubmitSceneOverlay(
+      1, std::vector<r::DrawPolygon>(r::FrameDrawList::kCapacity - remaining,
+                                     fill)));
   const auto saved = fixture.ordering;
   const VS::test_support::FrameViewProbe before;
-  CHECK_THROWS_AS(fixture.DrawScene(), std::runtime_error);
+  if (remaining == 6) {
+    CHECK_THROWS_AS(fixture.DrawScene(), std::runtime_error);
+    CHECK(r::RemainingFieldDraws() == 6);
+  } else {
+    fixture.DrawScene();
+    CHECK(r::RemainingFieldDraws() == 0);
+  }
   CHECK(fixture.ordering == saved);
   CHECK(fixture.packets.back() == 0xDEADBEEF);
   before.Check();
@@ -673,7 +712,7 @@ TEST_CASE("Live projection offsets leave the GTE projection alone",
   VS::test_support::SetProjection(saved);
 }
 
-TEST_CASE("Every extracted room's minimap records draw within packet bounds",
+TEST_CASE("Every extracted room's minimap records fit the native field",
           "[content][minimap][disc]") {
   if (VS::test_support::ExtractedRooms().empty()) {
     SKIP("Extracted game data is not configured");
@@ -689,9 +728,19 @@ TEST_CASE("Every extracted room's minimap records draw within packet bounds",
                                     VS::test_support::ExtractedBackgroundIds()))
             .room;
     if (room.gameplay.minimap.empty()) continue;
+    const auto& current = room.gameplay.minimap.front();
+    std::size_t geometry = current.triangles.size() + current.quads.size() +
+                           current.dim_lines.size();
+    for (const auto& record : room.gameplay.minimap) {
+      geometry += record.bright_lines.size();
+    }
     RenderFixture fixture;
     const SceneDoorFixture scene(std::move(room.gameplay.minimap));
     fixture.DrawScene();
+    const auto draws = fixture.Draws();
+    CHECK(std::ranges::count(draws, 5U, &render_tests::ListedItem::slot) ==
+          static_cast<std::ptrdiff_t>(geometry));
+    CHECK(draws.size() <= r::FrameDrawList::kCapacity);
     CHECK(fixture.packets.back() == 0xDEADBEEF);
     ++scene_count;
   }

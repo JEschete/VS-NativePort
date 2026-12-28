@@ -1,8 +1,6 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
-// Binds the field minimap to generated callers: the current room instance's
-// minimap records, explicit projection, the frame primitive buffer and door
-// state flags.
+// Binds the current room's minimap and door flags to the field scene.
 
 #include <optional>
 
@@ -13,12 +11,10 @@ namespace VS::Field {
 struct MinimapLayout;
 struct MinimapFrameColors;
 
-[[nodiscard]] int LiveMinimapClipX();
 void DrawLiveMinimap(const MinimapLayout& layout);
 void DrawLiveMinimapFrame(const MinimapFrameColors& colors);
 
-// Draws the current room's minimap records, as far as they are visited, into
-// the current frame's ordering table through an independent view and
+// Draws the visited minimap records through an independent view and
 // projection. Throws std::runtime_error when no room
 // is loaded, the room has no minimap, its records are malformed or the frame
 // is full.

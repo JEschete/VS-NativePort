@@ -95,7 +95,7 @@ but do not replace ordering tables. Host GPU presentation alone does not satisfy
 **Rooms and sky ([#635](https://github.com/JEschete/VS-NativePort/issues/635)):** the typed polygons from
 #50, solid and tiled backgrounds, trigger markers and rain splashes use native field targets, owned zone
 or FAR images and explicit scene depth. The mixed scheduler still interleaves the other families' software
-draws until #637. The minimap belongs to #636. Links into the remaining frame
+draws until #637. Links into the remaining frame
 buffers' primitive and ordering-table memory are frame-relative and generation-checked, so `GpuWalkList` refuses a
 stale link instead of following it. Static and heap packets outside those regions keep run-lifetime handles until
 their callers migrate.
@@ -128,13 +128,14 @@ the same map to unmigrated UI until #636 and #637.
 **Interface ([#636](https://github.com/JEschete/VS-NativePort/issues/636)):**
 the HUD, timers, markers and floating labels use native field geometry. Targeting
 uses explicit wire and terrain blends, pitch arrows, label gradients, compact
-text and page hints. Other screens still use the shared uploads.
+text and page hints. The minimap clips room geometry locally, leaving its door
+markers and pulsing frame outside that clip. Other screens still use the shared uploads.
 
 **Remaining production ownership:**
 
 | Family | Remaining boundary | Owner |
 |---|---|---|
-| Minimap, menus, text/fonts, maps, save/file UI | `MinimapSceneLive`, `UiPacketsLive`, `MapTerminalLive` and other screen adapters | [#636](https://github.com/JEschete/VS-NativePort/issues/636); reuse converted fonts/layouts/images |
+| Menus, text/fonts, area maps, save/file UI | `UiPacketsLive`, `MapTerminalLive` and other screen adapters | [#636](https://github.com/JEschete/VS-NativePort/issues/636); reuse converted fonts/layouts/images |
 | Shared frame/display and host presentation; incidental legacy-header dependencies | `DrawList`, `Frame`, `Display`, `LegacyPackets`, `GameplayLoopLive`, Desktop and CombatLab | [#637](https://github.com/JEschete/VS-NativePort/issues/637) |
 
 The existing `gates.py` EC-01 report is the complete direct/transitive file inventory. It includes test oracles

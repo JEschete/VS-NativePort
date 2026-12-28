@@ -1,5 +1,6 @@
 #include "Render/DrawList.hpp"
 
+#include <algorithm>
 #include <format>
 #include <functional>
 #include <memory>
@@ -156,6 +157,20 @@ std::optional<std::size_t> FrameDrawList::SubmitField(
   return Append(polygon, slot, true);
 }
 
+PageSpace::Rect FieldDrawArea(const DrawPolygon& polygon,
+                              const PageSpace& view) {
+  const auto area = view.DrawArea();
+  if (!polygon.clip) return area;
+  const auto& clip = *polygon.clip;
+  const int x = view.DrawOffsetX() + clip.x;
+  const int y = view.DrawOffsetY() + clip.y;
+  const int left = std::max(x, area.x);
+  const int top = std::max(y, area.y);
+  return {left, top,
+          std::max(0, std::min(x + clip.width, area.x + area.w) - left),
+          std::max(0, std::min(y + clip.height, area.y + area.h) - top)};
+}
+
 namespace {
 void TraceFieldPrimitive(const DrawPolygon& draw, std::uint64_t id,
                          const PageSpace& view) {
@@ -176,7 +191,7 @@ void TraceFieldPrimitive(const DrawPolygon& draw, std::uint64_t id,
         x, y, x + view.DrawOffsetX(), y + view.DrawOffsetY(), corner.u,
         corner.v, tint.red, tint.green, tint.blue);
   }
-  const auto area = view.DrawArea();
+  const auto area = FieldDrawArea(draw, view);
   const auto& image = style.native_texture;
   const auto blend =
       image ? image->blend : style.solid_blend.value_or(BlendMode::kAverage);
@@ -270,6 +285,11 @@ std::uint64_t FieldTraceId(std::size_t index) {
 
 std::size_t FieldDrawCount() { return GameFrameDrawList().ItemCount(); }
 
+std::size_t RemainingFieldDraws() {
+  const auto& list = GameFrameDrawList();
+  return list.IsOpen() ? FrameDrawList::kCapacity - list.ItemCount() : 0;
+}
+
 bool SubmitFieldTextureCopy(const TextureCopy& copy) {
   return GameFrameTextureCopies().Submit(copy);
 }
@@ -327,8 +347,7 @@ bool SubmitFieldSprites(std::span<const DrawPolygon> sprites,
 namespace {
 bool SubmitOverlayAt(std::size_t slot, std::span<const DrawPolygon> polygons) {
   auto& list = GameFrameDrawList();
-  if (!list.IsOpen() || polygons.empty() ||
-      polygons.size() > FrameDrawList::kCapacity - list.ItemCount()) {
+  if (polygons.empty() || polygons.size() > RemainingFieldDraws()) {
     return false;
   }
   for (const auto& polygon : polygons) {

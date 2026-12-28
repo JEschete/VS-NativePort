@@ -87,7 +87,6 @@ class FakeSceneHost final : public fx::RoomSceneHost {
   bool MinimapVisible() override { return visible; }
   std::int16_t MinimapSlideFrame() override { return slide; }
   void SetMinimapSlideFrame(std::int16_t frame) override { slide = frame; }
-  int DisplayClipX() override { return clip_x; }
   void DrawMinimap(const fx::MinimapLayout& layout) override {
     calls.push_back(
         std::format("Minimap {} {}", layout.area.x, layout.offset_x));
@@ -107,7 +106,6 @@ class FakeSceneHost final : public fx::RoomSceneHost {
   fx::MinimapSettings minimap{.shown = true, .framed = true, .has_scene = true};
   bool visible = true;
   std::int16_t slide = 0;
-  int clip_x = 0;
   bool weapon = false;
   int phase = 7;
   Calls calls;
@@ -288,14 +286,14 @@ TEST_CASE("The minimap slides in by one and out by two",
 
 TEST_CASE("The minimap layout follows the drawn display and the camera",
           "[field-room-rendering]") {
-  const fx::MinimapLayout near = fx::MinimapLayoutFor(8, 0, 0x100);
+  const fx::MinimapLayout near = fx::MinimapLayoutFor(8, 0x100);
   CHECK(near.area ==
         fx::MinimapArea{.x = 216, .y = 156, .width = 96, .height = 64});
   CHECK(near.offset_x == 264);
   CHECK(near.offset_y == 196);
   CHECK(near.map_yaw == 0x700);
-  CHECK(fx::MinimapLayoutFor(1, 320, 0).area.x == 536);
-  CHECK(fx::MinimapLayoutFor(1, 320, 0).offset_x == 376);
+  CHECK(fx::MinimapLayoutFor(1, 0).area == near.area);
+  CHECK(fx::MinimapLayoutFor(1, 0).offset_x == 376);
 }
 
 TEST_CASE("The minimap frame pulses red while a weapon is drawn",

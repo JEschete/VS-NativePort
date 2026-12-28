@@ -21,6 +21,7 @@
 
 #include "Content/NativeImage.hpp"
 #include "Core/Log.hpp"
+#include "Render/DrawList.hpp"
 #include "Render/FieldDraws.hpp"
 #include "Render/FieldGeometry.hpp"
 #include "Render/FrameCapture.hpp"
@@ -348,7 +349,7 @@ class Layers final : public PageSpace::FragmentObserver {
 
   void Add(const DrawPolygon& polygon, FieldGeometry& assets) {
     auto& pages = GamePages();
-    const auto clip = pages.DrawArea();
+    const auto clip = FieldDrawArea(polygon, pages);
     const int left = std::max(0, clip.x - area_.x);
     const int top = std::max(0, clip.y - area_.y);
     const int right = std::min(kWidth, clip.x + clip.w - area_.x);

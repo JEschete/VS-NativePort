@@ -26,9 +26,7 @@ constexpr std::array<std::uint32_t, 3> kFacingBiases{0x9C0, 0x840, 0x900};
 
 // The minimap's clip area on each display buffer, its projection centre
 // and its slide step (146C.c:15791).
-constexpr int kDisplayWidth = 320;
-constexpr std::int16_t kMinimapNearX = 216;
-constexpr std::int16_t kMinimapFarX = 536;
+constexpr std::int16_t kMinimapX = 216;
 constexpr std::int16_t kMinimapY = 156;
 constexpr std::int16_t kMinimapWidth = 96;
 constexpr std::int16_t kMinimapHeight = 64;
@@ -93,8 +91,7 @@ void DrawSceneMinimap(RoomSceneHost& host) {
   if (slide <= 0) {
     return;
   }
-  host.DrawMinimap(
-      MinimapLayoutFor(slide, host.DisplayClipX(), host.CameraYaw()));
+  host.DrawMinimap(MinimapLayoutFor(slide, host.CameraYaw()));
   if (!settings.framed) {
     return;
   }
@@ -254,11 +251,9 @@ std::int16_t AdvanceMinimapSlide(std::int16_t frame, bool visible) {
   return std::max(static_cast<std::int16_t>(frame - 2), std::int16_t{0});
 }
 
-MinimapLayout MinimapLayoutFor(std::int16_t slide_frame, int display_clip_x,
-                               int camera_yaw) {
+MinimapLayout MinimapLayoutFor(std::int16_t slide_frame, int camera_yaw) {
   return MinimapLayout{
-      .area = {.x = display_clip_x < kDisplayWidth ? kMinimapNearX
-                                                   : kMinimapFarX,
+      .area = {.x = kMinimapX,
                .y = kMinimapY,
                .width = kMinimapWidth,
                .height = kMinimapHeight},
