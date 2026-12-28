@@ -541,7 +541,9 @@ int func_800F9800(void) {
             self.assertEqual(owned[identifier]["path"], r"Native\Game\src\Menu\MapTerminal.cpp")
         root = Path(__file__).resolve().parents[2]
         core = (root / owned["F02699"]["path"]).read_text(encoding="utf-8")
-        self.assertIn(".displayed_origin_x = 0", core)
+        band = core[core.index("Render::DrawPolygon DisplayedBand("):core.index("return band;")]
+        self.assertIn(".picture = Render::PictureSample{Render::Picture::kDisplayed}", band)
+        self.assertIn("corner.x - offset", band)
         self.assertIn("return host.Composite(kBackgroundSlot,", core)
         self.assertIn("return host.Composite(kDistortionSlot,", core)
         self.assertIn("if (!host.Darken()) return false;", core)
