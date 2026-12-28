@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <span>
 
 #include "Render/BlendMode.hpp"
@@ -16,6 +17,8 @@ struct FramebufferEffectFrame;
 // with a native run. No command or link is inserted into the old frame.
 void QueueRowGlyphs(const void* boundary, const TextLayout& text, int x, int y,
                     RowFade fade);
+void ForEachPendingRow(
+    const std::function<void(const TextLayout&, int, int)>& visit);
 void QueueInformationGlyphs(const void* boundary, const TextLayout& text, int x,
                             int y, const FontStyle& style);
 void VisitFieldTextBoundary(const void* next);

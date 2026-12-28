@@ -9,6 +9,7 @@
 #include <span>
 
 #include "Actors/Spawning.hpp"
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Battle/StringContextLive.hpp"
 #include "Battle/TargetingState.hpp"
 #include "Content/DataStore.hpp"
@@ -40,6 +41,7 @@
 #include "Menu/TextBoxTextLive.hpp"
 #include "Render/Display.hpp"
 #include "Render/EncodedTextLive.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/Frame.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/Render.hpp"
@@ -349,8 +351,8 @@ int CheckMenuRowNativeLinks(int scrolling) {
     kOrderingWords = 16,
     kPacketWords = 256,
     kRowPacketWords = 21,
-    kScrollingPacketWords = 238,
-    kScrollingPackets = 38,
+    kScrollingPackets = 13,  // Arrow and twelve glyph scanlines.
+    kScrollingPacketWords = kScrollingPackets * 6,
     kFrameTableWords = 0x822
   };
   const std::uint32_t guard = 0xDEADBEEF;
@@ -384,8 +386,10 @@ int CheckMenuRowNativeLinks(int scrolling) {
   for (int index = 0; index < kPacketWords; ++index) {
     storage[index] = guard;
   }
-  VS::Render::FrameScratchpad().overlay_ordering_table = overlay + 4;
-  VS::Render::FrameScratchpad().ordering_table = scene + 4;
+  hud_rendering_fixture::InterfaceScene field;
+  field.Open(frame_table);
+  VS::Render::FrameScratchpad().overlay_ordering_table = overlay + 2;
+  VS::Render::FrameScratchpad().ordering_table = scene + 2;
   VS::Render::FrameScratchpad().primitive_cursor = storage + 1;
   VS::Render::frameBuf = 0;
   VS::Render::legacyPrimitiveBuffers[0] = storage + 1;
@@ -402,9 +406,9 @@ int CheckMenuRowNativeLinks(int scrolling) {
   std::uint32_t* glyph = storage + 1;
   std::uint32_t* shadow = glyph + 6;
   std::uint32_t* gradient = shadow + 4;
-  int passed = nextPrim(overlay + 6) == gradient &&
-               nextPrim(gradient) == glyph && nextPrim(glyph) == overlay + 5 &&
-               nextPrim(overlay + 7) == shadow &&
+  int passed = nextPrim(overlay + 4) == gradient &&
+               nextPrim(gradient) == glyph && nextPrim(glyph) == overlay + 3 &&
+               nextPrim(overlay + 5) == shadow &&
                VS::Render::FrameScratchpad().primitive_cursor ==
                    storage + 1 + kRowPacketWords &&
                storage[0] == guard && storage[1 + kRowPacketWords] == guard &&
@@ -417,12 +421,19 @@ int CheckMenuRowNativeLinks(int scrolling) {
       ++count;
       packet = nextPrim(packet);
     }
-    passed = count == expected_packets && packet == nullptr &&
-             VS::Render::FrameScratchpad().primitive_cursor ==
-                 storage + 1 + kScrollingPacketWords &&
-             storage[0] == guard &&
-             storage[1 + kScrollingPacketWords] == guard &&
-             memcmp(scene, expected_scene, sizeof expected_scene) == 0;
+    const auto panel = render_tests::ListedItems();
+    passed =
+        panel.size() == 13 && panel.back().polygon.underlay &&
+        std::ranges::count_if(panel,
+                              [](const auto& item) {
+                                return item.slot == 4 &&
+                                       VS::Render::IsFieldLine(item.polygon);
+                              }) == 12 &&
+        count == expected_packets && packet == nullptr &&
+        VS::Render::FrameScratchpad().primitive_cursor ==
+            storage + 1 + kScrollingPacketWords &&
+        storage[0] == guard && storage[1 + kScrollingPacketWords] == guard &&
+        memcmp(scene, expected_scene, sizeof expected_scene) == 0;
   }
   VS::Render::FrameScratchpad() = saved_frame;
   VS::Render::frameBuf = saved_framebuffer;

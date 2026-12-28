@@ -35,8 +35,6 @@ inline constexpr std::int32_t kMaxTopMenuRows = 256;
 
 // The row arrow bobs through this many frames (four per phase).
 inline constexpr std::uint8_t kScrollArrowSteps = 12;
-// The row's 12 background lines and their 12 reflection lines.
-inline constexpr int kRowBackgroundLines = 12;
 
 // _renderScrollableMenuItem's statics: the frame buffer seen last (a byte)
 // and the arrow's animation step.
@@ -48,35 +46,15 @@ struct ScrollableRowAnimation {
                          const ScrollableRowAnimation&) = default;
 };
 
-// The scroll arrow: a textured 16x16 sprite with its texture page.
+// The scroll arrow uses the HUD sheet.
 struct ScrollArrowSprite {
   int brightness = 0;
   std::uint32_t position = 0;
   std::uint32_t size = 0;
-  // The sprite's UV/CLUT word (packet word 4).
-  std::uint32_t texture = 0;
+  std::uint16_t uv = 0;
 
   friend bool operator==(const ScrollArrowSprite&,
                          const ScrollArrowSprite&) = default;
-};
-
-// A background line's packet words after its tag: the opening draw mode,
-// the first colour and code, the start, the second colour, the end and the
-// closing draw mode.
-inline constexpr std::size_t kGradientLineWords = 6;
-using GradientLine = std::array<std::uint32_t, kGradientLineWords>;
-
-// One reflection line: a sprite whose draw mode (word 1) and UV (word 4) the
-// renderer overwrites.
-struct ReflectionSprite {
-  int brightness = 0;
-  std::uint32_t position = 0;
-  std::uint32_t size = 0;
-  std::uint32_t draw_mode = 0;
-  std::uint32_t texture = 0;
-
-  friend bool operator==(const ReflectionSprite&,
-                         const ReflectionSprite&) = default;
 };
 
 class ScrollableRowHost {
@@ -93,19 +71,13 @@ class ScrollableRowHost {
   [[nodiscard]] virtual bool DrawLabel(int, std::uint32_t) { return false; }
   [[nodiscard]] virtual std::span<const std::uint8_t> Text(
       const Framework::MenuRow& row) = 0;
-  // vs_main_setSpriteDefaultTexPage before the row's ordering entry.
   virtual void DrawScrollArrow(const ScrollArrowSprite& arrow) = 0;
   // vs_mainMenu_renderRowLabel: the pen after `character`.
   [[nodiscard]] virtual int DrawGlyph(std::uint32_t character, int x) = 0;
   // vs_battle_uiGradientStop.
   [[nodiscard]] virtual std::uint32_t GradientStopColor(
       std::uint32_t gradient, std::uint32_t color_index, int brightness) = 0;
-  // A LINE_G2 packet (seven words, tag linked by the host).
-  virtual void AddGradientLine(const GradientLine& line) = 0;
-  // vs_battle_addTile: the dark shadow tile under a scrolling-in row.
-  virtual void AddShadowTile(std::uint32_t position, std::uint32_t size) = 0;
-  // vs_main_setSprite with its draw mode and UV replaced.
-  virtual void AddReflection(const ReflectionSprite& reflection) = 0;
+  virtual void DrawScrollPanel(std::span<const Render::DrawPolygon> draws) = 0;
   virtual void Refuse(const char* reason) = 0;
 };
 

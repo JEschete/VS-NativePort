@@ -9,6 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 
@@ -68,6 +69,9 @@ struct Workspace {
   // decomp: menuBgUnpackedBuf (BATTLE/BATTLE.PRG
   // src/BATTLE/BATTLE.PRG/5BF94.c:363; was _menuBgUnpackedBuf)
   std::optional<Content::NativeImage> background{};
+  // The decoded staging buffer is released on the next update. The displayed
+  // image stays alive through submenu changes and all submitted draws.
+  std::shared_ptr<const Render::TextureInstance> backdrop{};
 };
 [[nodiscard]] Workspace& SessionWorkspace();
 

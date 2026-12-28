@@ -48,6 +48,7 @@
 #include "Menu/AreaScene.hpp"
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
+#include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/Program.hpp"
 #include "Menu/GameClearLifecycleLiveFixture.hpp"
 #include "Menu/Map.hpp"
@@ -101,6 +102,8 @@ struct RestorePages {
 };
 
 struct LiveWorld {
+  ValueRestore<decltype(framework::SessionWorkspace().backdrop)> saved_panel{
+      framework::SessionWorkspace().backdrop};
   VS::test_support::GpuFixture gpu;
   hud_rendering_fixture::InterfaceScene scene{&gpu.renderer};
   VS::test_support::CompactFontFixture compact;
@@ -437,14 +440,25 @@ void ExitOwnedScreen(LiveWorld& world, map::MapScreenInstance& screen) {
 }
 
 bool StartOwnedScreen(LiveWorld& world, map::MapScreenInstance& screen) {
-  std::vector<std::uint16_t> image(std::size_t{96} * 240, 0x1234);
-  std::array<std::uint16_t, 256> clut{};
-  clut.fill(0x4321);
-  VS::Render::GamePages().Upload({672, 256, 96, 240}, image.data());
-  VS::Render::GamePages().Upload({768, 227, 256, 1}, clut.data());
+  content::NativeImage image;
+  image.depth = content::ImageDepth::kIndexed8;
+  image.width = 192;
+  image.height = 240;
+  image.indices.assign(std::size_t{192} * 240, 0x34);
+  image.indices.back() = 0x12;
+  image.palettes.emplace_back(256, 0x4321);
+  framework::WithLiveContext([&](framework::Context& ctx) {
+    REQUIRE(ctx.host.BindBackground(image));
+  });
+  const auto parent = framework::SessionWorkspace().backdrop;
   screen.step = 3;
-  return map::LiveUpdateOwnedScreen(screen) == 0 &&
-         ReachOwnedInput(world, screen);
+  if (map::LiveUpdateOwnedScreen(screen) != 0 ||
+      !ReachOwnedInput(world, screen)) {
+    return false;
+  }
+  CHECK(screen.resources.background == parent);
+  CHECK(framework::SessionWorkspace().backdrop != parent);
+  return true;
 }
 
 void UpdateOwnedMenuFrame(LiveWorld& world, map::MapScreenInstance& screen) {
@@ -487,16 +501,20 @@ void CheckRestoredDisplay() {
 }
 
 void CheckRestoredPixels() {
-  CHECK(VS::Render::GamePages().At(672, 256) == 0x1234);
-  CHECK(VS::Render::GamePages().At(767, 495) == 0x1234);
-  CHECK(VS::Render::GamePages().At(640, 256) == 0);
-  CHECK(VS::Render::GamePages().At(768, 256) == 0);
-  CHECK(VS::Render::GamePages().At(768, 227) == 0x4321);
+  const auto& panel = framework::SessionWorkspace().backdrop;
+  if (!panel) FAIL("missing restored menu image");
+  const auto& image = panel->Image();
+  CHECK(image.indices.at(64) == 0x34);
+  CHECK(image.indices.at(239 * 320 + 255) == 0x12);
+  CHECK(image.indices.at(63) == 0);
+  CHECK(image.indices.at(256) == 0);
+  CHECK(image.palettes.at(0).at(0x34) == 0x4321);
+  CHECK(VS::Render::GamePages().At(672, 256) == 0x1F);
 }
 
 void CheckReleasedScreen(const map::MapScreenInstance& screen) {
   CHECK(screen.screen == map::MapScreenState{});
-  CHECK(screen.resources.background == nullptr);
+  CHECK_FALSE(screen.resources.background);
   CHECK_FALSE(screen.scene.has_value());
   CHECK_FALSE(screen.pending_scene.has_value());
   CHECK(screen.menu.view == map::SceneMapView{});
@@ -1188,7 +1206,7 @@ TEST_CASE(
   world.ResetFrame();
   framework::UpdateLiveMainMenu(kMapScreen);
   REQUIRE_FALSE(HasPendingRead(background_file));
-  REQUIRE_FALSE(memory::GameHeap().Empty());
+  CHECK(memory::GameHeap().Empty());
   CheckFrameworkMapScreenDrained();
   CHECK_FALSE(HasPendingRead(background_file));
   StartFrameworkMapScreen();

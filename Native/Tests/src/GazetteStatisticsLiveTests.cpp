@@ -16,6 +16,8 @@
 #include "Menu/GazetteStatisticsLiveFixture.hpp"
 #include "Menu/HelpArtStore.hpp"
 #include "Menu/Score/GazetteStatistics.hpp"
+#include "Render/FieldTextLive.hpp"
+#include "Render/NativeTextLayout.hpp"
 #include "Render/UiPackets.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "State/Progress.hpp"
@@ -52,7 +54,8 @@ struct Glyph {
 
 using GlyphRun = std::vector<Glyph>;
 
-std::vector<GlyphRun> GlyphRuns(const live::StatisticsFixture& fixture, int y) {
+std::vector<GlyphRun> EncodedRuns(const live::StatisticsFixture& fixture,
+                                  int y) {
   constexpr std::uint32_t kVariableDrawMode = 0xE100002D;
   constexpr std::uint32_t kVariableSize = 0x000C000C;
   constexpr unsigned kCell = 12;
@@ -79,6 +82,21 @@ std::vector<GlyphRun> GlyphRuns(const live::StatisticsFixture& fixture, int y) {
     result.back().push_back({static_cast<std::uint8_t>(glyph), x});
     continued = true;
   }
+  return result;
+}
+
+std::vector<GlyphRun> GlyphRuns(const live::StatisticsFixture& fixture, int y) {
+  auto result = EncodedRuns(fixture, y);
+  render::ForEachPendingRow(
+      [&](const render::TextLayout& layout, int x, int top) {
+        if (top != y) return;
+        auto& run = result.emplace_back();
+        for (const auto& glyph : layout.glyphs) {
+          run.push_back(
+              {static_cast<std::uint8_t>(render::VariableLayoutCell(glyph)),
+               x + static_cast<int>(glyph.x)});
+        }
+      });
   for (auto& run : result) std::ranges::sort(run, {}, &Glyph::x);
   return result;
 }

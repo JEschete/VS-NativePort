@@ -14,6 +14,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Content/CdDriveLive.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
@@ -39,9 +40,12 @@
 #include "Menu/MenuSessionRestore.hpp"
 #include "Menu/RenameLive.hpp"
 #include "Menu/Status/DetailTransitionsLive.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/Sprites.hpp"
+#include "Render/TextureInstance.hpp"
 #include "Render/UiPackets.hpp"
+#include "TestSupport/NativeGpu.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
 
 namespace {
@@ -166,19 +170,50 @@ TEST_CASE("Live submenu writes preserve the main menu background image",
   });
 }
 
+const content::NativeImage& BindMenuArt(fw::Context& ctx) {
+  const auto* image = ctx.host.AcquireBackground();
+  if (!image) FAIL("missing menu artwork");
+  REQUIRE(ctx.host.BindBackground(*image));
+  return *image;
+}
+
 TEST_CASE("Menu image release and failed reentry retain no stale pixels",
           "[menu-overlay-images][menu-background]") {
   const LiveMenuImageFixture fixture;
   const VS::test_support::ScratchDataRoot data("test-menu-background");
   WriteMenuBackground(data);
   fw::WithLiveContext([&](fw::Context& ctx) {
-    REQUIRE(ctx.host.AcquireBackground() != nullptr);
+    BindMenuArt(ctx);
     ctx.host.ForgetOverlayLoad();
     CHECK_FALSE(fw::SessionWorkspace().background);
-    REQUIRE(ctx.host.AcquireBackground() != nullptr);
+    CHECK_FALSE(fw::SessionWorkspace().backdrop);
+    BindMenuArt(ctx);
     data.Write("textures/ui/menu-background.png", "invalid");
     CHECK(ctx.host.AcquireBackground() == nullptr);
     CHECK_FALSE(fw::SessionWorkspace().background);
+    CHECK_FALSE(fw::SessionWorkspace().backdrop);
+  });
+}
+
+TEST_CASE("A retained menu panel centers authored indices and outlives staging",
+          "[menu-background][menu-overlay-images]") {
+  const LiveMenuImageFixture fixture;
+  const VS::test_support::ScratchDataRoot data("test-menu-panel");
+  WriteMenuBackground(data);
+  fw::WithLiveContext([](fw::Context& ctx) {
+    const auto& image = BindMenuArt(ctx);
+    const auto retained = fw::SessionWorkspace().backdrop;
+    if (!retained) FAIL("missing retained texture");
+    const auto& panel = retained->Image();
+    CHECK(panel.palettes == image.palettes);
+    REQUIRE(ctx.host.ReleaseBackgroundBuffer());
+    CHECK(fw::SessionWorkspace().backdrop == retained);
+    CHECK(panel.width == 320);
+    constexpr auto kLast = std::size_t{239} * 320;
+    const std::array samples{panel.indices.at(kLast + 63),
+                             panel.indices.at(kLast + 255),
+                             panel.indices.at(kLast + 256)};
+    CHECK(samples == std::array<std::uint8_t, 3>{0, 0x53, 0});
   });
 }
 
@@ -409,6 +444,9 @@ class FakeHost final : public fw::Host {
   const content::NativeImage* AcquireBackground() override {
     return background ? &*background : nullptr;
   }
+  bool BindBackground(const content::NativeImage& image) override {
+    return background && &image == &*background;
+  }
   void ForgetBackgroundBuffer() override {}
   void UpdateMiscItemShortcut(int /*mode*/) override {}
   int RunSubmenu(fw::Submenu submenu, int /*state_index*/) override {
@@ -432,8 +470,16 @@ class FakeHost final : public fw::Host {
   void ResetBattleInterface() override {}
   void SetBackgroundRaised(bool /*raised*/) override {}
   std::vector<std::uint8_t> field_shades;
-  void ShadeField(fw::Layer /*layer*/, std::uint8_t brightness) override {
-    field_shades.push_back(brightness);
+  std::vector<std::uint8_t> panel_brightness;
+  std::vector<VS::Render::DrawPolygon> scroll_panel;
+  void DrawScrollPanel(
+      std::span<const VS::Render::DrawPolygon> draws) override {
+    scroll_panel.assign(draws.begin(), draws.end());
+  }
+  void DrawBackdrop(std::int32_t /*depth*/, std::uint8_t brightness,
+                    std::optional<std::uint8_t> underlay) override {
+    panel_brightness.push_back(brightness);
+    if (underlay) field_shades.push_back(*underlay);
   }
   VS::Render::PacketQueue& Queue(fw::Layer layer) override {
     if (queue.packets.empty()) first_layer = layer;
@@ -509,11 +555,33 @@ content::NativeImage ExtractedBackground() {
 TEST_CASE("Menu background shades the current field only during a fade",
           "[menu-framework][field-geometry]") {
   Fixture f;
+  f.state.main_menu.background_brightness = 100;
   fw::DrawBackground(f.ctx, 16);
   CHECK(f.host.field_shades.empty());
   fw::DrawBackground(f.ctx, 2);
   CHECK(f.host.field_shades == std::vector<std::uint8_t>{112});
-  CHECK(f.host.queue.packets.size() == 4);
+  CHECK(f.host.panel_brightness == std::vector<std::uint8_t>{100, 16});
+  CHECK(f.host.queue.packets.empty());
+}
+
+TEST_CASE("A scrolling menu row dims behind its twelve additive lines",
+          "[menu-framework][scroll-panel]") {
+  Fixture f;
+  fw::MenuRow row{};
+  row.x = 194;
+  row.y = 162;
+  row.w = 126;
+  row.is_scrollable = 2;
+  row.gradient_state = 4;
+  row.text[0] = 0xFF;
+  fw::DrawScrollableRow(f.ctx, row);
+  REQUIRE(f.host.scroll_panel.size() == 12);
+  CHECK(f.host.scroll_panel.front().corners[0].x == 194);
+  CHECK(f.host.scroll_panel.back().corners[1].x == 319);
+  CHECK(f.host.scroll_panel.back().underlay ==
+        VS::Render::UnderlayShade{
+            32, 8, VS::Render::ScreenRect{194, 162, 126, 12}, 0});
+  CHECK(row.gradient_state == 3);
 }
 
 TEST_CASE("Menu background uploads the native palette and full index plane",
@@ -888,11 +956,29 @@ void CheckDoorLabelRow(const fw::MenuRow& row, int label_y) {
   CHECK(row.state == fw::RowState::kInactive);
 }
 
+void CheckDoorLeader() {
+  using VS::Render::DrawCorner;
+  const auto items = render_tests::ListedItems();
+  REQUIRE(items.size() == 2);
+  for (const auto& item : items) {
+    CHECK(item.slot == 26);
+    CHECK(VS::Render::IsFieldLine(item.polygon));
+  }
+  CHECK(items[0].polygon.corners[0] == DrawCorner{0, 0, 128, 128, 128});
+  CHECK(items[0].polygon.corners[1] == DrawCorner{140, 48, 128, 128, 128});
+  CHECK(items[1].polygon.corners[0] == items[0].polygon.corners[1]);
+  CHECK(items[1].polygon.corners[1] == DrawCorner{194, 48, 128, 128, 128});
+}
+
 TEST_CASE("Owned Map door labels draw on Context rows",
           "[menu-framework][map-markers-live]") {
   constexpr int kLabelY = 40;
   constexpr int kLabelRowStep = 16;
   const SavedLabelPosition saved;
+  VS::test_support::GpuFixture gpu;
+  hud_rendering_fixture::LiveFrame frame(&gpu.renderer);
+  VS::Legacy::ClearOTagR(frame.ordering.data(),
+                         static_cast<int>(frame.ordering.size()));
   Fixture fixture;
   const std::array<std::uint32_t, fw::kGradientWindowWords> gradient{};
   fixture.tables.gradient_colors = gradient;
@@ -908,6 +994,7 @@ TEST_CASE("Owned Map door labels draw on Context rows",
   VS::Menu::map::LiveDrawDoorLabelContext(fixture.ctx, 0, 0, 0);
 
   CheckDoorLabelRow(fixture.host.rows[0], kLabelY);
+  CheckDoorLeader();
   CHECK(fixture.host.queue.words > 0);
   CHECK(fixture.host.refusals.empty());
   CHECK(VS::Menu::map::AreaMap().map_label_y == kLabelY - kLabelRowStep);

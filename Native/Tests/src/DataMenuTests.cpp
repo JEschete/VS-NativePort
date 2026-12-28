@@ -11,6 +11,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Audio/SoundPlaybackLive.hpp"
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Core/RandomLive.hpp"
 #include "Core/Text/TextCode.hpp"
 #include "Input/Actions.hpp"
@@ -27,6 +28,7 @@
 #include "Menu/Score/GazetteTerminalLive.hpp"
 #include "Menu/Score/Records.hpp"
 #include "Render/Display.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
@@ -304,9 +306,45 @@ TEST_CASE("Score list numbers retain every original digit and native link",
   CHECK(fixture.storage.back() == 0xDEADBEEF);
 }
 
-TEST_CASE("Score scroll fades keep every packet in its native ordering chain",
+namespace {
+void CheckScoreLine(const render_tests::ListedItem& item, int y) {
+  const auto& draw = item.polygon;
+  CHECK(item.slot == 4);
+  CHECK(VS::Render::IsFieldLine(draw));
+  CHECK(draw.material.semi_transparent);
+  CHECK(draw.material.dither == true);
+  CHECK(draw.material.solid_blend == VS::Render::BlendMode::kAdd);
+  CHECK((draw.corners[0].x == 60 && draw.corners[1].x == 159));
+  CHECK((draw.corners[0].y == y && draw.corners[1].y == y));
+}
+
+void CheckScorePanel(const std::vector<render_tests::ListedItem>& items,
+                     bool entering, bool arrow) {
+  namespace r = VS::Render;
+  REQUIRE(items.size() == 12U + entering + arrow);
+  if (arrow) {
+    CHECK(items.front().slot == 3);
+    CHECK(items.front().polygon.material.textured);
+    CHECK(items.front().polygon.corners[0].u == (entering ? 0 : 16));
+  }
+  for (std::size_t i = 0; i < 12; ++i) {
+    CheckScoreLine(items[i + arrow], 80 + static_cast<int>(i));
+  }
+  const r::ScreenRect rows{60, 80, 100, 12};
+  const auto expected = entering ? r::UnderlayShade{120, -8, rows, 256}
+                                 : r::UnderlayShade{32, 8, rows, 256};
+  CHECK(items.back().polygon.underlay == expected);
+  if (entering) {
+    CHECK(items.back().polygon.corners[0] == r::DrawCorner{62, 92});
+  }
+}
+}  // namespace
+
+TEST_CASE("Score scroll fades preserve twelve lines, underlay and arrow layers",
           "[render][menu][score][scroll]") {
   ClockFixture fixture;
+  hud_rendering_fixture::InterfaceScene scene;
+  scene.Open(fixture.ordering);
   using VS::Menu::Framework::RowState;
   VS::Menu::Framework::MenuRow row{};
   row.text[0] = static_cast<std::uint8_t>(VS::Core::TextCode::kPrintString);
@@ -316,27 +354,18 @@ TEST_CASE("Score scroll fades keep every packet in its native ordering chain",
   row.background_width = 100;
   row.state = GENERATE(RowState::kInactive, RowState::kIdle);
   row.is_scrollable = GENERATE(1, 2);
-  row.gradient_state = GENERATE(0, 8);
+  const auto gradient = GENERATE(0, 8);
+  row.gradient_state = static_cast<std::uint8_t>(gradient);
+  const auto before = fixture.ordering;
   VS::Menu::Score::RenderLiveScrollableRow(&row);
-  const auto begin = reinterpret_cast<uintptr_t>(fixture.storage.data() + 1);
-  const auto end = reinterpret_cast<uintptr_t>(
-      VS::Render::FrameScratchpad().primitive_cursor);
-  const auto table = reinterpret_cast<uintptr_t>(fixture.ordering.data());
-  const void* packet = &fixture.ordering.back();
-  size_t visited = 0;
-  size_t linked_packets = 0;
-  while (packet != nullptr && visited++ < 256) {
-    const auto address = reinterpret_cast<uintptr_t>(packet);
-    if (address >= begin && address < end) ++linked_packets;
-    REQUIRE(((address >= begin && address < end) ||
-             (address >= table && address < table + sizeof fixture.ordering)));
-    packet = isendprim(packet) ? nullptr : nextPrim(packet);
-  }
-  CHECK(packet == nullptr);
-  CHECK(linked_packets ==
-        24u + (row.is_scrollable == 1) + (row.state == RowState::kIdle));
-  CHECK(fixture.storage.front() == 0xDEADBEEF);
-  CHECK(fixture.storage.back() == 0xDEADBEEF);
+  CheckScorePanel(render_tests::ListedItems(), row.is_scrollable == 1,
+                  row.state == RowState::kIdle);
+  CHECK(row.gradient_state == (gradient == 0 ? 0 : 7));
+  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+        fixture.storage.data() + 1);
+  CHECK(fixture.ordering == before);
+  CHECK(std::ranges::all_of(fixture.storage,
+                            [](auto word) { return word == 0xDEADBEEF; }));
 }
 
 namespace {

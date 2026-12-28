@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -97,12 +98,15 @@
 #include "Render/Display.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/EncodedTextLive.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/FieldText.hpp"
 #include "Render/Frame.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/GimImagesLive.hpp"
+#include "Render/InterfaceArt.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
+#include "Render/TextureInstance.hpp"
 #include "Render/TexturePagesLive.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "Render/UiPrimitives.hpp"
@@ -611,6 +615,7 @@ class LiveHost final : public Host {
     frameworkWorkspace.rows = {};
     frameworkWorkspace.strings = {};
     frameworkWorkspace.row_types = {};
+    frameworkWorkspace.backdrop.reset();
   }
 
   std::span<ItemText> Items(ItemList list) override {
@@ -873,6 +878,7 @@ class LiveHost final : public Host {
   void ForgetOverlayLoad() override {
     ResetMenuImages();
     ForgetBackgroundBuffer();
+    frameworkWorkspace.backdrop.reset();
   }
 
   // MAINMENU.PRG's other files' state (Program.hpp).
@@ -892,6 +898,7 @@ class LiveHost final : public Host {
 
   const Content::NativeImage* AcquireBackground() override {
     ForgetBackgroundBuffer();
+    frameworkWorkspace.backdrop.reset();
     auto image = Content::LoadLiveMenuImage(Content::kMainMenuImage);
     if (!image) {
       Refuse(image.error());
@@ -902,6 +909,37 @@ class LiveHost final : public Host {
 
   void ForgetBackgroundBuffer() override {
     frameworkWorkspace.background.reset();
+  }
+
+  bool BindBackground(const Content::NativeImage& image) override {
+    constexpr auto kWidth = Content::kAreaMapImage.width;
+    constexpr auto kInset = (kWidth - Content::kMainMenuImage.width) / 2;
+    if (!Content::IsMenuImage(image, Content::kMainMenuImage)) {
+      Refuse("invalid main menu image");
+      return false;
+    }
+    auto panel = std::make_shared<Content::NativeImage>();
+    panel->depth = image.depth;
+    panel->width = kWidth;
+    panel->height = image.height;
+    panel->palettes = image.palettes;
+    // The margins sample index zero of the same palette, not a fixed color.
+    panel->indices.resize(static_cast<std::size_t>(kWidth) * image.height);
+    for (std::size_t y = 0; y < image.height; ++y) {
+      std::ranges::copy(
+          std::span(image.indices).subspan(y * image.width, image.width),
+          std::span(panel->indices)
+              .subspan(y * kWidth + kInset, image.width)
+              .begin());
+    }
+    auto texture = Render::TextureInstance::Create(std::move(panel));
+    if (!texture) {
+      Refuse(texture.error());
+      return false;
+    }
+    frameworkWorkspace.backdrop =
+        std::make_shared<Render::TextureInstance>(*std::move(texture));
+    return true;
   }
 
   void UpdateMiscItemShortcut(int mode) override {
@@ -1251,13 +1289,41 @@ class LiveHost final : public Host {
                : (VS::Battle::lowerScreenUiState & kLowerScreenKept));
   }
 
-  void ShadeField(Layer layer, std::uint8_t brightness) override {
-    const auto* entry = Chain(layer);
-    if (!entry || !Render::LiveFieldText()) {
-      Refuse("cannot shade the field without its layer");
+  void DrawBackdrop(std::int32_t depth, std::uint8_t brightness,
+                    std::optional<std::uint8_t> underlay) override {
+    const auto& texture = frameworkWorkspace.backdrop;
+    if (!texture) {
+      Refuse("menu has no bound background");
       return;
     }
-    Render::QueueFieldShade(VS::Legacy::GpuPointer(*entry), brightness);
+    constexpr std::uint32_t kGray = 0x010101;
+    const auto& image = texture->Image();
+    auto draw =
+        Render::SolidRectangle({0, 0, static_cast<std::int16_t>(image.width),
+                                static_cast<std::int16_t>(image.height)},
+                               brightness * kGray);
+    draw.material = {
+        .textured = true,
+        .semi_transparent = underlay.has_value(),
+        .native_texture =
+            Render::NativeTextureMaterial{texture, 0, Render::BlendMode::kAdd},
+        .dither = false};
+    if (underlay) {
+      draw.underlay = Render::UnderlayShade{.brightness = *underlay};
+    }
+    for (auto& corner : draw.corners) {
+      corner.u = static_cast<std::uint16_t>(corner.x);
+      corner.v = static_cast<std::uint16_t>(corner.y);
+    }
+    if (!Render::SubmitSceneOverlay(depth, std::span(&draw, 1))) {
+      Refuse("field refused menu background");
+    }
+  }
+
+  void DrawScrollPanel(std::span<const Render::DrawPolygon> draws) override {
+    if (!Render::SubmitFieldOverlay(Render::OverlayLayer::kMenuRow, draws)) {
+      Refuse("field refused scrolling panel");
+    }
   }
 
   Render::PacketQueue& Queue(Layer layer) override {
@@ -1357,7 +1423,7 @@ class LiveHost final : public Host {
     camera.angles.vz = 0;
     camera.far_clip = kPreviewFarClip;
     VS::Render::BuildLiveCameraViewMatrix();
-    DrawLiveActorPreview(&VS::Render::FrameScratchpad().view_matrix);
+    DrawLiveBackdropPreview(VS::Render::FrameScratchpad().view_matrix);
   }
 
   void UpdateActorAssetQueue() override {

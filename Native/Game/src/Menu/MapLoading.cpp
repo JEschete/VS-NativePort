@@ -156,7 +156,10 @@ std::int32_t LoadBackground(BackgroundLoadHost& host, MapBackgroundLoad& load,
         load = {};
         return -1;
       }
-      host.UploadBackground(*load.image);
+      if (!host.BindBackground(*load.image)) {
+        load = {};
+        return -1;
+      }
       host.SetBackgroundPriority(kBackgroundOrderOffset, kBackgroundBrightness);
       load.step = Step::kShown;
       return 0;

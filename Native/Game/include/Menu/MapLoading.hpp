@@ -176,9 +176,6 @@ struct MapBackgroundLoad {
   std::optional<Content::NativeImage> image;
 };
 
-inline constexpr std::int32_t kBackgroundClutRow = 3;
-inline constexpr std::int32_t kBackgroundX = 640;
-inline constexpr std::int32_t kBackgroundY = 256;
 inline constexpr std::int32_t kBackgroundOrderOffset = -4;
 inline constexpr std::int32_t kBackgroundBrightness = 128;
 
@@ -194,12 +191,13 @@ class BackgroundLoadHost {
   [[nodiscard]] virtual std::expected<Content::NativeImage, std::string>
   LoadImage() = 0;
   virtual void RefuseImage(std::string_view reason) = 0;
-  virtual void UploadBackground(const Content::NativeImage& image) = 0;
+  [[nodiscard]] virtual bool BindBackground(
+      const Content::NativeImage& image) = 0;
   virtual void SetBackgroundPriority(std::int32_t order_offset,
                                      std::int32_t brightness) = 0;
 };
 
-// Keep the request, decode, upload and release on separate screen updates.
+// Keep request, decode, binding and staging release on separate updates.
 // Refused (-1), in progress (0), or complete (1).
 [[nodiscard]] std::int32_t LoadBackground(BackgroundLoadHost& host,
                                           MapBackgroundLoad& load, bool begin);

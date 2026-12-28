@@ -348,6 +348,37 @@ class Layers final : public PageSpace::FragmentObserver {
     draws_.emplace_back(std::move(feedback));
   }
 
+  void Shade(const UnderlayShade& shade) {
+    if (!shade.rows) {
+      Add(Feedback{.left = shade.brightness, .right = shade.brightness});
+      return;
+    }
+    const auto& area = *shade.rows;
+    const int left = std::max(0, static_cast<int>(area.x));
+    const int top = std::max(0, static_cast<int>(area.y));
+    const int right = std::min(kWidth, area.x + area.width);
+    const int bottom = std::min(kHeight, area.y + area.height);
+    if (left >= right || top >= bottom) return;
+    Feedback feedback;
+    for (int y = top; y < bottom; ++y) {
+      const int level = shade.brightness + (y - area.y) * shade.row_step;
+      const auto brightness =
+          static_cast<std::uint8_t>(std::clamp<int>(level, 0, UINT8_MAX));
+      for (int x = left; x < right;) {
+        const int source = shade.wrap_x ? x % shade.wrap_x : x;
+        const int width = shade.wrap_x
+                              ? std::min(right - x, shade.wrap_x - source)
+                              : right - x;
+        feedback.rows.push_back(SpriteVertices(
+            {static_cast<unsigned>(source), static_cast<unsigned>(y),
+             static_cast<unsigned>(width), 1},
+            x, y, brightness));
+        x += width;
+      }
+    }
+    Add(std::move(feedback));
+  }
+
   void Add(const DrawPolygon& polygon, FieldGeometry& assets) {
     auto& pages = GamePages();
     const auto clip = FieldDrawArea(polygon, pages);
@@ -356,6 +387,7 @@ class Layers final : public PageSpace::FragmentObserver {
     const int right = std::min(kWidth, clip.x + clip.w - area_.x);
     const int bottom = std::min(kHeight, clip.y + clip.h - area_.y);
     if (left >= right || top >= bottom) return;
+    if (polygon.underlay) Shade(*polygon.underlay);
     if (!frozen_) {
       FreezeUnderlay();
       pages.ObserveFragments(this);
@@ -837,6 +869,17 @@ void QueueRowGlyphs(const void* boundary, const TextLayout& text, int x, int y,
                     : fade == RowFade::kOut ? kOut
                                             : TextModulation{};
   session->Queue(boundary, {text, x, y, true, tint});
+}
+void ForEachPendingRow(
+    const std::function<void(const TextLayout&, int, int)>& visit) {
+  if (!session) throw std::logic_error("field UI is not bound");
+  for (const auto& [boundary, operations] : session->pending) {
+    for (const auto& operation : operations) {
+      if (const auto* run = std::get_if<Run>(&operation); run && run->row) {
+        visit(run->layout, run->x, run->y);
+      }
+    }
+  }
 }
 void QueueInformationGlyphs(const void* boundary, const TextLayout& text, int x,
                             int y, const FontStyle& style) {

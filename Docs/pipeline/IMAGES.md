@@ -33,7 +33,7 @@ assets under `textures\ui`. Keep each sidecar's STP information and material set
 - `menu-background-png` version 1: `menu-background.png` (192x240, from `MENU\MENUBG.BIN`)
   and `area-map-background.png` (320x240, from `MENU\MAPBG.BIN`). Both are indexed 8-bit
   with one 256-color palette and additive blending. Only the first uses zero/literal word
-  runs on import and clears two 64-pixel margins on display.
+  runs on import. Its two 64-pixel margins use palette index zero.
 - `game-over-png` version 1: `game-over-choices.png` (96x128, indexed 4-bit, from
   `MENU\GAMEOVER.BIN`). Its four 96x32 panels are Continue, Title and their two highlights.
   Edit `game-over-choices.palettes.png` as four 16-color rows: Continue, Title, shared
@@ -41,9 +41,9 @@ assets under `textures\ui`. Keep each sidecar's STP information and material set
   Highlights use average blending. `MENU\MENU7.PRG` supplies the original palettes at
   byte offset `0x8130` and is a hashed import dependency.
 
-Screens load by ID without reading adjacent program data. Upload and fade still use the
-existing renderer pending #636. Unchanged imports validate and keep authored edits. Back up
-all three images before using `menu-images <datadir> --force` to replace damaged or stale data.
+Both backgrounds retain their native image and palette through fades and screen changes.
+Game Over choices still await #636. Imports keep valid edits. Back up all three images
+before using `menu-images <datadir> --force` to replace damaged or stale data.
 
 **Battle interface and loading strip (#498):** `VS.Extract system-images <datadir>`
 imports `BATTLE\SYSTEM.DAT` and the Now Loading section of `SLUS_010.40`

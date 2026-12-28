@@ -334,7 +334,7 @@ class LiveEnemyViewerHost final : public EnemyViewerHost {
   void DrawPreview(const Core::Math::Transform3& camera) override {
     MATRIX matrix{};
     Core::Math::StoreTransform(matrix, camera);
-    Framework::DrawLiveActorPreview(&matrix);
+    Framework::DrawLiveBackdropPreview(matrix);
   }
   Framework::MenuRow& CreateRow(const Framework::RowPlacement& placement,
                                 GazetteText text) override {

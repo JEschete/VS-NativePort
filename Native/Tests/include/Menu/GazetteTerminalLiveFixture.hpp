@@ -158,6 +158,7 @@ class TerminalFixture
     VS::Menu::Framework::SessionItemRows() = {};
     VS::Menu::Framework::SessionWorkspace().row_types = row_types_;
     menu_session_tests::ClearMenuControl();
+    menu_session_tests::BindMenuBackdrop();
     VS::Menu::Framework::SessionState().action_selection = {};
     VS::Menu::Framework::SessionState().action_restrictions = 0;
     VS::Menu::Framework::SessionState().main_menu.background_fade_step = 0;

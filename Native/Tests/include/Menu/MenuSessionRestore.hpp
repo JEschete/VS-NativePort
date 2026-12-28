@@ -1,5 +1,6 @@
 #pragma once
 
+#include <stdexcept>
 #include <utility>
 
 #include "Content/DiscQueue.hpp"
@@ -49,6 +50,17 @@ inline void ClearMenuControl() {
   VS::Menu::Framework::SessionState().control = {};
   VS::Menu::Framework::WithLiveContext(
       [](VS::Menu::Framework::Context& ctx) { ctx.host.ForgetOverlayLoad(); });
+}
+
+inline void BindMenuBackdrop() {
+  namespace fw = VS::Menu::Framework;
+  fw::WithLiveContext([](fw::Context& ctx) {
+    const auto* background = ctx.host.AcquireBackground();
+    if (!background || !ctx.host.BindBackground(*background) ||
+        !ctx.host.ReleaseBackgroundBuffer()) {
+      throw std::runtime_error("menu fixture failed to bind its backdrop");
+    }
+  });
 }
 
 // Restores the session's borrowed workspace views and owned background.

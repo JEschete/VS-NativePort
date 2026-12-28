@@ -11,12 +11,12 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Battle/StatusEffects.hpp"
 #include "Content/MenuText.hpp"
 #include "Core/Memory/Heap.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/CommandTextFixture.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
@@ -25,28 +25,22 @@
 #include "Menu/Score/GazetteRowsLive.hpp"
 #include "Menu/Score/ScoreScreen.hpp"
 #include "Render/Display.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/Frame.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/Render.hpp"
-#include "Render/UiPrimitives.hpp"
 #include "TestSupport/CompactFontFixture.hpp"
-
-using VS::Legacy::ClearOTagR;
-using VS::Legacy::nextPrim;
 
 // Contracts of the gazette's scrolling rows, top menu and unused menu
 // wrappers (MENU9.PRG 238.c:54-267, 1430-1471).
 namespace {
 namespace score = VS::Menu::Score;
 namespace fw = VS::Menu::Framework;
+namespace r = VS::Render;
 
 constexpr std::uint8_t kEnd = 0xFF;
 constexpr std::uint8_t kSpacing = 0xFA;
-constexpr std::uint32_t kArrowTexture = 0x37F93000U;
-constexpr std::uint32_t kLineOpen = 0xE1000220U;
-constexpr std::uint32_t kLineClose = 0xE1000020U;
-constexpr std::uint32_t kLineCode = 0x52000000U;
-constexpr std::uint32_t kReflectionMode = 0xE1000120U;
+constexpr std::uint16_t kArrowUv = 0x3000;
 
 constexpr std::uint32_t Xy(std::uint32_t x, std::uint32_t y) {
   return (y << 16) | (x & 0xFFFFU);
@@ -56,9 +50,7 @@ struct RecordingRowHost final : score::ScrollableRowHost {
   int frame = 1;
   std::vector<score::ScrollArrowSprite> arrows;
   std::vector<std::pair<std::uint32_t, int>> glyphs;
-  std::vector<score::GradientLine> lines;
-  std::vector<std::pair<std::uint32_t, std::uint32_t>> tiles;
-  std::vector<score::ReflectionSprite> reflections;
+  std::vector<r::DrawPolygon> panel;
   std::vector<std::string> refusals;
 
   int FrameBufferIndex() override { return frame; }
@@ -78,14 +70,8 @@ struct RecordingRowHost final : score::ScrollableRowHost {
     return ((gradient & 0xFFU) << 16) | (color_index << 8) |
            static_cast<std::uint32_t>(brightness);
   }
-  void AddGradientLine(const score::GradientLine& line) override {
-    lines.push_back(line);
-  }
-  void AddShadowTile(std::uint32_t position, std::uint32_t size) override {
-    tiles.emplace_back(position, size);
-  }
-  void AddReflection(const score::ReflectionSprite& reflection) override {
-    reflections.push_back(reflection);
+  void DrawScrollPanel(std::span<const r::DrawPolygon> draws) override {
+    panel.assign(draws.begin(), draws.end());
   }
   void Refuse(const char* reason) override { refusals.emplace_back(reason); }
 };
@@ -117,14 +103,13 @@ TEST_CASE("RenderScrollableRow draws a scrolling-in row with its shadow",
   CHECK(animation == score::ScrollableRowAnimation{1, 4});
   REQUIRE(host.arrows.size() == 1);
   CHECK(host.arrows[0] ==
-        score::ScrollArrowSprite{128, Xy(46, 76), Xy(16, 16), kArrowTexture});
+        score::ScrollArrowSprite{128, Xy(46, 76), Xy(16, 16), kArrowUv});
   CHECK(host.glyphs ==
         std::vector<std::pair<std::uint32_t, int>>{{10, 66}, {11, 78}});
-  REQUIRE(host.lines.size() == 12);
-  CHECK(host.lines[0] == score::GradientLine{kLineOpen, 0x060320U | kLineCode,
-                                             Xy(60, 80), 0x020320U, Xy(159, 80),
-                                             kLineClose});
-  CHECK(host.lines[11][1] == (0x060378U | kLineCode));
+  REQUIRE(host.panel.size() == 13);
+  CHECK(host.panel[0].corners[0] == r::DrawCorner{60, 80, 32, 3, 6});
+  CHECK(host.panel[0].corners[1] == r::DrawCorner{159, 80, 32, 3, 2});
+  CHECK(host.panel[11].corners[0] == r::DrawCorner{60, 91, 120, 3, 6});
 }
 
 TEST_CASE("RenderScrollableRow draws a scrolling-in row's tile and reflection",
@@ -134,14 +119,15 @@ TEST_CASE("RenderScrollableRow draws a scrolling-in row's tile and reflection",
                                           .step = 3};
   fw::MenuRow row = ScrollRow(60, 1);
   score::RenderScrollableRow(host, animation, row);
-  CHECK(host.tiles == std::vector<std::pair<std::uint32_t, std::uint32_t>>{
-                          {Xy(62, 92), Xy(100, 2)}});
+  REQUIRE(host.panel.size() == 13);
+  CHECK(host.panel.back().corners.front() == r::DrawCorner{62, 92});
+  CHECK(host.panel.back().corners.back() == r::DrawCorner{162, 94});
   CHECK(row.gradient_state == 1);
-  REQUIRE(host.reflections.size() == 12);
-  CHECK(host.reflections[0] ==
-        score::ReflectionSprite{120, Xy(60, 80), Xy(100, 1), kReflectionMode,
-                                60U | (80U << 8)});
-  CHECK(host.reflections[11].brightness == 32);
+  CHECK(host.panel.back().underlay ==
+        r::UnderlayShade{120, -8, r::ScreenRect{60, 80, 100, 12}, 256});
+  CHECK(host.panel[0].material.dither == true);
+  CHECK(host.panel[0].material.solid_blend == r::BlendMode::kAdd);
+  CHECK(host.panel[0].material.semi_transparent);
 }
 
 TEST_CASE("RenderScrollableRow reverses a scrolling-out row past x 128",
@@ -154,14 +140,12 @@ TEST_CASE("RenderScrollableRow reverses a scrolling-out row past x 128",
   score::RenderScrollableRow(host, animation, row);
   CHECK(host.arrows.empty());
   CHECK(host.glyphs.front() == std::pair<std::uint32_t, int>{0x8000000AU, 146});
-  CHECK(host.lines[0][1] == (0x080378U | kLineCode));
-  CHECK(host.lines[11][3] == 0x000320U);
-  CHECK(host.tiles.empty());
+  REQUIRE(host.panel.size() == 12);
+  CHECK(host.panel[0].corners[0] == r::DrawCorner{140, 80, 120, 3, 8});
+  CHECK(host.panel[11].corners[1] == r::DrawCorner{239, 91, 32, 3, 0});
   CHECK(row.gradient_state == 0);
-  CHECK(host.reflections[0] ==
-        score::ReflectionSprite{32, Xy(140, 80), Xy(100, 1),
-                                kReflectionMode | 7U, 12U | (80U << 8)});
-  CHECK(host.reflections[11].texture == (12U | (91U << 8)));
+  CHECK(host.panel.back().underlay ==
+        r::UnderlayShade{32, 8, r::ScreenRect{140, 80, 100, 12}, 0});
 }
 
 TEST_CASE("RenderScrollableRow steps the arrow once per frame and wraps at 12",
@@ -178,9 +162,8 @@ TEST_CASE("RenderScrollableRow steps the arrow once per frame and wraps at 12",
   CHECK(animation == score::ScrollableRowAnimation{0, 0});
   REQUIRE(host.arrows.size() == 2);
   CHECK(host.arrows[0].position == Xy(46, 81));
-  CHECK(host.arrows[0].texture == (kArrowTexture | 0x10U));
-  CHECK(host.lines.empty());
-  CHECK(host.reflections.empty());
+  CHECK(host.arrows[0].uv == (kArrowUv | 0x10U));
+  CHECK(host.panel.empty());
   CHECK(row.gradient_state == 2);
 }
 
@@ -207,7 +190,7 @@ TEST_CASE("RenderScrollableRow refuses text without an end and draws the rest",
   score::RenderScrollableRow(host, animation, row);
   CHECK(host.glyphs.size() == fw::kRowTextBytes);
   CHECK(host.refusals.size() == 1);
-  CHECK(host.lines.size() == 12);
+  CHECK(host.panel.size() == 13);
   row.text.fill(kSpacing);
   host.glyphs.clear();
   score::RenderScrollableRow(host, animation, row);
@@ -371,8 +354,8 @@ TEST_CASE("PollMenuReady polls once and drops a busy or idle answer",
   CHECK(host.events == std::vector<std::string>{"idle"});
 }
 
-// The frame's packet buffer and overlay ordering table.
-struct LivePacketsFixture {
+struct LiveRowFixture {
+  hud_rendering_fixture::InterfaceScene scene;
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
   void* saved_table = VS::Render::legacyOrderingTables[0];
@@ -383,44 +366,28 @@ struct LivePacketsFixture {
       (0x20000 / sizeof(std::uint32_t)) + 2, 0xDEADBEEF);
   std::array<std::uint32_t, 8> ordering{};
 
-  LivePacketsFixture() {
+  LiveRowFixture() {
     VS::Render::frameBuf = 0;
     VS::Render::legacyPrimitiveBuffers[0] = storage.data() + 1;
     VS::Render::legacyOrderingTables[0] = ordering.data();
     VS::Render::FrameScratchpad().overlay_ordering_table = ordering.data();
-    ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
+    scene.Open(ordering);
     VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
   }
-  ~LivePacketsFixture() {
+  ~LiveRowFixture() {
     VS::Render::FrameScratchpad() = saved_frame;
     VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
     VS::Render::legacyOrderingTables[0] = saved_table;
     VS::Render::frameBuf = saved_framebuffer;
     score::LiveScrollableRowAnimation() = saved_animation;
   }
-  LivePacketsFixture(const LivePacketsFixture&) = delete;
-  LivePacketsFixture& operator=(const LivePacketsFixture&) = delete;
-
-  // The packets linked before ordering entry `entry`, nearest first.
-  [[nodiscard]] std::vector<const std::uint32_t*> PacketsBefore(
-      std::size_t entry) {
-    std::vector<const std::uint32_t*> packets;
-    const void* packet = nextPrim(&ordering[entry]);
-    const auto begin = reinterpret_cast<std::uintptr_t>(storage.data());
-    const auto end = begin + (storage.size() * sizeof(std::uint32_t));
-    while (reinterpret_cast<std::uintptr_t>(packet) >= begin &&
-           reinterpret_cast<std::uintptr_t>(packet) < end &&
-           packets.size() < 64) {
-      packets.push_back(static_cast<const std::uint32_t*>(packet));
-      packet = nextPrim(packet);
-    }
-    return packets;
-  }
+  LiveRowFixture(const LiveRowFixture&) = delete;
+  LiveRowFixture& operator=(const LiveRowFixture&) = delete;
 };
 
-TEST_CASE("RenderLiveScrollableRow links the row's packets and its arrow",
+TEST_CASE("RenderLiveScrollableRow paints the arrow ahead of its shaded panel",
           "[gazette-rows-live]") {
-  LivePacketsFixture fixture;
+  LiveRowFixture fixture;
   score::LiveScrollableRowAnimation() = {};
   fw::MenuRow row{};
   row.state = fw::RowState::kIdle;
@@ -432,28 +399,30 @@ TEST_CASE("RenderLiveScrollableRow links the row's packets and its arrow",
   row.text[0] = kEnd;
   const std::uint64_t refused = score::LiveGazetteRowsRefusals();
   score::RenderLiveScrollableRow(&row);
-  const auto packets = fixture.PacketsBefore(2);
-  CHECK(packets.size() == 25);
-  CHECK(packets.back()[1] == kLineOpen);
-  const auto arrow = fixture.PacketsBefore(1);
-  REQUIRE(arrow.size() == 1);
-  CHECK(arrow[0][4] == kArrowTexture);
+  const auto items = render_tests::ListedItems();
+  REQUIRE(items.size() == 14);
+  const std::array layers{items.front().slot, items.back().slot};
+  CHECK(layers == std::array<std::size_t, 2>{3, 4});
+  CHECK(items.front().polygon.corners[0] ==
+        r::DrawCorner{46, 75, 128, 128, 128, 0, 48});
+  CHECK(items.back().polygon.underlay ==
+        r::UnderlayShade{120, -8, r::ScreenRect{60, 80, 100, 12}, 256});
   CHECK(row.gradient_state == 2);
   CHECK(score::LiveScrollableRowAnimation() ==
         score::ScrollableRowAnimation{0, 0});
   CHECK(score::LiveGazetteRowsRefusals() == refused);
-  CHECK(fixture.storage.front() == 0xDEADBEEF);
+  CHECK(r::FrameScratchpad().primitive_cursor == fixture.storage.data() + 1);
 }
 
-TEST_CASE("RenderLiveScrollableRow refuses a null row or ordering table",
+TEST_CASE("RenderLiveScrollableRow refuses a null row or closed field",
           "[gazette-rows-live]") {
-  LivePacketsFixture fixture;
+  LiveRowFixture fixture;
   fw::MenuRow row{};
   row.w = 10;
   row.text[0] = kEnd;
   const std::uint64_t refused = score::LiveGazetteRowsRefusals();
   score::RenderLiveScrollableRow(nullptr);
-  VS::Render::FrameScratchpad().overlay_ordering_table = nullptr;
+  static_cast<void>(r::GameFrameDrawList().Abandon());
   score::RenderLiveScrollableRow(&row);
   CHECK(score::LiveGazetteRowsRefusals() == refused + 2);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor ==

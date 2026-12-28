@@ -1,6 +1,6 @@
 // Hand-maintained (tools/port/owned.csv).
 // Live binding for the gazette rows (GazetteRows.hpp): implements the hosts
-// over the frame's packets, the menu framework's rows and cursor memory, the
+// over native field geometry, the menu framework's rows and cursor memory, the
 // settings and the score screen's strings.
 #include "Menu/Score/GazetteRowsLive.hpp"
 
@@ -17,7 +17,6 @@
 #include "Content/MenuText.hpp"
 #include "Core/Log.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
@@ -25,31 +24,17 @@
 #include "Menu/Score/GazetteRows.hpp"
 #include "Menu/Score/ScoreScreen.hpp"
 #include "Menu/VariableText.hpp"
-#include "Render/Display.hpp"
-#include "Render/Render.hpp"
-#include "Render/SpritesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
-#include "Render/UiPrimitives.hpp"
-
-using VS::Legacy::GpuHandle;
+#include "Render/DisplayControlLive.hpp"
+#include "Render/FieldDraws.hpp"
+#include "Render/FieldText.hpp"
+#include "Render/InterfaceArt.hpp"
 
 namespace VS::Menu::Score {
 namespace {
-// The rows link before the overlay ordering table's third entry and the
-// arrow before its second (238.c:79, 107).
-constexpr std::size_t kRowOrderingEntry = 2;
-constexpr std::size_t kArrowOrderingEntry = 1;
 constexpr Framework::Layer kRowLayer{
     .base = Framework::LayerBase::kOverlay,
-    .slot = static_cast<int>(kRowOrderingEntry),
+    .slot = 2,
 };
-constexpr std::size_t kLineWords = 7;
-constexpr std::uint32_t kLineTag = 0x06000000U;
-constexpr std::uint32_t kLinkMask = 0xFFFFFFU;
-// vs_getRGB0(Tile, 0, 0, 0).
-constexpr int kShadowTileCode = 0x60000000;
-constexpr std::size_t kSpriteDrawModeWord = 1;
-constexpr std::size_t kSpriteTextureWord = 4;
 static_assert(Content::kScoreChoices.size() == kTopMenuChoiceCount + 1);
 // D_800F4EE8.cursorMemories[2] and [3].
 constexpr std::size_t kTopMenuCursorRow = 2;
@@ -75,19 +60,12 @@ void Refuse(std::string_view what) {
   }
 }
 
-[[nodiscard]] std::uint32_t* RowOrderingEntry() {
-  auto* table = static_cast<std::uint32_t*>(
-      VS::Render::FrameScratchpad().overlay_ordering_table);
-  return table == nullptr ? nullptr : table + kRowOrderingEntry;
-}
-
 class LiveScrollableRow final : public ScrollableRowHost {
  public:
-  LiveScrollableRow(Framework::Context& framework, Framework::MenuRow& row,
-                    std::uint32_t* before)
-      : framework_(framework), row_(row), before_(before) {}
+  LiveScrollableRow(Framework::Context& framework, Framework::MenuRow& row)
+      : framework_(framework), row_(row) {}
 
-  int FrameBufferIndex() override { return VS::Render::frameBuf; }
+  int FrameBufferIndex() override { return Render::LiveFrameIndex(); }
   bool DrawLabel(int pen, std::uint32_t reversed) override {
     return Framework::DrawFeatheredLabel(framework_, row_, pen, reversed);
   }
@@ -95,11 +73,20 @@ class LiveScrollableRow final : public ScrollableRowHost {
     return Framework::MenuRowText(framework_.state, row);
   }
   void DrawScrollArrow(const ScrollArrowSprite& arrow) override {
-    std::uint32_t* packet = Render::QueueLiveSpriteWithTexturePage(
-        arrow.brightness, static_cast<int>(arrow.position),
-        static_cast<int>(arrow.size),
-        before_ - (kRowOrderingEntry - kArrowOrderingEntry));
-    packet[kSpriteTextureWord] = arrow.texture;
+    const auto* field = Render::LiveFieldText();
+    if (!field) {
+      Refuse("missing score interface");
+      return;
+    }
+    const auto draw = field->Art().Sprite(
+        {.palette = Render::InterfacePalette::kStatusAlternate, .uv = arrow.uv},
+        {.brightness_transparency = arrow.brightness,
+         .packed_position = static_cast<int>(arrow.position),
+         .packed_size = static_cast<int>(arrow.size)});
+    if (!Render::SubmitFieldOverlay(Render::OverlayLayer::kMenuArrow,
+                                    std::span(&draw, 1))) {
+      Refuse("field refused score arrow");
+    }
   }
   int DrawGlyph(std::uint32_t character, int x) override {
     return Framework::DrawFeatheredRowCharacter(framework_, character, x, row_,
@@ -111,35 +98,14 @@ class LiveScrollableRow final : public ScrollableRowHost {
     return Framework::GradientStopColor(framework_, gradient, color_index,
                                         brightness);
   }
-  void AddGradientLine(const GradientLine& line) override {
-    std::uint32_t* packet = Render::ReserveLivePrimitiveWords(kLineWords);
-    if (packet == nullptr) {
-      Refuse("no room for a row background line");
-      return;
-    }
-    packet[0] = (*before_ & kLinkMask) | kLineTag;
-    std::ranges::copy(line, packet + 1);
-    *before_ = GpuHandle(packet);
-    VS::Render::FrameScratchpad().primitive_cursor = packet + kLineWords;
-  }
-  void AddShadowTile(std::uint32_t position, std::uint32_t size) override {
-    Render::InsertLiveThreeWordPrimitive(before_, kShadowTileCode,
-                                         static_cast<int>(position),
-                                         static_cast<int>(size));
-  }
-  void AddReflection(const ReflectionSprite& reflection) override {
-    std::uint32_t* packet = Render::QueueLiveSprite(
-        reflection.brightness, static_cast<int>(reflection.position),
-        static_cast<int>(reflection.size), before_);
-    packet[kSpriteDrawModeWord] = reflection.draw_mode;
-    packet[kSpriteTextureWord] = reflection.texture;
+  void DrawScrollPanel(std::span<const Render::DrawPolygon> draws) override {
+    framework_.host.DrawScrollPanel(draws);
   }
   void Refuse(const char* reason) override { Score::Refuse(reason); }
 
  private:
   Framework::Context& framework_;
   Framework::MenuRow& row_;
-  std::uint32_t* before_;
 };
 
 class LiveGazetteMenu final : public GazetteMenuHost {
@@ -208,7 +174,7 @@ class LiveGazetteMenu final : public GazetteMenuHost {
 // (src/MENU/MENU9.PRG/238.c:61; was _renderScrollableMenuItem), 80102A7C
 void RenderLiveScrollableRow(Framework::MenuRow* row) {
   if (row == nullptr) {
-    Refuse("scrollable row without a row or an ordering table");
+    Refuse("missing scrollable row");
     return;
   }
   Framework::WithLiveContext([row](Framework::Context& framework) {
@@ -218,12 +184,11 @@ void RenderLiveScrollableRow(Framework::MenuRow* row) {
 
 void RenderOwnedScrollableRow(Framework::Context& framework,
                               Framework::MenuRow& row) {
-  std::uint32_t* before = RowOrderingEntry();
-  if (before == nullptr) {
-    Refuse("scrollable row without a row or an ordering table");
+  if (!Render::LiveFieldText() || !Render::RemainingFieldDraws()) {
+    Refuse("scrollable row without field capacity");
     return;
   }
-  LiveScrollableRow host(framework, row, before);
+  LiveScrollableRow host(framework, row);
   RenderScrollableRow(host, RowsState().animation, row);
 }
 

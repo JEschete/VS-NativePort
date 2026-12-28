@@ -71,12 +71,18 @@ class LiveFrame {
   std::array<std::uint32_t, kHudOrderingWords> ordering{};
   std::array<std::uint32_t, kHudPrimitiveWords> primitives{};
 
-  LiveFrame()
-      : saved_scratch_(VS::Render::FrameScratchpad()),
+  explicit LiveFrame(VS::Render::NativeRenderer* gpu = nullptr)
+      : scene(gpu),
+        saved_scratch_(VS::Render::FrameScratchpad()),
         saved_frame_(VS::Render::frameBuf),
         saved_ordering_(VS::Render::legacyOrderingTables[0]),
         saved_primitives_(VS::Render::legacyPrimitiveBuffers[0]),
         saved_slide_(VS::Battle::hudSlideOffset) {
+    if (gpu) {
+      const auto fonts = Artwork();
+      scene.field.BindFont(fonts.Get(VS::Content::SystemImage::kPrimaryFont),
+                           fonts.Get(VS::Content::SystemImage::kSecondaryFont));
+    }
     CaptureLayout();
     ordering.fill(kEndLink);
     scene.Open(ordering);

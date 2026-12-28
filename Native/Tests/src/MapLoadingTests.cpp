@@ -13,10 +13,13 @@
 #include "Content/NativeImage.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/AreaScene.hpp"
+#include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Map.hpp"
 #include "Menu/MapLoading.hpp"
 #include "Menu/MapLoadingLive.hpp"
 #include "Menu/MapTerminalLive.hpp"
+#include "Menu/MenuSessionRestore.hpp"
+#include "Render/TextureInstance.hpp"
 #include "State/Progress.hpp"
 
 namespace {
@@ -250,7 +253,8 @@ class FakeBackground final : public map::BackgroundLoadHost {
     VS::Content::NativeImage image;
     image.width = 320;
     image.height = 240;
-    image.indices.resize(image.width * image.height, 5);
+    image.indices.resize(static_cast<std::size_t>(image.width) * image.height,
+                         5);
     image.palettes.emplace_back(256, 0x8123);
     if (truncated) image.indices.pop_back();
     return image;
@@ -258,10 +262,15 @@ class FakeBackground final : public map::BackgroundLoadHost {
   void RefuseImage(std::string_view reason) override {
     refusals.emplace_back(reason);
   }
-  void UploadBackground(const VS::Content::NativeImage& image) override {
+  bool BindBackground(const VS::Content::NativeImage& image) override {
+    if (refused) {
+      RefuseImage("texture refused");
+      return false;
+    }
     CHECK(image.indices.back() == 5);
     CHECK(image.palettes.front().at(5) == 0x8123);
-    events.emplace_back("upload");
+    events.emplace_back("bind");
+    return true;
   }
   void SetBackgroundPriority(std::int32_t order_offset,
                              std::int32_t brightness) override {
@@ -270,6 +279,7 @@ class FakeBackground final : public map::BackgroundLoadHost {
   }
   bool missing = false;
   bool truncated = false;
+  bool refused = false;
   std::vector<std::string> refusals;
   std::vector<std::string> events;
 };
@@ -297,7 +307,7 @@ TEST_CASE("The loaded background is shown then freed",
   CHECK(map::LoadBackground(host, load, false) == 1);
   CHECK_FALSE(load.image);
   CHECK(map::LoadBackground(host, load, false) == 1);
-  CHECK(host.events == std::vector<std::string>{"upload", "priority -4 128"});
+  CHECK(host.events == std::vector<std::string>{"bind", "priority -4 128"});
 }
 
 TEST_CASE("A background step outside both does nothing", "[map-loading]") {
@@ -317,6 +327,10 @@ TEST_CASE("Missing or truncated map art refuses before changing the display",
   SECTION("missing") { host.missing = true; }
   SECTION("short plane") {
     host.truncated = true;
+    REQUIRE(map::LoadBackground(host, load, false) == 0);
+  }
+  SECTION("binding refused") {
+    host.refused = true;
     REQUIRE(map::LoadBackground(host, load, false) == 0);
   }
   CHECK(map::LoadBackground(host, load, false) == -1);
@@ -500,8 +514,21 @@ TEST_CASE("The live area refuses a scene outside the area maps",
   CHECK_FALSE(map::OpenLiveAreaScene(map::kSceneCount).has_value());
 }
 
+void CheckBoundMapArt(const map::MapBackgroundLoad& load) {
+  const auto& bound = VS::Menu::Framework::SessionWorkspace().backdrop;
+  if (!bound || !load.image) FAIL("missing area image");
+  CHECK(bound->Image().indices == load.image->indices);
+  CHECK(bound->Image().palettes == load.image->palettes);
+}
+
+void CheckMapArtReleased(map::MapScreenInstance& screen) {
+  CHECK(map::LiveLoadBackgroundContext(nullptr, screen, 0) == 1);
+  CHECK_FALSE(screen.background_load.image);
+}
+
 TEST_CASE("The live background waits for its read and frees its image once",
           "[map-loading-live][menu-images]") {
+  const menu_session_tests::SavedWorkspace saved;
   const auto opened = VS::Content::DataStore::OpenShared(R"(Native\data)");
   if (!opened) FAIL(opened.error());
   map::MapScreenInstance screen;
@@ -509,9 +536,10 @@ TEST_CASE("The live background waits for its read and frees its image once",
   REQUIRE(map::LiveLoadBackgroundContext(nullptr, screen, 0) == 0);
   REQUIRE(screen.background_load.image);
   REQUIRE(map::LiveLoadBackgroundContext(nullptr, screen, 0) == 0);
-  CHECK(map::LiveLoadBackgroundContext(nullptr, screen, 0) == 1);
-  CHECK_FALSE(screen.background_load.image);
-  CHECK(map::LiveLoadBackgroundContext(nullptr, screen, 0) == 1);
-  CHECK_FALSE(screen.background_load.image);
+  const auto bound = VS::Menu::Framework::SessionWorkspace().backdrop;
+  CheckBoundMapArt(screen.background_load);
+  CheckMapArtReleased(screen);
+  CHECK(VS::Menu::Framework::SessionWorkspace().backdrop == bound);
+  CheckMapArtReleased(screen);
 }
 }  // namespace

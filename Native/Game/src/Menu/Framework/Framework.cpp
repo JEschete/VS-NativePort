@@ -23,8 +23,10 @@
 #include "Core/Math/ScalarMath.hpp"
 #include "Menu/VariableText.hpp"
 #include "Render/EncodedText.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/FieldText.hpp"
 #include "Render/GameFont.hpp"
+#include "Render/InterfaceArt.hpp"
 #include "Render/NativeTextLayout.hpp"
 #include "Render/Sprites.hpp"
 #include "Render/UiPackets.hpp"
@@ -65,21 +67,14 @@ constexpr std::uint32_t kPadRDown = 0x40;
 constexpr int kCommandShift = 24;
 constexpr std::uint32_t kPolyG4 = 0x38;
 constexpr std::uint32_t kLineG2 = 0x50;
-constexpr std::uint32_t kLineG2SemiTransparent = 0x52;
 constexpr std::uint32_t kTileCommand = 0x60000000;
 constexpr std::uint32_t kDrawModeDithered = 0xE1000200;
 constexpr std::uint32_t kDrawModePlain = 0xE1000000;
-constexpr std::uint32_t kDrawModeAddDithered = 0xE1000220;
-constexpr std::uint32_t kDrawModeAdd = 0xE1000020;
 // Page (768, 0) and (832, 0), 4-bit, additive.
 constexpr std::uint32_t kCommandLabelDrawMode = 0xE100002C;
 constexpr std::uint32_t kRowGlyphDrawMode = 0xE100002D;
 // Pages (768, 256) and (640, 256), 8-bit, additive.
-constexpr std::uint32_t kBackgroundRightDrawMode = 0xE10000BC;
-constexpr std::uint32_t kBackgroundLeftDrawMode = 0xE10000BA;
 // A 15-bit page with additive blending; its column is x >> 6.
-constexpr std::uint32_t kFramePageDrawMode = 0xE1000120;
-constexpr int kPageColumnShift = 6;
 constexpr std::size_t kGradientQuadWords = 11;
 constexpr std::size_t kGradientLineWords = 7;
 
@@ -2515,20 +2510,14 @@ constexpr int kScrollArrowRise = 5;
 constexpr int kScrollArrowX = 126;
 constexpr int kScrollArrowIndent = 14;
 constexpr int kArrowClutX = 912;
-constexpr int kScrollLines = 12;
 constexpr int kScrollFadeBase = 32;
 constexpr int kScrollFadeTop = 120;
-constexpr std::uint32_t kNextLine = 1U << kHalfwordShift;
-constexpr std::uint32_t kShadowGap = 2;
-constexpr std::uint32_t kShineHalf = 128;
-constexpr std::uint32_t kTextureCoordinateMask = 0xFF;
+constexpr std::int16_t kShadowGap = 2;
+constexpr std::int16_t kShineHalf = 128;
+constexpr std::uint16_t kReflectionWidth = 256;
 
 [[nodiscard]] std::uint32_t LowHalf(std::uint32_t word) {
   return word & kHalfwordMask;
-}
-
-[[nodiscard]] std::uint32_t HighHalf(std::uint32_t word) {
-  return (word >> kHalfwordShift) << kHalfwordShift;
 }
 
 // Whether any of the rows [first, last) is still moving.
@@ -2589,57 +2578,53 @@ void DrawScrollableGlyphs(Context& ctx, const MenuRow& row, int scroll) {
   }
 }
 
-// The gradient lines, the shadow and the reflection under a scrolling row.
-void DrawScrollableBackground(Context& ctx, MenuRow& row, int scroll,
-                              std::uint32_t xy) {
-  const int w = row.w;
-  const int gradient = row.gradient_state;
-  const auto background = static_cast<std::uint32_t>(row.background_width);
-  for (int i = 0; i < kScrollLines; ++i) {
-    const int level = scroll == 0
-                          ? (i * kFeatherBrightnessStep) + kScrollFadeBase
-                          : kScrollFadeTop - (i * kFeatherBrightnessStep);
-    std::array<std::uint32_t, kGradientLineWords> packet{
-        0,
-        kDrawModeAddDithered,
-        Command(kLineG2SemiTransparent,
-                GradientStopColor(ctx, Word(kGradientStops - gradient),
-                                  background, level)),
-        xy,
-        GradientStopColor(ctx, Word(gradient), background, level),
-        LowHalf(xy + Word(w) - 1) | HighHalf(xy),
-        kDrawModeAdd};
-    EmitPacket(ctx.host.Queue(kRowLayer), packet);
-    xy += kNextLine;
-  }
-  if (scroll == 0) {
-    DrawTile(ctx, kRowLayer, LowHalf(xy + kShadowGap) | HighHalf(xy),
-             Word(w) | (kShadowGap << kHalfwordShift));
-  }
-  if (gradient != 0) {
-    row.gradient_state = static_cast<std::uint8_t>(gradient - 1);
-  }
-  xy -= Word(kScrollLines) << kHalfwordShift;
-  const std::uint32_t bank =
-      ctx.host.FrameBufferIndex() == 0 ? kScreenWidth : 0;
-  const std::uint32_t shine =
-      row.x < static_cast<int>(kShineHalf) ? 0 : kShineHalf;
-  for (int i = 0; i < kScrollLines; ++i) {
-    const int brightness = scroll == 0
-                               ? kScrollFadeTop - (i * kFeatherBrightnessStep)
-                               : (i * kFeatherBrightnessStep) + kScrollFadeBase;
-    EmitSprite(
-        ctx, kRowLayer,
-        {.draw_mode = kFramePageDrawMode | ((bank + shine) >> kPageColumnShift),
-         .brightness = brightness,
-         .position = xy,
-         .size = Word(w) | kNextLine,
-         .texture = ((xy - shine) & kTextureCoordinateMask) |
-                    ((xy >> kHalfwordShift) << kByteShift)});
-    xy += kNextLine;
-  }
-}
 }  // namespace
+
+std::vector<Render::DrawPolygon> ScrollPanel(
+    MenuRow& row, const std::function<GradientSample>& sample) {
+  if (row.w == 0) return {};
+  const bool entering = row.is_scrollable == 1;
+  const auto gradient = row.gradient_state;
+  const auto corner = [](int x, int y, std::uint32_t color) {
+    return Render::DrawCorner{
+        static_cast<std::int16_t>(x), static_cast<std::int16_t>(y),
+        static_cast<std::uint8_t>(color),
+        static_cast<std::uint8_t>(color >> kByteShift),
+        static_cast<std::uint8_t>(color >> kHalfwordShift)};
+  };
+  std::vector<Render::DrawPolygon> draws;
+  draws.reserve(kRowHeight + 1);
+  for (int i = 0; i < kRowHeight; ++i) {
+    const int level = entering ? kScrollFadeBase + i * kFeatherBrightnessStep
+                               : kScrollFadeTop - i * kFeatherBrightnessStep;
+    const auto left =
+        sample(Word(kGradientStops - gradient), row.background_width, level);
+    const auto right = sample(gradient, row.background_width, level);
+    draws.push_back({.material = {.gouraud = true,
+                                  .semi_transparent = true,
+                                  .solid_blend = Render::BlendMode::kAdd,
+                                  .dither = true},
+                     .corner_count = Render::kFieldLineEndpoints,
+                     .corners = {corner(row.x, row.y + i, left),
+                                 corner(row.x + row.w - 1, row.y + i, right)}});
+  }
+  if (entering) {
+    draws.push_back(Render::SolidRectangle(
+        {static_cast<std::int16_t>(row.x + kShadowGap),
+         static_cast<std::int16_t>(row.y + kRowHeight), row.w, kShadowGap},
+        0));
+  }
+  // The last submission draws first. All twelve lines dim the same snapshot.
+  draws.back().underlay = Render::UnderlayShade{
+      .brightness = static_cast<std::uint8_t>(entering ? kScrollFadeTop
+                                                       : kScrollFadeBase),
+      .row_step = static_cast<std::int8_t>(entering ? -kFeatherBrightnessStep
+                                                    : kFeatherBrightnessStep),
+      .rows = Render::ScreenRect{row.x, row.y, row.w, kRowHeight},
+      .wrap_x = row.x < kShineHalf ? kReflectionWidth : std::uint16_t{0}};
+  if (gradient != 0) --row.gradient_state;
+  return draws;
+}
 
 // decomp: MAINMENU.PRG vs_mainMenu_printInformation
 // (src/MENU/MAINMENU.PRG/58EC.c:374)
@@ -3076,9 +3061,10 @@ void DrawScrollableRow(Context& ctx, MenuRow& row) {
                   scroll == 0 ? phase - kScrollArrowRise : 1 - phase);
   DrawScrollableGlyphs(ctx, row, scroll);
   if (row.w != 0) {
-    DrawScrollableBackground(ctx, row, scroll,
-                             Word(static_cast<std::uint16_t>(row.x)) |
-                                 (Word(row.y) << kHalfwordShift));
+    ctx.host.DrawScrollPanel(
+        ScrollPanel(row, [&ctx](auto gradient, auto color, int level) {
+          return GradientStopColor(ctx, gradient, color, level);
+        }));
   }
 }
 namespace {
@@ -3103,13 +3089,7 @@ constexpr int kMaterialIndent = 13;
 constexpr int kScrollFlagShift = 16;
 constexpr int kSelectedShift = 8;
 
-// _renderBackground: the left 256 and right 64 columns of the picture.
 constexpr int kBackgroundBrightnessScale = 8;
-constexpr int kBackgroundSplit = 256;
-constexpr int kBackgroundRightWidth = 64;
-constexpr int kBackgroundHeight = 240;
-constexpr int kBackgroundClutX = 768;
-constexpr int kBackgroundClutY = 227;
 
 constexpr std::array kBackgroundClearRects{
     ImageRect{.x = 640, .y = 256, .w = 32, .h = 240},
@@ -3302,6 +3282,11 @@ void LoadBackgroundTexture(Context& ctx) {
     ctx.host.Refuse("invalid menu background image");
     return;
   }
+  if (!ctx.host.BindBackground(*image)) {
+    ctx.host.ForgetBackgroundBuffer();
+    return;
+  }
+  // Status and the file picker still read the shared image while migrating.
   ctx.host.ReserveMenuTexturePages();
   for (const ImageRect& rect : kBackgroundClearRects) {
     ctx.host.ClearImage(rect);
@@ -3324,37 +3309,17 @@ void LoadBackgroundTexture(Context& ctx) {
 // decomp: MAINMENU.PRG renderBackground (src/MENU/MAINMENU.PRG/58EC.c:1183; was
 // _renderBackground)
 void DrawBackground(Context& ctx, int brightness) {
-  const Layer layer{.base = LayerBase::kScene,
-                    .slot = ctx.state.main_menu.background_ot_offset};
+  const auto& menu = ctx.state.main_menu;
   brightness *= kBackgroundBrightnessScale;
-  const bool opaque = brightness == kFullBrightness;
-  if (opaque) {
-    brightness = ctx.state.main_menu.background_brightness;
-  } else {
-    brightness |= kSemiTransparent;
-  }
-  const std::uint32_t texture = PackClut(kBackgroundClutX, kBackgroundClutY)
-                                << kHalfwordShift;
-  const std::uint32_t right_size =
-      PackXy(kBackgroundRightWidth, kBackgroundHeight);
-  const std::uint32_t left_size = PackXy(kBackgroundSplit, kBackgroundHeight);
-  EmitSprite(ctx, layer,
-             {.draw_mode = kBackgroundRightDrawMode,
-              .brightness = brightness,
-              .position = kBackgroundSplit,
-              .size = right_size,
-              .texture = texture});
-  EmitSprite(ctx, layer,
-             {.draw_mode = kBackgroundLeftDrawMode,
-              .brightness = brightness,
-              .position = 0,
-              .size = left_size,
-              .texture = texture});
-  if (opaque) {
+  if (brightness == kFullBrightness) {
+    ctx.host.DrawBackdrop(menu.background_ot_offset,
+                          static_cast<std::uint8_t>(menu.background_brightness),
+                          std::nullopt);
     return;
   }
-  brightness = (kSemiTransparent | kFullBrightness) - brightness;
-  ctx.host.ShadeField(layer, static_cast<std::uint8_t>(brightness));
+  ctx.host.DrawBackdrop(
+      menu.background_ot_offset, static_cast<std::uint8_t>(brightness),
+      static_cast<std::uint8_t>(kFullBrightness - brightness));
 }
 
 // decomp: MAINMENU.PRG renderMenuItems (src/MENU/MAINMENU.PRG/58EC.c:1465; was

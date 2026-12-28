@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 
@@ -19,7 +20,8 @@ class OwnedScreen;
 
 namespace VS::Menu::map {
 struct MapScreenResources {
-  void* background = nullptr;
+  // An empty parent is distinct from a screen that has not captured yet.
+  std::optional<std::shared_ptr<const Render::TextureInstance>> background;
   bool field_hidden = false;
   std::int32_t projection_x = 0;
   std::int32_t projection_y = 0;
@@ -27,7 +29,7 @@ struct MapScreenResources {
 
 struct MapScreenInstance {
   MapScreenInstance() = default;
-  // Copying would duplicate the captured display's heap ownership.
+  // Only one screen may restore its parent and projection.
   MapScreenInstance(const MapScreenInstance&) = delete;
   MapScreenInstance& operator=(const MapScreenInstance&) = delete;
   MapScreenInstance(MapScreenInstance&&) = delete;

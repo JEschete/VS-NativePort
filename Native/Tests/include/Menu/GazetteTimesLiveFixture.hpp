@@ -14,16 +14,19 @@
 #include <utility>
 #include <vector>
 
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Battle/StatusEffects.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/GameTextCodec.hpp"
 #include "Content/ModuleData.hpp"
+#include "Content/SystemResourcesLive.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/Menus.hpp"
 #include "Menu/Framework/Program.hpp"
+#include "Menu/MenuSessionRestore.hpp"
 #include "Menu/Score/GazetteRows.hpp"
 #include "Menu/Score/GazetteRowsLive.hpp"
 #include "Menu/Score/GazetteTimes.hpp"
@@ -42,6 +45,7 @@
 #include "Render/UiPrimitives.hpp"
 #include "State/Progress.hpp"
 #include "TestSupport/CompactFontFixture.hpp"
+#include "TestSupport/NativeGpu.hpp"
 
 namespace gazette_times_live_tests {
 namespace score = VS::Menu::Score;
@@ -255,6 +259,9 @@ struct ObservableState {
 class Fixture {
  private:
   SavedInputs saved_;
+  menu_session_tests::SavedWorkspace workspace_;
+  VS::test_support::GpuFixture gpu_;
+  hud_rendering_fixture::InterfaceScene scene_{&gpu_.renderer};
   VS::Content::DataStore::ScopedOverride store_;
   VS::Render::ScopedLiveCompactFont compact_{
       VS::test_support::StockCompactFont()};
@@ -273,6 +280,12 @@ class Fixture {
   Fixture() {
     const auto opened = VS::Content::DataStore::OpenShared(R"(Native\data)");
     if (!opened) throw std::runtime_error(opened.error());
+    const auto images = VS::Content::LoadLiveSystemResources();
+    if (!images) throw std::runtime_error(images.error());
+    scene_.field.BindInterface(*images);
+    scene_.field.BindFont(
+        images->Get(VS::Content::SystemImage::kPrimaryFont),
+        images->Get(VS::Content::SystemImage::kSecondaryFont));
     ReloadBorrowedTables();
     VS::Menu::ClearLiveInformationItem();
     fw::EndProgramState(fw::MenuProgram::kMenu9);
@@ -298,9 +311,10 @@ class Fixture {
   Fixture(const Fixture&) = delete;
   Fixture& operator=(const Fixture&) = delete;
 
-  // Only packet storage is reset: a caller can observe cursor phase across
+  // Only frame storage is reset: a caller can observe cursor phase across
   // an actual module/cold reset without a private production-state getter.
   void ResetFrame() {
+    scene_.Open(ordering);
     std::ranges::fill(primitives, kCanary);
     VS::Render::frameBuf = 0;
     VS::Render::legacyPrimitiveBuffers[0] = primitives.data() + 1;

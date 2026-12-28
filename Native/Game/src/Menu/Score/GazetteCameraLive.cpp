@@ -198,7 +198,7 @@ class LiveOverviewHost final : public OverviewHost {
   void DrawActorPreview(const Core::Math::Transform3& camera) override {
     MATRIX matrix{};
     Core::Math::StoreTransform(matrix, camera);
-    Framework::DrawLiveActorPreview(&matrix);
+    Framework::DrawLiveBackdropPreview(matrix);
   }
   void DrawText(std::string_view text, std::uint32_t position,
                 std::uint32_t color) override {

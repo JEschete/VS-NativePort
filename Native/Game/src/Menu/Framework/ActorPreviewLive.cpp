@@ -40,6 +40,7 @@
 #include "Menu/Framework/ActorPreview.hpp"
 #include "Render/CameraViewLive.hpp"
 #include "Render/DepthCue.hpp"
+#include "Render/FieldDraws.hpp"
 #include "State/Timers.hpp"
 
 using VS::Core::Math::MATRIX;
@@ -574,6 +575,19 @@ int DrawLiveActorPreview(MATRIX* preview_camera_matrix) {
   }
   LiveActorPreviewHost host(preview_camera_matrix);
   return static_cast<int>(DrawActorPreview(host));
+}
+
+void DrawLiveBackdropPreview(MATRIX& camera) {
+  const auto first = Render::FieldDrawCount();
+  DrawLiveActorPreview(&camera);
+  // The menu backdrop suppressed inherited dithering for the model and its
+  // attachments, but not for other cameras or explicitly shaded materials.
+  const auto shade = [](Render::DrawPolygon& draw) {
+    if (!draw.material.dither.has_value()) draw.material.dither = false;
+  };
+  if (!Render::ModifyFieldDraws(first, Render::FieldDrawCount(), shade)) {
+    Warn("cannot shade the menu preview");
+  }
 }
 
 void ResetLiveAshleyEquipmentPose() {

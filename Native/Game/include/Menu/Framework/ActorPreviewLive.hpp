@@ -20,6 +20,7 @@ void ResetLiveActorPreviewPose();
 void ReleaseLiveActorPreview();
 [[nodiscard]] bool CleanupLiveActorPreviewOwnedState();
 int DrawLiveActorPreview(VS::Core::Math::MATRIX* preview_camera_matrix);
+void DrawLiveBackdropPreview(VS::Core::Math::MATRIX& camera);
 void ResetLiveAshleyEquipmentPose();
 void QueueLiveAshleyWeaponAnimations(int sequence_model_id);
 [[nodiscard]] std::optional<Content::ActorAssetTicket>

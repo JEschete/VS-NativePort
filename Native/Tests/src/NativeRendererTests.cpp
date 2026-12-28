@@ -496,6 +496,37 @@ void ResizeBetweenSwaps(render::FieldText& field, FieldFixture& fixture) {
 }
 }  // namespace
 
+TEST_CASE("An edge panel shades visible scanlines from one active picture",
+          "[native-renderer][gpu][field-geometry][scroll-panel]") {
+  FieldFixture fixture;
+  render::FieldText field(fixture.gpu.renderer);
+  field.Begin();
+  render::ComposeFieldText(
+      0, {0, 0, 320, 224},
+      [](std::uint32_t*) {
+        render::GamePages().SetDrawArea(0, 0, 319, 223);
+        render::VisitFieldPolygon(
+            render::SolidRectangle({0, 0, 256, 4}, 0x0000FF));
+        render::VisitFieldPolygon(
+            render::SolidRectangle({256, 0, 64, 4}, 0xFF0000));
+        auto shadow = render::SolidRectangle({254, 2, 4, 2}, 0);
+        shadow.underlay = render::UnderlayShade{
+            32, 8, render::ScreenRect{254, -1, 4, 3}, 256};
+        render::VisitFieldPolygon(shadow);
+      },
+      &fixture.boundary);
+  field.Begin();
+  render::ComposeFieldText(
+      1, {320, 0, 320, 224}, [](std::uint32_t*) {}, &fixture.boundary);
+  const auto image = fixture.Displayed();
+  CHECK(Pixel(image, 253, 8) == 0xFF0000FFU);
+  CHECK(Pixel(image, 255, 8) == 0xFF00004AU);
+  CHECK(Pixel(image, 256, 8) == 0xFF00004AU);
+  CHECK(Pixel(image, 257, 9) == 0xFF00005AU);
+  CHECK(Pixel(image, 258, 9) == 0xFFFF0000U);
+  CHECK(Pixel(image, 257, 10) == 0xFF000000U);
+}
+
 TEST_CASE(
     "Local field scissors intersect both buffers without clipping the next "
     "draw",

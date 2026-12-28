@@ -17,6 +17,7 @@
 #include "Menu/OverlayLoadFixture.hpp"
 #include "Menu/Score/ScoreRankLive.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Render/FrameDrawListProbe.hpp"
 #include "Render/NativeTextDraw.hpp"
 #include "State/Progress.hpp"
 
@@ -527,6 +528,12 @@ void DrawActiveGazetteScreen(live::PreviewFixture& fixture,
   }
   REQUIRE(score::ScoreScreen().menu_state == 2);
   CHECK(VS::Menu::Framework::SessionState().main_menu.background_fade_step > 0);
+  const auto& backdrop = fw::SessionWorkspace().backdrop;
+  REQUIRE(backdrop);
+  CHECK(std::ranges::any_of(render_tests::ListedItems(), [&](const auto& item) {
+    const auto& material = item.polygon.material.native_texture;
+    return material && material->texture == backdrop;
+  }));
 }
 void RequestScreenExit(live::PreviewFixture& fixture, std::uint8_t& phase) {
   live::Fixture::Input(live::kTriangle);

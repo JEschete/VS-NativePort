@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -33,10 +34,8 @@
 #include "Menu/MapTerminalLive.hpp"
 #include "Render/Camera.hpp"
 #include "Render/DepthCueLive.hpp"
-#include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
-#include "Render/UiPacketsLive.hpp"
-#include "Render/UiPrimitives.hpp"
+#include "Render/TextureInstance.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
 
@@ -61,14 +60,6 @@ bool HasAreaName(Framework::Context& ctx, std::int32_t scene) {
   if (scene < 0 || scene >= kSceneCount || !catalog) return false;
   const auto name = catalog->Find(Content::kMapAreaIds.at(scene));
   return name && !name->empty();
-}
-
-// vs_getXY: the packed VRAM position or size word.
-[[nodiscard]] int PackedPair(std::int32_t low, std::int32_t high) {
-  constexpr std::uint32_t kHalfBits = 16U;
-  constexpr std::uint32_t kHalfMask = 0xFFFFU;
-  return static_cast<int>((static_cast<std::uint32_t>(high) << kHalfBits) |
-                          (static_cast<std::uint32_t>(low) & kHalfMask));
 }
 
 class ContextAreaMenu final : public AreaMenuHost {
@@ -160,15 +151,16 @@ class LiveBackground final : public BackgroundLoadHost {
   void RefuseImage(std::string_view reason) override {
     Refuse("LoadBackground", reason);
   }
-  void UploadBackground(const Content::NativeImage& image) override {
-    const auto words = Content::PackedWords(image);
-    const auto width = image.width / Content::PixelsPerHalfword(image.depth);
-    Render::LoadLiveClutColors(
-        image.palettes.front().data(), kBackgroundClutRow, 0,
-        static_cast<std::uint32_t>(image.PaletteEntries()));
-    Render::UploadLiveImageRectangle(
-        PackedPair(kBackgroundX, kBackgroundY), words.data(),
-        PackedPair(static_cast<int>(width), static_cast<int>(image.height)));
+  bool BindBackground(const Content::NativeImage& image) override {
+    auto texture = Render::TextureInstance::Create(
+        std::make_shared<const Content::NativeImage>(image));
+    if (!texture) {
+      RefuseImage(texture.error());
+      return false;
+    }
+    Framework::SessionWorkspace().backdrop =
+        std::make_shared<Render::TextureInstance>(*std::move(texture));
+    return true;
   }
   void SetBackgroundPriority(std::int32_t order_offset,
                              std::int32_t brightness) override {

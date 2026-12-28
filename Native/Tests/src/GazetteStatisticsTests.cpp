@@ -114,9 +114,18 @@ class ScrollRaster final : public score::ScrollableRowHost {
                                   int brightness) override {
     return static_cast<std::uint32_t>(brightness) * 0x010101U;
   }
-  void AddGradientLine(const score::GradientLine&) override { ++lines; }
-  void AddShadowTile(std::uint32_t, std::uint32_t) override { ++shadows; }
-  void AddReflection(const score::ReflectionSprite&) override { ++reflections; }
+  void DrawScrollPanel(std::span<const render::DrawPolygon> draws) override {
+    for (const auto& draw : draws) {
+      if (draw.corner_count == 2) {
+        ++lines;
+      } else {
+        ++shadows;
+      }
+      if (draw.underlay && draw.underlay->rows) {
+        reflections += static_cast<std::size_t>(draw.underlay->rows->height);
+      }
+    }
+  }
   void Refuse(const char*) override { ++refusals; }
 };
 

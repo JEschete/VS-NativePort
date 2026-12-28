@@ -26,6 +26,9 @@ struct Load {
   equipment_detail_tests::ValueRestore<
       decltype(VS::Menu::Framework::SessionWorkspace().background)>
       saved_background{VS::Menu::Framework::SessionWorkspace().background};
+  equipment_detail_tests::ValueRestore<
+      decltype(VS::Menu::Framework::SessionWorkspace().backdrop)>
+      saved_backdrop{VS::Menu::Framework::SessionWorkspace().backdrop};
   VS::Content::DiscQueueSlot* request;
   std::uint64_t generation = 0;
   int submenu;

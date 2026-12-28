@@ -16,7 +16,6 @@
 #include "Content/DiscQueue.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/Records.hpp"
-#include "Core/Memory/HeapLive.hpp"
 #include "Field/RoomRenderingLive.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Menu/AreaScene.hpp"
@@ -32,8 +31,6 @@
 #include "Menu/TextBoxStateLive.hpp"
 #include "Render/DepthCueLive.hpp"
 #include "Render/FieldDraws.hpp"
-#include "Render/PageSpace.hpp"
-#include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomDrawLive.hpp"
 #include "State/StateFlags.hpp"
@@ -42,18 +39,11 @@ using VS::Core::Math::SVECTOR;
 
 namespace VS::Menu::map {
 namespace {
-namespace memory = Core::Memory;
-constexpr std::size_t kBackgroundBytes = 0xB600;
-constexpr std::size_t kClutBytes = 0x200;
 constexpr int kSceneCountLive = kSceneCount;
 constexpr int kMenuSound = 0x7E;
 constexpr int kRoomTextY = 224;
 constexpr int kRoomTextX = 60;
 constexpr int kSceneReadPhase = 4;
-constexpr Render::PageSpace::Rect kMapClut{768, 227, 256, 1};
-constexpr Render::PageSpace::Rect kMapBackground{672, 256, 96, 240};
-constexpr Render::PageSpace::Rect kLeftMargin{640, 256, 32, 240};
-constexpr Render::PageSpace::Rect kRightMargin{768, 256, 32, 240};
 
 std::uint64_t refused = 0;
 
@@ -89,12 +79,6 @@ void StoreState(const MapMenuState& state) {
   AreaMapState& area = AreaMap();
   area.chosen_map = state.selected_map;
   area.map_label_y = state.label_y;
-}
-
-std::span<std::byte> Payload(void* pointer) {
-  const auto capacity = memory::LivePayloadCapacity(pointer);
-  return capacity ? std::span{static_cast<std::byte*>(pointer), *capacity}
-                  : std::span<std::byte>{};
 }
 
 void ReleaseScene(std::optional<AreaScene>& scene) {
@@ -327,19 +311,12 @@ class LiveScreen final : public MapScreenHost {
 
   bool CaptureBackground() override {
     MapScreenResources& resources = screen_.resources;
-    if (resources.background != nullptr) return false;
+    if (resources.background) return false;
     screen_.current_map_row = -1;
-    resources.background = memory::AllocateLiveFromHighEnd(kBackgroundBytes);
-    if (resources.background == nullptr) return false;
+    resources.background = Framework::SessionWorkspace().backdrop;
     const auto projection = Render::GetLiveProjectionScreenOffset();
     resources.projection_x = projection.x;
     resources.projection_y = projection.y;
-    Render::GamePages().Download(
-        kMapClut, static_cast<std::uint16_t*>(resources.background));
-    Render::GamePages().Download(
-        kMapBackground,
-        reinterpret_cast<std::uint16_t*>(
-            static_cast<std::byte*>(resources.background) + kClutBytes));
     return true;
   }
   std::int32_t LoadBackground(bool begin) override {
@@ -396,26 +373,15 @@ class LiveScreen final : public MapScreenHost {
     }
   }
   bool RestoreBackground() override {
-    const MapScreenResources& resources = screen_.resources;
-    const auto bytes = Payload(resources.background);
-    if (bytes.size() < kBackgroundBytes) return false;
-    Render::GamePages().Fill(kLeftMargin, 0, 0, 0);
-    Render::GamePages().Fill(kRightMargin, 0, 0, 0);
-    Render::LoadLiveClutColors(
-        static_cast<const std::uint16_t*>(resources.background),
-        kBackgroundClutRow, 0, kMapClut.w);
-    Render::GamePages().Upload(
-        kMapBackground,
-        reinterpret_cast<const std::uint16_t*>(bytes.data() + kClutBytes));
+    const auto& parent = screen_.resources.background;
+    if (!parent) return false;
+    Framework::SessionWorkspace().backdrop = *parent;
     return true;
   }
   bool ReleaseBackground() override {
     MapScreenResources& resources = screen_.resources;
-    if (Payload(resources.background).size() < kBackgroundBytes) {
-      return false;
-    }
-    memory::FreeLiveFromHighEnd(resources.background);
-    resources.background = nullptr;
+    if (!resources.background) return false;
+    resources.background.reset();
     Render::SetLiveProjectionScreenOffset(
         {resources.projection_x, resources.projection_y});
     return true;
@@ -443,7 +409,7 @@ class LiveScreen final : public MapScreenHost {
 bool RestoreAndReleaseScreenResources(MapScreenInstance& screen,
                                       Framework::Context* context) {
   LiveScreen host(screen, context);
-  if (screen.resources.background != nullptr) {
+  if (screen.resources.background) {
     if (!host.RestoreBackground() || !host.ReleaseBackground()) return false;
     host.RestoreMenuPriority();
     host.FadeBackground(false);

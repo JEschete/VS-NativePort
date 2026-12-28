@@ -86,6 +86,16 @@ struct DrawCorner {
 inline constexpr std::size_t kDrawTriangleCorners = 3;
 inline constexpr std::size_t kDrawQuadCorners = 4;
 
+// A panel may shade the active picture before adding its own colors. Edge
+// rows use one snapshot for all scanlines and step the brightness vertically.
+struct UnderlayShade {
+  std::uint8_t brightness = 0;
+  std::int8_t row_step = 0;
+  std::optional<ScreenRect> rows = std::nullopt;
+  std::uint16_t wrap_x = 0;
+  friend bool operator==(const UnderlayShade&, const UnderlayShade&) = default;
+};
+
 // A triangle, or a quad drawn as triangles (0, 1, 2) and (1, 2, 3).
 struct DrawPolygon {
   DrawMaterial material{};
@@ -93,6 +103,7 @@ struct DrawPolygon {
   std::array<DrawCorner, kDrawQuadCorners> corners{};
   // Optional local scissor. It belongs to this draw, not the next layer.
   std::optional<ScreenRect> clip = std::nullopt;
+  std::optional<UnderlayShade> underlay = std::nullopt;
 
   [[nodiscard]] constexpr bool HasValidCornerCount() const noexcept {
     return corner_count == kDrawTriangleCorners ||

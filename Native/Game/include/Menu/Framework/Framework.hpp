@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -559,6 +560,8 @@ class Host {
   virtual void StoreEquippedStats() = 0;
   [[nodiscard]] virtual const Content::NativeImage* AcquireBackground() = 0;
   virtual void ForgetBackgroundBuffer() = 0;
+  [[nodiscard]] virtual bool BindBackground(
+      const Content::NativeImage& image) = 0;
 
   virtual void UpdateMiscItemShortcut(int mode) = 0;
   [[nodiscard]] virtual int RunSubmenu(Submenu submenu, int state_index) = 0;
@@ -580,7 +583,9 @@ class Host {
   virtual void SetBackgroundRaised(bool raised) = 0;
 
   [[nodiscard]] virtual Render::PacketQueue& Queue(Layer layer) = 0;
-  virtual void ShadeField(Layer layer, std::uint8_t brightness) = 0;
+  virtual void DrawBackdrop(std::int32_t depth, std::uint8_t brightness,
+                            std::optional<std::uint8_t> underlay) = 0;
+  virtual void DrawScrollPanel(std::span<const Render::DrawPolygon> draws) = 0;
   [[nodiscard]] virtual Render::FontStyle& FontStyle() = 0;
   virtual void DrawCompactText(Layer layer, std::string_view text,
                                std::uint32_t position, std::uint32_t color) = 0;
@@ -802,6 +807,9 @@ void DrawButtonPromptBackground(Context& ctx, const Box& box);
 void DrawTabNavigation(Context& ctx, int mode);
 int DrawFeatheredRowCharacter(Context& ctx, std::uint32_t character, int x,
                               const MenuRow& row, Layer layer);
+using GradientSample = auto(std::uint32_t, std::uint32_t, int) -> std::uint32_t;
+[[nodiscard]] std::vector<Render::DrawPolygon> ScrollPanel(
+    MenuRow& row, const std::function<GradientSample>& sample);
 void DrawScrollableRow(Context& ctx, MenuRow& row);
 
 // The background.
