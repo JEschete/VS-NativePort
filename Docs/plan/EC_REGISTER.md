@@ -114,11 +114,15 @@ The shared file picker belongs to #636 and the gameplay display handoff to #637.
 item names and information layouts use ordered GPU text in both hosts. `FieldText` still consumes
 the remaining software layers at their existing draw boundaries; #636 and #637 own their replacement.
 
+**Models ([#638](https://github.com/JEschete/VS-NativePort/issues/638)):** room actors, attached and
+secondary bodies, per-hand equipment, gimmicks, shadows and menu previews use native field draws.
+Model passes carry their own depth bias. [Resource bindings](../pipeline/MODEL_GEOMETRY.md)
+retain image-local texels and animated palettes. Shared UI around the previews belongs to #636.
+
 **Remaining production ownership:**
 
 | Family | Remaining boundary | Owner |
 |---|---|---|
-| Actors, attachments, equipment, gimmicks, shadows and model previews | `ModelGeometryLive` packet and frame-list queues, model/shadow live bindings | [#638](https://github.com/JEschete/VS-NativePort/issues/638); not another #203 conversion |
 | Effects, particles, trails/rings/surfaces and weather | Effect live queues and `WeatherRenderLive` packet links | [#639](https://github.com/JEschete/VS-NativePort/issues/639) |
 | Framebuffer-dependent effects and transitions | `ScreenOverlaysLive`, `FrameCaptureLive`, screen-transition packets and capture lifetimes | #639 with the shared integration gate #637 |
 | HUD, targeting/labels, menus, text/fonts, maps, save/file UI | `HudRenderingLive`, `UiPacketsLive`, `MapTerminalLive` and other screen adapters | [#636](https://github.com/JEschete/VS-NativePort/issues/636); reuse converted fonts/layouts/images |

@@ -4,7 +4,7 @@
 #include <cstdint>
 
 #include "Battle/Targeting.hpp"
-#include "Legacy/Psx.hpp"
+#include "Core/Math/Records.hpp"
 
 namespace VS::Battle {
 struct ActorStats;

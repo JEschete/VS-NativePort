@@ -323,7 +323,7 @@ void CheckEncodes(const content::DataStore& store,
 
 std::shared_ptr<const actors::WeaponGeometryResource> Geometry(
     const ModelPtr& model) {
-  return Required(actors::BuildWeaponGeometry(model, 0));
+  return Required(actors::BuildWeaponGeometry(model));
 }
 
 // Each bone's transform as the game poses the weapon at the origin

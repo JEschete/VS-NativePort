@@ -1,7 +1,7 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 
-#include "Legacy/Psx.hpp"
+#include "Core/Math/Records.hpp"
 #include "Render/CameraView.hpp"
 
 // Live binding for the camera view (CameraView.cpp): the frame scratch camera

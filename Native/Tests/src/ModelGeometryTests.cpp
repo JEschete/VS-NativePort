@@ -528,7 +528,7 @@ TEST_CASE("Native body geometry owns independent vertices and pose locks",
   static_cast<VS::Content::ShpModel&>(definition->shp) =
       NativeTriangleModel(257);
   definition->shp.bones[1].pose_lock_slot = 2;
-  const auto built = VS::Actors::BuildActorGeometry(definition, 192);
+  const auto built = VS::Actors::BuildActorGeometry(definition);
   REQUIRE(built.has_value());
   if (!built) return;
   VS::Actors::ActorGeometryInstance first(*built);
@@ -553,7 +553,7 @@ TEST_CASE("Native body geometry refuses unusable skeletons before publication",
   SECTION("pose capacity") {
     definition->shp.bones.resize(VS::Actors::kMaxPoseBones + 1);
   }
-  CHECK_FALSE(VS::Actors::BuildActorGeometry(definition, 0).has_value());
+  CHECK_FALSE(VS::Actors::BuildActorGeometry(definition).has_value());
 }
 
 namespace {
@@ -953,7 +953,7 @@ void CheckQueuedBodyDrawing(LiveBodyQueueWorld& world) {
   VS::Actors::UpdateLiveActorAnimationBlend(&actor);
   REQUIRE(VS::Actors::BuildLiveActorModelPose(actor, world.camera));
   REQUIRE(Render::ProjectLiveActorModel(actor, actor.bone_matrices));
-  Render::DrawLiveActorFlatPolygons(actor, {128, 128, 128, 0});
+  Render::DrawLiveActorPolygons(actor, {128, 128, 128, 0});
   CHECK(
       static_cast<std::uint32_t*>(Render::FrameScratchpad().primitive_cursor) -
           world.primitives.data() ==
@@ -1876,7 +1876,7 @@ TEST_CASE("Native texture reload does not overwrite borrowed textures",
   world.Complete(world.Submit(LiveBodyQueueWorld::Borrower(*body), 3, 13,
                               VS::Content::LiveActorModelResource(0)));
   const auto old_slot = world.actors[0].texture_slot;
-  const auto old_v = world.State().resource->texture_v;
+  const auto geometry = world.State().resource;
   world.State().vertices[0].x = 42;
   world.Complete(world.Submit(LiveBodyQueueWorld::ReloadTexture(), 0, 6));
   const auto new_slot = world.actors[0].texture_slot;
@@ -1885,7 +1885,7 @@ TEST_CASE("Native texture reload does not overwrite borrowed textures",
   CHECK(world.actors[1].current_palette[0] == 0x7FFF);
   CHECK(Render::legacyActorTextureSlots[old_slot].reference_count == 2);
   CHECK(Render::legacyActorTextureSlots[new_slot].reference_count == 2);
-  CHECK(world.State().resource->texture_v != old_v);
+  CHECK(world.State().resource == geometry);
   CHECK(world.State().vertices[0].x == 42);
 }
 
@@ -2499,7 +2499,7 @@ TEST_CASE(
       VS::Actors::ActorTexturePalette::kNormal, 0, colors));
   Render::GamePages().Fill({0, 0, 64, 64}, 0, 0, 0);
   VS::Actors::UploadLiveActorTextureFrame(&actor, 0, 1);
-  Render::DrawLiveActorFlatPolygons(actor, {128, 128, 128, 0});
+  Render::DrawLiveActorPolygons(actor, {128, 128, 128, 0});
   CHECK(Render::GamePages().At(15, 15) == 0);
   const std::weak_ptr retained = world.Texture();
   VS::Content::ResetLiveActorAssetResources();
@@ -3126,18 +3126,23 @@ TEST_CASE("Retained native snapshots survive texture reload and unload",
   CHECK(Render::legacyActorTextureSlots[old_slot].reference_count == 0);
 }
 
-TEST_CASE("Native texture reload uploads new pixels without changing borrowers",
-          "[native-body-queue][native-texture-reload]") {
+TEST_CASE(
+    "Native texture reload changes owned pixels without changing borrowers",
+    "[native-body-queue][native-texture-reload]") {
   LiveBodyQueueWorld world(0);
   const auto body = LiveBodyQueueWorld::Model();
   world.Complete(world.Submit(body, 0, 0));
   world.Complete(world.Submit(LiveBodyQueueWorld::Borrower(*body), 3, 13,
                               VS::Content::LiveActorModelResource(0)));
-  CHECK(Render::GamePages().At(0, 0) == 0x0101);
+  const auto previous = Render::GamePages().At(0, 0);
+  const auto adjacent = Render::GamePages().At(0, 64);
+  CHECK(world.Texture(0)->Texture().Image().indices.at(0) == 1);
   CHECK(Render::GamePages().At(768, 246) == 0x7FFF);
   world.Complete(world.Submit(LiveBodyQueueWorld::ReloadTexture(), 0, 6));
-  CHECK(Render::GamePages().At(0, 64) == 0x0102);
-  CHECK(Render::GamePages().At(0, 0) == 0x0101);
+  CHECK(world.Texture(0)->Texture().Image().indices.at(0) == 2);
+  CHECK(world.Texture(1)->Texture().Image().indices.at(0) == 1);
+  CHECK(Render::GamePages().At(0, 64) == adjacent);
+  CHECK(Render::GamePages().At(0, 0) == previous);
   CHECK(Render::GamePages().At(768, 246) == 0x1234);
   Render::CommitLiveClutRows();
   CHECK(Render::GamePages().At(768, 228) == 0x1234);
@@ -3311,7 +3316,7 @@ TEST_CASE(
   CHECK(actor.instance.model == nullptr);
   REQUIRE(VS::Actors::BuildLiveActorModelPose(actor, world.camera));
   REQUIRE(Render::ProjectLiveActorModel(actor, actor.bone_matrices));
-  Render::DrawLiveActorFlatPolygons(actor, {128, 128, 128, 0});
+  Render::DrawLiveActorPolygons(actor, {128, 128, 128, 0});
   CHECK(
       static_cast<std::uint32_t*>(Render::FrameScratchpad().primitive_cursor) -
           world.primitives.data() ==
@@ -3352,8 +3357,7 @@ TEST_CASE(
   LiveBodyGeometryWorld world;
   const auto definition = LiveBodyGeometryWorld::Definition();
   for (auto& actor : world.actors) {
-    REQUIRE(
-        VS::Actors::BindLiveActorGeometry(actor.instance.slot, definition, 0));
+    REQUIRE(VS::Actors::BindLiveActorGeometry(actor.instance.slot, definition));
   }
   CHECK(world.State().resource == world.State(1).resource);
   REQUIRE(Render::MoveLiveActorModelVertex(world.actors[0], 0, {4, 5, 6}));
@@ -3372,8 +3376,7 @@ TEST_CASE(
   LiveBodyGeometryWorld world;
   const auto definition = LiveBodyGeometryWorld::Definition();
   auto& actor = world.actors.front();
-  REQUIRE(
-      VS::Actors::BindLiveActorGeometry(actor.instance.slot, definition, 0));
+  REQUIRE(VS::Actors::BindLiveActorGeometry(actor.instance.slot, definition));
   REQUIRE(VS::Actors::BuildLiveActorModelPose(actor, world.camera));
   VS::Actors::SetLiveActorBonePoseLock(&actor, 1, 1);
   CHECK(world.State().pose_lock_slots[1] == 1);
@@ -3392,13 +3395,11 @@ TEST_CASE(
   LiveBodyGeometryWorld world;
   const auto definition = LiveBodyGeometryWorld::Definition();
   auto& actor = world.actors.front();
-  REQUIRE(
-      VS::Actors::BindLiveActorGeometry(actor.instance.slot, definition, 0));
+  REQUIRE(VS::Actors::BindLiveActorGeometry(actor.instance.slot, definition));
   const auto original = world.State().resource;
   auto invalid = std::make_shared<VS::Content::ShpModelDocument>(*definition);
   invalid->shp.bones[1].parent = 1;
-  CHECK_FALSE(
-      VS::Actors::BindLiveActorGeometry(actor.instance.slot, invalid, 0));
+  CHECK_FALSE(VS::Actors::BindLiveActorGeometry(actor.instance.slot, invalid));
   CHECK(world.State().resource == original);
   CHECK_FALSE(VS::Actors::SetLiveActorBonePoseLock(actor, 2, 1));
   CHECK_FALSE(Render::MoveLiveActorModelVertex(actor, 3, {1, 2, 3}));
@@ -3411,8 +3412,7 @@ TEST_CASE(
   LiveBodyGeometryWorld world;
   const auto definition = LiveBodyGeometryWorld::Definition();
   auto& actor = world.actors.front();
-  REQUIRE(
-      VS::Actors::BindLiveActorGeometry(actor.instance.slot, definition, 0));
+  REQUIRE(VS::Actors::BindLiveActorGeometry(actor.instance.slot, definition));
   VS::Actors::ActorRecord replacement{};
   replacement.instance.slot = actor.instance.slot;
   VS::Actors::actorRecords[actor.instance.slot] = &replacement;
@@ -3422,26 +3422,25 @@ TEST_CASE(
 }
 
 TEST_CASE(
-    "Live native body sharing requires the definition and texture origin",
+    "Live native body sharing compares definitions independently of leases",
     "[model-geometry][native-actor-geometry][native-actor-geometry-live]") {
   LiveBodyGeometryWorld world;
   const auto definition = LiveBodyGeometryWorld::Definition();
   auto copy = std::make_shared<VS::Content::ShpModelDocument>(*definition);
   const bool edited = GENERATE(false, true);
-  const std::uint8_t texture_v = GENERATE(0, 192);
   if (edited) copy->shp.vertices.front().x = 25;
   REQUIRE(VS::Actors::BindLiveActorGeometry(world.actors[0].instance.slot,
-                                            definition, 0));
-  REQUIRE(VS::Actors::BindLiveActorGeometry(world.actors[1].instance.slot, copy,
-                                            texture_v));
+                                            definition));
+  REQUIRE(
+      VS::Actors::BindLiveActorGeometry(world.actors[1].instance.slot, copy));
   const auto& first = world.State();
   const auto& second = world.State(1);
-  CHECK((first.resource == second.resource) == (!edited && texture_v == 0));
+  CHECK((first.resource == second.resource) == !edited);
   CHECK(second.resource->mesh.parts.front().front().uvs.front() == 0x0101);
   CHECK(second.vertices.front().x == (edited ? 25 : 10));
 }
 
-TEST_CASE("Live body atlas placement leaves native mesh UVs image-local",
+TEST_CASE("Live body mesh UVs stay image-local at every depth bias",
           "[model-geometry][native-actor-geometry-live][native-model-draw]") {
   LiveBodyQueueWorld world;
   const auto definition = LiveBodyQueueWorld::Model();
@@ -3450,17 +3449,19 @@ TEST_CASE("Live body atlas placement leaves native mesh UVs image-local",
   world.Complete(world.Submit(definition));
   world.PrepareDrawing();
   auto& actor = world.actors.front();
-  const std::uint8_t texture_v = GENERATE(0, 32, 192);
-  world.State().resource = VS::test_support::Required(
-      VS::Actors::BuildActorGeometry(definition, texture_v));
+  const int bias = GENERATE(0, 32, 192);
   REQUIRE(VS::Actors::BuildLiveActorModelPose(actor, world.camera));
   REQUIRE(Render::ProjectLiveActorModel(actor, actor.bone_matrices));
-  Render::DrawLiveActorFlatPolygons(actor, {128, 128, 128, 0});
+  Render::DrawLiveActorPolygons(actor, {128, 128, 128, 0}, {}, bias);
   CHECK(world.State().resource->mesh.parts.front().front().uvs.front() ==
         0xFE01);
   std::optional<Render::DrawPolygon> first;
   Render::GameFrameDrawList().ForEachItem(
-      0, 1, [&](const auto& polygon, std::size_t) { first = polygon; });
+      0, 1, [&](const auto& polygon, std::size_t depth) {
+        first = polygon;
+        constexpr int kBaseDepth = (512 + kDepth) / 4 - 2;
+        CHECK(depth == static_cast<std::size_t>(kBaseDepth + bias));
+      });
   if (!first) FAIL("missing native polygon");
   CHECK(first->corners.front().v == 254);
   if (!first->material.native_texture) FAIL("missing native material");
@@ -3475,8 +3476,7 @@ TEST_CASE(
   const auto definition = LiveBodyGeometryWorld::Definition();
   auto& parent = world.actors.front();
   auto& child = world.actors.back();
-  REQUIRE(
-      VS::Actors::BindLiveActorGeometry(parent.instance.slot, definition, 0));
+  REQUIRE(VS::Actors::BindLiveActorGeometry(parent.instance.slot, definition));
   REQUIRE(VS::Actors::BuildLiveActorModelPose(parent, world.camera));
   child.instance.attach_parent = parent.instance.slot;
   child.instance.attach_bone = 1;

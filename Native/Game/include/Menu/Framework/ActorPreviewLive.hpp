@@ -4,7 +4,7 @@
 #include <optional>
 
 #include "Content/ActorAssets.hpp"
-#include "Legacy/Psx.hpp"
+#include "Core/Math/Records.hpp"
 
 // Binds the actor preview (ActorPreview.hpp) to the actor and weapon records
 // (VS::Actors::actorRecords, VS::Actors::weaponModels), the game heap, the

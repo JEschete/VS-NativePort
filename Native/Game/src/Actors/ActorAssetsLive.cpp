@@ -66,18 +66,13 @@
 #include "Field/GimmickResourcesLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Items/Materials.hpp"
-#include "Legacy/Psx.hpp"
 #include "Render/ModelGeometryLive.hpp"
 #include "Render/ModelMesh.hpp"
 #include "Render/PaletteAnimationLive.hpp"
-#include "Render/TexturePagesLive.hpp"
 #include "Render/Textures.hpp"
 
 using VS::Core::Math::CVECTOR;
 using VS::Core::Math::SVECTOR;
-
-using VS::Legacy::LoadImage;
-using VS::Legacy::RECT;
 
 // decomp: vs_battle_loadObjectDataState
 // (vs_battle_loadObjectDataState@BATTLE/BATTLE.PRG)
@@ -214,7 +209,6 @@ static_assert(std::is_same_v<std::uint16_t, std::uint16_t>);
 // The original's 8-byte texture slot entries.
 constexpr std::size_t kTextureSlotBytes = 8;
 static_assert(sizeof(VS::Render::TextureSlot) == kTextureSlotBytes);
-static_assert(sizeof(RECT) == sizeof(VramRect));
 
 constexpr std::uint8_t kSkippedBit = 0x01;
 constexpr std::uint8_t kUvLayoutBit = 0x08;
@@ -228,8 +222,6 @@ constexpr std::uint8_t kNibbleMask = 0x0F;
 constexpr std::uintptr_t kLowestAddress = 0x10000;
 // The sound channels a released model's bank stops (_releaseShp).
 constexpr int kModelSoundChannels = 0x180;
-// The texture page owner tag of the battle loaders.
-constexpr int kLoaderPageOwner = 4;
 // Every refusal is reported until this count, then at each power of two.
 constexpr std::uint64_t kAlwaysReportedRefusals = 16;
 
@@ -490,8 +482,6 @@ void LoadActorFields(const VS::Actors::ActorRecord& in, ActorAssetRecord& out) {
   out.reserved648 = in.reserved648;
   out.opaque6dc = in.opaque6dc;
   out.model_id = in.model_id;
-  out.clut_a = in.clut_a;
-  out.clut_b = in.clut_b;
   out.fade = WordAt(in, offsetof(VS::Actors::ActorRecord, fade_blue));
   out.companion_slot = in.companion_slot;
   out.companion = {.x = in.companion_state.offset_x,
@@ -525,8 +515,6 @@ void StoreActorFields(const ActorAssetRecord& in,
   out.reserved648 = in.reserved648;
   out.opaque6dc = in.opaque6dc;
   out.model_id = in.model_id;
-  out.clut_a = in.clut_a;
-  out.clut_b = in.clut_b;
   SetWordAt(out, offsetof(VS::Actors::ActorRecord, fade_blue), in.fade);
   out.companion_slot = in.companion_slot;
   out.companion_state.offset_x = in.companion.x;
@@ -650,6 +638,17 @@ VS::Render::TextureSlot* TextureSlotAt(AssetTextureTable table, int index) {
   return InRange(index, kWeaponTextureSlots)
              ? &VS::Render::legacyWeaponTextureSlots[index]
              : nullptr;
+}
+
+bool SameActorDefinition(const ShpModelDocument& first,
+                         const ShpModelDocument& second) {
+  if (&first == &second) return true;
+  if (first != second) return false;
+  // The document compares sound IDs. A live resource also owns the score.
+  if (!first.sound_sequence || !second.sound_sequence) return true;
+  const auto& a = first.sound_sequence->sequence;
+  const auto& b = second.sound_sequence->sequence;
+  return a == b || (a && b && *a == *b);
 }
 
 struct ActorResourceBinding {
@@ -843,19 +842,9 @@ bool AdjustResourceTextures(AssetTextureTable table, int first, int count,
 
 void ReleaseActorResourceTextures(const ActorModelResource& resource) {
   const auto& definition = resource.Definition();
-  if (!AdjustResourceTextures(
-          AssetTextureTable::kActor, definition.texture_slot,
-          definition.texture_slot_count_minus_one + 1, -1)) {
-    return;
-  }
-  constexpr int kFallbackSlot = 20;
-  constexpr std::uint32_t kFallbackPage = 31;
-  if (definition.texture_slot == kFallbackSlot &&
-      TextureSlotAt(AssetTextureTable::kActor, kFallbackSlot)
-              ->reference_count == 0) {
-    static_cast<void>(
-        Render::RetireLiveTexturePageRange(kFallbackPage, 1, kLoaderPageOwner));
-  }
+  static_cast<void>(
+      AdjustResourceTextures(AssetTextureTable::kActor, definition.texture_slot,
+                             definition.texture_slot_count_minus_one + 1, -1));
 }
 
 ActorModelResourceRef RetainActorResourceSnapshot(
@@ -1326,7 +1315,7 @@ class LiveActorAssetHost final : public ActorAssetHost {
                                               std::size_t index) override {
     return LiveFileTableEntry(table, index);
   }
-  // VRAM.
+  // Resident model leases.
   [[nodiscard]] AssetTextureSlot TextureSlot(AssetTextureTable table,
                                              int index) const override {
     const VS::Render::TextureSlot* slot = TextureSlotAt(table, index);
@@ -1334,10 +1323,7 @@ class LiveActorAssetHost final : public ActorAssetHost {
       CountRefusal("texture slot read", index);
       return {};
     }
-    return {.texture_page = slot->texture_page,
-            .palette = slot->palette,
-            .alternate_palette = slot->alternate_palette,
-            .references = slot->reference_count};
+    return {.references = slot->reference_count};
   }
   void SetTextureSlot(AssetTextureTable table, int index,
                       const AssetTextureSlot& value) override {
@@ -1346,37 +1332,7 @@ class LiveActorAssetHost final : public ActorAssetHost {
       CountRefusal("texture slot write", index);
       return;
     }
-    slot->texture_page = value.texture_page;
-    slot->palette = value.palette;
-    slot->alternate_palette = value.alternate_palette;
     slot->reference_count = value.references;
-  }
-  [[nodiscard]] std::span<const std::uint8_t> TextureSlotOrigins()
-      const override {
-    return VS::Actors::textureSlotOrigins;
-  }
-  [[nodiscard]] std::span<const std::uint8_t> TextureSlotRowOffsets()
-      const override {
-    return VS::Actors::textureSlotRowOffsets;
-  }
-  int ReserveTexturePages(std::uint32_t first, std::uint32_t count) override {
-    return Render::ReserveLiveTexturePageRange(first, count, kLoaderPageOwner);
-  }
-  int RetireTexturePages(std::uint32_t first, std::uint32_t count) override {
-    return Render::RetireLiveTexturePageRange(first, count, kLoaderPageOwner);
-  }
-  bool CanRetireTexturePages(std::uint32_t first,
-                             std::uint32_t count) const override {
-    return Render::CheckTexturePageRetirement(
-               Render::LiveTexturePages(), {.first = first, .count = count},
-               kLoaderPageOwner) == Render::TexturePageResult::kDone;
-  }
-  void UploadImage(const VramRect& rect,
-                   std::span<const std::byte> pixels) override {
-    RECT area{.x = rect.x, .y = rect.y, .w = rect.w, .h = rect.h};
-    // LoadImage only reads the pixels.
-    LoadImage(&area, reinterpret_cast<std::uint32_t*>(
-                         const_cast<std::byte*>(pixels.data())));
   }
   void UploadWeaponClut(std::span<const std::uint16_t> colors,
                         std::uint32_t row, std::uint32_t first,
@@ -1474,23 +1430,20 @@ class LiveActorAssetHost final : public ActorAssetHost {
       int target, std::shared_ptr<const WepModelDocument> definition,
       std::uint8_t texture_slot) override {
     auto* record = WeaponAt(target);
-    if (record == nullptr) {
-      CountRefusal("native weapon geometry without record", target);
+    if (record == nullptr || texture_slot >= kWeaponTextureSlots) {
+      CountRefusal("native weapon geometry without record or lease", target);
       return false;
     }
     std::shared_ptr<const Actors::WeaponGeometryResource> resource;
     for (const auto& binding : Resources().weapons) {
       if (binding.geometry &&
-          binding.geometry->resource->definition == definition &&
-          binding.model &&
-          binding.model->Definition().texture_slot == texture_slot) {
+          binding.geometry->resource->definition == definition) {
         resource = binding.geometry->resource;
         break;
       }
     }
     if (!resource) {
-      auto built =
-          Actors::BuildWeaponGeometry(std::move(definition), texture_slot);
+      auto built = Actors::BuildWeaponGeometry(std::move(definition));
       if (!built) {
         Core::LogError("content", "weapon slot {}: {}", target, built.error());
         return false;
@@ -1603,14 +1556,7 @@ class LiveActorAssetHost final : public ActorAssetHost {
       if (auto resource = entry.lock();
           resource && resource->NativeDefinition() &&
           resource->NativeTextureDefinition() &&
-          *resource->NativeDefinition() == *definition &&
-          (!definition->sound_sequence ||
-           resource->NativeDefinition()->sound_sequence->sequence ==
-               definition->sound_sequence->sequence ||
-           (definition->sound_sequence->sequence &&
-            resource->NativeDefinition()->sound_sequence->sequence &&
-            *resource->NativeDefinition()->sound_sequence->sequence ==
-                *definition->sound_sequence->sequence)) &&
+          SameActorDefinition(*resource->NativeDefinition(), *definition) &&
           *resource->NativeTextureDefinition() == *texture) {
         return resource;
       }
@@ -1636,10 +1582,8 @@ class LiveActorAssetHost final : public ActorAssetHost {
     return {};
   }
   bool BindNativeActorGeometry(
-      int target, std::shared_ptr<const ShpModelDocument> definition,
-      std::uint8_t texture_v) override {
-    return Actors::BindLiveActorGeometry(target, std::move(definition),
-                                         texture_v);
+      int target, std::shared_ptr<const ShpModelDocument> definition) override {
+    return Actors::BindLiveActorGeometry(target, std::move(definition));
   }
   bool WriteNativeActorLayout(int target, const ShpLayout& layout) override {
     auto* actor = ActorAt(target);
@@ -1701,9 +1645,9 @@ class LiveActorAssetHost final : public ActorAssetHost {
     }
     return true;
   }
-  bool CommitNativeActorTexture(int target, const ActorAssetRecord& record,
-                                std::shared_ptr<const ShpModelDocument> texture,
-                                std::uint8_t texture_v) override {
+  bool CommitNativeActorTexture(
+      int target, const ActorAssetRecord& record,
+      std::shared_ptr<const ShpModelDocument> texture) override {
     if (!CanReloadNativeActorTexture(target, *texture)) return false;
     auto& binding = Resources().actors[target];
     const bool same_slot =
@@ -1713,17 +1657,7 @@ class LiveActorAssetHost final : public ActorAssetHost {
                    target);
       return false;
     }
-    auto geometry = binding.geometry->resource;
-    if (geometry->texture_v != texture_v) {
-      auto replacement =
-          Actors::BuildActorGeometry(geometry->definition, texture_v);
-      if (!replacement) {
-        Core::Errorf("actors.geometry", "actor=%d texture reload refused: %s",
-                     target, replacement.error().c_str());
-        return false;
-      }
-      geometry = *std::move(replacement);
-    }
+    const auto& geometry = binding.geometry->resource;
     auto instance = CreateActorTexture(record, texture, geometry->mesh,
                                        binding.texture.get());
     if (!instance) {
@@ -1739,7 +1673,6 @@ class LiveActorAssetHost final : public ActorAssetHost {
       if (!resource) return false;
     }
     StoreActor(target, record);
-    binding.geometry->resource = std::move(geometry);
     binding.geometry->projected = false;
     binding.model = std::move(resource);
     binding.texture = *std::move(instance);
@@ -1750,18 +1683,13 @@ class LiveActorAssetHost final : public ActorAssetHost {
     const auto& native = resource->NativeDefinition();
     ActorAssetRecord definition = resource->Definition();
     definition.slot = static_cast<std::uint8_t>(target);
-    const auto rows = TextureSlotRowOffsets();
-    if (definition.texture_slot >= rows.size()) {
+    if (definition.texture_slot >= kActorTextureSlots) {
       CountRefusal("native actor resource texture slot", target);
       return false;
     }
     StoreActor(target, definition);
-    constexpr unsigned kTextureRowHeight = 64;
     if (!WriteNativeActorLayout(target, native->shp.layout) ||
-        !BindNativeActorGeometry(
-            target, native,
-            static_cast<std::uint8_t>(rows[definition.texture_slot] *
-                                      kTextureRowHeight))) {
+        !BindNativeActorGeometry(target, native)) {
       return false;
     }
     if (native->embedded_sequence &&
@@ -2427,6 +2355,18 @@ std::shared_ptr<ActorTextureInstance> LiveActorTexture(
 }
 
 void RefreshLiveActorTexturePalettes() {
+  for (int slot = 0; slot < Content::kWeaponModelSlots; ++slot) {
+    const auto* weapon = Content::WeaponAt(slot);
+    if (!weapon) continue;
+    auto* instance = LiveWeaponGeometry(*weapon);
+    if (!instance) continue;
+    if (auto updated =
+            RefreshWeaponPalettes(*instance, weapon->palette_slot_offset);
+        !updated) {
+      Core::Errorf("actors.texture", "weapon=%d palette refresh refused: %s",
+                   slot, updated.error().c_str());
+    }
+  }
   for (int slot = 0; slot < Content::kActorRecordSlots; ++slot) {
     const auto* actor = Content::ActorAt(slot);
     if (actor == nullptr || actor->instance.slot != slot) continue;
@@ -2454,8 +2394,7 @@ void RefreshLiveActorTexturePalettes() {
 }
 
 bool BindLiveActorGeometry(
-    int slot, std::shared_ptr<const Content::ShpModelDocument> definition,
-    std::uint8_t texture_v) {
+    int slot, std::shared_ptr<const Content::ShpModelDocument> definition) {
   auto* actor = Content::ActorAt(slot);
   if (actor == nullptr || !definition || actor->instance.slot != slot ||
       actor->instance.bone_count != definition->shp.bones.size()) {
@@ -2465,14 +2404,14 @@ bool BindLiveActorGeometry(
   std::shared_ptr<const ActorGeometryResource> resource;
   for (const auto& candidate : Content::Resources().actors) {
     if (candidate.geometry &&
-        candidate.geometry->resource->texture_v == texture_v &&
-        *candidate.geometry->resource->definition == *definition) {
+        Content::SameActorDefinition(*candidate.geometry->resource->definition,
+                                     *definition)) {
       resource = candidate.geometry->resource;
       break;
     }
   }
   if (!resource) {
-    auto built = BuildActorGeometry(std::move(definition), texture_v);
+    auto built = BuildActorGeometry(std::move(definition));
     if (!built) {
       Core::Errorf("actors.geometry", "actor=%d native geometry refused: %s",
                    slot, built.error().c_str());

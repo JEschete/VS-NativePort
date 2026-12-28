@@ -73,12 +73,6 @@ void Put16(std::span<std::byte> bytes, std::size_t at, std::uint32_t value) {
   bytes[at + 1] = static_cast<std::byte>((value >> 8U) & 0xFFU);
 }
 
-struct ImageUpload {
-  Content::VramRect rect;
-  std::size_t bytes = 0;
-  std::byte first{};
-};
-
 struct ClutUpload {
   std::uint32_t row = 0;
   std::uint32_t first = 0;
@@ -96,11 +90,6 @@ struct ActorPlacement {
   int slot = 0;
   std::uint32_t placement = 0;
   int mode = 0;
-};
-
-struct PageRange {
-  std::uint32_t first = 0;
-  std::uint32_t count = 0;
 };
 
 struct SequenceRelease {
@@ -183,9 +172,6 @@ class FakeAssetHost final : public Content::ActorAssetHost {
             !Content::IsOwnableActorAssetRequest(request)) ||
            AbandonHeadRequest(static_cast<ActorAssetKind>(request.kind));
   }
-  bool CanRetireTexturePages(std::uint32_t, std::uint32_t) const override {
-    return retire_result != 0;
-  }
 
   void FreeLow(AssetAddress block) override { low_frees.push_back(block); }
 
@@ -211,25 +197,6 @@ class FakeAssetHost final : public Content::ActorAssetHost {
     } else {
       weapon_textures.at(Index(index)) = slot;
     }
-  }
-  std::span<const std::uint8_t> TextureSlotOrigins() const override {
-    return origins;
-  }
-  std::span<const std::uint8_t> TextureSlotRowOffsets() const override {
-    return rows;
-  }
-  int ReserveTexturePages(std::uint32_t first, std::uint32_t count) override {
-    reserved_pages.push_back({first, count});
-    return reserve_result;
-  }
-  int RetireTexturePages(std::uint32_t first, std::uint32_t count) override {
-    retired_pages.push_back({first, count});
-    return retire_result;
-  }
-  void UploadImage(const Content::VramRect& rect,
-                   std::span<const std::byte> pixels) override {
-    images.push_back(
-        {rect, pixels.size(), pixels.empty() ? std::byte{} : pixels.front()});
   }
   void UploadWeaponClut(std::span<const std::uint16_t> /*colors*/,
                         std::uint32_t row, std::uint32_t first,
@@ -456,13 +423,6 @@ class FakeAssetHost final : public Content::ActorAssetHost {
 
   std::array<AssetTextureSlot, Content::kActorTextureSlots> actor_textures{};
   std::array<AssetTextureSlot, Content::kWeaponTextureSlots> weapon_textures{};
-  std::vector<std::uint8_t> origins;
-  std::vector<std::uint8_t> rows;
-  int reserve_result = 1;
-  int retire_result = 1;
-  std::vector<PageRange> reserved_pages;
-  std::vector<PageRange> retired_pages;
-  std::vector<ImageUpload> images;
   std::vector<ClutUpload> cluts;
   std::vector<ActorPalettePublication> actor_palettes;
 
@@ -1828,8 +1788,6 @@ ActorAssetRequest PrepareNativeTextureReload(FakeAssetHost& host,
   Required(host.actors[0]).texture_slot = 0;
   Required(host.actors[0]).holds_texture_slots = true;
   host.actor_textures[0].references = 2;
-  host.origins.resize(std::size_t{Content::kActorTextureSlots} * 4);
-  host.rows.resize(Content::kActorTextureSlots);
   if (fallback) {
     for (int slot = 1; slot < 12; ++slot) {
       host.actor_textures.at(Index(slot)).references = 1;
@@ -1860,9 +1818,8 @@ TEST_CASE("Refused native texture commits release only their new reservation",
   CHECK(Required(host.actors[0]).texture_slot == 0);
   CHECK(host.actor_textures[0].references == 2);
   CHECK(host.actor_textures[fallback ? 20 : 1].references == 0);
-  CHECK(host.images.empty());
+  CHECK(host.actor_palettes.empty());
   CHECK(host.cluts.empty());
-  CHECK(host.retired_pages.size() == (fallback ? 1U : 0U));
   CHECK(host.refusals ==
         std::vector<std::string>{
             "native actor texture replacement is unsupported"});
@@ -1955,8 +1912,6 @@ TEST_CASE("Actor model releases free the model and texture slots",
   const ActorAssetRecord actor = ReleaseHeldModel(host);
   CHECK(host.low_frees == std::vector{actor.model});
   CHECK(host.actor_textures[20].references == 0);
-  REQUIRE(host.retired_pages.size() == 1);
-  CHECK(host.retired_pages[0].first == 31);
   CHECK(host.cleared_actors == std::vector{3});
 }
 
@@ -2218,8 +2173,13 @@ void StageNativeSharedSet(FakeAssetHost& host, ActorAssetLoadState& state,
 }
 
 void CheckNativeEffectOwnership(const FakeAssetHost& host) {
-  CHECK(host.images.empty());
-  CHECK(host.reserved_pages.empty());
+  const auto unused = [](const AssetTextureSlot& slot) {
+    return slot.references == 0;
+  };
+  CHECK(std::ranges::all_of(host.actor_textures, unused));
+  CHECK(std::ranges::all_of(host.weapon_textures, unused));
+  CHECK(host.actor_palettes.empty());
+  CHECK(host.cluts.empty());
 }
 
 // The bank `actor` binds in shared slot 2 once its model is `model`.
@@ -2424,7 +2384,6 @@ TEST_CASE("Malformed effect textures cannot publish native shared sets",
   }
   CHECK(result == kAssetRefused);
   CHECK_FALSE(host.banks[1].native_definition);
-  CHECK(host.images.empty());
 }
 
 TEST_CASE("Clearing a shared set during its effect staging releases it",
@@ -2509,10 +2468,8 @@ TEST_CASE("Shared sequence bank releases never wait and refuse bank zero",
   const auto owner = std::make_unique<FakeAssetHost>();
   FakeAssetHost& host = *owner;
   host.banks[2].native_definition = NativeSharedSet();
-  host.retire_result = 0;
   CHECK(Content::ReleaseActorSequence(host, 3, 2) == 0);
   CHECK_FALSE(host.banks[2].native_definition);
-  CHECK(host.retired_pages.empty());
   CHECK(host.texture_frame_resets.empty());
   CHECK(Content::ReleaseActorSequence(host, 0, 1) == -1);
   CHECK(host.refusals == std::vector<std::string>{"shared sequence bank"});
@@ -2554,7 +2511,6 @@ TEST_CASE(
   CHECK(Content::ReleaseSequenceEffectTexture(host, 0) == -1);
   CHECK(Content::ReleaseSequenceEffectTexture(host, 4) == -1);
   CHECK(Content::ReleaseSequenceEffectTexture(host, 1) == 0);
-  CHECK(host.retired_pages.empty());
   CHECK(host.texture_frame_resets.empty());
 }
 
@@ -2571,8 +2527,6 @@ TEST_CASE("Effect texture loads need a native definition and an effect bank",
   outside.target_slot = 0;
   CHECK(Content::UpdateSequenceEffectTextureLoad(host, state, outside) ==
         kAssetRefused);
-  CHECK(host.reserved_pages.empty());
-  CHECK(host.images.empty());
   CHECK(state == ActorAssetLoadState{});
   CHECK(host.refusals ==
         std::vector<std::string>{"effect texture needs a native definition"});

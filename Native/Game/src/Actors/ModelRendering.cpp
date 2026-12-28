@@ -77,8 +77,7 @@ constexpr std::uint32_t kPulsedGimmickState = 6;
 constexpr std::uint8_t kDetachedAttachBone = 0xFC;
 constexpr std::uint16_t kDrawnCollisionRadius = 0x80;
 constexpr std::uint8_t kFirstLinkedCompanion = 2;
-// Gimmicks draw four ordering-table entries nearer than the actors.
-constexpr std::int32_t kGimmickDepthEntries = 4;
+constexpr std::int32_t kGimmickDepthBias = 4;
 // Gimmick mode 0xF7 steps its motion every pass.
 constexpr std::int32_t kSelfDrivenGimmickMode = 0xF7;
 
@@ -160,7 +159,7 @@ void DrawCompanion(RoomModelPassHost& host, std::size_t slot) {
   }
   actor = host.Actor(slot);
   if (!actor) return;
-  host.OffsetOrderingTable(actor->depth_bias);
+  host.AdjustModelDepth(actor->depth_bias);
   host.MoveActor(slot, actor->companion_offset);
   actor = host.Actor(slot);
   if (!actor) return;
@@ -170,7 +169,7 @@ void DrawCompanion(RoomModelPassHost& host, std::size_t slot) {
   host.DrawActor(slot, actor->companion_slot);
   actor = host.Actor(slot);
   if (!actor) return;
-  host.OffsetOrderingTable(-static_cast<std::int32_t>(actor->depth_bias));
+  host.AdjustModelDepth(-static_cast<std::int32_t>(actor->depth_bias));
   host.MoveActor(slot, Negated(actor->companion_offset));
 }
 
@@ -515,12 +514,12 @@ void UpdateAndDrawRoomModels(RoomModelPassHost& host) {
   for (std::size_t index = 0; index < kRoomWeaponSlots; ++index) {
     DrawRoomWeapon(host, index);
   }
-  host.OffsetOrderingTable(kGimmickDepthEntries);
+  host.AdjustModelDepth(kGimmickDepthBias);
   for (std::size_t index = 0; index < kRoomGimmickSlots; ++index) {
     DrawRoomGimmick(host, index);
   }
   host.ClearGimmickPushUpdate();
-  host.OffsetOrderingTable(-kGimmickDepthEntries);
+  host.AdjustModelDepth(-kGimmickDepthBias);
   // The original then incremented the write-only D_800E9308 (44F14.c:1068).
 }
 }  // namespace VS::Actors

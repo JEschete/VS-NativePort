@@ -230,11 +230,8 @@ enum class AssetTextureTable : std::uint8_t { kActor, kWeapon };
 // normally draws with, or the alternate one pulsed effects switch to.
 enum class ActorPaletteRole : std::uint8_t { kNormal, kAlternate };
 
-// VS::Render::TextureSlot (D_800F46A8 and the weapon table).
+// Logical lease shared by a loaded model, its borrowers and snapshots.
 struct AssetTextureSlot {
-  std::int16_t texture_page = 0;
-  std::int16_t palette = 0;
-  std::int16_t alternate_palette = 0;
   std::uint8_t references = 0;
 
   friend bool operator==(const AssetTextureSlot&,
@@ -378,8 +375,6 @@ struct ActorAssetRecord {
   std::array<std::uint16_t, kActorSpecialSequences> special_sequence_sizes{};
   std::int32_t opaque6dc = 0;
   std::uint16_t model_id = 0;
-  std::int16_t clut_a = 0;
-  std::int16_t clut_b = 0;
   std::uint32_t fade = 0;  // fade_blue, fade_green, fade_red and the pad
   std::array<std::byte, kActorPaletteBytes> palettes{};
   std::array<std::uint16_t, kActorBasePaletteColors> base_palette{};
@@ -467,21 +462,11 @@ class ActorAssetHost {
   virtual std::optional<std::uint32_t> FileTableEntry(AssetFileTable table,
                                                       std::size_t index) = 0;
 
-  // VRAM texture slots, pages and uploads.
+  // Model texture leases and palette publication.
   virtual AssetTextureSlot TextureSlot(AssetTextureTable table,
                                        int index) const = 0;
   virtual void SetTextureSlot(AssetTextureTable table, int index,
                               const AssetTextureSlot& slot) = 0;
-  // D_800E8F30 (x, y halfword pairs) and D_800E8F90 (row offsets).
-  virtual std::span<const std::uint8_t> TextureSlotOrigins() const = 0;
-  virtual std::span<const std::uint8_t> TextureSlotRowOffsets() const = 0;
-  virtual int ReserveTexturePages(std::uint32_t first, std::uint32_t count) = 0;
-  virtual int RetireTexturePages(std::uint32_t first, std::uint32_t count) = 0;
-  virtual bool CanRetireTexturePages(std::uint32_t first,
-                                     std::uint32_t count) const = 0;
-  // `pixels` holds rect.w * rect.h 16-bit pixels.
-  virtual void UploadImage(const VramRect& rect,
-                           std::span<const std::byte> pixels) = 0;
   // A weapon material palette: `count` of `colors` from column `first` of
   // CLUT row `row`.
   virtual void UploadWeaponClut(std::span<const std::uint16_t> colors,
@@ -539,10 +524,8 @@ class ActorAssetHost {
     return {};
   }
   virtual bool BindNativeActorGeometry(
-      int target, std::shared_ptr<const ShpModelDocument> definition,
-      std::uint8_t texture_v) {
+      int target, std::shared_ptr<const ShpModelDocument> definition) {
     static_cast<void>(definition);
-    static_cast<void>(texture_v);
     Refuse("native actor geometry is unsupported", target);
     return false;
   }
@@ -569,10 +552,9 @@ class ActorAssetHost {
   }
   virtual bool CommitNativeActorTexture(
       int target, const ActorAssetRecord& record,
-      std::shared_ptr<const ShpModelDocument> texture, std::uint8_t texture_v) {
+      std::shared_ptr<const ShpModelDocument> texture) {
     static_cast<void>(record);
     static_cast<void>(texture);
-    static_cast<void>(texture_v);
     Refuse("native actor texture replacement is unsupported", target);
     return false;
   }

@@ -7,8 +7,8 @@
 #include <vector>
 
 #include "Actors/ActorInstances.hpp"
+#include "Core/Math/Records.hpp"
 #include "Field/ActorCollision.hpp"
-#include "Legacy/Psx.hpp"
 
 namespace VS::Actors {
 struct ActorRecord;

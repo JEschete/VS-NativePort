@@ -9,7 +9,7 @@
 #include <cstdint>
 
 #include "Core/Math/Matrix.hpp"
-#include "Legacy/Psx.hpp"
+#include "Core/Math/Records.hpp"
 
 namespace VS::Effects {
 // decomp: func_800D0548_arg1 (src/BATTLE/BATTLE.PRG/battleEffect.h:281):

@@ -269,7 +269,7 @@ void CheckSlotRecord(const content::ShpModelDocument& original,
 
 std::shared_ptr<const actors::ActorGeometryResource> Geometry(
     const ModelPtr& model) {
-  return Required(actors::BuildActorGeometry(model, 0));
+  return Required(actors::BuildActorGeometry(model));
 }
 
 // The body part polygon `face` of `part` pulses with, or none

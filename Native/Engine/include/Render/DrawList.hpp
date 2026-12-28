@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "Render/DrawPolygon.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/TextureInstance.hpp"
 
@@ -151,14 +152,6 @@ class FrameDrawList {
 // The list the gameplay frame (Boot GameplayLoopLive) opens over its scene
 // table and the libgpu walk draws from.
 FrameDrawList& GameFrameDrawList();
-
-struct TextureCopy {
-  std::shared_ptr<TextureInstance> target;
-  TexturePatch patch;
-  // Exactly one of patch.source and source_instance supplies pixels. A live
-  // instance is read at execution, after earlier copies, including self-copy.
-  std::shared_ptr<const TextureInstance> source_instance{};
-};
 
 // FIFO texture copies at an ordering-table bucket's exit, before scene draws.
 // Ownership lasts until Close/Abandon or clearing/releasing the bucket entry.

@@ -29,12 +29,12 @@ Model drawing preflights all referenced vertices and polygon topology, and
 validates limb ranges when a pulse selects them. Both output paths share culling,
 depth, limb selection and appearance policy. Adaptive quads split typed corner
 data without packing temporary triangles or narrowing vertex indices.
-`DrawModelMesh` retains the packet compatibility output.
+`DrawModelMesh` retains the comparison output used by tests.
 `DrawNativeModelMesh` submits owned-image polygons through `ModelPolygonQueue`,
 with explicit base/pulsed palette rows and image-local UVs; it does not serialize
 or decode packets. Invalid native materials log a specific refusal before
-submission. The remaining production texture/palette and deferred-update
-bindings are tracked by [#207](https://github.com/JEschete/VS-NativePort/issues/207).
+submission. Live bodies and equipment use this output; placed gimmicks use
+the same native polygon writer with bounded, decoded faces.
 
 `Actors::PoseWeaponBones` writes into caller-owned transform spans instead of a
 four-bone array. It retains the attachment root even for an empty skeleton and
@@ -43,18 +43,13 @@ translation, fixed-point rotation and angle wrapping use the existing weapon
 math. The compatibility chain wrapper still supplies its original four-bone
 capacity; the owned weapon path below uses the caller-sized API.
 
-Existing byte entry points decode into the shared polygon policy and use its
-compatibility output. That output is not source-model reconstruction; it also
-does not establish complete owned-material adoption.
-
 ## Owned live actor geometry
 
 Game's `ActorGeometryResource` retains an immutable SHP document and compiled
 mesh. The existing exact-record asset binding owns each `ActorGeometryInstance`:
 independent displaced positions, bone pose-lock slots and projection arrays.
-Resource reuse compares the entire definition and assigned compatibility texture
-V origin. Mesh UVs stay image-local; only packet output adds the atlas placement,
-including its existing byte wrapping. Placement changes do not rewrite UVs.
+Resource reuse compares the entire definition independently of texture leases.
+Mesh UVs stay image-local; changing a texture does not rebuild the mesh.
 The pose capacity remains a deliberate current Game constraint.
 
 `BindLiveActorGeometry` installs this geometry component after validating the
@@ -81,7 +76,7 @@ Modelless actors remain explicit.
 The queue also accepts supplied `ActorAssetRequest::native_model` documents.
 It binds an empty owned actor slot,
 applies the named layout and tagged-joint defaults, retains the embedded native
-bank and acquires/uploads its own texture. A cold own-texture load stages, binds
+bank and acquires its own texture. A cold own-texture load stages, binds
 and finishes on separate updates; an identical resident definition reuses its
 resource in one update. Native mesh counts stay in owned geometry, not narrowed source
 mirrors. Shared definitions retain independent pose/vertex state and the
@@ -98,7 +93,7 @@ separate compatibility paths.
 Borrowers supply a resolved `native_texture` document, or an explicit
 `native_texture_lender` resource from the current resource epoch. A document
 reuses a current resource with the same texture snapshot when available;
-otherwise the borrower acquires and uploads its own texture lease without a
+otherwise the borrower acquires its own texture lease without a
 hidden lender actor. Resolution occurs when the queued request runs, so earlier
 queued bodies can supply the lease. The queue validates the
 resolved texture's dimensions and color layout, retains its index depth, copies
@@ -117,9 +112,8 @@ Target-zero/model-six requests reload only the resident native texture.
 The replacement must match its dimensions, index depth, palette size and color
 layout. Unchanged definitions reuse their resource; changed textures reuse the
 slot only when the actor exclusively owns both the resource and texture leases.
-Otherwise the reload acquires a separate texture and updates the geometry's
-compatibility placement without replacing mutable vertices, pose locks, pose
-or animation banks.
+Otherwise the reload acquires a separate texture without replacing geometry,
+displaced vertices, pose locks, pose or animation banks.
 The body definition, template identity and layout remain intact; palette variant
 zero is restored. Old borrowers and retained snapshots keep their original
 pixels and leases. Failed commits release only new reservations, and staging
@@ -159,8 +153,8 @@ removes patch-only dependencies without resetting palette animation.
 Palette merges copy only supplied entries in the common index range, preserving
 the other participant's colors without authorizing padding.
 
-The queue validates and retains the texture image before actor publication or
-uploads; the exact-record binding installs its instance after body palette setup.
+The queue validates and retains the texture image before actor publication;
+the exact-record binding installs its instance after body palette setup.
 Resident reuse, borrowing and cloning share the immutable texture,
 not mutable pixels or colors. Texture-only reload stages a replacement before
 publication and retains that actor's supplied palette bindings before applying
@@ -196,16 +190,15 @@ walks replay the operations. Clearing/rebinding the bucket, starting its next
 frame, closing or abandoning the list discards queued ownership.
 
 Keyed frames, scripted overlays and scrolling share image-local copy
-calculations; only compatibility placement adds page, bank-row and slot
-coordinates. Frame origins and widths retain independent horizontal
+calculations. Frame origins and widths retain independent horizontal
 quantization, including unaligned imported cells.
 
 Owned actors' scrolling queues image-local self-copies, retaining the full
 actor texture owner. Layer order, timer/carry rules, bouncing and the imported
 4-/8-bit controller's horizontal copy quantum remain unchanged. Native copies
 do not depend on a compatibility texture slot. Same-model actors each advance
-their own texture instance; only legacy shared textures suppress duplicate
-scrolling. Native copies do not also write the compatibility surface.
+their own texture instance. Without a bound texture, scrolling timers still
+advance and pending copies are refused instead of targeting another image.
 
 The initial asset loader still reaches palette sources through the existing
 compatibility adapter. Both keyed facial channels, scripted overlays and
@@ -216,15 +209,13 @@ targets bind after palette/record preparation but before motion-reset callbacks
 can request the first facial frames
 ([#610](https://github.com/JEschete/VS-NativePort/issues/610)).
 
-World actors and menu previews submit native polygons with their exact-record
-owned texture and normal/pulsed palette bindings. The queue respects the current
-ordering-table offset and the existing equivalent primitive-buffer budget.
-Deferred texture updates precede scene polygons; submitted materials retain their
-texture even if the actor is retired before the table walk. Missing native
-materials are reported, not replaced by compatibility packets. Production paired
-loading no longer reconstructs ETM. Legacy-only geometry, weapons and gimmicks
-retain their existing output paths
-([#207](https://github.com/JEschete/VS-NativePort/issues/207)).
+World actors, attachments and menu previews submit native polygons with their
+exact-record texture and normal/pulsed palette bindings. Each room or preview
+pass owns its depth adjustment; no shared table pointer moves. Deferred texture
+updates precede scene polygons and the submitted materials retain their images
+after actor retirement. Missing materials are refused, not replaced by packets.
+The mixed scheduler still interleaves other families pending
+[#637](https://github.com/JEschete/VS-NativePort/issues/637).
 
 `Render::AnimatedPalette` owns individual palette transition state without a
 scene row or upload destination. It shares the scene animator's load, transform,
@@ -280,12 +271,16 @@ Standalone loads preserve the queue's resolution, instance-binding and
 publication updates; an already resident resource still binds in one update.
 Removing file reconstruction does not advance room readiness by a tick.
 
-Game owns `WeaponGeometryResource`: the immutable document, compiled mesh and
-rest-pose bones. Each exact live record owns independent pose matrices and
+Game owns `WeaponGeometryResource`: the immutable document, compiled mesh,
+indexed image and rest-pose bones. Each exact live record owns independent pose matrices and
 projection arrays sized from that resource. Live weapon drawing and skeleton
 queries consume those arrays; the fixed matrices are only bounded compatibility
-mirrors. Texture placement still follows the existing renderer's page contract,
-and material palettes remain per-instance.
+mirrors. UVs address the local image, not a shared page. Each hand's mutable
+material follows its owner's emitted colors, including appearance transitions.
+The animated owner supplies separate normal and pulsed colors relative to
+each hand. Some short materials sample past their own colors; these indices
+require explicit additional colors in the same owner row. Preview padding
+never supplies missing entries.
 
 Resource reuse requires equal complete immutable definitions after current-input
 validation, not a matching numeric model ID or an assumed reader cache hit.

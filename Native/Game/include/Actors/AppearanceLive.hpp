@@ -2,7 +2,7 @@
 // Hand-maintained (tools/port/owned.csv).
 
 #include "Actors/Appearance.hpp"
-#include "Legacy/Psx.hpp"
+#include "Core/Math/Records.hpp"
 
 namespace VS::Actors {
 struct ActorRecord;

@@ -183,6 +183,10 @@ bool FieldDrawsReady() {
 
 std::size_t FieldDrawCount() { return GameFrameDrawList().ItemCount(); }
 
+bool SubmitFieldTextureCopy(const TextureCopy& copy) {
+  return GameFrameTextureCopies().Submit(copy);
+}
+
 bool SubmitFieldDraw(const DrawPolygon& polygon, std::uint32_t depth) {
   const auto origin = SceneOrigin();
   const auto mode_words =

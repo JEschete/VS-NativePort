@@ -114,35 +114,12 @@ struct LiveFrame {
     VS::Render::frameBuf = saved_framebuffer;
   }
 
-  // The queued moves as their source, destination and size words.
-  struct Move {
-    std::uint32_t source = 0;
-    std::uint32_t destination = 0;
-    std::uint32_t size = 0;
-
-    friend bool operator==(const Move&, const Move&) = default;
-  };
-
-  [[nodiscard]] std::vector<Move> Moves() const {
-    const auto* cursor = static_cast<const std::uint32_t*>(
-        VS::Render::FrameScratchpad().primitive_cursor);
-    const auto words = static_cast<std::size_t>(cursor - storage.data());
-    std::vector<Move> moves;
-    for (std::size_t packet = 0;
-         packet + VS::Render::kTextureMovePacketWords <= words;
-         packet += VS::Render::kTextureMovePacketWords) {
-      moves.push_back(
-          {.source = static_cast<std::uint32_t>(storage[packet + 3]),
-           .destination = static_cast<std::uint32_t>(storage[packet + 4]),
-           .size = static_cast<std::uint32_t>(storage[packet + 5])});
-    }
-    return moves;
+  [[nodiscard]] bool Unchanged() const {
+    return VS::Render::FrameScratchpad().primitive_cursor == storage.data() &&
+           std::ranges::all_of(storage,
+                               [](auto word) { return word == 0xDEADBEEF; });
   }
 };
-
-[[nodiscard]] constexpr std::uint32_t Packed(std::uint32_t x, std::uint32_t y) {
-  return (y << 16) | x;
-}
 
 // The actor table, the shared bank, the slot tables, the key tables and the
 // tick speed, set for one test and then restored. Slot 0 sits at column 4,
@@ -576,7 +553,7 @@ TEST_CASE("Live texture animations hold without a native texture source",
       1, {.overlay = 0, .source_x = 40, .source_y = 3});
   actors::UploadLiveActorTextureOverlay(4, {});
   actors::UploadLiveActorTextureOverlay(17, {});
-  CHECK(frame.Moves().empty());
+  CHECK(frame.Unchanged());
   CHECK(actor.texture_animation_slots[0].current_frame == 0);
   CHECK(actor.texture_animation_slots[1].ticks == 0);
   CHECK(warnings.messages.empty());
@@ -593,7 +570,7 @@ TEST_CASE("Live texture frames are refused outside the record's tables",
   actors::UploadLiveActorTextureFrame(&actor, 0, 3);
   actors::UploadLiveActorTextureFrame(&actor, 2, 3);
   actors::UploadLiveActorTextureFrame(nullptr, 0, 3);
-  CHECK(frame.Moves().empty());
+  CHECK(frame.Unchanged());
   const std::string operation = "UploadActorTextureFrame";
   CHECK(warnings.messages ==
         std::vector<std::string>{
@@ -615,21 +592,18 @@ TEST_CASE("Live texture scrolling runs its timers without a usable slot",
   actor.texture_overlays[0] = {.x = 8, .y = 0, .width = 4, .height = 4};
 
   actors::UpdateLiveActorTextureScrolling(&actor);
-  CHECK(frame.Moves() ==
-        std::vector<LiveFrame::Move>{{.source = Packed(256, 64),
-                                      .destination = Packed(256 + 2, 64),
-                                      .size = Packed(1, 4)}});
+  CHECK(frame.Unchanged());
   CHECK(actor.texture_scroll[0].x == 1);
   actor.texture_slot = 0xFF;
   actors::UpdateLiveActorTextureScrolling(&actor);
   CHECK(actor.texture_scroll[0].x == 2);
-  CHECK(frame.Moves().size() == 1);
+  CHECK(frame.Unchanged());
   actors::UpdateLiveActorTextureScrolling(nullptr);
   const std::string operation = "UpdateActorTextureScrolling";
   CHECK(warnings.messages ==
-        std::vector<std::string>{
-            Refused(operation, "texture slot 255 is outside the slot tables"),
-            Refused(operation, "null actor")});
+        std::vector<std::string>{Refused(operation, "missing actor texture"),
+                                 Refused(operation, "missing actor texture"),
+                                 Refused(operation, "null actor")});
 }
 
 TEST_CASE("Texture animation bindings retire the module entries they replace",

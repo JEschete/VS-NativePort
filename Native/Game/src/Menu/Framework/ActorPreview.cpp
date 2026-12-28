@@ -106,15 +106,13 @@ bool QueueWeaponClone(ActorPreviewHost& host, const PreviewActor& source,
 // decomp: MAINMENU.PRG func_800F9EB8 (src/MENU/MAINMENU.PRG/224.c:216-233)
 // The model pass reads the companion slot back after the motion update.
 void DrawCompanionPass(ActorPreviewHost& host, const PreviewActor& actor) {
-  host.OffsetOrderingTable(
-      CompanionOrderingEntries(actor.companion.depth_bias));
+  host.AdjustModelDepth(CompanionDepthBias(actor.companion.depth_bias));
   host.MoveActor(kPreviewActorSlot, actor.companion, 1);
   host.UpdateMotionAndLookAt(kPreviewActorSlot, actor.companion_slot);
   const PreviewActor moved = host.Actor(kPreviewActorSlot).value_or(actor);
   host.DrawModel(kPreviewActorSlot, moved.companion_slot);
   const PreviewActor after = host.Actor(kPreviewActorSlot).value_or(moved);
-  host.OffsetOrderingTable(
-      -CompanionOrderingEntries(after.companion.depth_bias));
+  host.AdjustModelDepth(-CompanionDepthBias(after.companion.depth_bias));
   host.MoveActor(kPreviewActorSlot, after.companion, -1);
 }
 

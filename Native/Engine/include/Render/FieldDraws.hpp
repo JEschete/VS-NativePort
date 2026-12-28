@@ -3,10 +3,22 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 
 #include "Render/DrawPolygon.hpp"
+#include "Render/TextureInstance.hpp"
 
 namespace VS::Render {
+struct TextureCopy {
+  std::shared_ptr<TextureInstance> target;
+  TexturePatch patch;
+  // Exactly one of patch.source and source_instance supplies pixels. A live
+  // instance is read at execution, after earlier copies, including self-copy.
+  std::shared_ptr<const TextureInstance> source_instance{};
+};
+
+[[nodiscard]] bool SubmitFieldTextureCopy(const TextureCopy& copy);
+
 // Geometry is mutable until the frame is presented: tint and projection
 // passes operate on the draws emitted by one producer, not on source data.
 [[nodiscard]] bool FieldDrawsReady();

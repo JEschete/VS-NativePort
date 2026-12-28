@@ -137,7 +137,7 @@ class ActorPreviewHost {
   virtual void ClearPoseCounters(int slot) = 0;
 
   // The draw: the camera matrix, the tick speed, the model, companion and
-  // weapon passes and the scene ordering table offset.
+  // weapon passes and their depth bias.
   virtual void PrepareCamera() = 0;
   [[nodiscard]] virtual int TickSpeed() const = 0;
   virtual void SetFramesPerStep(int slot, std::uint8_t frames) = 0;
@@ -145,7 +145,7 @@ class ActorPreviewHost {
   virtual void UpdateAnimationBlend(int slot) = 0;
   virtual void PrepareRootTransform(int slot) = 0;
   virtual void DrawModel(int slot, int companion_slot) = 0;
-  virtual void OffsetOrderingTable(int entries) = 0;
+  virtual void AdjustModelDepth(int delta) = 0;
   virtual void MoveActor(int slot, const Actors::CompanionOffset& offset,
                          int sign) = 0;
   virtual void UpdateMotionAndLookAt(int slot, int companion_slot) = 0;
@@ -171,9 +171,7 @@ inline constexpr Actors::CompanionStyle kPreviewOutline{
     .offset = {.x = 2, .y = -2, .z = 2, .depth_bias = 16},
     .color = {.red = 0xFF, .green = 0xFF, .blue = 0xFF, .code = 0},
 };
-// The companion pass draws 0xC0 bytes (48 entries) plus four bytes per depth
-// bias step deeper in the scene ordering table (224.c:218-219).
-inline constexpr int kCompanionOrderingEntries = 48;
+inline constexpr int kPreviewCompanionDepth = 48;
 
 // The preview model's frames per animation step: half the tick speed,
 // rounded toward zero (224.c:200-201).
@@ -181,9 +179,8 @@ inline constexpr int kCompanionOrderingEntries = 48;
   return static_cast<std::uint8_t>(tick_speed / 2);
 }
 
-// The scene ordering table entries the companion pass moves by.
-[[nodiscard]] constexpr int CompanionOrderingEntries(std::uint8_t depth_bias) {
-  return kCompanionOrderingEntries + depth_bias;
+[[nodiscard]] constexpr int CompanionDepthBias(std::uint8_t depth_bias) {
+  return kPreviewCompanionDepth + depth_bias;
 }
 
 // MAINMENU.PRG func_800F9A24: clones, poses and animates actor `source_slot`.

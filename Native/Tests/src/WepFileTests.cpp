@@ -22,6 +22,8 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Actors/ActorRecord.hpp"
+#include "Actors/ActorTexture.hpp"
+#include "Actors/AppearanceTransition.hpp"
 #include "Actors/ModelRenderingLive.hpp"
 #include "Actors/SkeletonLive.hpp"
 #include "Actors/SkeletonLiveState.hpp"
@@ -46,12 +48,17 @@
 #include "Extract/ModelNaming.hpp"
 #include "Extract/ShpModelConversion.hpp"
 #include "Extract/WepModelConversion.hpp"
+#include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
+#include "Render/DrawList.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameDrawListProbe.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/ModelDraw.hpp"
 #include "Render/ModelGeometryLive.hpp"
 #include "Render/ModelWorkspace.hpp"
+#include "Render/PageSpace.hpp"
+#include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/Textures.hpp"
 #include "TestSupport/LiveProjection.hpp"
@@ -761,6 +768,9 @@ struct LiveWeaponFixture {
     VS::Render::FrameScratchpad() = {};
     VS::Render::FrameScratchpad().primitive_cursor = primitives.data();
     VS::Render::FrameScratchpad().ordering_table = ordering.data();
+    VS::Legacy::ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
+    REQUIRE(VS::Render::GameFrameDrawList().Open(
+        ordering, {.surface = &VS::Render::GamePages()}));
     VS::Render::frameBuf = 0;
     VS::Render::legacyPrimitiveBuffers[0] = primitives.data();
     VS::test_support::SetProjectionDistance(256);
@@ -770,6 +780,7 @@ struct LiveWeaponFixture {
     camera.m[0][0] = camera.m[1][1] = camera.m[2][2] = 4096;
   }
   ~LiveWeaponFixture() {
+    static_cast<void>(VS::Render::GameFrameDrawList().Abandon());
     content::ClearLiveActorAssetQueue();
     for (const auto ticket : tickets) content::ForgetLiveActorAsset(ticket);
     for (int slot = 0; slot < 2; ++slot) {
@@ -874,9 +885,15 @@ void CheckLiveWeaponProjection(LiveWeaponFixture& fixture,
   CHECK(native.matrices[4].t[0] == 30);
   REQUIRE(VS::Render::ProjectLiveWeaponModel(weapon));
   CHECK(native.depths.back() == 1024);
+  VS::Render::CommitLiveClutRows();
   VS::Render::DrawLiveWeaponFlatPolygons(weapon, {128, 128, 128, 0});
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor !=
-        fixture.primitives.data());
+  REQUIRE(VS::Render::GameFrameDrawList().ItemCount() == 257);
+  const auto draw = render_tests::ListedItemAt(0).polygon;
+  if (!draw.material.native_texture) FAIL("Missing native weapon material");
+  CHECK(draw.material.native_texture->texture == native.texture);
+  CHECK(draw.corners[0].v == 2);
+  CHECK(std::ranges::all_of(fixture.primitives,
+                            [](auto word) { return word == 0; }));
   const auto queried = VS::Actors::LiveActorBoneViewTransform(0, 0x43);
   REQUIRE(queried.has_value());
   if (queried) {
@@ -931,7 +948,7 @@ void CheckLargeNativeWeapon(LiveWeaponFixture& fixture) {
   CHECK(weapon.vertex_group_count == 257);
   REQUIRE(native.matrices.size() == 5);
   REQUIRE(native.screens.size() == 771);
-  CHECK(native.resource->mesh.parts.front().front().uvs.front() == 0xE202);
+  CHECK(native.resource->mesh.parts.front().front().uvs.front() == 0x0202);
 }
 
 void CheckNativeWeaponCancellation(
@@ -1018,21 +1035,89 @@ TEST_CASE("Shared live weapon instances retain independent named appearances",
   LiveWeaponFixture fixture;
   const content::EquipmentAppearance first{definition->id, "material.silver"};
   const content::EquipmentAppearance second{definition->id, "material.bronze"};
-  fixture.Complete(
-      fixture.Submit({.native_weapon = definition, .appearance = first}));
+  fixture.Complete(fixture.Submit({.native_weapon = definition,
+                                   .appearance = first,
+                                   .texture_slot = 0xF0}));
   auto shared = content::LiveWeaponModelResource(0);
   REQUIRE(shared != nullptr);
   fixture.Complete(fixture.Submit({.target_slot = 1,
                                    .shared_weapon = shared,
                                    .native_weapon = definition,
-                                   .appearance = second}));
+                                   .appearance = second,
+                                   .texture_slot = 0xF1}));
   CHECK(fixture.Native(0).resource == fixture.Native(1).resource);
   CHECK(fixture.Native(0).appearance == first);
   CHECK(fixture.Native(1).appearance == second);
+  VS::Render::CommitLiveClutRows();
+  const auto left = fixture.Native(0).texture;
+  const auto right = fixture.Native(1).texture;
+  CHECK(left != right);
+  constexpr std::size_t kMaterialStart = 16;
+  const auto& materials = definition->wep.texture.materials;
+  CHECK(left->Image().palettes.at(0).at(kMaterialStart) ==
+        materials.at(3).front());
+  CHECK(right->Image().palettes.at(0).at(kMaterialStart) ==
+        materials.at(1).front());
   CHECK(content::ReleaseLiveWeaponModel(1) == 0);
+  CHECK(right->Image().palettes.at(0).at(kMaterialStart) ==
+        materials.at(1).front());
   fixture.Complete(fixture.Submit({.target_slot = 1, .shared_weapon = shared}));
   CHECK_FALSE(fixture.Native(1).appearance);
   CHECK(fixture.Native(0).appearance == first);
+}
+
+TEST_CASE("Weapon colors follow committed owner updates and pulsed hand slices",
+          "[native-weapon-live][preview-binding]") {
+  auto definition = std::make_shared<content::WepModelDocument>();
+  definition->wep = SampleWep();
+  LiveWeaponFixture fixture;
+  fixture.Complete(
+      fixture.Submit({.native_weapon = definition, .texture_slot = 0xF1}));
+  auto& native = fixture.Native(0);
+  VS::Render::CommitLiveClutRows();
+  const auto& palettes = native.texture->Image().palettes;
+  constexpr auto kFirst =
+      VS::Actors::kActorPaletteColors + content::kWepSinglePaletteWords;
+  using enum VS::Actors::ActorTexturePalette;
+  const std::array<std::uint16_t, 1> fade{0x0222};
+  auto pulse = fixture.records[0].upload_palette;
+  std::array<std::uint16_t, content::kWepSinglePaletteWords> colors{};
+  std::copy_n(pulse, colors.size(), colors.begin());
+  colors[0] = 0x83E0;
+  REQUIRE(VS::Actors::LoadLiveActorPalette({0, kNormal}, kFirst, fade));
+  REQUIRE(VS::Actors::LoadLiveActorPalette({0, kPulsed}, kFirst, colors));
+  CHECK(palettes.at(0).front() != fade.front());
+  VS::Render::CommitLiveClutRows();
+  CHECK(palettes.at(0).front() == fade.front());
+  CHECK(palettes.at(1).front() == colors.front());
+  CHECK(native.texture->ValidatePalette(1).has_value());
+  CHECK_FALSE(
+      VS::Actors::RefreshWeaponPalettes(native, content::kWeaponTextureSlots));
+}
+
+TEST_CASE("A short weapon palette requires explicit owner colors past its end",
+          "[native-weapon-live][preview-binding]") {
+  auto definition = std::make_shared<content::WepModelDocument>();
+  definition->wep = SampleWep();
+  constexpr auto kIndex = content::kWepSinglePaletteWords;
+  std::ranges::fill(definition->wep.texture.pixels, kIndex);
+  LiveWeaponFixture fixture;
+  fixture.Complete(
+      fixture.Submit({.native_weapon = definition, .texture_slot = 0xF0}));
+  VS::Render::CommitLiveClutRows();
+  auto& native = fixture.Native(0);
+  CHECK_FALSE(native.texture->ValidatePalette(0));
+  constexpr auto kFirst = VS::Actors::kActorPaletteColors + kIndex;
+  for (const auto color : std::array<std::uint16_t, 2>{0x801F, 0x83E0}) {
+    REQUIRE(VS::Actors::LoadLiveActorPalette(
+        {0, VS::Actors::ActorTexturePalette::kNormal}, kFirst,
+        std::span(&color, 1)));
+    VS::Render::CommitLiveClutRows();
+    CHECK(native.texture->ValidatePalette(0).has_value());
+    CHECK(native.texture->Image().palettes.at(0).at(kIndex) == color);
+  }
+  CHECK_FALSE(native.texture->ValidatePalette(1));
+  CHECK_FALSE(VS::Actors::RefreshWeaponPalettes(native, 1));
 }
 
 TEST_CASE("Native weapon cancellation refusal and empty model release",
@@ -1056,9 +1141,13 @@ TEST_CASE("Native weapon cancellation refusal and empty model release",
       expected = "names no bone";
     }
     SECTION("the groups leave a vertex out") { --groups.back().end; }
-    const auto built = VS::Actors::BuildWeaponGeometry(definition, 0);
+    const auto built = VS::Actors::BuildWeaponGeometry(definition);
     REQUIRE_FALSE(built.has_value());
     CHECK(built.error().contains(expected));
+    CheckRequestRefused(fixture, definition);
+  }
+  SECTION("a polygon cannot sample a neighboring image") {
+    definition->wep.parts.front().front().uvs[0] = 0x2000;
     CheckRequestRefused(fixture, definition);
   }
   SECTION("empty geometry still owns its texture") {
@@ -1112,8 +1201,8 @@ TEST_CASE("Edited native weapon snapshots do not reuse earlier geometry",
   CHECK(first.resource != second.resource);
   CHECK(first.resource->bones[1].length == -100);
   CHECK(second.resource->bones[1].length == -120);
-  CHECK(first.resource->mesh.parts.front().front().uvs.front() == 0xE202);
-  CHECK(second.resource->mesh.parts.front().front().uvs.front() == 0xE242);
+  CHECK(first.resource->mesh.parts.front().front().uvs.front() == 0x0202);
+  CHECK(second.resource->mesh.parts.front().front().uvs.front() == 0x0202);
   CHECK(fixture.records[0].working_palette[0] ==
         original->wep.texture.handle[0]);
   CHECK(fixture.records[1].working_palette[0] == edited->wep.texture.handle[0]);
@@ -1354,6 +1443,27 @@ void CheckTypedWeapon(const content::DataStore& store,
   const auto source = ReadModel(store.Root() / "disc" / output.source);
   CHECK(document->wep ==
         VS::test_support::Required(content::DecodeWep(source)));
+  CAPTURE(output.id);
+  const auto geometry =
+      VS::test_support::Required(VS::Actors::BuildWeaponGeometry(document));
+  VS::Actors::WeaponGeometryInstance instance(geometry);
+  const auto& texture = document->wep.texture;
+  CHECK(instance.texture->Image().indices == texture.pixels);
+  REQUIRE(instance.texture->UpdatePalette(0, 0, texture.handle));
+  REQUIRE(instance.texture->UpdatePalette(0, texture.handle.size(),
+                                          texture.materials.front()));
+  if (instance.texture->Image().PaletteEntries() > texture.palette_words) {
+    const auto partial = instance.texture->ValidatePalette(0);
+    REQUIRE_FALSE(partial);
+    CHECK(ErrorOf(partial).contains("no binding for index 48"));
+    const std::array<std::uint16_t, content::kWepSinglePaletteWords> extra{};
+    const auto remaining =
+        instance.texture->Image().PaletteEntries() - texture.palette_words;
+    REQUIRE(remaining <= extra.size());
+    REQUIRE(instance.texture->UpdatePalette(0, texture.palette_words,
+                                            std::span(extra).first(remaining)));
+  }
+  CHECK(instance.texture->ValidatePalette(0).has_value());
   for (std::size_t material = 0; material < content::kMaterialIds.size();
        ++material) {
     CAPTURE(output.id, content::kMaterialIds.at(material));

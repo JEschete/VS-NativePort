@@ -552,7 +552,7 @@ class RecordingHost final : public actors::RoomModelPassHost {
   void MoveActor(std::size_t slot, Vec3 offset) override {
     Record("move", slot, offset.x);
   }
-  void OffsetOrderingTable(std::int32_t entries) override {
+  void AdjustModelDepth(std::int32_t entries) override {
     calls.push_back("ot " + std::to_string(entries));
   }
   void UpdateMotionAndLookAt(std::size_t slot,

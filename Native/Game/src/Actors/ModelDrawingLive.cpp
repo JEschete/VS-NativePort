@@ -35,7 +35,6 @@
 #include "Field/GimmickLookup.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/RoomLightingLive.hpp"
-#include "Legacy/Psx.hpp"
 #include "Render/Camera.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/ModelDraw.hpp"
@@ -44,8 +43,6 @@
 #include "Render/Palette.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomLighting.hpp"
-#include "Render/Textures.hpp"
-#include "Render/UiPrimitives.hpp"
 #include "State/Timers.hpp"
 
 using VS::Core::Math::CVECTOR;
@@ -383,8 +380,9 @@ namespace {
 
 class LiveActorModelDraw final : public ActorModelDrawHost {
  public:
-  LiveActorModelDraw(VS::Actors::ActorRecord& actor, MATRIX& camera)
-      : actor_(actor), camera_(camera) {}
+  LiveActorModelDraw(VS::Actors::ActorRecord& actor, MATRIX& camera,
+                     int depth_bias)
+      : actor_(actor), camera_(camera), depth_bias_(depth_bias) {}
 
   bool BuildPose() override {
     return BuildActorModelPose(&actor_, &camera_) != 0;
@@ -406,22 +404,14 @@ class LiveActorModelDraw final : public ActorModelDrawHost {
     return geometry_ != nullptr;
   }
   bool BindGeometry() override {
-    if (geometry_->texture_slot >=
-            sizeof VS::Render::legacyActorTextureSlots /
-                sizeof VS::Render::legacyActorTextureSlots[0] ||
-        geometry_->instance.bone_count > actor_.instance.bone_count ||
+    if (geometry_->instance.bone_count > actor_.instance.bone_count ||
         !VS::Render::ValidateLiveActorModel(*geometry_)) {
-      VS::Core::Debugf("render", "Invalid actor model %u data or texture slot",
+      VS::Core::Debugf("render", "Invalid actor model %u data",
                        static_cast<unsigned>(geometry_->model_id));
       return false;
     }
     workspace_ = VS::Render::ModelWorkspace();
     workspace_->model = geometry_->instance.model;
-    workspace_->texture_page =
-        VS::Render::legacyActorTextureSlots[geometry_->texture_slot]
-            .texture_page;
-    workspace_->palette = static_cast<uint16_t>(geometry_->clut_a);
-    workspace_->reserved38 = static_cast<uint16_t>(geometry_->clut_b);
     return true;
   }
   bool ProjectVertices() override {
@@ -450,28 +440,21 @@ class LiveActorModelDraw final : public ActorModelDrawHost {
     // 49EB8.c:362-407: the flat pass takes the geometry's base color, the
     // Gouraud pass the drawing actor's own.
     CVECTOR color = geometry_->instance.base_color;
-    bool colored = false;
     switch (polygons) {
       case ModelPolygons::kFlat:
         break;
       case ModelPolygons::kGouraud:
         color = actor_.instance.base_color;
-        colored = true;
         break;
       case ModelPolygons::kCompanionFlat:
         memcpy(&color, &actor_.companion_color, sizeof color);
         break;
     }
-    if (overrides) {
-      VS::Render::DrawLiveActorPolygonsWithOverrides(
-          *geometry_, colored, color,
-          {.pulse_mask = overrides->pulse_kind,
-           .appearance_state = overrides->state});
-    } else if (colored) {
-      VS::Render::DrawLiveActorGouraudPolygons(*geometry_, color);
-    } else {
-      VS::Render::DrawLiveActorFlatPolygons(*geometry_, color);
-    }
+    const auto appearance = overrides.value_or(ModelAppearance{});
+    VS::Render::DrawLiveActorPolygons(*geometry_, color,
+                                      {.pulse_mask = appearance.pulse_kind,
+                                       .appearance_state = appearance.state},
+                                      depth_bias_);
   }
   bool CastsShadow() const override {
     return actor_.instance.sound_enabled != 0;
@@ -479,12 +462,13 @@ class LiveActorModelDraw final : public ActorModelDrawHost {
   void DrawShadow() override {
     VS::Render::DrawLiveActorGroundShadow(
         actor_, VS::Render::FrameScratchpad().view_matrix,
-        VS::Render::ModelWorkspace()->root_offset);
+        VS::Render::ModelWorkspace()->root_offset, depth_bias_);
   }
 
  private:
   VS::Actors::ActorRecord& actor_;
   MATRIX& camera_;
+  int depth_bias_;
   VS::Actors::ActorRecord* geometry_ = nullptr;
   VS::Render::ModelScratchpad* workspace_ = nullptr;
 };
@@ -543,8 +527,9 @@ bool BuildLiveActorModelPose(VS::Actors::ActorRecord& actor, MATRIX& camera) {
 }
 
 ModelDrawResult DrawLiveActorModel(VS::Actors::ActorRecord& actor,
-                                   MATRIX& camera, int companion) {
-  LiveActorModelDraw host(actor, camera);
+                                   MATRIX& camera, int companion,
+                                   int depth_bias) {
+  LiveActorModelDraw host(actor, camera, depth_bias);
   return DrawActorModel(host, companion);
 }
 

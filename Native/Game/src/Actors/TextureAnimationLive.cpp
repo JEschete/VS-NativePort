@@ -5,7 +5,6 @@
 #include "Actors/TextureAnimationLive.hpp"
 
 #include <array>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -20,25 +19,16 @@
 #include "Actors/NativeAnimationLive.hpp"
 #include "Actors/TextureAnimation.hpp"
 #include "Actors/TextureAnimationRecords.hpp"
-#include "Actors/Textures.hpp"
 #include "Content/AnimationSet.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Core/Diagnostics.hpp"
-#include "Render/DrawList.hpp"
-#include "Render/UiPacketsLive.hpp"
+#include "Render/FieldDraws.hpp"
 #include "State/Timers.hpp"
 
 namespace VS::Actors {
 namespace {
 // The shared banks a texture source can bind to.
 constexpr std::size_t kTextureBanks = 3;
-// Each slot origin is a halfword column and a halfword page.
-constexpr std::size_t kSlotOriginBytes = 4;
-constexpr unsigned kByteBits = 8;
-constexpr std::size_t kTextureSlots = 38;
-static_assert(sizeof VS::Actors::textureSlotOrigins ==
-              kTextureSlots * kSlotOriginBytes);
-static_assert(sizeof VS::Actors::textureSlotRowOffsets >= kTextureSlots);
 // BATTLE.PRG 40564.c D_800E909C[][28] (this port's
 // VS::Actors::sheathedWeaponAnimationBases) holds channel 0's timelines and
 // D_800E916C[][8] (VS::Actors::secondarySlotSequences) channel 1's.
@@ -120,36 +110,6 @@ void StoreSlot(const TextureAnimationSlot& slot,
   return {.x = rect.x, .y = rect.y, .width = rect.width, .height = rect.height};
 }
 
-[[nodiscard]] std::int16_t SlotOriginHalfword(std::size_t slot,
-                                              std::size_t half) {
-  const std::size_t byte = (slot * kSlotOriginBytes) + (half * 2);
-  return std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(
-      VS::Actors::textureSlotOrigins[byte] |
-      (VS::Actors::textureSlotOrigins[byte + 1] << kByteBits)));
-}
-
-// Where the actor's drawn texture lives, or none for a slot past the tables.
-[[nodiscard]] std::optional<ActorTextureLayout> SlotLayout(
-    const VS::Actors::ActorRecord& actor) {
-  const std::size_t slot = actor.texture_slot;
-  if (slot >= kTextureSlots) return std::nullopt;
-  // The original tested bit 27 of the word eight bytes before
-  // common_entry_count: this flag. It marks the 8-bit textures.
-  return ActorTextureLayout{
-      .depth = actor.is_8bit_texture != 0 ? TextureDepth::k8Bit
-                                          : TextureDepth::k4Bit,
-      .slot_x = SlotOriginHalfword(slot, 0),
-      .slot_y = SlotOriginHalfword(slot, 1),
-      .slot_row = VS::Actors::textureSlotRowOffsets[slot]};
-}
-
-void WarnSlotRefused(const VS::Actors::ActorRecord& actor,
-                     const char* operation) {
-  VS::Core::Warnf("actors",
-                  "%s refused: texture slot %u is outside the slot tables",
-                  operation, static_cast<unsigned>(actor.texture_slot));
-}
-
 [[nodiscard]] std::optional<std::size_t> LiveBank(const char* operation) {
   const std::size_t bank = VS::Actors::sharedSequenceBankIndex;
   if (bank >= kTextureBanks) {
@@ -159,10 +119,6 @@ void WarnSlotRefused(const VS::Actors::ActorRecord& actor,
     return std::nullopt;
   }
   return bank;
-}
-
-void QueueMove(const TextureMove& move) {
-  Render::QueueLiveTextureRectangleMove(move.source, move.x, move.y);
 }
 
 std::shared_ptr<const Content::AnimationSetTextureSource> NativeTextureSource(
@@ -208,7 +164,7 @@ void QueueNativeMove(
   } else {
     copy.source_instance = *target;
   }
-  if (!Render::GameFrameTextureCopies().Submit(copy)) {
+  if (!Render::SubmitFieldTextureCopy(copy)) {
     VS::Core::Warnf("actors", "%s refused: actor %u native texture copy failed",
                     operation, static_cast<unsigned>(actor.instance.slot));
   }
@@ -400,9 +356,6 @@ void UpdateLiveActorTextureScrolling(VS::Actors::ActorRecord* actor,
     WarnActorRefused(kOperation, "null actor");
     return;
   }
-  // The timers run for an actor with no usable slot; only its copies, which
-  // would read past the slot tables, are refused.
-  const std::optional<ActorTextureLayout> layout = SlotLayout(*actor);
   const auto texture = LiveActorTexture(*actor);
   const auto depth =
       actor->is_8bit_texture != 0 ? TextureDepth::k8Bit : TextureDepth::k4Bit;
@@ -410,19 +363,13 @@ void UpdateLiveActorTextureScrolling(VS::Actors::ActorRecord* actor,
   const auto moves = StepTextureScrollingPixels(
       scrolling, depth, VS::State::tickSpeed, carried_height);
   StoreScrolling(scrolling, *actor);
-  bool refused = false;
   for (const auto& move : moves) {
     if (!move.has_value()) continue;
-    if (texture) {
-      QueueNativeMove(*actor, texture, *move, kOperation);
-      continue;
+    if (!texture) {
+      WarnActorRefused(kOperation, "missing actor texture");
+      return;
     }
-    if (!layout.has_value()) {
-      refused = true;
-      continue;
-    }
-    QueueMove(TextureScrollMove(*move, *layout));
+    QueueNativeMove(*actor, texture, *move, kOperation);
   }
-  if (refused) WarnSlotRefused(*actor, kOperation);
 }
 }  // namespace VS::Actors

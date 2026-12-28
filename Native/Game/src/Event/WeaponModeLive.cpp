@@ -15,6 +15,7 @@
 #include "Battle/AbilityState.hpp"
 #include "Battle/BattleModeLive.hpp"
 #include "Battle/Damage.hpp"
+#include "Core/Diagnostics.hpp"
 #include "Event/Actors.hpp"
 #include "Event/ScriptCommand.hpp"
 #include "Event/ScriptVmLive.hpp"

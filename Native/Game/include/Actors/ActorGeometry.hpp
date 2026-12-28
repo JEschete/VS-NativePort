@@ -18,8 +18,6 @@ struct ActorRecord;
 struct ActorGeometryResource {
   std::shared_ptr<const Content::ShpModelDocument> definition;
   Render::ModelMesh mesh;
-  // Packet-backend atlas placement; mesh UVs remain image-local.
-  std::uint8_t texture_v = 0;
 };
 
 struct ActorGeometryInstance {
@@ -34,12 +32,10 @@ struct ActorGeometryInstance {
       std::shared_ptr<const ActorGeometryResource> definition);
 };
 
-// Compiles image-local geometry, retaining its compatibility texture row
-// separately. Takes no lease and does not initialize an actor or animations.
+// Compiles image-local geometry independently of texture leases.
 [[nodiscard]]
 std::expected<std::shared_ptr<const ActorGeometryResource>, std::string>
-BuildActorGeometry(std::shared_ptr<const Content::ShpModelDocument> definition,
-                   std::uint8_t texture_v);
+BuildActorGeometry(std::shared_ptr<const Content::ShpModelDocument> definition);
 
 [[nodiscard]] bool MoveActorGeometryVertex(ActorGeometryInstance& instance,
                                            std::size_t vertex,
@@ -47,8 +43,7 @@ BuildActorGeometry(std::shared_ptr<const Content::ShpModelDocument> definition,
 
 // The caller owns record/texture initialization; its skeleton count must match.
 [[nodiscard]] bool BindLiveActorGeometry(
-    int slot, std::shared_ptr<const Content::ShpModelDocument> definition,
-    std::uint8_t texture_v);
+    int slot, std::shared_ptr<const Content::ShpModelDocument> definition);
 [[nodiscard]] ActorGeometryInstance* LiveActorGeometry(
     const ActorRecord& actor);
 [[nodiscard]] bool HasLiveActorModel(const ActorRecord& actor);

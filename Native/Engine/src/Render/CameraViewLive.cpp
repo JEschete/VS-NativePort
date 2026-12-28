@@ -15,7 +15,6 @@
 #include "Render/Render.hpp"
 #include "Render/RoomDraw.hpp"
 #include "Render/RoomDrawLive.hpp"
-#include "Render/UiPrimitives.hpp"
 
 using VS::Core::Math::MATRIX;
 

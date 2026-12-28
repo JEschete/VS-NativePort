@@ -271,7 +271,7 @@ class RoomModelPassHost {
   virtual void DrawAttached(std::size_t slot) = 0;
   virtual void DrawActor(std::size_t slot, std::uint8_t companion) = 0;
   virtual void MoveActor(std::size_t slot, Core::Math::Vec3 offset) = 0;
-  virtual void OffsetOrderingTable(std::int32_t entries) = 0;
+  virtual void AdjustModelDepth(std::int32_t delta) = 0;
   virtual void UpdateMotionAndLookAt(std::size_t slot,
                                      std::uint8_t companion) = 0;
   [[nodiscard]] virtual std::optional<RoomWeaponState> Weapon(

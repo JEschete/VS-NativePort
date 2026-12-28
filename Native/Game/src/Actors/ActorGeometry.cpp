@@ -37,8 +37,8 @@ ActorGeometryInstance::ActorGeometryInstance(
 }
 
 std::expected<std::shared_ptr<const ActorGeometryResource>, std::string>
-BuildActorGeometry(std::shared_ptr<const Content::ShpModelDocument> definition,
-                   std::uint8_t texture_v) {
+BuildActorGeometry(
+    std::shared_ptr<const Content::ShpModelDocument> definition) {
   if (!definition) return std::unexpected("actor geometry: no definition");
   const auto& bones = definition->shp.bones;
   if (bones.size() > kMaxPoseBones) {
@@ -61,7 +61,6 @@ BuildActorGeometry(std::shared_ptr<const Content::ShpModelDocument> definition,
   auto resource = std::make_shared<ActorGeometryResource>();
   resource->definition = std::move(definition);
   resource->mesh = *std::move(mesh);
-  resource->texture_v = texture_v;
   return resource;
 }
 

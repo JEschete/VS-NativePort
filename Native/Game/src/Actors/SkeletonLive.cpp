@@ -39,13 +39,10 @@
 #include "Core/Math/ScalarMath.hpp"
 #include "Field/GimmickLookup.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Legacy/Psx.hpp"
 #include "Render/CameraViewLive.hpp"
-#include "Render/Frame.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/ModelGeometryLive.hpp"
 #include "Render/Render.hpp"
-#include "Render/UiPrimitives.hpp"
 
 using VS::Core::Math::MATRIX;
 using VS::Core::Math::SVECTOR;

@@ -60,8 +60,6 @@ constexpr int kQuadUvPairs = 4;
 constexpr int kColoredTriangleUvPairs = 2;
 constexpr std::size_t kUvPairBytes = 2;
 
-constexpr std::size_t kBitsPerByte = 8;
-
 std::uint8_t ByteAt(std::span<const std::byte> bytes, std::size_t at) {
   return std::to_integer<std::uint8_t>(bytes[at]);
 }
@@ -490,10 +488,6 @@ constexpr std::size_t kDoubleClutWorkingColors = 32;
 constexpr std::size_t kSingleClutWorkingColors = 16;
 constexpr std::size_t kDoubleClutColors = 64;
 constexpr std::size_t kSingleClutColors = 32;
-constexpr std::int16_t kWeaponTextureY = 0xE0;
-constexpr std::int16_t kWeaponTextureHeight = 32;
-constexpr int kWeaponTexturePairWidth = 64;
-constexpr int kWeaponTextureHalfWidth = 32;
 constexpr int kWeaponPaletteSlotBase = 16;
 constexpr std::uint8_t kWeaponReserved11 = 64;
 constexpr std::uint8_t kActorIdMask = 0xF;
@@ -659,13 +653,6 @@ int ParseNativeWeapon(ActorAssetHost& host, ActorAssetLoadState& state,
                                      model.texture_slot)) {
     return kAssetRefused;
   }
-  host.UploadImage(
-      {.x = static_cast<std::int16_t>((*slot / 2) * kWeaponTexturePairWidth +
-                                      (*slot & 1) * kWeaponTextureHalfWidth),
-       .y = kWeaponTextureY,
-       .w = static_cast<std::int16_t>(wep.texture.Width() / 2U),
-       .h = kWeaponTextureHeight},
-      std::as_bytes(std::span(wep.texture.pixels)));
   state.parse_phase = kParseFixPrimitives;
   return kAssetPending;
 }
@@ -830,15 +817,8 @@ constexpr int kCompanionTextureSlotsEnd = 20;
 constexpr int kWideTextureSlotsFirst = 4;
 constexpr int kActorTextureSlotsEnd = 12;
 constexpr int kSmallTextureLimit = 3;
-constexpr std::uint32_t kFallbackTexturePage = 31;
 constexpr int kFallbackTextureSlot = 20;
 constexpr int kTextureSlotGroupMask = 3;
-constexpr std::uint16_t kTexturePageHeaderBit = 0x80;
-constexpr std::uint16_t kTexturePageClearBits = 0x180;
-constexpr std::size_t kTextureOriginBytes = 4;
-constexpr int kTextureOriginXScale = 64;
-constexpr int kTextureOriginYScale = 256;
-constexpr int kTextureRowScale = 64;
 constexpr std::size_t kPaletteWordBytes = 4;
 constexpr std::size_t kPaletteVariantBytes = 0x140;
 constexpr std::size_t kBasePaletteCopyAt = 0x140;
@@ -872,30 +852,6 @@ bool ValidActorSlot(ActorAssetHost& host, int slot) {
 int RefuseActor(ActorAssetHost& host, const char* what, std::int64_t value) {
   host.Refuse(what, value);
   return kAssetRefused;
-}
-
-// The VRAM rectangle of actor texture slot `slot` (D_800E8F30, D_800E8F90).
-std::optional<VramRect> ActorTextureRect(const ActorAssetHost& host, int slot,
-                                         std::int32_t width,
-                                         std::int32_t height) {
-  const std::span<const std::uint8_t> origins = host.TextureSlotOrigins();
-  const std::span<const std::uint8_t> rows = host.TextureSlotRowOffsets();
-  const auto at = static_cast<std::size_t>(slot) * kTextureOriginBytes;
-  if (slot < 0 || at + kTextureOriginBytes > origins.size() ||
-      static_cast<std::size_t>(slot) >= rows.size()) {
-    return std::nullopt;
-  }
-  const auto read_short = [&](std::size_t offset) {
-    return static_cast<std::int16_t>(origins[offset] |
-                                     (origins[offset + 1] << kBitsPerByte));
-  };
-  const int x = read_short(at) * kTextureOriginXScale;
-  const int y = (read_short(at + 2) * kTextureOriginYScale) +
-                (rows[static_cast<std::size_t>(slot)] * kTextureRowScale);
-  return VramRect{.x = static_cast<std::int16_t>(x),
-                  .y = static_cast<std::int16_t>(y),
-                  .w = static_cast<std::int16_t>(width / 2),
-                  .h = static_cast<std::int16_t>(height)};
 }
 
 // The joint slots each tagged bone starts (30DB0.c:1352-1360).
@@ -1029,7 +985,6 @@ bool PrepareActorPalettes(ActorAssetHost& host,
                           const ActorAssetLoadState& state,
                           const ActorAssetRequest& request,
                           ActorAssetRecord& actor) {
-  const int target = TargetSlot(request);
   const auto bytes = static_cast<std::uint32_t>(state.model_palette_words * 2U);
   const std::size_t wanted = Core::Memory::AlignedWordBytes(bytes);
   const std::span<const std::byte> palettes(actor.palettes);
@@ -1050,18 +1005,6 @@ bool PrepareActorPalettes(ActorAssetHost& host,
            copied;
   if (!copied) {
     host.Refuse("actor palette words", state.model_palette_words);
-  }
-  if (target == kLastActorSlot) {
-    const std::int16_t clut =
-        host.TextureSlot(AssetTextureTable::kActor, kCompanionSourceSlot)
-            .alternate_palette;
-    actor.clut_a = clut;
-    actor.clut_b = clut;
-  } else {
-    const AssetTextureSlot slot =
-        host.TextureSlot(AssetTextureTable::kActor, target);
-    actor.clut_a = slot.palette;
-    actor.clut_b = slot.alternate_palette;
   }
   return copied;
 }
@@ -1328,11 +1271,9 @@ int BorrowNativeActorTexture(ActorAssetHost& host, ActorAssetLoadState& state,
   const auto& other = request.native_texture_lender->Definition();
   const int first = other.texture_slot;
   const int count = other.texture_slot_count_minus_one + 1;
-  const auto rows = host.TextureSlotRowOffsets();
   const std::size_t bytes =
       std::size_t{other.palette_words} * kPaletteWordBytes;
-  if (static_cast<std::size_t>(first) >= rows.size() ||
-      bytes > other.palettes.size()) {
+  if (bytes > other.palettes.size()) {
     return RefuseActor(host, "native actor texture lender lease", target);
   }
   if (!CanReferenceNativeActorTexture(host, other, target, 2)) {
@@ -1351,22 +1292,13 @@ int BorrowNativeActorTexture(ActorAssetHost& host, ActorAssetLoadState& state,
     AddTextureReference(host, AssetTextureTable::kActor, index, 1);
   }
   host.StoreActor(target, actor);
-  if (!host.BindNativeActorGeometry(
-          target, request.native_model,
-          static_cast<std::uint8_t>(rows[first] * kTextureRowScale))) {
+  if (!host.BindNativeActorGeometry(target, request.native_model)) {
     return RefuseActor(host, "native borrowed actor geometry", target);
   }
   return CompleteActorModel(host, state, request);
 }
 
-struct NativeActorTexturePlacement {
-  ActorAssetRecord record;
-  VramRect bounds;
-  std::span<const std::byte> pixels;
-  std::uint8_t texture_v = 0;
-};
-
-std::optional<NativeActorTexturePlacement> PrepareNativeActorTexture(
+std::optional<ActorAssetRecord> PrepareNativeActorTexture(
     ActorAssetHost& host, ActorAssetLoadState& state,
     const ActorAssetRequest& request, bool reuse = false) {
   const int target = TargetSlot(request);
@@ -1408,17 +1340,8 @@ std::optional<NativeActorTexturePlacement> PrepareNativeActorTexture(
     }
     slot = kFallbackTextureSlot;
   }
-  const auto rect = ActorTextureRect(
-      host, *slot, static_cast<std::int32_t>(texture->RowBytes()),
-      static_cast<std::int32_t>(texture->Height()));
-  const auto rows = host.TextureSlotRowOffsets();
-  if (!rect || static_cast<std::size_t>(*slot) >= rows.size()) {
-    host.Refuse("native actor texture placement", target);
-    return std::nullopt;
-  }
-  if (!reuse && *slot == kFallbackTextureSlot &&
-      host.ReserveTexturePages(kFallbackTexturePage, 1) == 0) {
-    host.Refuse("native actor texture slots exhausted", target);
+  if (*slot < 0 || *slot + count > kActorTextureSlots) {
+    host.Refuse("native actor texture lease", target);
     return std::nullopt;
   }
   actor.texture_slot = static_cast<std::uint8_t>(*slot);
@@ -1434,16 +1357,7 @@ std::optional<NativeActorTexturePlacement> PrepareNativeActorTexture(
       SetTextureReferences(host, AssetTextureTable::kActor, *slot + i, 1);
     }
   }
-  auto page = host.TextureSlot(AssetTextureTable::kActor, *slot);
-  page.texture_page = static_cast<std::int16_t>(
-      actor.is_8bit_texture ? page.texture_page | kTexturePageHeaderBit
-                            : page.texture_page & ~kTexturePageClearBits);
-  host.SetTextureSlot(AssetTextureTable::kActor, *slot, page);
-  return NativeActorTexturePlacement{
-      .record = actor,
-      .bounds = *rect,
-      .pixels = std::as_bytes(std::span(texture->pixels)),
-      .texture_v = static_cast<std::uint8_t>(rows[*slot] * kTextureRowScale)};
+  return actor;
 }
 
 int PlaceNativeActorTexture(ActorAssetHost& host, ActorAssetLoadState& state,
@@ -1451,12 +1365,10 @@ int PlaceNativeActorTexture(ActorAssetHost& host, ActorAssetLoadState& state,
   const int target = TargetSlot(request);
   const auto placement = PrepareNativeActorTexture(host, state, request);
   if (!placement) return kAssetRefused;
-  host.StoreActor(target, placement->record);
-  if (!host.BindNativeActorGeometry(target, request.native_model,
-                                    placement->texture_v)) {
+  host.StoreActor(target, *placement);
+  if (!host.BindNativeActorGeometry(target, request.native_model)) {
     return RefuseActor(host, "native actor texture placement", target);
   }
-  host.UploadImage(placement->bounds, placement->pixels);
   state.parse_phase = kParseFixPrimitives;
   return kAssetPending;
 }
@@ -1472,11 +1384,6 @@ void ReleaseActorTextureReferences(ActorAssetHost& host,
     AddTextureReference(host, AssetTextureTable::kActor,
                         actor.texture_slot + index, -1);
   }
-  if (actor.texture_slot == kFallbackTextureSlot &&
-      host.TextureSlot(AssetTextureTable::kActor, actor.texture_slot)
-              .references == 0) {
-    static_cast<void>(host.RetireTexturePages(kFallbackTexturePage, 1));
-  }
 }
 
 int ReloadNativeActorTexture(ActorAssetHost& host, ActorAssetLoadState& state,
@@ -1489,17 +1396,14 @@ int ReloadNativeActorTexture(ActorAssetHost& host, ActorAssetLoadState& state,
   if (!placement) return kAssetRefused;
   auto palette_request = request;
   palette_request.variant = 0;
-  if (!PrepareActorPalettes(host, state, palette_request, placement->record) ||
-      !host.CommitNativeActorTexture(target, placement->record,
-                                     request.native_model,
-                                     placement->texture_v)) {
-    if (!reuse) ReleaseActorTextureReferences(host, placement->record);
+  if (!PrepareActorPalettes(host, state, palette_request, *placement) ||
+      !host.CommitNativeActorTexture(target, *placement,
+                                     request.native_model)) {
+    if (!reuse) ReleaseActorTextureReferences(host, *placement);
     return kAssetRefused;
   }
   if (!reuse) ReleaseActorTextureReferences(host, previous);
-  host.UploadImage(placement->bounds, placement->pixels);
-  UploadActorPalettes(host, placement->record, state.model_palette_words,
-                      target);
+  UploadActorPalettes(host, *placement, state.model_palette_words, target);
   request.variant = 0;
   return kAssetDone;
 }
@@ -1723,17 +1627,7 @@ int ReleaseActorModel(ActorAssetHost& host, int slot,
       static_cast<void>(ReleaseWeaponModel(host, slot * 2));
       static_cast<void>(ReleaseWeaponModel(host, (slot * 2) | 1));
     }
-    if (actor.holds_texture_slots) {
-      for (int i = 0; i <= actor.texture_slot_count_minus_one; ++i) {
-        AddTextureReference(host, AssetTextureTable::kActor,
-                            actor.texture_slot + i, -1);
-      }
-      if (actor.texture_slot == kFallbackTextureSlot &&
-          host.TextureSlot(AssetTextureTable::kActor, actor.texture_slot)
-                  .references == 0) {
-        static_cast<void>(host.RetireTexturePages(kFallbackTexturePage, 1));
-      }
-    }
+    ReleaseActorTextureReferences(host, actor);
   }
   host.ClearActorSlot(slot);
   return 0;

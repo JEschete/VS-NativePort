@@ -298,8 +298,8 @@ class FakePreview final : public fw::ActorPreviewHost {
       on_draw(*this, companion_slot);
     }
   }
-  void OffsetOrderingTable(int entries) override {
-    calls.push_back(Call("OffsetOrderingTable", {entries}));
+  void AdjustModelDepth(int entries) override {
+    calls.push_back(Call("AdjustModelDepth", {entries}));
   }
   void MoveActor(int slot, const VS::Actors::CompanionOffset& offset,
                  int sign) override {
@@ -748,9 +748,9 @@ TEST_CASE("Actor preview draw moves the model for its companion pass",
         std::vector<std::string>{
             "PrepareCamera", "SetFramesPerStep(1,2)", "PrepareRootTransform(1)",
             "DrawModel(1,0)", "UpdateTextureScrolling(16)",
-            "OffsetOrderingTable(52)", Offset("MoveActor", 1, kBefore, 1),
+            "AdjustModelDepth(52)", Offset("MoveActor", 1, kBefore, 1),
             "UpdateMotionAndLookAt(1,16)", "DrawModel(1,16)",
-            "OffsetOrderingTable(-56)", Offset("MoveActor", 1, kAfter, -1),
+            "AdjustModelDepth(-56)", Offset("MoveActor", 1, kAfter, -1),
             Offset("DrawWeapon", 3, kAfter, 5) + "(1)"});
 
   // The outline marker has no record whose textures scroll.
@@ -762,10 +762,10 @@ TEST_CASE("Actor preview draw moves the model for its companion pass",
   CHECK(outline.calls ==
         std::vector<std::string>{
             "PrepareCamera", "SetFramesPerStep(1,2)", "PrepareRootTransform(1)",
-            "DrawModel(1,0)", "OffsetOrderingTable(64)",
+            "DrawModel(1,0)", "AdjustModelDepth(64)",
             Offset("MoveActor", 1, fw::kPreviewOutline.offset, 1),
             "UpdateMotionAndLookAt(1,1)", "DrawModel(1,1)",
-            "OffsetOrderingTable(-64)",
+            "AdjustModelDepth(-64)",
             Offset("MoveActor", 1, fw::kPreviewOutline.offset, -1)});
 }
 
@@ -781,10 +781,10 @@ TEST_CASE("Actor preview companion pass draws the slot the motion leaves",
   };
   CHECK(fw::DrawActorPreview(host) == fw::PreviewDrawResult::kDrawn);
   REQUIRE(host.calls.size() == 10);
-  CHECK(host.calls[4] == "OffsetOrderingTable(48)");
+  CHECK(host.calls[4] == "AdjustModelDepth(48)");
   CHECK(host.calls[6] == "UpdateMotionAndLookAt(1,1)");
   CHECK(host.calls[7] == "DrawModel(1,3)");
-  CHECK(host.calls[8] == "OffsetOrderingTable(-48)");
+  CHECK(host.calls[8] == "AdjustModelDepth(-48)");
   CHECK(host.refusals.empty());
 }
 
@@ -793,8 +793,8 @@ TEST_CASE("Actor preview frame and ordering arithmetic",
   STATIC_CHECK(fw::PreviewFramesPerStep(5) == 2);
   STATIC_CHECK(fw::PreviewFramesPerStep(4) == 2);
   STATIC_CHECK(fw::PreviewFramesPerStep(1) == 0);
-  STATIC_CHECK(fw::CompanionOrderingEntries(0) == 48);
-  STATIC_CHECK(fw::CompanionOrderingEntries(16) == 64);
+  STATIC_CHECK(fw::CompanionDepthBias(0) == 48);
+  STATIC_CHECK(fw::CompanionDepthBias(16) == 64);
   STATIC_CHECK(fw::kPreviewWeaponModelSlot == 2);
 }
 

@@ -4,7 +4,6 @@
 // defines it.
 
 #include "Actors/ModelDraw.hpp"
-#include "Legacy/Psx.hpp"
 
 namespace VS::Actors {
 

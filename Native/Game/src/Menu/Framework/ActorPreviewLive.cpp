@@ -37,13 +37,9 @@
 #include "Core/Memory/WordCopyLive.hpp"
 #include "Field/ChestInteractionsLive.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/Framework/ActorPreview.hpp"
 #include "Render/CameraViewLive.hpp"
 #include "Render/DepthCue.hpp"
-#include "Render/Frame.hpp"
-#include "Render/Render.hpp"
-#include "Render/UiPrimitives.hpp"
 #include "State/Timers.hpp"
 
 using VS::Core::Math::MATRIX;
@@ -484,18 +480,10 @@ class LiveActorPreviewHost final : public ActorPreviewHost {
   void DrawModel(int slot, int companion_slot) override {
     VS::Actors::ActorRecord* record = Record(slot);
     if (record == nullptr || camera_ == nullptr) return;
-    Actors::DrawLiveActorModel(*record, *camera_, companion_slot);
+    Actors::DrawLiveActorModel(*record, *camera_, companion_slot, depth_bias_);
   }
 
-  // The original moved the scene ordering table by bytes, (depth bias * 4 +
-  // 0xC0) / 4 entries of four bytes (224.c:218-219).
-  void OffsetOrderingTable(int entries) override {
-    if (VS::Render::FrameScratchpad().ordering_table == nullptr) return;
-    VS::Render::FrameScratchpad().ordering_table =
-        static_cast<std::uint32_t*>(
-            VS::Render::FrameScratchpad().ordering_table) +
-        entries;
-  }
+  void AdjustModelDepth(int delta) override { depth_bias_ += delta; }
 
   void MoveActor(int slot, const Actors::CompanionOffset& offset,
                  int sign) override {
@@ -527,7 +515,7 @@ class LiveActorPreviewHost final : public ActorPreviewHost {
     matrix.t[0] -= offset.x;
     matrix.t[1] -= offset.y;
     matrix.t[2] -= offset.z;
-    Actors::DrawLiveActorWeaponModel(model, &matrix);
+    Actors::DrawLiveActorWeaponModel(model, &matrix, depth_bias_);
     matrix.t[0] += offset.x;
     matrix.t[1] += offset.y;
     matrix.t[2] += offset.z;
@@ -553,6 +541,7 @@ class LiveActorPreviewHost final : public ActorPreviewHost {
   }
 
   MATRIX* camera_;
+  int depth_bias_ = 0;
 };
 }  // namespace
 

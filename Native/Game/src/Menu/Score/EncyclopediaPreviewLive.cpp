@@ -32,7 +32,6 @@
 #include "Content/ShpModelFiles.hpp"
 #include "Core/Log.hpp"
 #include "Core/Memory/HeapLive.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
 #include "Menu/Framework/Program.hpp"
 #include "Menu/Score/Encyclopedia.hpp"

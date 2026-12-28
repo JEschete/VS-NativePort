@@ -50,9 +50,7 @@
 #include "Render/ModelDraw.hpp"
 #include "Render/ModelGeometryLive.hpp"
 #include "Render/ModelWorkspace.hpp"
-#include "Render/Render.hpp"
 #include "Render/Textures.hpp"
-#include "Render/UiPrimitives.hpp"
 #include "State/Timers.hpp"
 
 using VS::Core::Math::CVECTOR;
@@ -244,13 +242,13 @@ class LiveRoomModelPass final : public RoomModelPassHost {
     VS::Actors::ActorRecord* actor = RoomActor(slot);
     if (actor == nullptr) return;
     if (MATRIX* parent = ResolveLiveAttachmentParentMatrix(actor)) {
-      DrawLiveActorModel(*actor, *parent, 0);
+      DrawLiveActorModel(*actor, *parent, 0, depth_bias_);
     }
   }
 
   void DrawActor(std::size_t slot, std::uint8_t companion) override {
     if (VS::Actors::ActorRecord* actor = RoomActor(slot)) {
-      DrawLiveActorModel(*actor, *camera_, companion);
+      DrawLiveActorModel(*actor, *camera_, companion, depth_bias_);
     }
   }
 
@@ -263,13 +261,7 @@ class LiveRoomModelPass final : public RoomModelPassHost {
                      position.z + offset.z});
   }
 
-  void OffsetOrderingTable(std::int32_t entries) override {
-    if (VS::Render::FrameScratchpad().ordering_table == nullptr) return;
-    VS::Render::FrameScratchpad().ordering_table =
-        static_cast<std::uint32_t*>(
-            VS::Render::FrameScratchpad().ordering_table) +
-        entries;
-  }
+  void AdjustModelDepth(std::int32_t delta) override { depth_bias_ += delta; }
 
   void UpdateMotionAndLookAt(std::size_t slot,
                              std::uint8_t companion) override {
@@ -301,7 +293,7 @@ class LiveRoomModelPass final : public RoomModelPassHost {
                       kRoomPass, index, static_cast<unsigned>(*bone));
       return;
     }
-    DrawLiveActorWeaponModel(weapon, &owner->bone_matrices[*bone]);
+    DrawLiveActorWeaponModel(weapon, &owner->bone_matrices[*bone], depth_bias_);
   }
 
   [[nodiscard]] std::optional<RoomGimmickState> Gimmick(
@@ -356,7 +348,7 @@ class LiveRoomModelPass final : public RoomModelPassHost {
   void DrawGimmick(std::size_t index) override {
     if (VS::Field::GimmickInstance* object =
             VS::Field::gimmickInstances[index]) {
-      DrawLiveGimmickModel(object, camera_);
+      DrawLiveGimmickModel(object, camera_, depth_bias_);
     }
   }
 
@@ -366,6 +358,7 @@ class LiveRoomModelPass final : public RoomModelPassHost {
 
  private:
   MATRIX* camera_;
+  int depth_bias_ = 0;
 };
 
 // What DrawLiveGimmickModel reads of the gimmick, or none when a held
@@ -467,7 +460,7 @@ void StoreWeaponPose(VS::Actors::WeaponModel& weapon,
 
 // decomp: 49268.c:203-245, after the bone chain.
 void DrawWeaponForOwner(const VS::Actors::WeaponModel& weapon,
-                        const VS::Actors::ActorRecord& owner) {
+                        const VS::Actors::ActorRecord& owner, int depth_bias) {
   const VS::Actors::ModelInstance& instance = owner.instance;
   const bool visible = instance.is_visible != 0;
   const std::int32_t height = instance.position.vy;
@@ -488,37 +481,17 @@ void DrawWeaponForOwner(const VS::Actors::WeaponModel& weapon,
         static_cast<unsigned>(weapon.palette_slot_offset));
     return;
   }
-  VS::Render::ModelScratchpad& workspace = Workspace();
-  workspace.texture_page = static_cast<std::uint16_t>(
-      VS::Render::legacyWeaponTextureSlots[weapon.texture_slot].texture_page);
-  workspace.palette = static_cast<std::uint16_t>(
-      VS::Render::legacyWeaponTextureSlots[weapon.palette_slot_offset].palette);
   CVECTOR color = instance.base_color;
   if (weapon.brightness_override != 0) {
     color = CVECTOR{weapon.brightness, weapon.brightness, weapon.brightness, 0};
   }
-  if (WeaponDrawsWithOverrides(instance.action_animation_state)) {
-    Render::DrawLiveWeaponFlatPolygonsWithOverrides(weapon, color);
-  } else {
-    Render::DrawLiveWeaponFlatPolygons(weapon, color);
-  }
+  const auto overrides =
+      WeaponDrawsWithOverrides(instance.action_animation_state)
+          ? Render::WeaponOverrides(weapon)
+          : Render::ModelOverrides{};
+  Render::DrawLiveWeaponFlatPolygons(weapon, color, overrides, depth_bias);
 }
 
-[[nodiscard]] std::int16_t SlotOriginHalfword(std::size_t slot,
-                                              std::size_t half) {
-  constexpr std::size_t kSlotOriginBytes = 4;
-  constexpr unsigned kByteBits = 8;
-  const std::size_t byte = (slot * kSlotOriginBytes) + (half * 2);
-  return static_cast<std::int16_t>(
-      VS::Actors::textureSlotOrigins[byte] |
-      (VS::Actors::textureSlotOrigins[byte + 1] << kByteBits));
-}
-
-void StoreSlotIds(VS::Render::TextureSlot& slot, const TextureSlotIds& ids) {
-  slot.texture_page = static_cast<std::int16_t>(ids.texture_page);
-  slot.palette = static_cast<std::int16_t>(ids.palette);
-  slot.reference_count = 0;
-}
 }  // namespace
 
 // decomp: BATTLE.PRG func_800AEAE8 (src/BATTLE/BATTLE.PRG/44F14.c:826)
@@ -565,7 +538,8 @@ void TransformLiveActorRootOffset(VS::Actors::ActorRecord* actor) {
 }
 
 // decomp: BATTLE.PRG func_800B1A68 (src/BATTLE/BATTLE.PRG/49268.c:48)
-void DrawLiveGimmickModel(VS::Field::GimmickInstance* object, MATRIX* camera) {
+void DrawLiveGimmickModel(VS::Field::GimmickInstance* object, MATRIX* camera,
+                          int depth_bias) {
   if (object == nullptr || camera == nullptr) {
     WarnActorRefused(kGimmickDraw, "no gimmick or camera matrix");
     return;
@@ -595,16 +569,17 @@ void DrawLiveGimmickModel(VS::Field::GimmickInstance* object, MATRIX* camera) {
     return;
   }
   if (GimmickDrawsWithOverrides(object->motion_state)) {
-    Render::DrawLiveGimmickGouraudPolygonsWithOverrides(*object);
+    Render::DrawLiveGimmickGouraudPolygonsWithOverrides(*object, depth_bias);
   } else {
-    Render::DrawLiveGimmickGouraudPolygons(*object);
+    Render::DrawLiveGimmickGouraudPolygons(*object, depth_bias);
   }
 }
 
 // decomp: BATTLE.PRG func_800B217C (src/BATTLE/BATTLE.PRG/49268.c:155). The
 // original also left the weapon's model and each parent's bone matrix in the
 // model workspace; only this function read them.
-void DrawLiveActorWeaponModel(VS::Actors::WeaponModel* weapon, MATRIX* source) {
+void DrawLiveActorWeaponModel(VS::Actors::WeaponModel* weapon, MATRIX* source,
+                              int depth_bias) {
   if (weapon == nullptr || source == nullptr) {
     WarnActorRefused(kWeaponDraw, "no weapon or attachment matrix");
     return;
@@ -654,7 +629,7 @@ void DrawLiveActorWeaponModel(VS::Actors::WeaponModel* weapon, MATRIX* source) {
     WarnActorRefused(kWeaponDraw, "the weapon's owner slot is empty");
     return;
   }
-  DrawWeaponForOwner(*weapon, *owner);
+  DrawWeaponForOwner(*weapon, *owner, depth_bias);
 }
 
 // decomp: INITBTL.PRG func_800FA7B0 (src/BATTLE/INITBTL.PRG/FB0.c:21)
@@ -663,19 +638,12 @@ void InitializeLiveActorModelResources() {
   if (!VS::Content::ClearLiveActorAssetQueue()) return;
   VS::Content::ResetLiveActorAssetResources();
   VS::Field::ResetLiveGimmickResources();
-  for (std::size_t slot = 0; slot < kInitializedActorTextureSlots; ++slot) {
-    const TextureSlotIds ids = ActorTextureSlotIds(
-        slot, SlotOriginHalfword(slot, 0), SlotOriginHalfword(slot, 1));
-    VS::Render::TextureSlot& stored = VS::Render::legacyActorTextureSlots[slot];
-    StoreSlotIds(stored, ids);
-    stored.alternate_palette = static_cast<std::int16_t>(ids.alternate_palette);
-  }
+  std::fill_n(VS::Render::legacyActorTextureSlots,
+              kInitializedActorTextureSlots, VS::Render::TextureSlot{});
   std::fill(std::begin(VS::Actors::actorRecords),
             std::end(VS::Actors::actorRecords), nullptr);
-  for (std::size_t slot = 0; slot < kWeaponTextureSlots; ++slot) {
-    StoreSlotIds(VS::Render::legacyWeaponTextureSlots[slot],
-                 WeaponTextureSlotIds(slot));
-  }
+  std::ranges::fill(VS::Render::legacyWeaponTextureSlots,
+                    VS::Render::TextureSlot{});
   std::fill(std::begin(weaponModels), std::end(weaponModels), nullptr);
   std::fill(std::begin(VS::Field::gimmickInstances),
             std::end(VS::Field::gimmickInstances), nullptr);

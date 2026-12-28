@@ -43,7 +43,7 @@ using VS::test_support::SetScreenOffset;
 
 static_assert(std::is_same_v<decltype(&VS::Render::DrawLiveActorGroundShadow),
                              void (*)(VS::Actors::ActorRecord&, const MATRIX&,
-                                      const SVECTOR&)>);
+                                      const SVECTOR&, int)>);
 
 namespace {
 struct ActorShadowFixture {

@@ -811,43 +811,36 @@ static_assert(0x20 + 2 * sizeof(MATRIX) + 2 * sizeof(int16_t) == 0x64,
 static_assert(offsetof(VS::Actors::WeaponModel, bone_world_matrices) != 0x20,
               "Native weapon pointers must not use the guest matrix offset");
 
-static void DrawWeaponOverrideFixture(const VS::Actors::ModelInstance* instance,
-                                      const CVECTOR* tint,
-                                      VS::Actors::ShpModel* model,
-                                      unsigned appearance,
-                                      unsigned pulse_mask) {
+static VS::Render::ModelOverrides WeaponOverrideFixture(unsigned appearance,
+                                                        unsigned pulse_mask) {
   VS::Actors::WeaponModel weapon = {};
-  weapon.bone_count = instance->bone_count;
-  weapon.vertex_group_count = instance->vertex_group_count;
-  weapon.triangle_count = instance->triangle_count;
-  weapon.quad_count = instance->quad_count;
-  weapon.other_primitive_count = instance->other_polygon_count;
   weapon.owner_motion_state = appearance;
   const int mask = static_cast<int>(pulse_mask & UINT8_MAX);
   weapon.bone_world_matrices[2].m[0][2] = static_cast<int16_t>(0x5A00 | mask);
   weapon.bone_world_matrices[1].t[2] = mask ^ UINT8_MAX;
-  weapon.section_offsets =
-      reinterpret_cast<VS::Actors::WeaponModelData*>(model);
-  VS::Render::DrawLiveWeaponFlatPolygonsWithOverrides(weapon, *tint);
+  return VS::Render::WeaponOverrides(weapon);
 }
 
-// An actor drawing its own geometry: the override drawers when its pulse or
-// appearance selects them (func_800B28A8 49EB8.c:292-304), else the plain pass.
-static void DrawActorPolygonsFixture(const VS::Actors::ActorRecord& actor,
-                                     bool colored, const CVECTOR& tint,
-                                     unsigned pulse_mask, unsigned appearance) {
-  if (VS::Actors::UsesModelOverrides(
-          false, {.pulse_kind = static_cast<uint8_t>(pulse_mask),
-                  .state = static_cast<uint8_t>(appearance)})) {
-    VS::Render::DrawLiveActorPolygonsWithOverrides(
-        actor, colored, tint,
-        {.pulse_mask = pulse_mask, .appearance_state = appearance});
-  } else if (colored) {
-    VS::Render::DrawLiveActorGouraudPolygons(actor, tint);
-  } else {
-    VS::Render::DrawLiveActorFlatPolygons(actor, tint);
+class ReferenceModelQueue final : public VS::Render::ModelPacketQueue {
+ public:
+  bool Emit(std::span<const std::uint32_t> words,
+            std::uint32_t depth) override {
+    auto& frame = VS::Render::FrameScratchpad();
+    auto* destination = static_cast<std::uint32_t*>(frame.primitive_cursor);
+    if (depth >= 2048 || words.empty() || words.size() > remaining_)
+      return false;
+    std::ranges::copy(words, destination);
+    VS::Legacy::setlen(destination, words.size() - 1);
+    VS::Legacy::AddPrim(
+        static_cast<std::uint32_t*>(frame.ordering_table) + depth, destination);
+    frame.primitive_cursor = destination + words.size();
+    remaining_ -= words.size();
+    return true;
   }
-}
+
+ private:
+  std::size_t remaining_ = 0x20000 / sizeof(std::uint32_t);
+};
 
 static int ModelPolygonPackets(int colored, int split, int limb,
                                unsigned pulse_mask, unsigned appearance,
@@ -888,22 +881,27 @@ static int ModelPolygonPackets(int colored, int split, int limb,
     VS::Actors::modelRenderContext.vertex_depths[index] = kVertexDepth;
   }
   BuildModelPacketFixture(model, &instance, &options);
-  instance.action_animation_state = appearance;
-  CVECTOR tint = {128, 96, 64, 0};
-  static VS::Actors::ActorRecord actor;
-  actor = {};
-  actor.instance = instance;
-  actor.instance.model = model;
-  actor.model_data_size = sizeof modelWords;
-  VS::Render::RecordLiveModelExtent(model, sizeof modelWords);
+  const CVECTOR tint = {128, 96, 64, 0};
+  const auto& context = VS::Actors::modelRenderContext;
+  const auto count = context.projected_vertex_count;
+  const VS::Render::ModelPolygonSource source{
+      {.triangles = instance.triangle_count,
+       .other = instance.other_polygon_count},
+      std::as_bytes(std::span(modelWords)),
+      {std::span(context.projected_vertices).first(count),
+       std::span(context.vertex_depths).first(count)}};
+  VS::Render::ModelOverrides overrides{};
   if (override_kind == 2) {
-    DrawWeaponOverrideFixture(&instance, &tint, model, appearance, pulse_mask);
-  } else {
-    DrawActorPolygonsFixture(actor, colored != 0, tint, pulse_mask, appearance);
+    overrides = WeaponOverrideFixture(appearance, pulse_mask);
+  } else if (VS::Actors::UsesModelOverrides(
+                 false, {.pulse_kind = static_cast<uint8_t>(pulse_mask),
+                         .state = static_cast<uint8_t>(appearance)})) {
+    overrides = {pulse_mask, appearance};
   }
-  VS::Render::ForgetLiveModelExtent(model);
-  // The static record must not keep the stack model past this frame.
-  actor = {};
+  ReferenceModelQueue queue;
+  const auto draw = colored ? VS::Render::DrawModelGouraudPolygonsWithOverrides
+                            : VS::Render::DrawModelFlatPolygonsWithOverrides;
+  const auto status = draw(source, 0x406080, {0x1234, 0x15}, overrides, queue);
   const std::uint32_t* packet =
       reinterpret_cast<const std::uint32_t*>(memory + 8);
   const unsigned palette = 0x1234 + (static_cast<unsigned>(limb) < 8 &&
@@ -947,7 +945,7 @@ static int ModelPolygonPackets(int colored, int split, int limb,
   VS::Render::frameBuf = saved_frame_index;
   VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
   free(memory);
-  return passed;
+  return passed && status == VS::Render::ModelDrawStatus::kDrawn;
 }
 
 int Tests_ModelPolygonPackets(int colored, int split) {

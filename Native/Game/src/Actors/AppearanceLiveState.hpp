@@ -3,7 +3,7 @@
 // The room's model scale as the copied code reads it. AppearanceLive.cpp
 // defines it; SetLiveRoomActorScale is its only writer.
 
-#include "Legacy/Psx.hpp"
+#include "Core/Math/Records.hpp"
 
 namespace VS::Actors {
 

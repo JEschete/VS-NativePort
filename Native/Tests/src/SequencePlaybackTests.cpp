@@ -142,8 +142,7 @@ class LiveNativeWorld {
     definition->shp.bones.resize(1);
     definition->shp.groups = {{.bone = 0, .end = 1}};
     definition->shp.vertices = {{10, 22, 33}};
-    REQUIRE(
-        VS::Actors::BindLiveActorGeometry(actor.instance.slot, definition, 0));
+    REQUIRE(VS::Actors::BindLiveActorGeometry(actor.instance.slot, definition));
     actor.instance.model = nullptr;
     actor.model_data_size = 0;
   }

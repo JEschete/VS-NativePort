@@ -5,7 +5,7 @@
 
 #include "Actors/ModelDraw.hpp"
 #include "Actors/WeaponModel.hpp"
-#include "Legacy/Psx.hpp"
+#include "Core/Math/Records.hpp"
 
 namespace VS::Actors {
 

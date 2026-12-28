@@ -1937,11 +1937,11 @@ int func_800F9800(void) {
             self.assertNotIn(retired, assets + assets_live)
         for call in (
             "Render::ProjectLiveGimmickModel(*object)",
-            "Render::DrawLiveGimmickGouraudPolygonsWithOverrides(*object);",
-            "Render::DrawLiveGimmickGouraudPolygons(*object);",
+            "Render::DrawLiveGimmickGouraudPolygonsWithOverrides(*object, depth_bias);",
+            "Render::DrawLiveGimmickGouraudPolygons(*object, depth_bias);",
             "Render::ProjectLiveWeaponModel(weapon)",
-            "Render::DrawLiveWeaponFlatPolygonsWithOverrides(weapon, color);",
-            "Render::DrawLiveWeaponFlatPolygons(weapon, color);",
+            "Render::WeaponOverrides(weapon)",
+            "Render::DrawLiveWeaponFlatPolygons(weapon, color, overrides, depth_bias);",
         ):
             self.assertIn(call, rendering)
         for source in (gimmicks, gimmick_resources, rendering, assets):
@@ -2003,7 +2003,7 @@ int func_800F9800(void) {
             encoding="utf-8"
         )
         self.assertIn("return {object.palette_pulse.kind, object.motion_state};", live)
-        self.assertIn("DrawGimmickLive(object, GimmickOverrides(object))", flat(live))
+        self.assertIn("DrawGimmickLive(object, GimmickOverrides(object), depth_bias)", flat(live))
         self.assertIn("DrawNativeGimmickPolygons(", live)
         self.assertIn("textures.BindGimmick(", live)
         self.assertIn("ModelAppearanceMaterial(overrides.appearance_state)", source)
@@ -4381,14 +4381,15 @@ int func_800F9800(void) {
         )
         self.assertNotIn("ProjectActorBoneEndpoint)", skeleton)
 
-    def test_actor_texture_origin_scopes_keep_distinct_local_bindings(self):
-        # The setup is owned (#276 row 22): both texture slot loops read the
-        # origin table through one bounded halfword reader.
+    def test_actor_setup_resets_leases_without_texture_page_origins(self):
         self.assertNotIn("F01860", copy_fixups.FIXES)
         live = self.model_rendering_live_source()
-        self.assertIn(
-            "slot, SlotOriginHalfword(slot, 0), SlotOriginHalfword(slot, 1));", live
-        )
+        setup = live.split("void InitializeLiveActorModelResources()", 1)[1]
+        self.assertIn("ResetLiveActorAssetResources()", setup)
+        self.assertIn("legacyActorTextureSlots", setup)
+        self.assertIn("legacyWeaponTextureSlots", setup)
+        for retired in ("SlotOriginHalfword", "textureSlotOrigins", "texture_page", "ordering_table"):
+            self.assertNotIn(retired, live)
         self.assertNotIn("new_var", live)
         patterns = [
             pattern for row, pattern, _, _ in copy_fixups.REGEX_FIXES

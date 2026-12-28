@@ -4,8 +4,6 @@
 // defines it; UpdateLiveAshleyMovementInput writes words 1 and 3 and the room
 // loader word 0.
 
-#include "Legacy/Psx.hpp"
-
 namespace VS::Actors {
 
 // decomp: D_800F1A50 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/146C.c:349): word

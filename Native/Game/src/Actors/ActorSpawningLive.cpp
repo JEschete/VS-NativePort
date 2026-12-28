@@ -69,7 +69,6 @@
 #include "Items/EquipmentLive.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
-#include "Legacy/Psx.hpp"
 #include "State/Ashley.hpp"
 #include "State/GameClockLive.hpp"
 
