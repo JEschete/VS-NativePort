@@ -74,20 +74,6 @@ class RecordingPainter final : public sd::ScreenOverlayPainter {
   std::vector<std::string> calls;
 };
 
-class RecordingPages final : public sd::FeedbackTexturePages {
- public:
-  void Reserve(const sd::TexturePageLease& /*lease*/) override { ++reserved; }
-  void Retire(const sd::TexturePageLease& lease) override {
-    feedback_lease = lease.first_page == 0x1B && lease.page_count == 5 &&
-                     lease.owner_tag == 6;
-    ++retired;
-  }
-
-  int reserved = 0;
-  int retired = 0;
-  bool feedback_lease = false;
-};
-
 using Calls = std::vector<std::string>;
 
 sd::ScreenOverlayLifetime Attached() {
@@ -104,15 +90,13 @@ TEST_CASE("Screen overlay reset detaches and restores the neutral warp",
   sd::ScreenOverlayLifetime lifetime{
       .attached = true,
       .loading = 1,
-      .controls = {.feedback_pages_reserved = 1,
-                   .feedback_layer = 9,
+      .controls = {.feedback_layer = 9,
                    .radial_warp = {.scale = 7, .growth = -3},
                    .vignette_enabled = 5},
       .read = &read};
   sd::ResetScreenOverlay(lifetime);
   CHECK_FALSE(lifetime.attached);
   CHECK(lifetime.loading == 0);
-  CHECK(lifetime.controls.feedback_pages_reserved == 0);
   CHECK(lifetime.controls.feedback_layer == 0);
   CHECK(lifetime.controls.radial_warp.scale == 0x1000);
   CHECK(lifetime.controls.radial_warp.growth == 0);
@@ -241,24 +225,21 @@ void CheckReleasedLifetime(const sd::ScreenOverlayLifetime& released) {
 }
 }  // namespace
 
-TEST_CASE("Screen overlay release retires pages only for reservation byte one",
+TEST_CASE("Screen overlay release stops feedback on every reentry",
           "[screen-overlay-lifetime]") {
-  for (const std::uint8_t reserved : {std::uint8_t{0}, std::uint8_t{1},
-                                      std::uint8_t{2}, std::uint8_t{0xFF}}) {
+  sd::ScreenOverlayLifetime lifetime;
+  for (const int layer : {0, 110, 128, 0}) {
     RecordingLoader loader;
-    RecordingPages pages;
-    sd::ScreenOverlayLifetime lifetime = Attached();
-    lifetime.loading = 1;
-    lifetime.read = &loader.queued;
-    lifetime.controls = {.feedback_pages_reserved = reserved,
-                         .feedback_layer = 6,
-                         .radial_warp = {.scale = 3, .growth = 4},
-                         .vignette_enabled = 1};
-    sd::ReleaseScreenOverlay(lifetime, loader, pages);
+    sd::AcquireScreenOverlay(lifetime, loader);
+    REQUIRE(lifetime.attached);
+    loader.calls.clear();
+    sd::SetFeedbackLayer(lifetime.controls, layer);
+    lifetime.controls.radial_warp = {.scale = 3, .growth = 4};
+    lifetime.controls.vignette_enabled = 1;
+    sd::ReleaseScreenOverlay(lifetime, loader);
     CHECK(loader.calls == Calls{"release workspace 6"});
-    CHECK(pages.retired == (reserved == 1 ? 1 : 0));
-    CHECK(pages.feedback_lease == (reserved == 1));
-    CHECK(pages.reserved == 0);
+    CHECK(lifetime.controls.vignette_enabled == 0);
+    CHECK(lifetime.controls.radial_warp.growth == 0);
     CheckReleasedLifetime(lifetime);
   }
 }
@@ -266,13 +247,12 @@ TEST_CASE("Screen overlay release retires pages only for reservation byte one",
 TEST_CASE("Screen overlay release ignores a detached controller",
           "[screen-overlay-lifetime]") {
   RecordingLoader loader;
-  RecordingPages pages;
   sd::ScreenOverlayLifetime detached;
-  detached.controls.feedback_pages_reserved = 1;
+  detached.controls.feedback_layer = 1;
   detached.controls.vignette_enabled = 7;
-  sd::ReleaseScreenOverlay(detached, loader, pages);
+  sd::ReleaseScreenOverlay(detached, loader);
   CHECK(loader.calls.empty());
-  CHECK(pages.retired == 0);
+  CHECK(detached.controls.feedback_layer == 1);
   CHECK(detached.controls.vignette_enabled == 7);
 }
 

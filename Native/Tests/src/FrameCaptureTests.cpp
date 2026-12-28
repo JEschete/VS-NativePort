@@ -9,6 +9,7 @@
 #include "Render/DisplayControl.hpp"
 #include "Render/FrameCapture.hpp"
 #include "Render/UiPackets.hpp"
+#include "TestSupport/FrameCaptureReference.hpp"
 
 namespace {
 using VS::Render::CaptureBlend;

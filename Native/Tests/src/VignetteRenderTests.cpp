@@ -1,6 +1,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -9,13 +10,14 @@
 #include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameDrawListProbe.hpp"
+#include "Render/PolygonPackets.hpp"
 #include "Render/Render.hpp"
+#include "Render/UiPacketsLive.hpp"
 
 using VS::Legacy::GpuHandle;
-using VS::Legacy::GpuWalkList;
 using VS::Legacy::kGpuLinkEnd;
 using VS::Legacy::nextPrim;
-using VS::Legacy::P_TAG;
 
 namespace {
 constexpr int kGuard = 0x13572468;
@@ -48,9 +50,12 @@ struct VignetteFixture {
         ordering.data();
     VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] =
         packets.data() + 1;
+    REQUIRE(VS::Render::GameFrameDrawList().Open(
+        ordering, {.surface = &VS::Render::GamePages()}));
   }
 
   ~VignetteFixture() {
+    static_cast<void>(VS::Render::GameFrameDrawList().Abandon());
     *frame = saved;
     VS::Render::legacyOrderingTables[VS::Render::frameBuf & 1] = saved_ordering;
     VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] =
@@ -65,12 +70,32 @@ struct VignetteFixture {
     return packets.data() + 1 + kCornerWords + index * kRingWords;
   }
 
-  void CheckBounds() const {
+  void CheckBounds() {
     REQUIRE(ordering[3] == static_cast<std::uint32_t>(kGuard));
     CHECK(ordering[1] == static_cast<std::uint32_t>(kGuard));
     CHECK(packets.front() == kGuard);
     CHECK(packets.back() == kGuard);
-    CHECK(frame->primitive_cursor == packets.data() + 1 + kPacketWords);
+    CHECK(frame->primitive_cursor == packets.data() + 1);
+    CHECK(nextPrim(&ordering[2]) == &tail);
+  }
+
+  void EncodeReference() {
+    VS::Render::LivePacketQueue queue(&ordering[2]);
+    const auto items = render_tests::ListedItems();
+    REQUIRE(items.size() == kTriangleCount + kRingCount);
+    for (const auto& item : items) {
+      CHECK(item.slot == 2);
+      const auto& style = item.polygon.material;
+      CHECK(style.solid_blend == VS::Render::BlendMode::kAdd);
+      CHECK(style.dither == true);
+      std::optional<VS::Render::DrawModeSetting> mode;
+      if (item.polygon.corner_count == 4) {
+        mode =
+            VS::Render::DrawModeSetting{.page = {.word = 0x20}, .dither = true};
+      }
+      REQUIRE(VS::Render::QueuePolygon(queue, item.polygon, mode));
+    }
+    REQUIRE(frame->primitive_cursor == packets.data() + 1 + kPacketWords);
   }
 };
 
@@ -79,35 +104,36 @@ int Ellipse(int angle, int radius) {
       VS::Effects::ScreenDistortion::EllipsePoint(angle, radius));
 }
 
-void* CheckPacket(void* node, int* expected, std::size_t words) {
-  REQUIRE(node == expected);
-  CHECK(static_cast<P_TAG*>(node)->len == words - 1);
-  return nextPrim(node);
-}
 }  // namespace
 
-TEST_CASE("Vignette links occupy one word and retain the previous chain",
-          "[render][effects][vignette]") {
+TEST_CASE(
+    "Vignette native draws precede the overlay without changing its chain",
+    "[render][effects][vignette]") {
   VignetteFixture fixture;
   VS::Effects::ScreenDistortion::DrawLiveVignette();
 
   fixture.CheckBounds();
-  void* node = nextPrim(&fixture.ordering[2]);
-  for (std::size_t index = kRingCount; index > 0; --index) {
-    node = CheckPacket(node, fixture.Ring(index - 1), kRingWords);
-  }
-  for (std::size_t index = kTriangleCount; index > 0; --index) {
-    node = CheckPacket(node, fixture.Triangle(index - 1), kTriangleWords);
-  }
-  CHECK(node == &fixture.tail);
-  CHECK(nextPrim(node) == nullptr);
-  CHECK(GpuWalkList(&fixture.ordering[2]) == 82);
+  const auto items = render_tests::ListedItems();
+  REQUIRE(items.size() == kRingCount + kTriangleCount);
+  std::size_t remaining = items.size();
+  VS::Render::GameFrameDrawList().ForEachItemBefore(
+      fixture.ordering[2], {&fixture.ordering[2]},
+      [&](const VS::Render::DrawPolygon& polygon, std::size_t slot) {
+        REQUIRE(remaining != 0);
+        CHECK(slot == 2);
+        --remaining;
+        CHECK(polygon == items.at(remaining).polygon);
+        CHECK(polygon.corner_count == (remaining < kTriangleCount ? 3 : 4));
+      });
+  CHECK(remaining == 0);
 }
 
 TEST_CASE("Vignette retains every original corner and elliptical ring packet",
           "[render][effects][vignette]") {
   VignetteFixture fixture;
   VS::Effects::ScreenDistortion::DrawLiveVignette();
+  fixture.CheckBounds();
+  fixture.EncodeReference();
   REQUIRE(fixture.ordering[3] == static_cast<std::uint32_t>(kGuard));
   constexpr std::array kCorners{0xE00140, 0xE00000, 0, 0x140};
   for (std::size_t index = 0; index < kTriangleCount; ++index) {

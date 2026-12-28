@@ -1,6 +1,7 @@
 #include <climits>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -11,7 +12,9 @@
 #include "Effects/ScreenEffectState.hpp"
 #include "Render/DisplayControl.hpp"
 #include "Render/FrameCapture.hpp"
+#include "Render/PolygonPackets.hpp"
 #include "Render/UiPackets.hpp"
+#include "TestSupport/FrameCaptureReference.hpp"
 
 namespace {
 namespace sd = VS::Effects::ScreenDistortion;
@@ -66,27 +69,24 @@ class RecordingTarget final : public VS::Render::FrameCaptureTarget {
 constexpr VS::Render::ScreenRect kSecondBufferArea{0x140, 0, 320, 224};
 constexpr VS::Render::ScreenRect kFirstBufferArea{0, 0, 320, 224};
 
-class RecordingPages final : public sd::FeedbackTexturePages {
- public:
-  void Reserve(const sd::TexturePageLease& lease) override {
-    Record(lease);
-    ++reserved;
-  }
-  void Retire(const sd::TexturePageLease& lease) override {
-    Record(lease);
-    ++retired;
-  }
+bool FeedbackReference(RecordingTarget& target) {
+  const auto tiles = sd::DrawFeedbackTiles();
+  return VS::Render::SubmitFrameCapture({{704, 256, 320, 224}, tiles}, target);
+}
 
-  int reserved = 0;
-  int retired = 0;
-  bool feedback_lease = true;
-
- private:
-  void Record(const sd::TexturePageLease& lease) {
-    feedback_lease = feedback_lease && lease.first_page == 0x1B &&
-                     lease.page_count == 5 && lease.owner_tag == 6;
+void VignetteReference(RecordingQueue& queue,
+                       std::span<const VS::Render::DrawPolygon> draws) {
+  for (const auto& draw : draws) {
+    CHECK(draw.material.solid_blend == VS::Render::BlendMode::kAdd);
+    CHECK(draw.material.dither == true);
+    std::optional<VS::Render::DrawModeSetting> mode;
+    if (draw.corner_count == VS::Render::kDrawQuadCorners) {
+      mode =
+          VS::Render::DrawModeSetting{.page = {.word = 0x20}, .dither = true};
+    }
+    REQUIRE(VS::Render::QueuePolygon(queue, draw, mode));
   }
-};
+}
 
 constexpr std::uint32_t kHead = 0xABCDEF;
 constexpr std::uint32_t kSceneBase = 0x10000;
@@ -110,45 +110,29 @@ struct OverlayController {
 };
 }  // namespace
 
-TEST_CASE("Feedback layer lends pages on the first nonzero word",
+TEST_CASE("Feedback layer selects the low halfword without reserving pages",
           "[screen-distortion]") {
   sd::ScreenOverlayControls controls{};
-  RecordingPages pages;
-
-  sd::SetFeedbackLayer(controls, 0x10005, pages);
+  sd::SetFeedbackLayer(controls, 0x10005);
   CHECK(controls.feedback_layer == 5);
-  CHECK(controls.feedback_pages_reserved == 1);
-  CHECK(pages.reserved == 1);
-
-  sd::SetFeedbackLayer(controls, 7, pages);
+  sd::SetFeedbackLayer(controls, 7);
   CHECK(controls.feedback_layer == 7);
-  CHECK(pages.reserved == 1);
-
-  // A word whose low halfword is zero stores layer 0 but keeps the pages.
-  sd::SetFeedbackLayer(controls, 0x10000, pages);
+  sd::SetFeedbackLayer(controls, 0x10000);
   CHECK(controls.feedback_layer == 0);
-  CHECK(controls.feedback_pages_reserved == 1);
-  CHECK(pages.retired == 0);
 }
 
-TEST_CASE("Feedback layer zero retires any nonzero reservation byte",
-          "[screen-distortion]") {
-  sd::ScreenOverlayControls controls{.feedback_pages_reserved = 2,
-                                     .feedback_layer = 9};
-  RecordingPages pages;
-
-  sd::SetFeedbackLayer(controls, 4, pages);
-  CHECK(controls.feedback_pages_reserved == 2);
-  CHECK(pages.reserved == 0);
-
-  sd::SetFeedbackLayer(controls, 0, pages);
-  CHECK(controls.feedback_pages_reserved == 0);
+TEST_CASE(
+    "Feedback layer zero stops capture without changing the other controls",
+    "[screen-distortion]") {
+  sd::ScreenOverlayControls controls{.feedback_layer = 9,
+                                     .radial_warp = {.scale = 17, .growth = -2},
+                                     .vignette_enabled = 5};
+  sd::SetFeedbackLayer(controls, 0);
+  sd::SetFeedbackLayer(controls, 0);
   CHECK(controls.feedback_layer == 0);
-  CHECK(pages.retired == 1);
-  sd::SetFeedbackLayer(controls, 0, pages);
-  CHECK(pages.retired == 1);
-  CHECK(pages.reserved == 0);
-  CHECK(pages.feedback_lease);
+  CHECK(controls.radial_warp.scale == 17);
+  CHECK(controls.radial_warp.growth == -2);
+  CHECK(controls.vignette_enabled == 5);
 }
 
 TEST_CASE("Radial warp and vignette setters store only their words",
@@ -157,8 +141,7 @@ TEST_CASE("Radial warp and vignette setters store only their words",
   CHECK(warp.scale == 0x2345);
   CHECK(warp.growth == -0x8000);
 
-  sd::ScreenOverlayControls controls{.feedback_pages_reserved = 1,
-                                     .feedback_layer = 0x33,
+  sd::ScreenOverlayControls controls{.feedback_layer = 0x33,
                                      .vignette_enabled = 0};
   sd::SetRadialWarp(controls, warp);
   CHECK(controls.radial_warp.scale == 0x2345);
@@ -167,7 +150,6 @@ TEST_CASE("Radial warp and vignette setters store only their words",
   sd::SetVignetteEnabled(controls, 0x12340000);
   CHECK(controls.vignette_enabled == 0x12340000);
   CHECK(controls.feedback_layer == 0x33);
-  CHECK(controls.feedback_pages_reserved == 1);
   CHECK(controls.radial_warp.scale == 0x2345);
 }
 
@@ -191,7 +173,9 @@ TEST_CASE("Ellipse points widen x and pack y in the high halfword",
 TEST_CASE("Vignette corner fans four triangles toward the ellipse",
           "[screen-distortion]") {
   RecordingQueue queue(kHead, kSceneBase);
-  sd::AppendVignetteCorner(0x00E00140, 6, queue);
+  std::vector<VS::Render::DrawPolygon> draws;
+  sd::AppendVignetteCorner(0x00E00140, 6, draws);
+  VignetteReference(queue, draws);
 
   const auto& packets = queue.Packets();
   REQUIRE(packets.size() == 4);
@@ -208,7 +192,9 @@ TEST_CASE("Vignette corner fans four triangles toward the ellipse",
 TEST_CASE("Vignette corner tests its bound after a wrapping end",
           "[screen-distortion]") {
   RecordingQueue queue(kHead, kSceneBase);
-  sd::AppendVignetteCorner(0, INT32_MAX - 1, queue);
+  std::vector<VS::Render::DrawPolygon> draws;
+  sd::AppendVignetteCorner(0, INT32_MAX - 1, draws);
+  VignetteReference(queue, draws);
   REQUIRE(queue.Packets().size() == 1);
   CHECK(queue.Packets()[0][4] == sd::EllipsePoint(INT32_MAX, 0x80));
 }
@@ -216,7 +202,7 @@ TEST_CASE("Vignette corner tests its bound after a wrapping end",
 TEST_CASE("Vignette links corners then rim quads in front of the overlay",
           "[screen-distortion]") {
   RecordingQueue queue(kHead, kSceneBase);
-  sd::DrawVignette(queue);
+  VignetteReference(queue, sd::DrawVignette());
 
   const auto& packets = queue.Packets();
   REQUIRE(packets.size() == 80);
@@ -238,7 +224,7 @@ TEST_CASE("Feedback tiles queue edge strips first", "[screen-distortion]") {
   RecordingQueue scene(kHead, kSceneBase);
   RecordingQueue feedback(0x123456, kFeedbackBase);
   RecordingTarget target(feedback, scene, kSecondBufferArea);
-  CHECK(sd::DrawFeedbackTiles(target));
+  CHECK(FeedbackReference(target));
 
   const auto& sprites = scene.Packets();
   REQUIRE(sprites.size() == 316);
@@ -258,7 +244,7 @@ TEST_CASE("Feedback tiles then queue three passes per tile",
   RecordingQueue scene(kHead, kSceneBase);
   RecordingQueue feedback(0x123456, kFeedbackBase);
   RecordingTarget target(feedback, scene, kSecondBufferArea);
-  CHECK(sd::DrawFeedbackTiles(target));
+  CHECK(FeedbackReference(target));
 
   const auto& sprites = scene.Packets();
   REQUIRE(sprites.size() == 316);
@@ -276,7 +262,7 @@ TEST_CASE("Feedback capture and restore packets follow the frame buffer",
   RecordingQueue scene(kHead, kSceneBase);
   RecordingQueue feedback(0x89123456, kFeedbackBase);
   RecordingTarget target(feedback, scene, kSecondBufferArea);
-  CHECK(sd::DrawFeedbackTiles(target));
+  CHECK(FeedbackReference(target));
 
   REQUIRE(feedback.Packets().size() == 1);
   CHECK(feedback.Packets()[0] ==
@@ -289,7 +275,7 @@ TEST_CASE("Feedback capture and restore packets follow the frame buffer",
 
   RecordingQueue second(kHead, kSceneBase);
   RecordingTarget same_chain(second, second, kFirstBufferArea);
-  CHECK(sd::DrawFeedbackTiles(same_chain));
+  CHECK(FeedbackReference(same_chain));
   REQUIRE(second.Packets().size() == 317);
   CHECK(second.Packets()[315][0] == Tag(second.Handle(314), 8));
   CHECK(second.Packets().back() ==
@@ -311,10 +297,8 @@ TEST_CASE("Live screen overlay setters write the controller",
 
   sd::SetLiveVignetteEnabled(5);
   CHECK(controller.overlay.vignette_enabled == 5);
-  // Layer zero with no pages lent touches no texture page.
   sd::SetLiveFeedbackLayer(0);
   CHECK(controller.overlay.feedback_layer == 0);
-  CHECK(controller.overlay.feedback_pages_reserved == 0);
 }
 
 TEST_CASE("Live screen overlays refuse a missing controller",

@@ -3,11 +3,7 @@
 
 #include "Effects/ScreenDistortion/RadialWarp.hpp"
 
-// Binding from the active screen effect overlay controller, the frame's
-// ordering tables and capture target (Render/FrameCaptureLive.hpp), and the
-// lendable texture pages to the typed screen overlays (ScreenOverlays.cpp).
-// The setters refuse and report a missing controller; packets that do not fit
-// or have no chain are dropped and counted by the render packet queue.
+// Bind the active controller to native field capture and overlay draws.
 namespace VS::Effects::ScreenDistortion {
 // func_800F9800.
 void SetLiveFeedbackLayer(int ordering_layer);
@@ -21,12 +17,12 @@ void SetLiveRadialWarp(RadialWarpSettings settings);
 void SetLiveRadialWarpWords(int scale_word, int growth_word);
 // func_800F9DE8.
 void SetLiveVignetteEnabled(int enabled);
-// func_800F9FB8: the vignette in front of the frame's overlay table.
+// func_800F9FB8: the vignette in the foreground.
 void DrawLiveVignette();
 
 // The controller lifetime (ScreenOverlayLifetime.cpp) over D_800EB9B4 and its
 // default controller (VS::Effects::screenEffectDefaults), the disc queue,
-// overlay workspace and texture pages. Attaching points D_800EB9B4 at the
+// and overlay workspace. Attaching points D_800EB9B4 at the
 // defaults; detaching resets the defaults. func_800CA97C.
 void ResetLiveScreenOverlay();
 // _loadScreff2. Refuses and reports a missing controller; a missing read

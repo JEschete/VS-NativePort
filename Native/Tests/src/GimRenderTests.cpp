@@ -20,7 +20,7 @@
 #include "Content/TargetText.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/Text/TextCode.hpp"
-#include "Effects/ScreenDistortion/ScreenOverlaysLive.hpp"
+#include "Effects/ScreenDistortion/ScreenOverlays.hpp"
 #include "Effects/ScreenEffectState.hpp"
 #include "Event/ScriptVmLiveState.hpp"
 #include "Input/ControllerLive.hpp"
@@ -48,6 +48,7 @@
 #include "Render/UiPacketsLive.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "TestSupport/CompactFontFixture.hpp"
+#include "TestSupport/FrameCaptureReference.hpp"
 
 using VS::Content::disc::Locate;
 
@@ -231,6 +232,24 @@ int Tests_ScaledDialogueGlyphs(void) {
   return passed;
 }
 
+namespace {
+class FeedbackReference final : public VS::Render::FrameCaptureTarget {
+ public:
+  FeedbackReference(std::uint32_t* scene, int depth, int buffer)
+      : capture_(scene + depth),
+        scene_(scene),
+        frame_{static_cast<std::int16_t>(buffer ? 0 : 320), 0, 320, 224} {}
+  VS::Render::PacketQueue& CaptureStart() override { return capture_; }
+  VS::Render::PacketQueue& SceneEnd() override { return scene_; }
+  VS::Render::ScreenRect FrameArea() const override { return frame_; }
+
+ private:
+  VS::Render::LivePacketQueue capture_;
+  VS::Render::LivePacketQueue scene_;
+  VS::Render::ScreenRect frame_;
+};
+}  // namespace
+
 int CheckFeedbackEffectDialogueLinks(int framebuffer, int feedback_layer) {
   enum {
     kOrderingEntries = 0x822,
@@ -280,14 +299,20 @@ int CheckFeedbackEffectDialogueLinks(int framebuffer, int feedback_layer) {
   VS::Render::legacyPrimitiveBuffers[framebuffer & 1] = storage + 1;
   VS::Render::legacyOrderingTables[framebuffer & 1] = ordering;
 
-  VS::Effects::ScreenDistortion::DrawLiveFeedbackTiles();
+  const auto tiles = VS::Effects::ScreenDistortion::DrawFeedbackTiles();
+  FeedbackReference target(ordering + kSceneOrderingEntry,
+                           VS::Effects::ScreenDistortion::FeedbackOrderingSlot(
+                               effect.feedback_layer),
+                           framebuffer);
+  const bool queued =
+      VS::Render::SubmitFrameCapture({{704, 256, 320, 224}, tiles}, target);
 
   std::uint32_t* feedback =
       storage + 1 +
       static_cast<size_t>(kFeedbackSpriteCount) * kSpritePacketWords;
   std::uint32_t* restore = feedback + kFeedbackPacketWords;
   const int feedback_entry = kSceneOrderingEntry + feedback_layer - 3;
-  int passed = nextPrim(ordering + feedback_entry) == feedback &&
+  int passed = queued && nextPrim(ordering + feedback_entry) == feedback &&
                nextPrim(feedback) == ordering + feedback_entry - 1 &&
                nextPrim(ordering + kSceneOrderingEntry) == restore &&
                nextPrim(restore) == feedback - kSpritePacketWords &&

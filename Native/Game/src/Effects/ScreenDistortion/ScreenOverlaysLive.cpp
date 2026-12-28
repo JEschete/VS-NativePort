@@ -13,29 +13,15 @@
 #include "Effects/ScreenDistortion/ScreenOverlayLifetime.hpp"
 #include "Effects/ScreenDistortion/ScreenOverlays.hpp"
 #include "Effects/ScreenEffectState.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/FrameCaptureLive.hpp"
-#include "Render/TexturePagesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
 
 using VS::Content::disc::Locate;
 
 namespace VS::Effects::ScreenDistortion {
 namespace {
-class LiveFeedbackTexturePages final : public FeedbackTexturePages {
- public:
-  void Reserve(const TexturePageLease& lease) override {
-    static_cast<void>(Render::ReserveLiveTexturePageRange(
-        lease.first_page, lease.page_count, lease.owner_tag));
-  }
-  void Retire(const TexturePageLease& lease) override {
-    static_cast<void>(Render::RetireLiveTexturePageRange(
-        lease.first_page, lease.page_count, lease.owner_tag));
-  }
-};
-
 ScreenOverlayControls ReadControls(const LiveScreenEffectOverlay& overlay) {
-  return {.feedback_pages_reserved = overlay.feedback_pages_reserved,
-          .feedback_layer = overlay.feedback_layer,
+  return {.feedback_layer = overlay.feedback_layer,
           .radial_warp = {.scale = static_cast<std::uint16_t>(
                               overlay.radial_warp_scale),
                           .growth = overlay.radial_warp_growth},
@@ -44,7 +30,6 @@ ScreenOverlayControls ReadControls(const LiveScreenEffectOverlay& overlay) {
 
 void WriteControls(LiveScreenEffectOverlay& overlay,
                    const ScreenOverlayControls& controls) {
-  overlay.feedback_pages_reserved = controls.feedback_pages_reserved;
   overlay.feedback_layer = controls.feedback_layer;
   overlay.radial_warp_scale =
       static_cast<std::int16_t>(controls.radial_warp.scale);
@@ -76,8 +61,7 @@ void UpdateLiveControls(const char* operation, Update update) {
 
 void SetLiveFeedbackLayer(int ordering_layer) {
   UpdateLiveControls("feedback layer", [&](ScreenOverlayControls& controls) {
-    LiveFeedbackTexturePages pages;
-    SetFeedbackLayer(controls, ordering_layer, pages);
+    SetFeedbackLayer(controls, ordering_layer);
   });
 }
 
@@ -86,9 +70,10 @@ void DrawLiveFeedbackTiles() {
   if (overlay == nullptr) {
     return;
   }
-  Render::LiveFrameCaptureTarget target(
-      FeedbackOrderingSlot(overlay->feedback_layer));
-  static_cast<void>(DrawFeedbackTiles(target));
+  const auto depth = FeedbackOrderingSlot(overlay->feedback_layer);
+  if (!Render::SubmitFieldCapture(depth, DrawFeedbackTiles())) {
+    Core::LogWarn("effects", "feedback capture refused at depth {}", depth);
+  }
 }
 
 void SetLiveRadialWarp(RadialWarpSettings settings) {
@@ -108,9 +93,10 @@ void SetLiveVignetteEnabled(int enabled) {
 }
 
 void DrawLiveVignette() {
-  Render::LivePacketQueue overlay(
-      Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kOverlay, 0));
-  DrawVignette(overlay);
+  if (!Render::SubmitFieldOverlay(Render::OverlayLayer::kVignette,
+                                  DrawVignette())) {
+    Core::LogWarn("effects", "vignette refused by the field scene");
+  }
 }
 
 namespace {
@@ -230,8 +216,7 @@ void AcquireLiveScreenOverlay() {
 void ReleaseLiveScreenOverlay() {
   UpdateLiveLifetime([](ScreenOverlayLifetime& lifetime) {
     LiveScreenOverlayLoader loader;
-    LiveFeedbackTexturePages pages;
-    ReleaseScreenOverlay(lifetime, loader, pages);
+    ReleaseScreenOverlay(lifetime, loader);
   });
 }
 }  // namespace VS::Effects::ScreenDistortion

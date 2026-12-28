@@ -735,6 +735,9 @@
     <ClCompile Include="src\FogTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\FrameCaptureReference.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\FrameCaptureTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1822,6 +1825,9 @@
       <Filter>include\TestSupport</Filter>
     </ClInclude>
     <ClInclude Include="include\TestSupport\FloatingLabelRenderingLiveFixture.hpp">
+      <Filter>include\TestSupport</Filter>
+    </ClInclude>
+    <ClInclude Include="include\TestSupport\FrameCaptureReference.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>
     <ClInclude Include="include\TestSupport\Inventory.hpp">

@@ -317,6 +317,25 @@ bool SubmitFieldSprites(std::span<const DrawPolygon> sprites,
   return true;
 }
 
+bool SubmitFieldOverlay(OverlayLayer layer,
+                        std::span<const DrawPolygon> polygons) {
+  auto& list = GameFrameDrawList();
+  if (!list.IsOpen() || polygons.empty() ||
+      polygons.size() > FrameDrawList::kCapacity - list.ItemCount()) {
+    return false;
+  }
+  for (const auto& polygon : polygons) {
+    if (!polygon.HasValidCornerCount() || polygon.material.textured ||
+        !polygon.material.solid_blend || polygon.material.displayed_origin_x) {
+      return false;
+    }
+  }
+  for (const auto& polygon : polygons) {
+    if (!list.SubmitField(polygon, std::to_underlying(layer))) return false;
+  }
+  return true;
+}
+
 bool ModifyFieldDraws(std::size_t first, std::size_t end,
                       const std::function<void(DrawPolygon&)>& modify) {
   auto& list = GameFrameDrawList();

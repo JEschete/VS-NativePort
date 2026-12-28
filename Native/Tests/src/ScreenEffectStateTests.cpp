@@ -52,7 +52,6 @@ struct ScreenStateFixture {
 
 void CheckDefaultState() {
   CHECK(VS::Effects::screenEffectDefaults.loading == 0);
-  CHECK(VS::Effects::screenEffectDefaults.feedback_pages_reserved == 0);
   CHECK(VS::Effects::screenEffectDefaults.feedback_layer == 0);
   CHECK(VS::Effects::screenEffectDefaults.radial_warp_scale == 4096);
   CHECK(VS::Effects::screenEffectDefaults.radial_warp_growth == 0);
@@ -89,7 +88,12 @@ TEST_CASE("Screen-effect reset clears the entire native request pointer",
           "[effects][screen-state]") {
   const ScreenStateFixture fixture;
   VS::Effects::screenEffectDefaults = {
-      1, 1, 7, -1, -2, 99, &VS::Content::discRequestSlots[31]};
+      .loading = 1,
+      .feedback_layer = 7,
+      .radial_warp_scale = -1,
+      .radial_warp_growth = -2,
+      .vignette_enabled = 99,
+      .slot = &VS::Content::discRequestSlots[31]};
   VS::Effects::screenEffectOverlay = &VS::Effects::screenEffectDefaults;
   VS::Effects::ScreenDistortion::ResetLiveScreenOverlay();
   CHECK(VS::Effects::screenEffectOverlay == nullptr);

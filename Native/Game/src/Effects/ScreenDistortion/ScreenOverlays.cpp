@@ -5,10 +5,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
+#include <vector>
 
 #include "Core/Math/ScalarMath.hpp"
-#include "Render/PolygonPackets.hpp"
 
 namespace VS::Effects::ScreenDistortion {
 namespace {
@@ -56,13 +55,13 @@ class FeedbackPlan {
                                 .blend = blend};
   }
 
-  [[nodiscard]] Render::FrameCapturePass DrawingOrderPass() {
+  [[nodiscard]] FeedbackComposites DrawingOrderPass() {
     std::ranges::reverse(composites_);
-    return {.capture_area = kFeedbackCaptureArea, .composites = composites_};
+    return composites_;
   }
 
  private:
-  std::array<Render::CaptureComposite, kFeedbackCompositeCount> composites_{};
+  FeedbackComposites composites_{};
   std::size_t count_ = 0;
 };
 
@@ -128,9 +127,13 @@ constexpr std::uint8_t kCornerWhite = 0xFF;
 constexpr std::uint8_t kRimGrey = 0xA0;
 constexpr std::uint8_t kRimBlack = 0;
 using Render::DrawMaterial;
-using Render::DrawModeSetting;
-constexpr DrawModeSetting kRimDrawMode{.page = {.word = 0x20}, .dither = true};
-const DrawMaterial kShadedBlend{.gouraud = true, .semi_transparent = true};
+// Rim quads are drawn before the corner fans; both use the rim's additive mode.
+const DrawMaterial kShadedBlend{
+    .gouraud = true,
+    .semi_transparent = true,
+    .solid_blend = Render::BlendMode::kAdd,
+    .dither = true,
+};
 struct VignetteCorner {
   std::uint32_t xy;
   std::int32_t first_step;
@@ -171,18 +174,8 @@ Render::DrawCorner EllipseCorner(std::int32_t angular_step, std::int32_t radius,
 
 // decomp: GIM/SCREFF2.PRG func_800F9800 (src/GIM/SCREFF2.PRG/0.c:14).
 void SetFeedbackLayer(ScreenOverlayControls& controls,
-                      std::int32_t ordering_layer,
-                      FeedbackTexturePages& pages) {
+                      std::int32_t ordering_layer) {
   controls.feedback_layer = static_cast<std::uint16_t>(ordering_layer);
-  if (controls.feedback_pages_reserved == 0) {
-    if (ordering_layer != 0) {
-      controls.feedback_pages_reserved = 1;
-      pages.Reserve(kFeedbackTexturePages);
-    }
-  } else if (ordering_layer == 0) {
-    controls.feedback_pages_reserved = 0;
-    pages.Retire(kFeedbackTexturePages);
-  }
 }
 
 RadialWarpSettings RadialWarpFromWords(std::int32_t scale_word,
@@ -209,11 +202,11 @@ std::int32_t FeedbackOrderingSlot(std::uint16_t feedback_layer) noexcept {
 }
 
 // decomp: GIM/SCREFF2.PRG func_800F986C (src/GIM/SCREFF2.PRG/0.c:28).
-bool DrawFeedbackTiles(Render::FrameCaptureTarget& target) {
+FeedbackComposites DrawFeedbackTiles() {
   FeedbackPlan plan;
   PlanEdgeStrips(plan);
   PlanTiles(plan);
-  return target.Submit(plan.DrawingOrderPass());
+  return plan.DrawingOrderPass();
 }
 
 // decomp: GIM/SCREFF2.PRG func_800F9DF8 (src/GIM/SCREFF2.PRG/0.c:223).
@@ -247,7 +240,7 @@ std::uint32_t EllipsePoint(std::int32_t angular_step,
 // decomp: GIM/SCREFF2.PRG func_800F9EBC (src/GIM/SCREFF2.PRG/0.c:236).
 void AppendVignetteCorner(std::uint32_t packed_corner_xy,
                           std::int32_t first_angular_step,
-                          Render::PacketQueue& overlay) {
+                          std::vector<Render::DrawPolygon>& overlay) {
   // The original tests the bound after each triangle, against a wrapping end.
   const std::int32_t end = WrappingAdd(first_angular_step, kCornerTriangles);
   std::int32_t step = first_angular_step;
@@ -259,13 +252,15 @@ void AppendVignetteCorner(std::uint32_t packed_corner_xy,
         .corners = {ShadedCorner(packed_corner_xy, kCornerWhite),
                     EllipseCorner(next, kOuterRadius, kRimGrey),
                     EllipseCorner(step, kOuterRadius, kRimGrey)}};
-    static_cast<void>(Render::QueuePolygon(overlay, triangle, std::nullopt));
+    overlay.push_back(triangle);
     step = next;
   } while (step < end);
 }
 
 // decomp: GIM/SCREFF2.PRG func_800F9FB8 (src/GIM/SCREFF2.PRG/0.c:254).
-void DrawVignette(Render::PacketQueue& overlay) {
+std::vector<Render::DrawPolygon> DrawVignette() {
+  std::vector<Render::DrawPolygon> overlay;
+  overlay.reserve(kVignetteCorners.size() * kCornerTriangles + kRimQuads);
   for (const VignetteCorner& corner : kVignetteCorners) {
     AppendVignetteCorner(corner.xy, corner.first_step, overlay);
   }
@@ -277,7 +272,8 @@ void DrawVignette(Render::PacketQueue& overlay) {
                     EllipseCorner(step, kOuterRadius, kRimGrey),
                     EllipseCorner(step + 1, kInnerRadius, kRimBlack),
                     EllipseCorner(step, kInnerRadius, kRimBlack)}};
-    static_cast<void>(Render::QueuePolygon(overlay, quad, kRimDrawMode));
+    overlay.push_back(quad);
   }
+  return overlay;
 }
 }  // namespace VS::Effects::ScreenDistortion

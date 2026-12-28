@@ -1,35 +1,30 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Render/FrameCaptureLive.hpp"
 
-#include <cstdint>
+#include <span>
 
-#include "Render/Display.hpp"
+#include "Legacy/Render/LibGpu.hpp"
+#include "Render/DrawList.hpp"
 #include "Render/FieldTextLive.hpp"
+#include "Render/Render.hpp"
 
 namespace VS::Render {
-namespace {
-std::uint32_t* SceneEntry(int slot) {
-  return LiveFrameOrderingEntry(LiveOrderingBase::kScene, slot);
+const void* FrameDrawList::BoundaryAt(std::size_t slot) const {
+  if (!open_ || slot >= table_.size()) return nullptr;
+  return Legacy::GpuPointer(table_[slot] & kLinkMask);
 }
-}  // namespace
 
-LiveFrameCaptureTarget::LiveFrameCaptureTarget(int capture_slot)
-    : capture_start_(SceneEntry(capture_slot)), scene_end_(SceneEntry(0)) {}
-
-bool LiveFrameCaptureTarget::Submit(const FrameCapturePass& pass) {
-  if (!LiveFieldText()) return FrameCaptureTarget::Submit(pass);
-  QueueFieldCapture(Legacy::GpuPointer(capture_start_.ChainLink()),
-                    Legacy::GpuPointer(scene_end_.ChainLink()),
-                    pass.composites);
+bool SubmitFieldCapture(int depth,
+                        std::span<const CaptureComposite> composites) {
+  if (!LiveFieldText() || depth < 0) return false;
+  const auto& list = GameFrameDrawList();
+  const auto scene = list.SlotOf(
+      static_cast<const std::uint32_t*>(FrameScratchpad().ordering_table));
+  if (!scene) return false;
+  const auto* first = list.BoundaryAt(*scene + static_cast<std::size_t>(depth));
+  const auto* last = list.BoundaryAt(*scene);
+  if (!first || !last) return false;
+  QueueFieldCapture(first, last, composites);
   return true;
-}
-
-PacketQueue& LiveFrameCaptureTarget::CaptureStart() { return capture_start_; }
-
-PacketQueue& LiveFrameCaptureTarget::SceneEnd() { return scene_end_; }
-
-ScreenRect LiveFrameCaptureTarget::FrameArea() const {
-  const auto& clip = legacyDrawEnvironments[(frameBuf + 1) & 1].clip;
-  return {.x = clip.x, .y = clip.y, .width = clip.w, .height = clip.h};
 }
 }  // namespace VS::Render

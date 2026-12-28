@@ -22,15 +22,22 @@
 #include "Content/NativeImage.hpp"
 #include "Content/NativeText.hpp"
 #include "Core/Sha256.hpp"
+#include "Effects/ScreenDistortion/ScreenOverlays.hpp"
+#include "Effects/ScreenDistortion/ScreenOverlaysLive.hpp"
+#include "Effects/ScreenEffectState.hpp"
+#include "Legacy/Render/LibGpu.hpp"
 #include "Platform/Enhancements.hpp"
 #include "Platform/GameFiber.hpp"
+#include "Render/DrawList.hpp"
 #include "Render/DrawPolygon.hpp"
 #include "Render/FieldTextLive.hpp"
 #include "Render/FrameCapture.hpp"
+#include "Render/FrameCaptureLive.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/NativeRenderer.hpp"
 #include "Render/NativeTextLayout.hpp"
 #include "Render/PageSpace.hpp"
+#include "Render/Render.hpp"
 #include "Render/ScreenOverlay.hpp"
 #include "Render/TextureInstance.hpp"
 #include "TestSupport/ModelFixtures.hpp"
@@ -528,6 +535,86 @@ TEST_CASE(
   CHECK(Pixel(image, 34, 22) == 0xFF00FF00U);
   field.Reset();
   CheckReleased(gpu);
+}
+
+namespace {
+struct FeedbackFrame {
+  std::array<std::uint32_t, 160> slots{};
+  VS::Effects::LiveScreenEffectOverlay controls{};
+  void* saved_scene = render::FrameScratchpad().ordering_table;
+  VS::Effects::LiveScreenEffectOverlay* saved_overlay =
+      VS::Effects::screenEffectOverlay;
+  static constexpr std::size_t kScene = 18;
+
+  FeedbackFrame() {
+    VS::Legacy::ClearOTagR(slots.data(), static_cast<int>(slots.size()));
+    render::FrameScratchpad().ordering_table = slots.data() + kScene;
+    VS::Effects::screenEffectOverlay = &controls;
+  }
+  ~FeedbackFrame() {
+    static_cast<void>(render::GameFrameDrawList().Abandon());
+    render::FrameScratchpad().ordering_table = saved_scene;
+    VS::Effects::screenEffectOverlay = saved_overlay;
+  }
+  void Submit() {
+    auto& list = render::GameFrameDrawList();
+    REQUIRE(list.Open(slots, {.surface = &render::GamePages(),
+                              .geometry = render::VisitFieldPolygon}));
+    render::DrawPolygon source;
+    source.corners[0] = {0, 0, 255, 0, 0};
+    source.corners[1] = {48, 0};
+    source.corners[2] = {0, 48};
+    REQUIRE(list.SubmitField(source, kScene + 1));
+    source.corners[0] = {0, 0, 0, 255, 0};
+    source.corners[1] = {8, 0};
+    source.corners[2] = {0, 8};
+    REQUIRE(list.SubmitField(source, 12));
+  }
+
+  void Compose(render::FieldText& field, int index, int layer) {
+    namespace sd = VS::Effects::ScreenDistortion;
+    auto& pages = render::GamePages();
+    pages.SetDrawOffset(0, 0);
+    pages.SetDrawArea(0, 0, 319, 223);
+    pages.Fill({0, 0, 320, 224}, 0, 0, 255);
+    field.Begin();
+    Submit();
+    sd::SetLiveFeedbackLayer(layer);
+    if (layer < 3) {
+      CHECK_FALSE(
+          render::SubmitFieldCapture(layer - 3, sd::DrawFeedbackTiles()));
+    }
+    sd::DrawLiveFeedbackTiles();
+    render::ComposeFieldText(index, {0, 0, 320, 224}, VS::Legacy::DrawOTag,
+                             &slots.back());
+    CHECK(render::GameFrameDrawList().Close() == 0);
+  }
+};
+}  // namespace
+
+TEST_CASE(
+    "Field feedback never captures foreground dialogue or inverts its "
+    "boundaries",
+    "[native-renderer][gpu][frame-capture][feedback]") {
+  FieldFixture fixture;
+  render::FieldText field(fixture.gpu.renderer);
+  for (int index : {0, 1}) {
+    for (int layer : {1, 2, 3, 110, 128}) {
+      CAPTURE(index, layer);
+      FeedbackFrame frame;
+      frame.Compose(field, index, layer);
+      field.Begin();
+      render::ComposeFieldText(
+          1 - index, {320, 0, 320, 224}, [](std::uint32_t*) {},
+          &fixture.boundary);
+      const auto output = fixture.Displayed();
+      CHECK(Pixel(output, 1, 9) == 0xFF00FF00U);
+      CHECK(Pixel(output, 10, 18) == (layer > 3 ? 0xFF0000E7U : 0xFF0000FFU));
+      CHECK(Pixel(output, 60, 68) == 0xFFFF0000U);
+      field.Reset();
+      CheckReleased(fixture.gpu.renderer);
+    }
+  }
 }
 
 TEST_CASE("Model slide shading captures and modulates just the selected strip",

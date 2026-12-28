@@ -1,5 +1,4 @@
-// Hand-maintained (tools/port/owned.csv).
-#include "Render/FrameCapture.hpp"
+#include "TestSupport/FrameCaptureReference.hpp"
 
 #include <array>
 #include <cstddef>
@@ -87,10 +86,6 @@ bool QueueComposite(PacketQueue& queue, const ScreenRect& capture,
   return queue.Emit(packet);
 }
 }  // namespace
-
-bool FrameCaptureTarget::Submit(const FrameCapturePass& pass) {
-  return SubmitFrameCapture(pass, *this);
-}
 
 bool SubmitFrameCapture(const FrameCapturePass& pass,
                         FrameCaptureTarget& target) {

@@ -4,9 +4,6 @@
 #include <cstdint>
 
 namespace VS::Effects::ScreenDistortion {
-namespace {
-constexpr std::uint8_t kPagesLent = 1;
-}  // namespace
 
 // decomp: BATTLE.PRG func_800CA97C (src/BATTLE/BATTLE.PRG/5BF94.c:3043).
 void ResetScreenOverlay(ScreenOverlayLifetime& lifetime) noexcept {
@@ -72,15 +69,11 @@ void AcquireScreenOverlay(ScreenOverlayLifetime& lifetime,
 
 // decomp: BATTLE.PRG func_800CB7DC (src/BATTLE/BATTLE.PRG/5BF94.c:3491).
 void ReleaseScreenOverlay(ScreenOverlayLifetime& lifetime,
-                          ScreenOverlayLoader& loader,
-                          FeedbackTexturePages& pages) {
+                          ScreenOverlayLoader& loader) {
   if (!lifetime.attached) {
     return;
   }
   loader.ReleaseWorkspace(kScreenOverlayWorkspaceOwner);
-  if (lifetime.controls.feedback_pages_reserved == kPagesLent) {
-    pages.Retire(kFeedbackTexturePages);
-  }
   ResetScreenOverlay(lifetime);
 }
 }  // namespace VS::Effects::ScreenDistortion

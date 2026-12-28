@@ -52,6 +52,9 @@ struct TextureCopy {
                                    std::int64_t depth);
 [[nodiscard]] bool SubmitFieldSprites(std::span<const DrawPolygon> sprites,
                                       std::int32_t depth);
+enum class OverlayLayer : std::size_t { kTransition = 1, kVignette = 2 };
+[[nodiscard]] bool SubmitFieldOverlay(OverlayLayer layer,
+                                      std::span<const DrawPolygon> polygons);
 [[nodiscard]] bool ModifyFieldDraws(
     std::size_t first, std::size_t end,
     const std::function<void(DrawPolygon&)>& modify);

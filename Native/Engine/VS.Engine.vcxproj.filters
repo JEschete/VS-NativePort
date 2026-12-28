@@ -594,9 +594,6 @@
     <ClInclude Include="src\Render\FramebufferEffects.hpp">
       <Filter>src\Render</Filter>
     </ClInclude>
-    <ClCompile Include="src\Render\FrameCapture.cpp">
-      <Filter>src\Render</Filter>
-    </ClCompile>
     <ClCompile Include="src\Render\FrameCaptureLive.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>

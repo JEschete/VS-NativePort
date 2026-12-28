@@ -274,7 +274,6 @@
     <ClCompile Include="src\Render\Frame.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
-    <ClCompile Include="src\Render\FrameCapture.cpp" />
     <ClCompile Include="src\Render\FrameCaptureLive.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>

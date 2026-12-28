@@ -71,6 +71,7 @@ class FrameDrawList {
   // were handed by slot.
   [[nodiscard]] std::optional<std::size_t> SlotOf(
       const std::uint32_t* entry) const;
+  [[nodiscard]] const void* BoundaryAt(std::size_t slot) const;
 
   // Adds `polygon` at the head of scene `slot`. Returns its item index, or
   // nothing when the list is closed, the slot is outside the table, the

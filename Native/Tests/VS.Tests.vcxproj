@@ -277,6 +277,7 @@
     <ClCompile Include="src\FloatingLabelRenderingModuleTests.cpp" />
     <ClCompile Include="src\FloatingLabelRenderingTests.cpp" />
     <ClCompile Include="src\FogTests.cpp" />
+    <ClCompile Include="src\FrameCaptureReference.cpp" />
     <ClCompile Include="src\FrameCaptureTests.cpp" />
     <ClCompile Include="src\FrameTimingTests.cpp" />
     <ClCompile Include="src\FrameUpdateTests.cpp" />
@@ -721,6 +722,7 @@
     <ClInclude Include="include\TestSupport\FloatingLabelQueueFixture.hpp" />
     <ClInclude Include="include\TestSupport\FloatingLabelQueueLiveFixture.hpp" />
     <ClInclude Include="include\TestSupport\FloatingLabelRenderingLiveFixture.hpp" />
+    <ClInclude Include="include\TestSupport\FrameCaptureReference.hpp" />
     <ClInclude Include="include\TestSupport\Inventory.hpp" />
     <ClInclude Include="include\TestSupport\ItemCatalogRoot.hpp" />
     <ClInclude Include="include\TestSupport\LearningRoot.hpp" />

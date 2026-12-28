@@ -12,8 +12,8 @@ struct DiscQueueSlot;
 
 // The lifetime of the SCREFF2 screen overlay controller (BATTLE.PRG): attach
 // it and start reading SCREFF2 into its owned image, poll the read
-// each frame until it lands, draw the enabled overlays, then detach it, retire
-// the feedback pages and restore the defaults. The cores reach the disc queue,
+// each frame until it lands, draw the enabled overlays, then detach it and
+// restore the defaults. The cores reach the disc queue,
 // overlay workspace and overlay draws only through the ports below
 // (ScreenOverlaysLive.cpp binds them).
 namespace VS::Effects::ScreenDistortion {
@@ -96,10 +96,8 @@ void DrawScreenOverlay(ScreenOverlayLifetime& lifetime,
 void AcquireScreenOverlay(ScreenOverlayLifetime& lifetime,
                           ScreenOverlayLoader& loader);
 
-// func_800CB7DC: when attached, returns the overlay workspace, retires the
-// feedback pages when the pages-reserved byte is exactly 1, then resets. A
+// func_800CB7DC: when attached, returns the overlay workspace and resets. A
 // pending live read is cancelled and released with the workspace.
 void ReleaseScreenOverlay(ScreenOverlayLifetime& lifetime,
-                          ScreenOverlayLoader& loader,
-                          FeedbackTexturePages& pages);
+                          ScreenOverlayLoader& loader);
 }  // namespace VS::Effects::ScreenDistortion

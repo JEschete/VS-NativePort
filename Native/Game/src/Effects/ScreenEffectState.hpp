@@ -15,9 +15,7 @@ namespace VS::Effects {
 struct LiveScreenEffectOverlay {
   // Set while SCREFF2.PRG loads; scripts wait for it to clear.
   std::uint8_t loading;
-  // 1 while the feedback tiles hold their reserved texture pages.
-  std::uint8_t feedback_pages_reserved;
-  // Ordering-table layer of the feedback tiles; 0 turns them off.
+  // Scene layer of the feedback tiles; 0 turns them off.
   std::uint16_t feedback_layer;
   // Radial warp start scale (0x1000 is 1.0, read unsigned); with zero growth,
   // 0x1000 leaves the frame unwarped.
