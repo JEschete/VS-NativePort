@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -17,23 +18,19 @@
 #include "Field/TransitionsLiveState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
+#include "Render/FieldTextLive.hpp"
 #include "Render/FrameDrawListProbe.hpp"
 #include "Render/FramebufferEffects.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/ScreenOverlay.hpp"
 #include "Render/ScreenOverlayLive.hpp"
 #include "Render/ScreenTransition.hpp"
+#include "TestSupport/NativeGpu.hpp"
 
 using VS::Core::Math::CVECTOR;
 
 using VS::Legacy::ClearOTagR;
-using VS::Legacy::DR_MODE;
-using VS::Legacy::getcode;
 using VS::Legacy::nextPrim;
-using VS::Legacy::POLY_FT4;
-using VS::Legacy::RECT;
-using VS::Legacy::SetDrawMode;
-using VS::Legacy::SPRT;
 
 namespace {
 namespace Render = VS::Render;
@@ -71,7 +68,7 @@ class FakeTransformer final : public Render::ScreenTransformer {
   std::int32_t bias_;
 };
 
-class FakePackets final : public Render::FramebufferEffectPackets {
+class FakeEffectTarget final : public Render::FramebufferEffectTarget {
  public:
   [[nodiscard]] bool Ready() const override { return ready; }
   bool Acquire(const FramebufferEffectTint& tint) override {
@@ -87,8 +84,9 @@ class FakePackets final : public Render::FramebufferEffectPackets {
     ++forgets;
     ready = false;
   }
-  void Submit(const FramebufferEffectFrame& frame) override {
+  bool Submit(const FramebufferEffectFrame& frame) override {
     submitted.push_back(frame);
+    return true;
   }
 
   bool ready = false;
@@ -126,7 +124,7 @@ FramebufferEffectSettings ChangedSettings() {
 }
 
 // Saves the Live globals the overlays read and write, and leaves the effect
-// with no packet block.
+// with no workspace.
 class LiveOverlayGuard {
  public:
   LiveOverlayGuard() { Render::InitializeLiveFramebufferEffect(); }
@@ -153,61 +151,53 @@ class LiveOverlayGuard {
   int frame_buffer_ = VS::Render::frameBuf;
 };
 
-// The packets linked at `entry`, in the order the GPU runs them.
-std::vector<const void*> Chain(std::uint32_t* entry,
-                               const std::uint32_t* next_entry) {
-  std::vector<const void*> packets;
-  const void* packet = nextPrim(entry);
-  while (packet != next_entry && packets.size() < 64) {
-    packets.push_back(packet);
-    packet = nextPrim(packet);
+struct StripFrame {
+  VS::test_support::GpuFixture gpu;
+  Render::PageSpace saved = std::move(Render::GamePages());
+  Render::FieldText field{gpu.renderer};
+  std::array<std::uint32_t, 6> ordering{};
+  std::uint32_t boundary{};
+
+  StripFrame() {
+    Render::GamePages() = Render::PageSpace{};
+    Render::GamePages().DisplayState().enabled = true;
   }
-  return packets;
-}
+  ~StripFrame() {
+    static_cast<void>(Render::GameFrameDrawList().Abandon());
+    field.Reset();
+    Render::GamePages() = std::move(saved);
+  }
 
-DR_MODE ExpectedDrawMode(std::uint16_t page) {
-  DR_MODE mode{};
-  RECT clip{};
-  SetDrawMode(&mode, 0, 1, page, &clip);
-  return mode;
-}
+  void Begin(int index) {
+    field.Reset();
+    auto& pages = Render::GamePages();
+    pages.SetDither(false);
+    pages.Fill({0, 0, 320, 224}, 0, 0, 255);
+    field.Begin();
+    Render::QueueFieldShade(&boundary, 128);
+    Render::ComposeFieldText(
+        1 - index, {0, 0, 320, 224},
+        [](std::uint32_t* next) { Render::VisitFieldTextBoundary(next); },
+        &boundary);
+    ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
+    REQUIRE(Render::GameFrameDrawList().OpenField(ordering));
+    pages.Fill({320, 0, 320, 224}, 255, 0, 0);
+  }
 
-void CheckDrawMode(const void* packet, std::uint16_t page) {
-  const auto& mode = *static_cast<const DR_MODE*>(packet);
-  const DR_MODE expected = ExpectedDrawMode(page);
-  CHECK(mode.code[0] == expected.code[0]);
-  CHECK(mode.code[1] == expected.code[1]);
-}
-
-template <typename Quad>
-std::array<ScreenVertex, 4> Corners(const Quad& quad) {
-  return {ScreenVertex{quad.x0, quad.y0}, ScreenVertex{quad.x1, quad.y1},
-          ScreenVertex{quad.x2, quad.y2}, ScreenVertex{quad.x3, quad.y3}};
-}
-
-template <typename Quad>
-void CheckQuad(const Quad& quad, std::array<ScreenVertex, 4> corners) {
-  CHECK(Corners(quad) == corners);
-}
-
-// The sprite fields the flat effect sets, compared as one value.
-struct SpriteFields {
-  int code = 0;
-  int x = 0;
-  int y = 0;
-  int width = 0;
-  int height = 0;
-  std::array<int, 3> rgb{};
-
-  friend bool operator==(const SpriteFields&, const SpriteFields&) = default;
+  Render::NativePixels Present(int index) {
+    Render::ComposeFieldText(index, {320, 0, 320, 224}, VS::Legacy::DrawOTag,
+                             &ordering.back());
+    CHECK(Render::GameFrameDrawList().Close() == 0);
+    field.Begin();
+    Render::ComposeFieldText(
+        1 - index, {0, 0, 320, 224}, [](std::uint32_t*) {}, &boundary);
+    const auto display = gpu.renderer.Presentation();
+    if (!display) FAIL("framebuffer effect did not present");
+    auto pixels = gpu.renderer.Readback(display->target);
+    if (!pixels) FAIL(pixels.error());
+    return *std::move(pixels);
+  }
 };
-
-SpriteFields FieldsOf(const SPRT& sprite) {
-  return {
-      getcode(&sprite), sprite.x0,
-      sprite.y0,        sprite.w,
-      sprite.h,         std::array<int, 3>{sprite.r0, sprite.g0, sprite.b0}};
-}
 
 struct TransitionFrame {
   std::array<std::uint32_t, 4> ordering{};
@@ -236,9 +226,9 @@ void CheckTransitionQuad(const render_tests::ListedItem& draw,
 
 // Draws once and expects nothing on screen; returns the phase it leaves.
 FramebufferEffectPhase DrawHidden(FramebufferEffect& effect,
-                                  FakePackets& packets,
+                                  FakeEffectTarget& workspace,
                                   FakeTransformer& transformer) {
-  CHECK(Render::DrawFramebufferEffect(effect, packets, transformer, 0) ==
+  CHECK(Render::DrawFramebufferEffect(effect, workspace, transformer) ==
         FramebufferEffectDraw::kHidden);
   return effect.phase;
 }
@@ -258,40 +248,44 @@ TEST_CASE("Framebuffer effect reset restores the neutral settings",
 
 TEST_CASE("Framebuffer effect start-up forgets the block without freeing it",
           "[render-overlay][render]") {
-  FakePackets packets;
-  packets.ready = true;
+  FakeEffectTarget workspace;
+  workspace.ready = true;
   FramebufferEffect effect{FramebufferEffectPhase::kReleasing,
                            ChangedSettings()};
-  Render::InitializeFramebufferEffect(effect, packets);
+  Render::InitializeFramebufferEffect(effect, workspace);
   CHECK(effect == FramebufferEffect{});
-  CHECK(packets.forgets == 1);
-  CHECK(packets.releases == 0);
-  CHECK_FALSE(packets.ready);
+  CHECK(workspace.forgets == 1);
+  CHECK(workspace.releases == 0);
+  CHECK_FALSE(workspace.ready);
 }
 
 TEST_CASE("Framebuffer effect slots span 64 columns of each frame buffer",
           "[render-overlay][render]") {
   const auto templates = Render::BuildFramebufferEffectTemplates();
-  REQUIRE(templates.size() == 10);
+  REQUIRE(templates.size() == 5);
   for (std::size_t slot = 0; slot < templates.size(); ++slot) {
     CAPTURE(slot);
     const auto left = static_cast<std::int32_t>(slot) * 64;
-    CHECK(templates[slot].left == left);
-    CHECK(templates[slot].right_texel == (slot % 5 == 4 ? 63 : 64));
-    CHECK(templates[slot].texture_page == (0x100 | (left >> 6)));
+    CHECK(templates[slot].source_x == left);
+    CHECK(templates[slot].transformed_width == (slot == 4 ? 63 : 64));
+    CHECK(templates[slot].source_x + templates[slot].transformed_width <= 319);
   }
-  CHECK(templates[5] == Render::FramebufferEffectSlotTemplate{320, 64, 0x105});
-  CHECK(templates[9] == Render::FramebufferEffectSlotTemplate{576, 63, 0x109});
+  CHECK(templates.front().source_x == 0);
+  CHECK(templates.back().source_x == 256);
 }
 
-TEST_CASE("Framebuffer effect texture pages pack the blend and VRAM column",
-          "[render-overlay][render]") {
-  CHECK(Render::FramebufferEffectTexturePage(0, 0) == 0x100);
-  CHECK(Render::FramebufferEffectTexturePage(1, 64) == 0x121);
-  CHECK(Render::FramebufferEffectTexturePage(3, 640) == 0x16A);
-  CHECK(Render::FramebufferEffectTexturePage(5, 0) == 0x120);
-  CHECK(Render::FramebufferEffectTexturePage(0, 1024) == 0x100);
-  CHECK(Render::FramebufferEffectTexturePage(0, -64) == 0x10F);
+TEST_CASE(
+    "Framebuffer effect strips use local columns and the low two blend bits",
+    "[render-overlay][render]") {
+  FakeTransformer transformer;
+  for (int mode : {0, 1, 2, 3, 5, -1}) {
+    FramebufferEffectSettings settings{.blend_mode = mode};
+    const auto frame =
+        Render::PlanFramebufferEffectFrame(settings, transformer);
+    CHECK(std::to_underlying(frame.blend) == (mode & 3));
+    CHECK(frame.strips[1].source_x == 64);
+    CHECK(frame.strips[4].source_x == 256);
+  }
 }
 
 TEST_CASE("Framebuffer effect is transformed when rolled or scaled",
@@ -338,7 +332,7 @@ TEST_CASE("Flat framebuffer effect frames place sprites at the offset",
   settings.tint = {10, 20, 30};
   FakeTransformer transformer;
   const FramebufferEffectFrame frame =
-      Render::PlanFramebufferEffectFrame(settings, 3, transformer);
+      Render::PlanFramebufferEffectFrame(settings, transformer);
   CHECK(frame.layout == FramebufferEffectLayout::kFlat);
   CHECK(frame.tint == settings.tint);
   CHECK(frame.depth == 12);
@@ -346,9 +340,9 @@ TEST_CASE("Flat framebuffer effect frames place sprites at the offset",
   for (std::size_t strip = 0; strip < 5; ++strip) {
     CAPTURE(strip);
     const auto left = static_cast<std::int32_t>(strip) * 64;
-    CHECK(frame.strips[strip].slot == 5 + strip);
-    CHECK(frame.strips[strip].texture_page ==
-          Render::FramebufferEffectTexturePage(1, left + 320));
+    CHECK(frame.strips[strip].source_x == left);
+    CHECK(frame.blend == Render::BlendMode::kAdd);
+    CHECK_FALSE(frame.samples_drawing_buffer);
     CHECK(frame.strips[strip].origin ==
           ScreenVertex{static_cast<std::int16_t>(5 + left), -7});
   }
@@ -361,21 +355,21 @@ TEST_CASE("Framebuffer effect shows the previous frame only when unrolled",
   settings.roll = GENERATE(std::int16_t{0}, std::int16_t{0x1000});
   FakeTransformer transformer;
   FramebufferEffectFrame frame =
-      Render::PlanFramebufferEffectFrame(settings, 0, transformer);
+      Render::PlanFramebufferEffectFrame(settings, transformer);
   CHECK(frame.layout == FramebufferEffectLayout::kFlat);
-  CHECK(frame.strips[2].slot == 2);
-  CHECK(frame.strips[2].texture_page ==
-        Render::FramebufferEffectTexturePage(0, 128 + 320));
-  frame = Render::PlanFramebufferEffectFrame(settings, 1, transformer);
-  CHECK(frame.strips[2].slot == 7);
-  CHECK(frame.strips[2].texture_page ==
-        Render::FramebufferEffectTexturePage(0, 128));
+  CHECK(frame.samples_drawing_buffer);
+  CHECK(frame.strips[2].source_x == 128);
+  settings.uses_previous_frame = 0;
+  frame = Render::PlanFramebufferEffectFrame(settings, transformer);
+  CHECK_FALSE(frame.samples_drawing_buffer);
+  CHECK(frame.strips[2].source_x == 128);
 
+  settings.uses_previous_frame = 1;
   settings.roll = 1;
-  frame = Render::PlanFramebufferEffectFrame(settings, 0, transformer);
+  frame = Render::PlanFramebufferEffectFrame(settings, transformer);
   CHECK(frame.layout == FramebufferEffectLayout::kTransformed);
-  CHECK(frame.strips[2].texture_page ==
-        Render::FramebufferEffectTexturePage(0, 128));
+  CHECK_FALSE(frame.samples_drawing_buffer);
+  CHECK(frame.strips[2].source_x == 128);
 }
 
 TEST_CASE("Transformed framebuffer effect strips are quads through the GTE",
@@ -385,7 +379,7 @@ TEST_CASE("Transformed framebuffer effect strips are quads through the GTE",
   settings.offset = {500, 500};
   FakeTransformer transformer;
   const FramebufferEffectFrame frame =
-      Render::PlanFramebufferEffectFrame(settings, 0, transformer);
+      Render::PlanFramebufferEffectFrame(settings, transformer);
   CHECK(frame.layout == FramebufferEffectLayout::kTransformed);
   CHECK(transformer.transforms == 20);
   for (std::size_t strip = 0; strip < 5; ++strip) {
@@ -402,81 +396,81 @@ TEST_CASE("Transformed framebuffer effect strips are quads through the GTE",
 
   FakeTransformer wrapping(0x10000);
   const FramebufferEffectFrame wrapped =
-      Render::PlanFramebufferEffectFrame(settings, 0, wrapping);
+      Render::PlanFramebufferEffectFrame(settings, wrapping);
   CHECK(wrapped.strips[0].corners[0] == ScreenVertex{-319, -337});
 }
 
-TEST_CASE("Framebuffer effect draw starts then waits for its packets",
+TEST_CASE("Framebuffer effect draw starts then waits for its workspace",
           "[render-overlay][render]") {
-  FakePackets packets;
+  FakeEffectTarget workspace;
   FakeTransformer transformer;
   FramebufferEffect effect{FramebufferEffectPhase::kStarting,
                            ChangedSettings()};
-  CHECK(DrawHidden(effect, packets, transformer) ==
+  CHECK(DrawHidden(effect, workspace, transformer) ==
         FramebufferEffectPhase::kDrawing);
   CHECK(transformer.loaded.empty());
 
-  CHECK(Render::DrawFramebufferEffect(effect, packets, transformer, 1) ==
-        FramebufferEffectDraw::kNoPackets);
+  CHECK(Render::DrawFramebufferEffect(effect, workspace, transformer) ==
+        FramebufferEffectDraw::kRefused);
   CHECK(effect.phase == FramebufferEffectPhase::kDrawing);
-  CHECK(packets.submitted.empty());
+  CHECK(workspace.submitted.empty());
 }
 
 TEST_CASE("Framebuffer effect draw submits the planned frame",
           "[render-overlay][render]") {
-  FakePackets packets;
-  packets.ready = true;
+  FakeEffectTarget workspace;
+  workspace.ready = true;
   FakeTransformer transformer;
   FramebufferEffect effect{FramebufferEffectPhase::kDrawing, ChangedSettings()};
   effect.settings.roll = 0;
   effect.settings.uses_previous_frame = 0;
-  CHECK(Render::DrawFramebufferEffect(effect, packets, transformer, 1) ==
+  CHECK(Render::DrawFramebufferEffect(effect, workspace, transformer) ==
         FramebufferEffectDraw::kDrawn);
-  REQUIRE(packets.submitted.size() == 1);
+  REQUIRE(workspace.submitted.size() == 1);
   FakeTransformer replay;
-  CHECK(packets.submitted[0] ==
-        Render::PlanFramebufferEffectFrame(effect.settings, 1, replay));
+  CHECK(workspace.submitted[0] ==
+        Render::PlanFramebufferEffectFrame(effect.settings, replay));
   REQUIRE(transformer.loaded.size() == 1);
   CHECK(transformer.loaded[0] ==
         Render::FramebufferEffectTransform(effect.settings));
 }
 
-TEST_CASE("Framebuffer effect draw stops then releases its packets once",
+TEST_CASE("Framebuffer effect draw stops then releases its workspace once",
           "[render-overlay][render]") {
-  FakePackets packets;
-  packets.ready = true;
+  FakeEffectTarget workspace;
+  workspace.ready = true;
   FakeTransformer transformer;
   FramebufferEffect effect{FramebufferEffectPhase::kStopping,
                            ChangedSettings()};
-  CHECK(DrawHidden(effect, packets, transformer) ==
+  CHECK(DrawHidden(effect, workspace, transformer) ==
         FramebufferEffectPhase::kReleasing);
-  CHECK(packets.releases == 0);
-  CHECK(DrawHidden(effect, packets, transformer) ==
+  CHECK(workspace.releases == 0);
+  CHECK(DrawHidden(effect, workspace, transformer) ==
         FramebufferEffectPhase::kOff);
-  CHECK(packets.releases == 1);
-  CHECK(DrawHidden(effect, packets, transformer) ==
+  CHECK(workspace.releases == 1);
+  CHECK(DrawHidden(effect, workspace, transformer) ==
         FramebufferEffectPhase::kOff);
-  CHECK(packets.releases == 1);
-  CHECK(packets.submitted.empty());
+  CHECK(workspace.releases == 1);
+  CHECK(workspace.submitted.empty());
 }
 
 TEST_CASE("Enabling the framebuffer effect acquires its block once",
           "[render-overlay][render]") {
-  FakePackets packets;
+  FakeEffectTarget workspace;
   FramebufferEffect effect;
   effect.settings.tint = {7, 8, 9};
-  CHECK(Render::SetFramebufferEffectEnabled(effect, packets, true));
+  CHECK(Render::SetFramebufferEffectEnabled(effect, workspace, true));
   CHECK(effect.phase == FramebufferEffectPhase::kStarting);
-  REQUIRE(packets.acquired.size() == 1);
-  CHECK(packets.acquired[0] == FramebufferEffectTint{7, 8, 9});
-  CHECK(Render::SetFramebufferEffectEnabled(effect, packets, true));
-  CHECK(packets.acquired.size() == 1);
+  REQUIRE(workspace.acquired.size() == 1);
+  CHECK(workspace.acquired[0] == FramebufferEffectTint{7, 8, 9});
+  CHECK(Render::SetFramebufferEffectEnabled(effect, workspace, true));
+  CHECK(workspace.acquired.size() == 1);
 }
 
 TEST_CASE("Enabling the framebuffer effect without a block keeps the phase",
           "[render-overlay][render]") {
-  FakePackets packets;
-  packets.accept = false;
+  FakeEffectTarget workspace;
+  workspace.accept = false;
   FramebufferEffect effect;
   std::size_t attempts = 0;
   for (const FramebufferEffectPhase phase :
@@ -484,21 +478,21 @@ TEST_CASE("Enabling the framebuffer effect without a block keeps the phase",
         FramebufferEffectPhase::kReleasing}) {
     CAPTURE(phase);
     effect.phase = phase;
-    CHECK_FALSE(Render::SetFramebufferEffectEnabled(effect, packets, true));
+    CHECK_FALSE(Render::SetFramebufferEffectEnabled(effect, workspace, true));
     CHECK(effect.phase == phase);
-    CHECK(packets.acquired.size() == ++attempts);
+    CHECK(workspace.acquired.size() == ++attempts);
   }
 }
 
 TEST_CASE("Disabling the framebuffer effect starts the release",
           "[render-overlay][render]") {
-  FakePackets packets;
-  packets.ready = true;
+  FakeEffectTarget workspace;
+  workspace.ready = true;
   FramebufferEffect effect{FramebufferEffectPhase::kDrawing, {}};
-  CHECK(Render::SetFramebufferEffectEnabled(effect, packets, false));
+  CHECK(Render::SetFramebufferEffectEnabled(effect, workspace, false));
   CHECK(effect.phase == FramebufferEffectPhase::kStopping);
-  CHECK(packets.releases == 0);
-  CHECK(packets.acquired.empty());
+  CHECK(workspace.releases == 0);
+  CHECK(workspace.acquired.empty());
 }
 
 TEST_CASE("Framebuffer effect roll scale tint and offset keep their widths",
@@ -674,7 +668,7 @@ TEST_CASE("Screen transition wipes through the GTE and skips no-draw styles",
   CHECK(transition.alpha == 190);
 }
 
-TEST_CASE("Live framebuffer effect stays off without heap for its packets",
+TEST_CASE("Live framebuffer effect stays off without heap for its plans",
           "[render-overlay][render]") {
   alignas(VS::Core::Memory::kHeapUnitBytes)
       std::array<std::byte, VS::Core::Memory::kHeapUnitBytes * 8>
@@ -684,50 +678,48 @@ TEST_CASE("Live framebuffer effect stays off without heap for its packets",
   const std::uint64_t refused = Render::RefusedLiveScreenOverlayCount();
   Render::SetLiveFramebufferEffectEnabled(1);
   CHECK(Render::LiveFramebufferEffect().phase == FramebufferEffectPhase::kOff);
-  CHECK_FALSE(Render::HasLiveFramebufferEffectPackets());
+  CHECK_FALSE(Render::HasLiveFramebufferEffectWorkspace());
   CHECK_FALSE(Render::IsLiveFramebufferEffectShowing());
   CHECK(Render::RefusedLiveScreenOverlayCount() == refused + 1);
 
   std::array<std::uint32_t, 4> ordering{};
   ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-  Render::DrawLiveFramebufferEffect(ordering.data());
+  Render::DrawLiveFramebufferEffect();
   CHECK(Render::LiveFramebufferEffect().phase == FramebufferEffectPhase::kOff);
   CHECK(Render::RefusedLiveScreenOverlayCount() == refused + 1);
   CHECK(nextPrim(&ordering[3]) == &ordering[2]);
 }
 
 namespace {
-// The flat strips the Live effect links for frame buffer 1, each run as its
-// draw mode then its sprite, last strip first.
-void CheckFlatStrips(const std::vector<const void*>& chain) {
-  REQUIRE(chain.size() == 10);
+void CheckFlatStrips(const Render::NativePixels& image) {
+  const auto pixel = [&](std::size_t x, std::size_t y) {
+    return image.rgba.at((y + 8) * image.size.width + x);
+  };
+  CHECK(pixel(7, 0) == 0xFF0000FFU);
   for (std::size_t strip = 0; strip < 5; ++strip) {
     CAPTURE(strip);
-    const std::size_t drawn = 4 - strip;
-    const auto left = static_cast<std::int32_t>(drawn) * 64;
-    CheckDrawMode(chain[strip * 2],
-                  Render::FramebufferEffectTexturePage(1, left + 320));
-    const auto& sprite = *static_cast<const SPRT*>(chain[(strip * 2) + 1]);
-    CHECK(FieldsOf(sprite) ==
-          SpriteFields{0x66, 8 + left, -4, 64, 223, {10, 20, 30}});
+    const auto left = 8 + strip * 64;
+    CHECK(pixel(left, 0) == 0xFF3900FFU);
+    CHECK(pixel(left, 218) == 0xFF3900FFU);
+    CHECK(pixel(left, 219) == 0xFF0000FFU);
   }
 }
 
 // Disabling hides the effect at once and frees the block two draws later.
-void CheckDisableFreesBlock(std::uint32_t* ordering) {
+void CheckDisableFreesBlock() {
   Render::SetLiveFramebufferEffectEnabled(0);
   CHECK_FALSE(Render::IsLiveFramebufferEffectShowing());
-  Render::DrawLiveFramebufferEffect(ordering);
-  CHECK(Render::HasLiveFramebufferEffectPackets());
-  Render::DrawLiveFramebufferEffect(ordering);
-  CHECK_FALSE(Render::HasLiveFramebufferEffectPackets());
+  Render::DrawLiveFramebufferEffect();
+  CHECK(Render::HasLiveFramebufferEffectWorkspace());
+  Render::DrawLiveFramebufferEffect();
+  CHECK_FALSE(Render::HasLiveFramebufferEffectWorkspace());
   CHECK(Render::LiveFramebufferEffect().phase == FramebufferEffectPhase::kOff);
 }
 }  // namespace
 
-TEST_CASE("Live framebuffer effect links flat strips and frees its block",
+TEST_CASE("Live framebuffer effect draws flat strips and frees its block",
           "[render-overlay][render]") {
-  // Room for one packet block: a second allocation fails if one leaks.
+  // Room for one workspace: a second allocation fails if one leaks.
   alignas(VS::Core::Memory::kHeapUnitBytes)
       std::array<std::byte, VS::Core::Memory::kHeapUnitBytes * 64>
           arena{};
@@ -740,18 +732,18 @@ TEST_CASE("Live framebuffer effect links flat strips and frees its block",
   Render::SetLiveFramebufferEffectOffset(&offset);
   Render::SetLiveFramebufferEffectBlendMode(1);
   Render::SetLiveFramebufferEffectDepth(3);
-  std::array<std::uint32_t, 6> ordering{};
+  StripFrame frame;
   for (int cycle = 0; cycle < 3; ++cycle) {
     CAPTURE(cycle);
-    ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
+    frame.Begin(1);
     Render::SetLiveFramebufferEffectEnabled(1);
-    REQUIRE(Render::HasLiveFramebufferEffectPackets());
+    REQUIRE(Render::HasLiveFramebufferEffectWorkspace());
     CHECK(Render::IsLiveFramebufferEffectShowing());
-    Render::DrawLiveFramebufferEffect(ordering.data());
-    CHECK(nextPrim(&ordering[3]) == &ordering[2]);
-    Render::DrawLiveFramebufferEffect(ordering.data());
-    CheckFlatStrips(Chain(&ordering[3], &ordering[2]));
-    CheckDisableFreesBlock(ordering.data());
+    Render::DrawLiveFramebufferEffect();
+    Render::DrawLiveFramebufferEffect();
+    CHECK(nextPrim(&frame.ordering[3]) == &frame.ordering[2]);
+    CheckDisableFreesBlock();
+    CheckFlatStrips(frame.Present(1));
   }
 }
 
@@ -766,25 +758,22 @@ TEST_CASE("Live framebuffer effect places scaled strips through the GTE",
   VS::Render::FramebufferEffectTranslation scale{0x2000, 0x2000, 0, 0};
   Render::SetLiveFramebufferEffectScale(&scale);
   Render::SetLiveFramebufferEffectDepth(1);
-  Render::SetLiveFramebufferEffectEnabled(1);
-  std::array<std::uint32_t, 4> ordering{};
-  ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-  Render::DrawLiveFramebufferEffect(ordering.data());
-  Render::DrawLiveFramebufferEffect(ordering.data());
-  const auto chain = Chain(&ordering[1], &ordering[0]);
-  REQUIRE(chain.size() == 5);
-  for (std::size_t strip = 0; strip < 5; ++strip) {
-    CAPTURE(strip);
-    const std::int32_t drawn = 4 - static_cast<std::int32_t>(strip);
-    const auto left_x =
-        static_cast<std::int16_t>((2 * (drawn * 64 - 160)) + 160);
-    const auto right_x = static_cast<std::int16_t>(left_x + 128);
-    const auto& quad = *static_cast<const POLY_FT4*>(chain[strip]);
-    CHECK(getcode(&quad) == 0x2E);
-    CHECK(quad.tpage == Render::FramebufferEffectTexturePage(0, drawn * 64));
-    CHECK(quad.r0 == 0x80);
-    CheckQuad(quad, {ScreenVertex{left_x, -112}, ScreenVertex{right_x, -112},
-                     ScreenVertex{left_x, 334}, ScreenVertex{right_x, 334}});
+  StripFrame frame;
+  for (int current : {0, 1}) {
+    frame.Begin(0);
+    Render::SetLiveFramebufferPreviousFrame(current);
+    Render::SetLiveFramebufferEffectEnabled(1);
+    Render::GamePages().Fill({400, 0, 80, 224}, 0, 255, 0);
+    Render::DrawLiveFramebufferEffect();
+    Render::DrawLiveFramebufferEffect();
+    const auto image = frame.Present(0);
+    const auto pixel = [&](std::size_t x) {
+      return image.rgba.at(std::size_t{120} * image.size.width + x);
+    };
+    CHECK(pixel(16) == (current ? 0xFF007B7BU : 0xFF7B007BU));
+    CHECK(pixel(120) == (current ? 0xFF00FF00U : 0xFF7B7B00U));
+    CHECK(pixel(240) == (current ? 0xFF0000FFU : 0xFF7B007BU));
+    CheckDisableFreesBlock();
   }
 }
 
@@ -803,7 +792,7 @@ TEST_CASE("Live framebuffer effect setters and readers refuse null records",
   CHECK(Render::LiveFramebufferEffect() == before);
 }
 
-TEST_CASE("Live framebuffer effect refuses a null ordering table",
+TEST_CASE("Live framebuffer effect refuses a missing field scene",
           "[render-overlay][render]") {
   alignas(VS::Core::Memory::kHeapUnitBytes)
       std::array<std::byte, VS::Core::Memory::kHeapUnitBytes * 64>
@@ -812,8 +801,8 @@ TEST_CASE("Live framebuffer effect refuses a null ordering table",
   const LiveOverlayGuard guard;
   const std::uint64_t refused = Render::RefusedLiveScreenOverlayCount();
   Render::SetLiveFramebufferEffectEnabled(1);
-  Render::DrawLiveFramebufferEffect(nullptr);
-  Render::DrawLiveFramebufferEffect(nullptr);
+  Render::DrawLiveFramebufferEffect();
+  Render::DrawLiveFramebufferEffect();
   CHECK(Render::LiveFramebufferEffect().phase ==
         FramebufferEffectPhase::kDrawing);
   CHECK(Render::RefusedLiveScreenOverlayCount() == refused + 1);

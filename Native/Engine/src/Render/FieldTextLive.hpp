@@ -22,7 +22,7 @@ void VisitFieldTextBoundary(const void* next);
 void QueueFieldCapture(const void* start, const void* end,
                        std::span<const CaptureComposite> composites);
 void QueueFieldHistory(const void* boundary,
-                       const FramebufferEffectFrame& frame, BlendMode blend);
+                       const FramebufferEffectFrame& frame);
 void ComposeFieldText(int drawing, ScreenRect area,
                       void (*draw)(std::uint32_t*), std::uint32_t* ordering);
 }  // namespace VS::Render

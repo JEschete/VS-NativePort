@@ -527,7 +527,7 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
   }
   void DrawScreenOverlays() override {
     VS::Render::DrawLiveScreenTransition();
-    VS::Render::DrawLiveFramebufferEffect(ordering_table_);
+    VS::Render::DrawLiveFramebufferEffect();
   }
   void RunActorAiUpdateStages() override {
     VS::Battle::Ai::RunLiveActorAiUpdateStages();

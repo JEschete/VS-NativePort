@@ -169,14 +169,12 @@ void DrawHistory(NativeRenderer& gpu, NativeMaterialHandle material,
   for (std::size_t i = frame.strips.size(); i-- > 0;) {
     const auto& strip = frame.strips.at(i);
     const bool rotated = frame.layout == FramebufferEffectLayout::kTransformed;
-    const bool last = i + 1 == frame.strips.size();
     const auto width =
-        static_cast<unsigned>(kStrip - (rotated && last ? 1 : 0));
-    auto vertices =
-        SpriteVertices({static_cast<unsigned>(i * kStrip), 0, width,
-                        kFramebufferEffectStripHeight},
-                       ScreenCoordinate(strip.origin.x),
-                       ScreenCoordinate(strip.origin.y), frame.tint.red);
+        static_cast<unsigned>(rotated ? strip.transformed_width : kStrip);
+    auto vertices = SpriteVertices(
+        {strip.source_x, 0, width, kFramebufferEffectStripHeight},
+        ScreenCoordinate(strip.origin.x), ScreenCoordinate(strip.origin.y),
+        frame.tint.red);
     for (std::size_t corner = 0; corner < vertices.size(); ++corner) {
       auto& vertex = vertices.at(corner);
       vertex.color = {frame.tint.red, frame.tint.green, frame.tint.blue};
@@ -195,7 +193,9 @@ void DrawFeedback(Resources& assets, NativeTargetHandle target,
                   NativeSortKey key) {
   auto& gpu = assets.gpu;
   Checked(gpu.EndFrame());
-  const auto source = feedback.history ? previous : target;
+  const auto source =
+      feedback.history && !feedback.history->samples_drawing_buffer ? previous
+                                                                    : target;
   const auto texture =
       assets.textures.emplace_back(Checked(gpu.Capture(source, kView)));
   const auto material =
@@ -764,9 +764,9 @@ void QueueFieldGradient(const void* boundary, std::uint32_t x,
 }
 
 void QueueFieldHistory(const void* boundary,
-                       const FramebufferEffectFrame& frame, BlendMode blend) {
+                       const FramebufferEffectFrame& frame) {
   if (!session) throw std::logic_error("field history without a session");
-  session->QueueFeedback(boundary, {.history = frame, .blend = blend});
+  session->QueueFeedback(boundary, {.history = frame, .blend = frame.blend});
 }
 
 void QueueFieldShadeRow(const void* boundary, int x, int y, int width,

@@ -13,15 +13,10 @@
 // The full-screen overlays drawn over the scene: the framebuffer effect, which
 // redraws the current or previous frame in five tinted strips that can be
 // rotated, scaled and offset, and the room transition's fades and wipe. The
-// policies plan packets as values and hand them to a FramebufferEffectPackets
-// or ScreenTransitionTarget, so they reach no GPU packet, heap block,
-// frame-buffer global or module address directly. ScreenOverlayLive.hpp binds
-// them to the game's packets and transition globals.
+// policies plan strips and transitions as values. The field compositor owns
+// the capture textures; neither producer selects a physical buffer.
 namespace VS::Render {
-inline constexpr std::size_t kFramebufferEffectStripCount = 5;
-// One packet per strip and frame buffer: slot = frame buffer * 5 + strip.
-inline constexpr std::size_t kFramebufferEffectSlotCount(
-    kFramebufferEffectStripCount* kFrameBufferCount);
+inline constexpr std::size_t kEffectStripCount = 5;
 inline constexpr std::int32_t kFramebufferEffectStripWidth = 64;
 inline constexpr std::int32_t kFramebufferEffectStripHeight = 223;
 // Ordering-table entries; a deeper request is ignored.
@@ -31,11 +26,8 @@ inline constexpr std::int32_t kFramebufferEffectUnitScale = 4096;
 inline constexpr std::uint8_t kFramebufferEffectNeutralTint = 0x80;
 inline constexpr std::size_t kQuadCornerCount = 4;
 
-template <typename Value>
-using PerFramebufferEffectSlot = std::array<Value, kFramebufferEffectSlotCount>;
-
 // The original state word. kStarting shows the effect from the next frame;
-// kStopping and kReleasing draw nothing, and the packets are released as
+// kStopping and kReleasing draw nothing, and the frame storage is released as
 // kReleasing ends.
 enum class FramebufferEffectPhase : std::uint8_t {
   kOff,
@@ -70,7 +62,7 @@ struct FramebufferEffectSettings {
                               kFramebufferEffectUnitScale};
   FramebufferEffectPair offset{};
   FramebufferEffectTint tint{};
-  // The word the script set; the texture pages use its low two bits.
+  // The word the script set; the blend uses its low two bits.
   std::int32_t blend_mode = 0;
   // Kept for the scripts that set it; the effect never reads it.
   std::int32_t parameter = 0;
@@ -95,8 +87,8 @@ struct FramebufferEffect {
 enum class FramebufferEffectLayout : std::uint8_t { kFlat, kTransformed };
 
 struct FramebufferEffectStrip {
-  std::size_t slot = 0;
-  std::uint16_t texture_page = 0;
+  std::uint16_t source_x = 0;
+  std::uint8_t transformed_width = 0;
   // kTransformed: top-left, top-right, bottom-left, bottom-right.
   std::array<ScreenVertex, kQuadCornerCount> corners{};
   // kFlat: the sprite's top-left corner.
@@ -106,29 +98,20 @@ struct FramebufferEffectStrip {
                          const FramebufferEffectStrip&) = default;
 };
 
+using EffectStrips = std::array<FramebufferEffectStrip, kEffectStripCount>;
+[[nodiscard]] EffectStrips BuildFramebufferEffectTemplates() noexcept;
+
 struct FramebufferEffectFrame {
   FramebufferEffectLayout layout = FramebufferEffectLayout::kFlat;
   FramebufferEffectTint tint{};
-  // The ordering-table entry the strips are added to.
+  BlendMode blend = BlendMode::kAverage;
   std::uint32_t depth = 0;
-  std::array<FramebufferEffectStrip, kFramebufferEffectStripCount> strips{};
+  EffectStrips strips = BuildFramebufferEffectTemplates();
   // The field swaps buffers after planning and before drawing.
   bool samples_drawing_buffer = false;
 
   friend bool operator==(const FramebufferEffectFrame&,
                          const FramebufferEffectFrame&) = default;
-};
-
-// What each packet slot holds before its first frame: the quad's left edge
-// (it spans 64 pixels by 223 lines from there), the texel column of its right
-// edge and its texture page. Drawing replaces the corners and page.
-struct FramebufferEffectSlotTemplate {
-  std::int16_t left = 0;
-  std::uint8_t right_texel = 0;
-  std::uint16_t texture_page = 0;
-
-  friend bool operator==(const FramebufferEffectSlotTemplate&,
-                         const FramebufferEffectSlotTemplate&) = default;
 };
 
 // The GTE rotation and translation the strips and the wipe are placed with.
@@ -147,37 +130,35 @@ class ScreenTransformer {
                                                    std::int16_t y) = 0;
 };
 
-// The effect's packet block: kFramebufferEffectSlotCount quads, sprites and
-// draw modes (0x2D0 bytes from the high end of the game heap).
-class FramebufferEffectPackets {
+// Two independent plans, one per draw buffer, share the original heap lifetime.
+class FramebufferEffectTarget {
  public:
-  FramebufferEffectPackets() = default;
-  FramebufferEffectPackets(const FramebufferEffectPackets&) = delete;
-  FramebufferEffectPackets& operator=(const FramebufferEffectPackets&) = delete;
-  FramebufferEffectPackets(FramebufferEffectPackets&&) = delete;
-  FramebufferEffectPackets& operator=(FramebufferEffectPackets&&) = delete;
-  virtual ~FramebufferEffectPackets() = default;
+  FramebufferEffectTarget() = default;
+  FramebufferEffectTarget(const FramebufferEffectTarget&) = delete;
+  FramebufferEffectTarget& operator=(const FramebufferEffectTarget&) = delete;
+  FramebufferEffectTarget(FramebufferEffectTarget&&) = delete;
+  FramebufferEffectTarget& operator=(FramebufferEffectTarget&&) = delete;
+  virtual ~FramebufferEffectTarget() = default;
 
   [[nodiscard]] virtual bool Ready() const = 0;
-  // Allocates the block and fills it from BuildFramebufferEffectTemplates;
-  // false when there is no memory for it.
+  // False when the frame storage cannot be allocated.
   virtual bool Acquire(const FramebufferEffectTint& tint) = 0;
   virtual void Release() = 0;
   // Drops the block without freeing it (start-up, over a fresh heap).
   virtual void Forget() = 0;
-  virtual void Submit(const FramebufferEffectFrame& frame) = 0;
+  [[nodiscard]] virtual bool Submit(const FramebufferEffectFrame& frame) = 0;
 };
 
 enum class FramebufferEffectDraw : std::uint8_t {
   kHidden,
   kDrawn,
-  // kDrawing with no packet block: nothing is drawn.
-  kNoPackets,
+  // kDrawing without storage or a valid drawing target.
+  kRefused,
 };
 
 struct FramebufferEffectAdvance {
   FramebufferEffectPhase phase = FramebufferEffectPhase::kOff;
-  bool release_packets = false;
+  bool release_workspace = false;
 
   friend bool operator==(const FramebufferEffectAdvance&,
                          const FramebufferEffectAdvance&) = default;
@@ -185,37 +166,27 @@ struct FramebufferEffectAdvance {
 
 void ResetFramebufferEffect(FramebufferEffect& effect) noexcept;
 void InitializeFramebufferEffect(FramebufferEffect& effect,
-                                 FramebufferEffectPackets& packets);
-[[nodiscard]] PerFramebufferEffectSlot<FramebufferEffectSlotTemplate>
-BuildFramebufferEffectTemplates() noexcept;
-
-// The libgpu texture page of a 15-bit image at VRAM column x.
-[[nodiscard]] std::uint16_t FramebufferEffectTexturePage(
-    std::int32_t blend_mode, std::int32_t x) noexcept;
+                                 FramebufferEffectTarget& target);
 [[nodiscard]] bool FramebufferEffectIsTransformed(
     const FramebufferEffectSettings& settings) noexcept;
 // Roll about the screen centre, offset and scale (z scale 0).
 [[nodiscard]] Core::Math::Transform3 FramebufferEffectTransform(
     const FramebufferEffectSettings& settings) noexcept;
-// The strips for frame buffer `frame_buffer & 1`. The transformer must hold
-// FramebufferEffectTransform(settings).
+// The transformer must hold FramebufferEffectTransform(settings).
 [[nodiscard]] FramebufferEffectFrame PlanFramebufferEffectFrame(
-    const FramebufferEffectSettings& settings, std::size_t frame_buffer,
-    ScreenTransformer& transformer);
+    const FramebufferEffectSettings& settings, ScreenTransformer& transformer);
 [[nodiscard]] FramebufferEffectAdvance AdvanceFramebufferEffectPhase(
     FramebufferEffectPhase phase) noexcept;
 // In kDrawing loads the transform and submits the frame's strips; then
-// advances the phase, releasing the packets as kReleasing ends.
+// advances the phase, releasing the target as kReleasing ends.
 FramebufferEffectDraw DrawFramebufferEffect(FramebufferEffect& effect,
-                                            FramebufferEffectPackets& packets,
-                                            ScreenTransformer& transformer,
-                                            std::size_t frame_buffer);
-// Enabling acquires the packets when there are none and starts the effect;
-// when they could not be had it returns false and leaves the phase alone.
+                                            FramebufferEffectTarget& target,
+                                            ScreenTransformer& transformer);
+// Enabling acquires the workspace if needed and starts the effect.
+// Allocation failure returns false without changing the phase.
 // Disabling starts the release.
 bool SetFramebufferEffectEnabled(FramebufferEffect& effect,
-                                 FramebufferEffectPackets& packets,
-                                 bool enabled);
+                                 FramebufferEffectTarget& target, bool enabled);
 
 // The roll keeps the low 16 bits of `angle`.
 void SetFramebufferEffectRoll(FramebufferEffectSettings& settings,

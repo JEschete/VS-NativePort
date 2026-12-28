@@ -15,20 +15,12 @@ constexpr std::int32_t kEffectCenterX = 160;
 constexpr std::int32_t kEffectCenterY = 112;
 constexpr std::int16_t kEffectTop = -112;
 constexpr std::int16_t kEffectBottom = 111;
-// The second frame buffer starts this many VRAM columns in.
-constexpr std::int32_t kFrameBufferColumns = 320;
 constexpr std::uint8_t kStripRightTexel = 64;
 constexpr std::uint8_t kLastStripRightTexel = 63;
 constexpr std::int32_t kAngleMask = 0xFFF;
 constexpr std::int32_t kHalfTurn = 0x800;
 
-// getTPage(mode, blend, x, 0): mode 2 is 15-bit direct colour.
-constexpr std::uint32_t kDirectColorMode = 2;
-constexpr std::uint32_t kTextureModeShift = 7;
 constexpr std::uint32_t kBlendMask = 3;
-constexpr std::uint32_t kBlendShift = 5;
-constexpr std::uint32_t kVramColumnMask = 0x3FF;
-constexpr std::uint32_t kTexturePageColumnShift = 6;
 
 // VS::Field::screenTransitionEffect: 3 and codes past the table draw nothing.
 constexpr std::array kTransitionStyles{
@@ -93,35 +85,22 @@ void ResetFramebufferEffect(FramebufferEffect& effect) noexcept {
 
 // decomp: BATTLE.PRG func_8007D3F8 (src/BATTLE/BATTLE.PRG/146C.c:9269).
 void InitializeFramebufferEffect(FramebufferEffect& effect,
-                                 FramebufferEffectPackets& packets) {
-  packets.Forget();
+                                 FramebufferEffectTarget& target) {
+  target.Forget();
   ResetFramebufferEffect(effect);
 }
 
 // decomp: BATTLE.PRG func_8007D41C (src/BATTLE/BATTLE.PRG/146C.c:9285).
-PerFramebufferEffectSlot<FramebufferEffectSlotTemplate>
-BuildFramebufferEffectTemplates() noexcept {
-  PerFramebufferEffectSlot<FramebufferEffectSlotTemplate> templates{};
+EffectStrips BuildFramebufferEffectTemplates() noexcept {
+  EffectStrips templates{};
   for (std::size_t slot = 0; slot < templates.size(); ++slot) {
     const auto left =
         static_cast<std::int32_t>(slot) * kFramebufferEffectStripWidth;
-    const bool last_strip =
-        slot % kFramebufferEffectStripCount == kFramebufferEffectStripCount - 1;
-    templates[slot] = {Halfword(left),
-                       last_strip ? kLastStripRightTexel : kStripRightTexel,
-                       FramebufferEffectTexturePage(0, left)};
+    templates[slot].source_x = static_cast<std::uint16_t>(left);
+    templates[slot].transformed_width =
+        slot + 1 == templates.size() ? kLastStripRightTexel : kStripRightTexel;
   }
   return templates;
-}
-
-std::uint16_t FramebufferEffectTexturePage(std::int32_t blend_mode,
-                                           std::int32_t x) noexcept {
-  const std::uint32_t blend =
-      static_cast<std::uint32_t>(blend_mode) & kBlendMask;
-  const std::uint32_t column = static_cast<std::uint32_t>(x) & kVramColumnMask;
-  return static_cast<std::uint16_t>((kDirectColorMode << kTextureModeShift) |
-                                    (blend << kBlendShift) |
-                                    (column >> kTexturePageColumnShift));
 }
 
 bool FramebufferEffectIsTransformed(
@@ -144,26 +123,18 @@ Math::Transform3 FramebufferEffectTransform(
 }
 
 FramebufferEffectFrame PlanFramebufferEffectFrame(
-    const FramebufferEffectSettings& settings, std::size_t frame_buffer,
-    ScreenTransformer& transformer) {
-  const std::size_t buffer = frame_buffer & 1U;
-  const std::size_t source =
-      ShowsPreviousFrame(settings) ? (buffer ^ 1U) : buffer;
+    const FramebufferEffectSettings& settings, ScreenTransformer& transformer) {
   FramebufferEffectFrame frame;
-  frame.samples_drawing_buffer = source != buffer;
+  frame.samples_drawing_buffer = ShowsPreviousFrame(settings);
+  frame.blend = static_cast<BlendMode>(
+      static_cast<std::uint32_t>(settings.blend_mode) & kBlendMask);
   frame.layout = FramebufferEffectIsTransformed(settings)
                      ? FramebufferEffectLayout::kTransformed
                      : FramebufferEffectLayout::kFlat;
   frame.tint = settings.tint;
   frame.depth = settings.depth;
-  for (std::size_t strip = 0; strip < kFramebufferEffectStripCount; ++strip) {
-    const auto left =
-        static_cast<std::int32_t>(strip) * kFramebufferEffectStripWidth;
-    FramebufferEffectStrip& out = frame.strips[strip];
-    out.slot = (buffer * kFramebufferEffectStripCount) + strip;
-    out.texture_page = FramebufferEffectTexturePage(
-        settings.blend_mode,
-        left + (static_cast<std::int32_t>(source) * kFrameBufferColumns));
+  for (auto& out : frame.strips) {
+    const auto left = static_cast<std::int32_t>(out.source_x);
     if (frame.layout == FramebufferEffectLayout::kTransformed) {
       out.corners = StripCorners(left, transformer);
     } else {
@@ -195,40 +166,38 @@ FramebufferEffectAdvance AdvanceFramebufferEffectPhase(
 // decomp: BATTLE.PRG func_8007D734 (src/BATTLE/BATTLE.PRG/146C.c:9311).
 // The original wrote through a null block when enabling found no memory.
 FramebufferEffectDraw DrawFramebufferEffect(FramebufferEffect& effect,
-                                            FramebufferEffectPackets& packets,
-                                            ScreenTransformer& transformer,
-                                            std::size_t frame_buffer) {
+                                            FramebufferEffectTarget& target,
+                                            ScreenTransformer& transformer) {
   auto drawn = FramebufferEffectDraw::kHidden;
   if (effect.phase == FramebufferEffectPhase::kDrawing) {
     transformer.LoadTransform(FramebufferEffectTransform(effect.settings));
-    if (packets.Ready()) {
-      packets.Submit(PlanFramebufferEffectFrame(effect.settings, frame_buffer,
-                                                transformer));
+    if (target.Ready() && target.Submit(PlanFramebufferEffectFrame(
+                              effect.settings, transformer))) {
       drawn = FramebufferEffectDraw::kDrawn;
     } else {
-      drawn = FramebufferEffectDraw::kNoPackets;
+      drawn = FramebufferEffectDraw::kRefused;
     }
   }
   const FramebufferEffectAdvance advance =
       AdvanceFramebufferEffectPhase(effect.phase);
   effect.phase = advance.phase;
-  if (advance.release_packets) {
-    packets.Release();
+  if (advance.release_workspace) {
+    target.Release();
   }
   return drawn;
 }
 
 // decomp: BATTLE.PRG func_8007DD50 (src/BATTLE/BATTLE.PRG/146C.c:9417). The
 // original started the effect before allocating and then drew through the
-// null block; without packets the phase is left as it was.
+// null block; on allocation failure the phase is left as it was.
 bool SetFramebufferEffectEnabled(FramebufferEffect& effect,
-                                 FramebufferEffectPackets& packets,
+                                 FramebufferEffectTarget& target,
                                  bool enabled) {
   if (!enabled) {
     effect.phase = FramebufferEffectPhase::kStopping;
     return true;
   }
-  if (!packets.Ready() && !packets.Acquire(effect.settings.tint)) {
+  if (!target.Ready() && !target.Acquire(effect.settings.tint)) {
     return false;
   }
   effect.phase = FramebufferEffectPhase::kStarting;

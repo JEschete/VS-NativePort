@@ -2,6 +2,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -10,6 +11,7 @@
 
 #include "Audio/MusicLive.hpp"
 #include "Audio/Seq/Channel.hpp"
+#include "Audio/SequenceSlots.hpp"
 #include "Battle/AbilityState.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/StatusEffects.hpp"
@@ -100,7 +102,7 @@ void CheckRestoredTerminalState(
     const render::FramebufferEffectSettings& settings,
     const r::ResultsScreen& screen) {
   CHECK(render::LiveFramebufferEffect().settings == settings);
-  CHECK_FALSE(render::HasLiveFramebufferEffectPackets());
+  CHECK_FALSE(render::HasLiveFramebufferEffectWorkspace());
   CHECK_FALSE(r::LiveTimeAttackOwnsCountdownControls(screen.resources));
   CHECK(VS::State::tickSpeed == 4);
   CHECK(screen.record.new_time_slot == 3);
@@ -360,7 +362,7 @@ TEST_CASE("F03017 Live countdown starts the real framebuffer effect",
   fixture.screen.record.screen.phase = 2;
   CHECK(r::LiveUpdateTimeAttackStartFor(fixture.screen) == 0);
   CHECK(VS::State::tickSpeed == 4);
-  CHECK(render::HasLiveFramebufferEffectPackets());
+  CHECK(render::HasLiveFramebufferEffectWorkspace());
   CheckEffectSettings({0x1029, 0x1029}, {64, 128, 220}, 0);
   CHECK(r::LiveTimeAttackOwnsCountdownControls(fixture.screen.resources));
   CHECK(render::IsLiveFramebufferEffectShowing());
@@ -368,7 +370,7 @@ TEST_CASE("F03017 Live countdown starts the real framebuffer effect",
 }
 
 TEST_CASE(
-    "F03017 Live GO changes real effect settings and defers packet release",
+    "F03017 Live GO changes real effect settings and defers workspace release",
     "[time-attack-terminal-live][F03017][ownership]") {
   LiveFixture fixture;
   fixture.screen.record.screen.phase = 2;
@@ -378,9 +380,9 @@ TEST_CASE(
   CheckEffectSettings({0x107A, 0x107A}, {220, 80, 64}, 1);
   CHECK(r::CleanupLiveTimeAttackOwnedState(fixture.screen.resources));
   CheckStoppedCountdown(fixture.screen.resources);
-  CHECK(render::HasLiveFramebufferEffectPackets());
+  CHECK(render::HasLiveFramebufferEffectWorkspace());
   fixture.DrainEffect();
-  CHECK_FALSE(render::HasLiveFramebufferEffectPackets());
+  CHECK_FALSE(render::HasLiveFramebufferEffectWorkspace());
 }
 
 TEST_CASE(
@@ -393,7 +395,7 @@ TEST_CASE(
   fixture.screen.record.screen.phase = 2;
   CHECK(r::LiveUpdateTimeAttackStartFor(fixture.screen) == 0);
   CHECK(fixture.screen.record.screen.phase == 2);
-  CHECK_FALSE(render::HasLiveFramebufferEffectPackets());
+  CHECK_FALSE(render::HasLiveFramebufferEffectWorkspace());
   CHECK(r::LiveTimeAttackOwnsCountdownControls(fixture.screen.resources));
   CHECK(r::CleanupLiveTimeAttackOwnedState(fixture.screen.resources));
   CHECK(VS::State::tickSpeed == 2);
@@ -403,7 +405,7 @@ TEST_CASE("F03017 Live cleanup does not stop another framebuffer user",
           "[time-attack-terminal-live][F03017][ownership]") {
   LiveFixture fixture;
   render::SetLiveFramebufferEffectEnabled(1);
-  REQUIRE(render::HasLiveFramebufferEffectPackets());
+  REQUIRE(render::HasLiveFramebufferEffectWorkspace());
   VS::State::SetLiveTickSpeed(4);
   CHECK_FALSE(r::LiveTimeAttackOwnsCountdownControls(fixture.screen.resources));
   CHECK(r::CleanupLiveTimeAttackOwnedState(fixture.screen.resources));
@@ -503,9 +505,9 @@ TEST_CASE(
   CHECK(render::LiveTexturePages()[30].state ==
         render::TexturePageState::kRetiring);
   CHECK(r::LiveUpdateTimeAttackStartFor(fixture.screen) == 1);
-  CHECK(render::HasLiveFramebufferEffectPackets());
+  CHECK(render::HasLiveFramebufferEffectWorkspace());
   fixture.DrainEffect();
-  CHECK_FALSE(render::HasLiveFramebufferEffectPackets());
+  CHECK_FALSE(render::HasLiveFramebufferEffectWorkspace());
 }
 
 TEST_CASE("Time-attack production fixture uses real music and render storage",
@@ -518,9 +520,12 @@ TEST_CASE("Time-attack production fixture uses real music and render storage",
         VS::Audio::kNoMusicHandle);
   CHECK(VS::Audio::soundState.playing_music_handle ==
         VS::Audio::soundState.music_handles[LiveFixture::kMusicIndex]);
-  CHECK(memory::LivePayloadCapacity(
-            VS::Audio::soundState.music_data[LiveFixture::kMusicIndex])
-            .has_value());
+  const auto& sequences = VS::Audio::LiveSequences();
+  const auto& cue = sequences.music.at(LiveFixture::kMusicIndex).owner;
+  REQUIRE(cue);
+  CHECK(cue->id == "sequence.music.results.default");
+  CHECK(sequences.playing.front().owner == cue);
+  CHECK(fixture.music.music_id == LiveFixture::kSequenceId);
   fixture.BeginFrame();
   fixture.screen.record.screen.phase = 1;
   fixture.screen.record.screen.timer = 64;
@@ -549,7 +554,7 @@ TEST_CASE("Time-attack production fixture restores its caller resources",
     LiveFixture inner;
     inner.screen.record.screen.phase = 2;
     REQUIRE(r::LiveUpdateTimeAttackStartFor(inner.screen) == 0);
-    REQUIRE(render::HasLiveFramebufferEffectPackets());
+    REQUIRE(render::HasLiveFramebufferEffectWorkspace());
   }
   CheckRestoredTerminalState(settings, outer.screen);
   CHECK(VS::Battle::characterState == &outer.actor);
@@ -562,25 +567,32 @@ TEST_CASE("Time-attack production fixture restores its caller resources",
   memory::FreeLiveFromLowEnd(allocation);
 }
 
+namespace {
+std::weak_ptr<const content::AudioSequence> ResetHeapDuringResultsMusic() {
+  LiveFixture fixture;
+  fixture.LoadThroughTextures(Asset::kResults);
+  fixture.CompleteMusicLoad();
+  REQUIRE(r::LiveInitializeTimeAttackResultsFor(fixture.screen) == 1);
+  const std::weak_ptr<const content::AudioSequence> music =
+      VS::Audio::LiveSequences().music.at(LiveFixture::kMusicIndex).owner;
+  REQUIRE_FALSE(music.expired());
+  fixture.screen.record.screen.phase = 2;
+  REQUIRE(r::LiveUpdateTimeAttackStartFor(fixture.screen) == 0);
+  REQUIRE(r::CleanupLiveTimeAttackOwnedState(fixture.screen.resources));
+  fixture.DrainEffect();
+  REQUIRE_FALSE(render::HasLiveFramebufferEffectWorkspace());
+  memory::ResetLiveGameHeap();
+  CHECK_FALSE(music.expired());
+  CHECK(VS::Audio::LiveSequences().playing.front().owner == music.lock());
+  return music;
+}
+}  // namespace
+
 TEST_CASE(
     "Time-attack fixture tears down after explicit quiescence and heap reset",
     "[time-attack-terminal-live][production-fixture]") {
   const auto refusals = memory::RefusedLiveHeapRequestCount();
-  {
-    LiveFixture fixture;
-    fixture.LoadThroughTextures(Asset::kResults);
-    fixture.CompleteMusicLoad();
-    REQUIRE(r::LiveInitializeTimeAttackResultsFor(fixture.screen) == 1);
-    void* const music =
-        VS::Audio::soundState.music_data[LiveFixture::kMusicIndex];
-    REQUIRE(memory::LivePayloadCapacity(music).has_value());
-    fixture.screen.record.screen.phase = 2;
-    REQUIRE(r::LiveUpdateTimeAttackStartFor(fixture.screen) == 0);
-    REQUIRE(r::CleanupLiveTimeAttackOwnedState(fixture.screen.resources));
-    fixture.DrainEffect();
-    REQUIRE_FALSE(render::HasLiveFramebufferEffectPackets());
-    memory::ResetLiveGameHeap();
-    CHECK_FALSE(memory::LivePayloadCapacity(music).has_value());
-  }
+  const auto music = ResetHeapDuringResultsMusic();
+  CHECK(music.expired());
   CHECK(memory::RefusedLiveHeapRequestCount() == refusals);
 }

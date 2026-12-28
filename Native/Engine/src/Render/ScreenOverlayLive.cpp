@@ -23,51 +23,21 @@
 #include "Render/FramebufferEffects.hpp"
 #include "Render/Render.hpp"
 #include "Render/ScreenTransition.hpp"
-#include "Render/UiPrimitives.hpp"
 
 using VS::Core::Math::CVECTOR;
-
-using VS::Legacy::AddPrim;
-using VS::Legacy::DR_MODE;
-using VS::Legacy::POLY_FT4;
-using VS::Legacy::RECT;
-using VS::Legacy::SetDrawMode;
-using VS::Legacy::setPolyFT4;
-using VS::Legacy::setRGB0;
-using VS::Legacy::setSemiTrans;
-using VS::Legacy::setSprt;
-using VS::Legacy::setUV0;
-using VS::Legacy::setUV4;
-using VS::Legacy::setWH;
-using VS::Legacy::setXY4;
-using VS::Legacy::SPRT;
 
 namespace VS::Render {
 namespace {
 namespace Math = VS::Core::Math;
 
 constexpr const char* kChannel = "render";
-// Ordering-table entries are words; the transition draws one entry in
-// (146C.c:2249 `ot + 4`).
-constexpr std::size_t kOrderingEntryBytes = 4;
-static_assert(sizeof(std::uint32_t) == kOrderingEntryBytes);
-constexpr std::int16_t kStripRight{kFramebufferEffectStripWidth};
-constexpr std::int16_t kStripBottom{kFramebufferEffectStripHeight};
-constexpr std::uint8_t kStripBottomTexel{kFramebufferEffectStripHeight};
-
-// The original's packet block (146C.c:301, D_800F1ABC_t): one quad, sprite
-// and draw mode per slot.
-struct EffectPacketBlock {
-  std::array<POLY_FT4, kFramebufferEffectSlotCount> rotated;
-  std::array<SPRT, kFramebufferEffectSlotCount> flat;
-  std::array<DR_MODE, kFramebufferEffectSlotCount> draw_modes;
-};
-constexpr std::size_t kOriginalPacketBlockBytes = 0x2D0;
-static_assert(sizeof(EffectPacketBlock) == kOriginalPacketBlockBytes,
-              "the block keeps the original's heap footprint");
+// Preserve the high-heap admission limit shared with the countdown and menus.
+constexpr std::size_t kWorkspaceBytes = 0x2D0;
+using EffectPlans = std::array<FramebufferEffectFrame, kFrameBufferCount>;
+static_assert(sizeof(EffectPlans) <= kWorkspaceBytes);
 
 FramebufferEffect liveEffect;
-EffectPacketBlock* livePackets = nullptr;
+EffectPlans* livePlans = nullptr;
 std::uint64_t refusedOverlays = 0;
 
 void ReportRefusal(const char* what) {
@@ -80,11 +50,6 @@ void ReportRefusal(const char* what) {
 
 [[nodiscard]] std::size_t CurrentBuffer() {
   return static_cast<std::size_t>(frameBuf & 1);
-}
-
-[[nodiscard]] void* OrderingEntry(void* ordering_table, std::size_t entry) {
-  return static_cast<unsigned char*>(ordering_table) +
-         (entry * kOrderingEntryBytes);
 }
 
 // The strip transform held by the draw rather than loaded into the shared GTE
@@ -105,108 +70,35 @@ class LiveScreenTransformer final : public ScreenTransformer {
 
 // decomp: BATTLE.PRG func_8007D41C (src/BATTLE/BATTLE.PRG/146C.c:9285): every
 // slot's quad and sprite before its first frame.
-void FillPackets(EffectPacketBlock& block, const FramebufferEffectTint& tint) {
-  const auto templates = BuildFramebufferEffectTemplates();
-  for (std::size_t slot = 0; slot < kFramebufferEffectSlotCount; ++slot) {
-    const FramebufferEffectSlotTemplate& entry = templates[slot];
-    const auto right = static_cast<std::int16_t>(entry.left + kStripRight);
-    POLY_FT4& quad = block.rotated[slot];
-    setPolyFT4(&quad);
-    setRGB0(&quad, tint.red, tint.green, tint.blue);
-    setSemiTrans(&quad, 1);
-    setUV4(&quad, 0, 0, entry.right_texel, 0, 0, kStripBottomTexel,
-           entry.right_texel, kStripBottomTexel);
-    setXY4(&quad, entry.left, 0, right, 0, entry.left, kStripBottom, right,
-           kStripBottom);
-    quad.tpage = entry.texture_page;
-    SPRT& sprite = block.flat[slot];
-    setSprt(&sprite);
-    setRGB0(&sprite, tint.red, tint.green, tint.blue);
-    setSemiTrans(&sprite, 1);
-    setUV0(&sprite, 0, 0);
-    setWH(&sprite, kStripRight, kStripBottom);
-  }
-}
-
-void SubmitRotated(EffectPacketBlock& block,
-                   const FramebufferEffectFrame& frame,
-                   const FramebufferEffectStrip& strip, void* entry) {
-  POLY_FT4& quad = block.rotated[strip.slot];
-  const auto& corners = strip.corners;
-  setRGB0(&quad, frame.tint.red, frame.tint.green, frame.tint.blue);
-  quad.tpage = strip.texture_page;
-  setXY4(&quad, corners[0].x, corners[0].y, corners[1].x, corners[1].y,
-         corners[2].x, corners[2].y, corners.back().x, corners.back().y);
-  AddPrim(entry, &quad);
-}
-
-// The sprite, then the draw mode that selects its page, which the ordering
-// table runs first.
-void SubmitFlat(EffectPacketBlock& block, const FramebufferEffectFrame& frame,
-                const FramebufferEffectStrip& strip, void* entry) {
-  SPRT& sprite = block.flat[strip.slot];
-  setRGB0(&sprite, frame.tint.red, frame.tint.green, frame.tint.blue);
-  sprite.x0 = strip.origin.x;
-  sprite.y0 = strip.origin.y;
-  AddPrim(entry, &sprite);
-  DR_MODE& mode = block.draw_modes[strip.slot];
-  RECT clip{};
-  SetDrawMode(&mode, 0, 1, strip.texture_page, &clip);
-  AddPrim(entry, &mode);
-}
-
-class LiveEffectPackets final : public FramebufferEffectPackets {
+class LiveEffectTarget final : public FramebufferEffectTarget {
  public:
-  explicit LiveEffectPackets(void* ordering_table = nullptr)
-      : ordering_table_(ordering_table) {}
-
-  [[nodiscard]] bool Ready() const override { return livePackets != nullptr; }
+  [[nodiscard]] bool Ready() const override { return livePlans != nullptr; }
   bool Acquire(const FramebufferEffectTint& tint) override {
-    void* memory =
-        Core::Memory::AllocateLiveFromHighEnd(sizeof(EffectPacketBlock));
+    void* memory = Core::Memory::AllocateLiveFromHighEnd(kWorkspaceBytes);
     if (memory == nullptr) {
-      ReportRefusal("no heap block for the framebuffer effect packets");
+      ReportRefusal("no heap block for the framebuffer effect plans");
       return false;
     }
-    livePackets = std::construct_at(static_cast<EffectPacketBlock*>(memory));
-    FillPackets(*livePackets, tint);
+    livePlans = std::construct_at(static_cast<EffectPlans*>(memory));
+    for (auto& plan : *livePlans) plan.tint = tint;
     return true;
   }
   void Release() override {
-    if (livePackets != nullptr) {
-      Core::Memory::FreeLiveFromHighEnd(livePackets);
-      livePackets = nullptr;
+    if (livePlans != nullptr) {
+      std::destroy_at(livePlans);
+      Core::Memory::FreeLiveFromHighEnd(livePlans);
+      livePlans = nullptr;
     }
   }
-  void Forget() override { livePackets = nullptr; }
-  void Submit(const FramebufferEffectFrame& frame) override {
-    if (livePackets == nullptr || ordering_table_ == nullptr) {
-      ReportRefusal("framebuffer effect frame without packets or table");
-      return;
-    }
-    void* entry = OrderingEntry(ordering_table_, frame.depth);
-    if (LiveFieldText() && !frame.samples_drawing_buffer) {
-      constexpr std::uint32_t kBlendMask = 3;
-      const auto mode =
-          static_cast<std::uint32_t>(liveEffect.settings.blend_mode);
-      QueueFieldHistory(
-          VS::Legacy::GpuPointer(*static_cast<std::uint32_t*>(entry)), frame,
-          static_cast<BlendMode>(mode & kBlendMask));
-      return;
-    }
-    for (const FramebufferEffectStrip& strip : frame.strips) {
-      if (strip.slot >= kFramebufferEffectSlotCount) {
-        ReportRefusal("framebuffer effect strip past the packet block");
-      } else if (frame.layout == FramebufferEffectLayout::kTransformed) {
-        SubmitRotated(*livePackets, frame, strip, entry);
-      } else {
-        SubmitFlat(*livePackets, frame, strip, entry);
-      }
-    }
+  void Forget() override { livePlans = nullptr; }
+  bool Submit(const FramebufferEffectFrame& frame) override {
+    const auto* boundary = GameFrameDrawList().BoundaryAt(frame.depth);
+    if (!livePlans || !boundary || !LiveFieldText()) return false;
+    auto& plan = livePlans->at(CurrentBuffer());
+    plan = frame;
+    QueueFieldHistory(boundary, plan);
+    return true;
   }
-
- private:
-  void* ordering_table_;
 };
 
 class LiveTransitionTarget final : public ScreenTransitionTarget {
@@ -244,15 +136,15 @@ void ResetLiveFramebufferEffect() { ResetFramebufferEffect(liveEffect); }
 
 // decomp: BATTLE.PRG func_8007D3F8 (src/BATTLE/BATTLE.PRG/146C.c:9269).
 void InitializeLiveFramebufferEffect() {
-  LiveEffectPackets packets;
-  InitializeFramebufferEffect(liveEffect, packets);
+  LiveEffectTarget target;
+  InitializeFramebufferEffect(liveEffect, target);
 }
 
 bool AbandonLiveFrameBeforeHeapReset() {
-  if (livePackets != nullptr) {
-    const auto capacity = Core::Memory::LivePayloadCapacity(livePackets);
-    if (!capacity.has_value() || *capacity < sizeof(EffectPacketBlock)) {
-      ReportRefusal("framebuffer packets no longer belong to the live heap");
+  if (livePlans != nullptr) {
+    const auto capacity = Core::Memory::LivePayloadCapacity(livePlans);
+    if (!capacity.has_value() || *capacity < kWorkspaceBytes) {
+      ReportRefusal("framebuffer plans no longer belong to the live heap");
       return false;
     }
   }
@@ -262,28 +154,28 @@ bool AbandonLiveFrameBeforeHeapReset() {
   FrameScratchpad().ordering_table = nullptr;
   FrameScratchpad().overlay_ordering_table = nullptr;
   FrameScratchpad().primitive_cursor = nullptr;
-  LiveEffectPackets packets;
-  packets.Release();
+  LiveEffectTarget target;
+  target.Release();
   ResetFramebufferEffect(liveEffect);
   return true;
 }
 
 // decomp: BATTLE.PRG func_8007D734 (src/BATTLE/BATTLE.PRG/146C.c:9311).
-void DrawLiveFramebufferEffect(void* ordering_table) {
-  LiveEffectPackets packets(ordering_table);
+void DrawLiveFramebufferEffect() {
+  LiveEffectTarget target;
   LiveScreenTransformer transformer;
-  if (DrawFramebufferEffect(liveEffect, packets, transformer,
-                            CurrentBuffer()) ==
-      FramebufferEffectDraw::kNoPackets) {
-    ReportRefusal("framebuffer effect drawn without its packet block");
+  if (DrawFramebufferEffect(liveEffect, target, transformer) ==
+      FramebufferEffectDraw::kRefused) {
+    ReportRefusal(
+        "framebuffer effect without a workspace or active field layer");
   }
 }
 
 // decomp: BATTLE.PRG func_8007DD50 (src/BATTLE/BATTLE.PRG/146C.c:9417).
 void SetLiveFramebufferEffectEnabled(int enabled) {
-  LiveEffectPackets packets;
+  LiveEffectTarget target;
   static_cast<void>(
-      SetFramebufferEffectEnabled(liveEffect, packets, enabled != 0));
+      SetFramebufferEffectEnabled(liveEffect, target, enabled != 0));
 }
 
 // decomp: BATTLE.PRG func_8007DDAC (src/BATTLE/BATTLE.PRG/146C.c:9420).
@@ -381,8 +273,8 @@ bool IsLiveFramebufferEffectShowing() noexcept {
 
 const FramebufferEffect& LiveFramebufferEffect() noexcept { return liveEffect; }
 
-bool HasLiveFramebufferEffectPackets() noexcept {
-  return livePackets != nullptr;
+bool HasLiveFramebufferEffectWorkspace() noexcept {
+  return livePlans != nullptr;
 }
 
 std::uint64_t RefusedLiveScreenOverlayCount() noexcept {

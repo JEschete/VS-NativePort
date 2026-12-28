@@ -307,7 +307,7 @@ class LiveScreen final : public TimeAttackScreenHost {
       return true;
     }
     if (Render::IsLiveFramebufferEffectShowing() &&
-        Render::HasLiveFramebufferEffectPackets()) {
+        Render::HasLiveFramebufferEffectWorkspace()) {
       return true;
     }
     Refuse("countdown framebuffer allocation refused");

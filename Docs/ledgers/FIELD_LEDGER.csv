@@ -1448,9 +1448,9 @@ T00228.000,T00228,D_800F1A68_t,0,unk0,1,int,,,x,x,Horizontal offset added to the
 T00228.001,T00228,D_800F1A68_t,1,unk4,1,int,,,y,y,Vertical offset added to the screen center,high,source:146C.c:9325;source:146C.c:9386
 T00228.002,T00228,D_800F1A68_t,2,unk8,1,int,,,,reserved08,Cleared with the effect and never read; written but never read by native code; kept for the original layout,med,native-refs:write-only;source:native:Native\Engine\src\Render\ScreenOverlayLive.cpp:399;source:146C.c:9273
 T00228.003,T00228,D_800F1A68_t,3,unkC,1,int,,,,reserved0c,Written but never read by native code; kept for the original layout,med,native-refs:write-only;source:native:Native\Game\src\Event\EventCameraOwnershipLive.cpp:46;declaration-only;source:146C.h:725
-T00229.000,T00229,D_800F1ABC_t,0,poly,0,POLY_FT4[10],,,,rotatedStrips,Textured quads used when the screen is rotated or scaled,high,source:146C.c:9289
-T00229.001,T00229,D_800F1ABC_t,1,sprite,0,SPRT[10],,,,flatStrips,Sprites used when the screen is drawn unrotated,high,source:146C.c:9301
-T00229.002,T00229,D_800F1ABC_t,2,drawModes,0,DR_MODE[10],,,,drawModes,Texture page draw modes for each strip,high,source:146C.c:9392
+T00229.000,T00229,D_800F1ABC_t,0,poly,0,POLY_FT4[10],,,,rotatedStrips,Textured quads used when the screen is rotated or scaled,high,retired-by:FramebufferEffectStrip::corners (#639);source:146C.c:9289
+T00229.001,T00229,D_800F1ABC_t,1,sprite,0,SPRT[10],,,,flatStrips,Sprites used when the screen is drawn unrotated,high,retired-by:FramebufferEffectStrip::origin (#639);source:146C.c:9301
+T00229.002,T00229,D_800F1ABC_t,2,drawModes,0,DR_MODE[10],,,,drawModes,Texture page draw modes for each strip,high,retired-by:FramebufferEffectFrame::blend and owned target capture (#639);source:146C.c:9392
 T00230.000,T00230,D_800F1BAC_t,0,unk0,1,SVECTOR,,,,position,World position; pad is the remaining lifetime,med,native:ValueLabels.hpp FloatingLabel::position (#441);source:2842C.c:1778
 T00230.001,T00230,D_800F1BAC_t,1,unk8,1,union (unnamed union at D:\Dev\NativePort\VS-NativePort\resources\rood-reverseWin\src\BATTLE\BATTLE.PRG\146C.h:750:5),,,label kind and actor index,key,Label kind and actor,high,native:ValueLabels.hpp FloatingLabel::key (#441);source:2842C.c:1571
 T00230.002,T00230,D_800F1BAC_t,2,unkA,1,u_char,,,,limb,Limb or sprite index,med,native:ValueLabels.hpp FloatingLabel::limb (#441);source:2842C.c:1750

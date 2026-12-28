@@ -3,28 +3,24 @@
 
 #include <cstdint>
 
-#include "Legacy/Psx.hpp"
+#include "Core/Math/Records.hpp"
 #include "Render/ScreenOverlay.hpp"
 
 namespace VS::Render {
 struct FramebufferEffectTranslation;
 }  // namespace VS::Render
 
-// Live binding for the screen overlays (ScreenOverlay.cpp): the framebuffer
-// effect's state and its packet block from the high end of the game heap, and
-// the Field transition globals with their fade and wipe packets. Each call
-// keeps its original call shape; a null record or ordering table is refused,
-// counted and reported instead of dereferenced.
+// Live overlay state, paired strip plans and the Field transition globals.
 namespace VS::Render {
 void DrawLiveScreenTransition();
 void ResetLiveFramebufferEffect();
-// Start-up, over a fresh heap: drops the packet block without freeing it.
+// Start-up, over a fresh heap: forgets the old workspace.
 void InitializeLiveFramebufferEffect();
 // Only after the old frame producer has stopped, before its heap is replaced.
 // Submitted commands are synchronous; abandon unsubmitted frame bindings and
-// free the effect packets. Refusal preserves both owner and bindings.
+// free the effect workspace. Refusal preserves both owner and bindings.
 [[nodiscard]] bool AbandonLiveFrameBeforeHeapReset();
-void DrawLiveFramebufferEffect(void* ordering_table);
+void DrawLiveFramebufferEffect();
 void SetLiveFramebufferEffectEnabled(int enabled);
 void SetLiveFramebufferEffectRotation(int roll_angle);
 void SetLiveFramebufferEffectScale(
@@ -47,8 +43,8 @@ void ReadLiveFramebufferEffectOffset(
 // True while the effect is starting or drawing (GameLoop.cpp's frame wait).
 [[nodiscard]] bool IsLiveFramebufferEffectShowing() noexcept;
 [[nodiscard]] const FramebufferEffect& LiveFramebufferEffect() noexcept;
-[[nodiscard]] bool HasLiveFramebufferEffectPackets() noexcept;
-// Null records and ordering tables, packet blocks the heap could not supply
-// and frames drawn without one, since start-up.
+[[nodiscard]] bool HasLiveFramebufferEffectWorkspace() noexcept;
+// Null records, invalid frame boundaries and unavailable storage since
+// start-up.
 [[nodiscard]] std::uint64_t RefusedLiveScreenOverlayCount() noexcept;
 }  // namespace VS::Render

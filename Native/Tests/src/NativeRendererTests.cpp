@@ -423,8 +423,7 @@ TEST_CASE(
         {{left, 4096}, {right, 4096}, {left, 4319}, {right, 4319}}};
   }
   field.Begin();
-  render::QueueFieldHistory(&fixture.boundary, sample,
-                            render::BlendMode::kAverage);
+  render::QueueFieldHistory(&fixture.boundary, sample);
   render::ComposeFieldText(
       1, {320, 0, 320, 224},
       [](std::uint32_t* next) {

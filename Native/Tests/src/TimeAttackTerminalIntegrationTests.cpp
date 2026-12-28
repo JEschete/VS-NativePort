@@ -11,6 +11,7 @@
 #include "Content/DiscLayout.hpp"
 #include "Content/NativeImage.hpp"
 #include "Input/ControllerLive.hpp"
+#include "Legacy/Render/LibGpu.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/OwnedScreensLive.hpp"
@@ -18,9 +19,12 @@
 #include "Menu/MenuSessionRestore.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
 #include "Menu/TimeAttackTerminalLiveFixture.hpp"
+#include "Render/DrawList.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/Frame.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/NativeGpu.hpp"
 
 using VS::Content::disc::Locate;
 
@@ -150,6 +154,29 @@ struct ReloadFixture : tests::OwnedResultsFixture {
   }
 };
 
+struct CountdownScene {
+  VS::test_support::GpuFixture gpu;
+  render::FieldText field{gpu.renderer};
+  VS::Legacy::DR_STP mask{};
+
+  ~CountdownScene() {
+    static_cast<void>(render::GameFrameDrawList().Abandon());
+  }
+
+  void Queue(tests::Fixture& fixture) {
+    auto& list = render::GameFrameDrawList();
+    REQUIRE(list.OpenField(fixture.frame.ordering));
+    VS::Legacy::SetDrawStp(&mask, 0);
+    VS::Legacy::AddPrim(fixture.frame.ordering.data(), &mask);
+    const auto refused = render::RefusedLiveScreenOverlayCount();
+    render::DrawLiveFramebufferEffect();
+    render::DrawLiveFramebufferEffect();
+    REQUIRE(render::LiveFramebufferEffect().phase ==
+            render::FramebufferEffectPhase::kDrawing);
+    REQUIRE(render::RefusedLiveScreenOverlayCount() == refused);
+  }
+};
+
 // Confirms the loaded start presentation into the countdown and its effect;
 // step runs one update of the screen.
 template <typename Step>
@@ -162,9 +189,7 @@ void EnterCountdown(tests::Fixture& fixture,
   fixture.BeginFrame();
   REQUIRE(step() == 0);
   REQUIRE(results::LiveTimeAttackOwnsCountdownControls(screen.resources));
-  REQUIRE(render::HasLiveFramebufferEffectPackets());
-  render::DrawLiveFramebufferEffect(fixture.frame.ordering.data());
-  render::DrawLiveFramebufferEffect(fixture.frame.ordering.data());
+  REQUIRE(render::HasLiveFramebufferEffectWorkspace());
 }
 
 void BeginCountdown(tests::Fixture& fixture) {
@@ -185,7 +210,8 @@ void BeginOwnedCountdown(tests::OwnedResultsFixture& run) {
 }
 
 void CheckAbandonedFrame() {
-  CHECK_FALSE(render::HasLiveFramebufferEffectPackets());
+  CHECK_FALSE(render::GameFrameDrawList().IsOpen());
+  CHECK_FALSE(render::HasLiveFramebufferEffectWorkspace());
   CHECK(render::LiveFramebufferEffect().phase ==
         render::FramebufferEffectPhase::kOff);
   CHECK(VS::Render::legacyCurrentOrderingTable == nullptr);
@@ -197,6 +223,12 @@ void CheckAbandonedFrame() {
                           [](const void* table) { return table == nullptr; }));
   CHECK(std::ranges::all_of(VS::Render::legacyPrimitiveBuffers,
                             [](const void* data) { return data == nullptr; }));
+}
+
+void CheckForeignAllocation(void* foreign) {
+  CHECK(memory::LivePayloadCapacity(foreign).has_value());
+  memory::FreeLiveFromLowEnd(foreign);
+  CHECK(memory::GameHeap().Empty());
 }
 
 void CheckFrameBindings(const VS::Render::FrameScratch& before,
@@ -356,6 +388,8 @@ TEST_CASE("Heap replacement abandons a real countdown frame before reuse",
   tests::OwnedResultsFixture run(
       results::ResultsPresentation::kTimeAttackStart);
   BeginOwnedCountdown(run);
+  CountdownScene scene;
+  scene.Queue(run);
   const auto previous_heap = memory::GameHeap();
   const auto refusals = memory::RefusedLiveHeapRequestCount();
   VS::Boot::ResetLiveSessionHeap();
@@ -365,15 +399,18 @@ TEST_CASE("Heap replacement abandons a real countdown frame before reuse",
   CHECK(VS::State::tickSpeed == 2);
   CHECK(memory::GameHeap().Empty());
   CHECK(memory::RefusedLiveHeapRequestCount() == refusals);
-  if (render::HasLiveFramebufferEffectPackets()) {
+  if (render::HasLiveFramebufferEffectWorkspace()) {
     memory::GameHeap() = previous_heap;
   }
 }
 
-TEST_CASE("Quiescent frame abandonment frees packets without drawing",
-          "[time-attack-integration][time-attack-quiescence][F03017]") {
+TEST_CASE(
+    "Quiescent frame abandonment frees the effect workspace without drawing",
+    "[time-attack-integration][time-attack-quiescence][F03017]") {
   tests::Fixture fixture;
   BeginCountdown(fixture);
+  CountdownScene scene;
+  scene.Queue(fixture);
   REQUIRE(results::CleanupLiveTimeAttackOwnedState(fixture.screen.resources));
   void* const foreign = memory::AllocateLiveFromLowEnd(64);
   REQUIRE(foreign != nullptr);
@@ -383,9 +420,7 @@ TEST_CASE("Quiescent frame abandonment frees packets without drawing",
   const std::vector<std::uint16_t> before(pixels.begin(), pixels.end());
   REQUIRE(render::AbandonLiveFrameBeforeHeapReset());
   CheckAbandonedFrame();
-  CHECK(memory::LivePayloadCapacity(foreign).has_value());
-  memory::FreeLiveFromLowEnd(foreign);
-  CHECK(memory::GameHeap().Empty());
+  CheckForeignAllocation(foreign);
   CHECK(std::ranges::equal(render::GamePages().Pixels(), before));
   CHECK(render::AbandonLiveFrameBeforeHeapReset());
   CHECK(memory::GameHeap().Empty());
@@ -395,6 +430,8 @@ TEST_CASE("Frame abandonment refuses an unavailable heap without losing owners",
           "[time-attack-integration][time-attack-quiescence][F03017]") {
   tests::Fixture fixture;
   BeginCountdown(fixture);
+  CountdownScene scene;
+  scene.Queue(fixture);
   const auto effect = render::LiveFramebufferEffect();
   const auto frame = VS::Render::FrameScratchpad();
   const auto tables = std::to_array(VS::Render::legacyOrderingTables);
@@ -403,7 +440,8 @@ TEST_CASE("Frame abandonment refuses an unavailable heap without losing owners",
   {
     const memory::ScopedLiveGameHeap unavailable(std::span<std::byte>{});
     CHECK_FALSE(render::AbandonLiveFrameBeforeHeapReset());
-    CHECK(render::HasLiveFramebufferEffectPackets());
+    CHECK(render::GameFrameDrawList().IsOpen());
+    CHECK(render::HasLiveFramebufferEffectWorkspace());
     CHECK(render::LiveFramebufferEffect() == effect);
     CheckFrameBindings(frame, tables, buffers);
   }

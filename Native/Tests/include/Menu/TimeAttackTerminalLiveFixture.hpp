@@ -48,7 +48,7 @@ inline void RestoreEffectSettings(
 }
 
 // Adds time-attack ownership to the shared genuine-service fixture. Owners and
-// deferred Render packets must be quiesced before discarding their heap.
+// pending draws must be quiesced before discarding their heap.
 class TimeAttackFixture : public game_clear_live_tests::Fixture {
  private:
   game_clear_live_tests::SavedGlobals<VS::State::tickSpeed> saved_;
@@ -58,14 +58,14 @@ class TimeAttackFixture : public game_clear_live_tests::Fixture {
  public:
   TimeAttackFixture() {
     REQUIRE(fw::LiveResultsScreen() == nullptr);
-    REQUIRE_FALSE(render::HasLiveFramebufferEffectPackets());
+    REQUIRE_FALSE(render::HasLiveFramebufferEffectWorkspace());
     REQUIRE(render::LiveFramebufferEffect().phase ==
             render::FramebufferEffectPhase::kOff);
   }
   ~TimeAttackFixture() {
     CHECK(results::CleanupLiveTimeAttackOwnedState(screen.resources));
     DrainEffect();
-    CHECK_FALSE(render::HasLiveFramebufferEffectPackets());
+    CHECK_FALSE(render::HasLiveFramebufferEffectWorkspace());
     RestoreEffectSettings(saved_effect_);
   }
   TimeAttackFixture(const TimeAttackFixture&) = delete;
@@ -74,11 +74,9 @@ class TimeAttackFixture : public game_clear_live_tests::Fixture {
   void DrainEffect() {
     render::SetLiveFramebufferEffectEnabled(0);
     BeginFrame();
-    render::DrawLiveFramebufferEffect(
-        VS::Render::FrameScratchpad().ordering_table);
+    render::DrawLiveFramebufferEffect();
     BeginFrame();
-    render::DrawLiveFramebufferEffect(
-        VS::Render::FrameScratchpad().ordering_table);
+    render::DrawLiveFramebufferEffect();
   }
 
   // Loads the asset's images, then uploads them.
