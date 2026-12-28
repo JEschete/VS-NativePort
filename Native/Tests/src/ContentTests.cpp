@@ -44,6 +44,7 @@
 #include "Content/DataStore.hpp"
 #include "Content/Disc.hpp"
 #include "Content/EffectPackageLoading.hpp"
+#include "Content/EffectStyles.hpp"
 #include "Content/ModuleData.hpp"
 #include "Content/MpdFile.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
@@ -51,6 +52,7 @@
 #include "Core/Math/FixedPoint.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/RandomLive.hpp"
+#include "Effects/BoneTrailLiveState.hpp"
 #include "Effects/EffectTransformDefinitions.hpp"
 #include "Effects/Particles.hpp"
 #include "Effects/Plugins/Plg045.hpp"
@@ -1411,14 +1413,29 @@ void CheckBoundTemplates() {
   }
 }
 
+void CheckBoundStyles() {
+  auto expected = Content::LoadEffectStyles(*Content::DataStore::Get());
+  if (!expected) FAIL(expected.error());
+  CHECK(VS::Effects::trailAdditiveColors == expected->additive);
+  CHECK(VS::Effects::trailColors == expected->distortion);
+  CHECK(VS::Effects::actionVariantValues == expected->variants);
+  CHECK(VS::Effects::pairedParticleColorPresets == expected->paired);
+  CHECK(VS::Effects::particleColorPresetTable == expected->tables);
+}
+
 void CheckTemplateReloads() {
   for (const auto& entry : Content::ModuleDataEntries()) {
     CHECK_FALSE(std::string_view(entry.module).starts_with("EFFECT/PLG"));
   }
   CheckBoundTemplates();
+  CheckBoundStyles();
   VS::Effects::Plg073::ringColorFactors.front().rows.fill(0);
+  VS::Effects::trailColors.fill({});
+  VS::Effects::actionVariantValues.fill(0);
+  VS::Effects::particleColorPresetTable.fill({});
   REQUIRE(VS::Content::LoadModuleData() == 0);
   CheckBoundTemplates();
+  CheckBoundStyles();
 }
 }  // namespace
 
@@ -1646,7 +1663,7 @@ void CheckWarpSamples(std::span<const u8> image) {
   for (int i = 0; i <= 512; ++i) {
     CHECK(VS::Core::Math::Arctangent2(i, 512) / 2 == image[kOctant + i]);
   }
-  for (unsigned index = 64; index < 256; ++index) {
+  for (std::size_t index = 64; index < 256; ++index) {
     const auto expected = sample(kRoots + 2 * (index - 64));
     CHECK(VS::Core::Math::SquareRootInteger(static_cast<int>(index << 18)) ==
           expected);

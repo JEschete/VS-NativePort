@@ -2,9 +2,11 @@
 #include <utility>
 
 #include "Content/DataStore.hpp"
+#include "Content/EffectStyles.hpp"
 #include "Content/EffectTemplates.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Log.hpp"
+#include "Effects/EffectScriptLive.hpp"
 #include "Effects/Plugins/PluginData.hpp"
 
 int VS::Content::LoadCatalogBackedGlobals(const DataStore& store) {
@@ -19,10 +21,16 @@ int VS::Content::LoadCatalogBackedGlobals(const DataStore& store) {
     Core::LogError("content", "effect templates: {}", library.error());
     return 1;
   }
+  auto styles = LoadEffectStyles(store);
+  if (!styles) {
+    Core::LogError("content", "effect styles: {}", styles.error());
+    return 1;
+  }
   auto bound = Effects::plugins::BindTemplates(std::move(*library));
   if (!bound) {
     Core::LogError("content", "effect templates: {}", bound.error());
     return 1;
   }
+  Effects::BindLiveEffectStyles(*styles);
   return 0;
 }

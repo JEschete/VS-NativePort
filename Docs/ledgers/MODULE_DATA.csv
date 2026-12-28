@@ -160,12 +160,12 @@ BATTLE/BATTLE.PRG,0x83A84,G00216,catalog,module-copy,catalog,Menu::textBoxAnchor
 BATTLE/BATTLE.PRG,0x83ACC,G00217,catalog,module-copy,catalog,Menu::informationHeaderPositions,Gives the sprite position of each information box header.
 BATTLE/BATTLE.PRG,0x83AD8,G00218,constexpr,module-copy,catalog,Menu::kInformationHeaderSpriteWords,Gives the fifth sprite word of each of the 3 information box headers (pairs with informationHeaderPositions).
 BATTLE/BATTLE.PRG,0x83AE4,G00219,state,native-reset,state,Effects::effectBufferIndex,Alternates each frame between the two effect render buffers.
-BATTLE/BATTLE.PRG,0x83AE8,G00220,catalog,module-copy,catalog,Effects::trailAdditiveColors,"Gives each textured bone trail colour, scaled by eighths of the head and tail fade."
-BATTLE/BATTLE.PRG,0x83B08,G00221,catalog,module-copy,catalog,Effects::trailColors,"Gives each distortion (texture 6) bone trail colour, scaled by the head and tail fade."
+BATTLE/BATTLE.PRG,0x83AE8,G00220,catalog,effect-templates,catalog,effects.styles.additive_trail,"Gives each textured bone trail colour, scaled by eighths of the head and tail fade."
+BATTLE/BATTLE.PRG,0x83B08,G00221,catalog,effect-templates,catalog,effects.styles.distortion_trail,"Gives each distortion (texture 6) bone trail colour, scaled by the head and tail fade."
 BATTLE/BATTLE.PRG,0x83B28,G00223,state,native-reset,state,Effects::emissionCounter,Steps the box corner (0-7) or ring position the next particle is emitted from.
-BATTLE/BATTLE.PRG,0x83B2C,G00224,catalog,module-copy,catalog,Effects::actionVariantValues,Gives the script register value for each action variant below 4.
-BATTLE/BATTLE.PRG,0x83B30,G00225,catalog,module-copy,catalog,Effects::pairedParticleColorPresets,"Gives two particles' red, green and blue curves for each target color preset."
-BATTLE/BATTLE.PRG,0x83B68,G00226,catalog,module-copy,catalog,Effects::particleColorPresetTable,"Gives five particles' definition index and red, green and blue curves for each target color preset."
+BATTLE/BATTLE.PRG,0x83B2C,G00224,catalog,effect-templates,catalog,effects.styles.register_by_action_variant,Gives the script register value for each action variant below 4.
+BATTLE/BATTLE.PRG,0x83B30,G00225,catalog,effect-templates,catalog,effects.styles.particle_presets.paired,"Gives two particles' red, green and blue curves for each target color preset."
+BATTLE/BATTLE.PRG,0x83B68,G00226,catalog,effect-templates,catalog,effects.styles.particle_presets.assignments,"Gives five particles' definition index and red, green and blue curves for each target color preset."
 BATTLE/BATTLE.PRG,0x83CB8,G00228,state,native-reset,state,Effects::lastReactionSoundVariant,Keeps the last random reaction sound so the next one differs.
 BATTLE/BATTLE.PRG,0x83CBC,G00229,state,replaced,state,Effects::emptyPackage,"nothing (#216) packages bind from typed definitions, and an unbound package is empty rather than an embedded default"
 BATTLE/BATTLE.PRG,0x88EEC,G00230,catalog,module-copy,catalog,Battle::Ai::directionDeltas,Gives the tile x and z step of each AI direction; the flood fill steps through every second entry.

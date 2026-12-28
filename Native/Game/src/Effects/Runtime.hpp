@@ -1,8 +1,7 @@
 #pragma once
 // The battle effect runtime's globals: the selected effect package and its
 // action and secondary copies, the requests and instance chains of the primary
-// and secondary effects, the effect tokens and curve samples, and the tables
-// the module image fills. Runtime.cpp defines each one.
+// and secondary effects, the effect tokens, curve samples and native styles.
 
 #include <cstddef>
 #include <cstdint>
@@ -24,11 +23,8 @@ using ScriptOpcodeHandler = int (*)(void*);
 
 // The renderer table runs up to the action package at 0x800F56C8.
 inline constexpr std::size_t kEffectRenderers = 8;
-// Extents the copier took from the address gap to the next symbol it knew,
-// not capacities. Code reads kActionVariantValues values and kEffectTokenWords
-// token words, but ModuleData.cpp fills the whole value extent from the module
-// image and CurvesLive.cpp bounds curve sampling by the sample extent.
-inline constexpr std::size_t kActionVariantImageBytes = 21824;
+// Storage extents, not capacities. Code reads kEffectTokenWords token words
+// and CurvesLive.cpp bounds curve sampling by the sample extent.
 inline constexpr std::size_t kTokenBitmapExtent = 215;
 inline constexpr std::size_t kCurveSampleExtent = 211;
 
@@ -43,7 +39,7 @@ extern const BehaviorId kScriptBehaviors[kScriptRenderers];
 
 // Gives the script register value for each action variant below 4.
 // decomp: D_800EC32C (D_800EC32C@BATTLE/BATTLE.PRG)
-extern char actionVariantValues[kActionVariantImageBytes];
+extern ActionVariantValues actionVariantValues;
 
 // Dispatches effect script opcodes.
 // decomp: D_800EC3F4 (D_800EC3F4@BATTLE/BATTLE.PRG)

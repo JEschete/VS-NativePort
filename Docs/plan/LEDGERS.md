@@ -99,7 +99,7 @@ at `4b8991185` ([#502](https://github.com/JEschete/VS-NativePort/issues/502)).
 without a G number. A destination is not proof of conversion: `module-copy`
 still reads the image, `native-reset` is initialized by the owning code on
 each boot, `native-rule` uses compiled constants or native arithmetic,
-`effect-templates` binds [native renderer inputs](../pipeline/EFFECTS.md#renderer-templates),
+`effect-templates` binds [renderer inputs and shared battle styles](../pipeline/EFFECTS.md#renderer-templates),
 and `replaced` has already left the copy table. Relocated pointers are a
 separate list in `ModulePointers.cpp`.
 

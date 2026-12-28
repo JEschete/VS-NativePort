@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "Content/EffectPackage.hpp"
+#include "Content/EffectStyles.hpp"
 #include "Effects/EffectResources.hpp"
 
 // The effect script loop of BATTLE.PRG (5BF94.c:7506-7826). An effect
@@ -99,8 +100,8 @@ using ScriptRegisters = std::array<std::uint8_t, kScriptRegisters>;
 // The register the action-variant opcode loads, and the values it loads for
 // the four action variants (D_800EC32C).
 inline constexpr std::size_t kActionVariantRegister = 3;
-inline constexpr std::size_t kActionVariantValues = 4;
-using ActionVariantValues = std::array<std::uint8_t, kActionVariantValues>;
+inline constexpr auto kActionVariantValues = Content::kVariantCount;
+using ActionVariantValues = decltype(Content::EffectStyles::variants);
 
 // Why an operand opcode refused: no running instruction or a target past the
 // 16-bit index, a register operand past the four registers, a particle
@@ -179,14 +180,7 @@ inline constexpr std::int32_t kRaisedEffectHeight = 0x80;
     std::uint16_t source_type, std::uint8_t actor);
 
 // A particle definition's three colour curve indexes (definition + 0xC4).
-struct ParticleColorCurves {
-  std::uint8_t red = 0;
-  std::uint8_t green = 0;
-  std::uint8_t blue = 0;
-
-  friend bool operator==(const ParticleColorCurves&,
-                         const ParticleColorCurves&) = default;
-};
+using ParticleColorCurves = Content::ParticleColorCurves;
 
 // func_800D4F00 (5BF94.c:7749): gives the particle operand's definition the
 // red, green and blue curve operands, stored as the curve index + 1 (0 for
@@ -196,9 +190,9 @@ struct ParticleColorCurves {
 
 // The colour presets an action target selects (one per element), each the
 // curves of definitions 0 and 1 (D_800EC330).
-inline constexpr std::size_t kParticleColorPresets = 7;
+inline constexpr auto kParticleColorPresets = Content::kPresetCount;
 inline constexpr std::size_t kPairedDefinitions = 2;
-using PairedColorPreset = std::array<ParticleColorCurves, kPairedDefinitions>;
+using PairedColorPreset = Content::PairedColorPreset;
 
 // func_800D4FB4 (5BF94.c:7762): gives definitions 0 and 1 the preset's
 // curves.
@@ -207,12 +201,9 @@ using PairedColorPreset = std::array<ParticleColorCurves, kPairedDefinitions>;
     std::span<ParticleColorCurves> curves);
 
 // A preset's five definition and curve entries (D_800EC368).
-struct ColorPresetEntry {
-  ParticleColorCurves curves;
-  std::uint8_t definition = 0;
-};
-inline constexpr std::size_t kColorPresetEntries = 5;
-using ColorPresetTable = std::array<ColorPresetEntry, kColorPresetEntries>;
+using ColorPresetEntry = Content::ColorPresetEntry;
+inline constexpr auto kColorPresetEntries = Content::kTableEntries;
+using ColorPresetTable = Content::ColorPresetTable;
 
 // func_800D5088 (5BF94.c:7785): gives each entry's definition its curves,
 // in entry order. Every entry is checked before any is applied.

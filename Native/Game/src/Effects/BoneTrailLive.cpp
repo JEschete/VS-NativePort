@@ -38,7 +38,6 @@
 #include "Render/UiPacketsLive.hpp"
 #include "Render/UiPrimitives.hpp"
 
-using VS::Core::Math::CVECTOR;
 using VS::Core::Math::SVECTOR;
 
 using VS::Legacy::GpuHandle;
@@ -46,16 +45,15 @@ using VS::Legacy::GpuHandle;
 namespace VS::Effects {
 // decomp: D_800EC2E8 (src/BATTLE/BATTLE.PRG/5BF94.c:398); contents: module
 // image (ModuleData.cpp).
-std::array<CVECTOR, kAdditiveTrailColors> trailAdditiveColors{};
+decltype(TrailPalettes::additive) trailAdditiveColors{};
 // decomp: D_800EC308 (src/BATTLE/BATTLE.PRG/5BF94.c:399); contents: module
 // image (ModuleData.cpp).
-std::array<CVECTOR, kDistortionTrailColors> trailColors{};
+decltype(TrailPalettes::distortion) trailColors{};
 
 namespace {
 namespace math = Core::Math;
 using Templates::kRingLinkMask;
 using Templates::kRingPacketWords;
-using Templates::RingColor;
 using Templates::RingQuad;
 using Templates::RingUv;
 
@@ -82,19 +80,6 @@ void Refuse(std::string_view call, std::string_view reason) {
     VS::Core::LogWarn("effects", "bone trail: {} refused: {} ({} refusals)",
                       call, reason, refusedCalls);
   }
-}
-
-[[nodiscard]] RingColor ColorOf(const CVECTOR& color) noexcept {
-  return {.r = color.r, .g = color.g, .b = color.b};
-}
-
-// The module's two tables (D_800EC2E8 and D_800EC308), each at its size.
-[[nodiscard]] TrailPalettes LivePalettes() noexcept {
-  TrailPalettes palettes{};
-  std::ranges::transform(trailAdditiveColors, palettes.additive.begin(),
-                         ColorOf);
-  std::ranges::transform(trailColors, palettes.distortion.begin(), ColorOf);
-  return palettes;
 }
 
 [[nodiscard]] SVECTOR VectorOf(TrailPoint point) noexcept {
@@ -125,7 +110,7 @@ class LiveTrailSegmentHost final : public TrailSegmentHost {
     return projection;
   }
   const TrailPalettes& Palettes() override {
-    palettes_ = LivePalettes();
+    palettes_ = {trailAdditiveColors, trailColors};
     return palettes_;
   }
   std::uint32_t DrawBuffer() override {

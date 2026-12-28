@@ -35,9 +35,6 @@ inline constexpr std::size_t kParticlePairRanges = 5;
 inline constexpr std::size_t kParticleScratchMatrixGapBytes = 16;
 inline constexpr std::size_t kParticleScratchTailGapBytes = 20;
 inline constexpr std::size_t kParticleScratchColorGapBytes = 16;
-// A colour preset entry: the red, green and blue curves, then padding in the
-// paired presets or the definition index in the preset table.
-inline constexpr std::size_t kColorPresetEntryBytes = 4;
 
 // N on-disc halfword bounds.
 template <std::size_t N>
@@ -45,13 +42,8 @@ using LiveHalfwords = std::array<std::int16_t, N>;
 using LiveParticleScalarRange = LiveHalfwords<kParticleScalarRangeHalfwords>;
 using LiveParticleVectorRange = LiveHalfwords<kParticleVectorRangeHalfwords>;
 using LiveParticlePairRange = LiveHalfwords<kParticlePairRangeHalfwords>;
-using LiveColorPresetEntry = std::array<std::uint8_t, kColorPresetEntryBytes>;
-// One colour preset: an entry per paired definition or preset table entry.
-template <std::size_t N>
-using LiveColorPreset = std::array<LiveColorPresetEntry, N>;
-// The colour presets, each of N entries.
-template <std::size_t N>
-using LiveColorPresets = std::array<LiveColorPreset<N>, kParticleColorPresets>;
+using PairedPresets = decltype(Content::EffectStyles::paired);
+using ColorPresetTables = decltype(Content::EffectStyles::tables);
 
 // decomp: func_800D52A4_t2 (src/BATTLE/BATTLE.PRG/battleEffect.h:242)
 struct LiveFixedVector {
@@ -292,10 +284,10 @@ extern std::int32_t emissionCounter;
 void ResetEmitterWorkspace() noexcept;
 // decomp: D_800EC330 (src/BATTLE/BATTLE.PRG/5BF94.c:402): the colour curves
 // of the paired definitions, by preset.
-extern LiveColorPresets<kPairedDefinitions> pairedParticleColorPresets;
+extern PairedPresets pairedParticleColorPresets;
 // decomp: D_800EC368 (src/BATTLE/BATTLE.PRG/5BF94.c:403): the colour curves
 // and definition of each preset table entry, by preset.
-extern LiveColorPresets<kColorPresetEntries> particleColorPresetTable;
+extern ColorPresetTables particleColorPresetTable;
 // decomp: D_800F55F0 (src/BATTLE/BATTLE.PRG/5BF94.c:446)
 extern std::int32_t particleCapacity;
 // decomp: D_800F55F4 (src/BATTLE/BATTLE.PRG/5BF94.c:447)

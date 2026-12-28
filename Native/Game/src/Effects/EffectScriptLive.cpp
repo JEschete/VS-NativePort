@@ -19,6 +19,7 @@
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/ActionEffectCallbacksLive.hpp"
 #include "Effects/ActionRequest.hpp"
+#include "Effects/BoneTrailLiveState.hpp"
 #include "Effects/EffectInstancesLive.hpp"
 #include "Effects/EffectResources.hpp"
 #include "Effects/EffectResourcesLive.hpp"
@@ -35,8 +36,6 @@
 #include "Effects/TransformsLiveState.hpp"
 #include "Legacy/Psx.hpp"
 
-static_assert(std::extent_v<decltype(VS::Effects::actionVariantValues)> >=
-              VS::Effects::kActionVariantValues);
 static_assert(
     std::tuple_size_v<decltype(VS::Effects::LiveEffectInstance::transforms)> ==
     VS::Effects::kEffectTransformSlots);
@@ -44,10 +43,18 @@ static_assert(
 namespace VS::Effects {
 // decomp: D_800EC330 (src/BATTLE/BATTLE.PRG/5BF94.c:402); contents: module
 // image (ModuleData.cpp).
-LiveColorPresets<kPairedDefinitions> pairedParticleColorPresets{};
+PairedPresets pairedParticleColorPresets{};
 // decomp: D_800EC368 (src/BATTLE/BATTLE.PRG/5BF94.c:403); contents: module
 // image (ModuleData.cpp).
-LiveColorPresets<kColorPresetEntries> particleColorPresetTable{};
+ColorPresetTables particleColorPresetTable{};
+
+void BindLiveEffectStyles(const Content::EffectStyles& styles) noexcept {
+  trailAdditiveColors = styles.additive;
+  trailColors = styles.distortion;
+  actionVariantValues = styles.variants;
+  pairedParticleColorPresets = styles.paired;
+  particleColorPresetTable = styles.tables;
+}
 
 namespace {
 std::uint64_t refusedCalls = 0;
@@ -200,15 +207,6 @@ void StoreRegisters(LiveEffectInstance& instance,
       [](std::uint8_t value) { return std::bit_cast<char>(value); });
 }
 
-[[nodiscard]] ActionVariantValues VariantValues() {
-  ActionVariantValues values{};
-  std::ranges::transform(
-      std::span{actionVariantValues}.first<kActionVariantValues>(),
-      values.begin(),
-      [](char value) { return std::bit_cast<std::uint8_t>(value); });
-  return values;
-}
-
 // The package's transforms, up to the instance's slots.
 [[nodiscard]] std::size_t PackageTransformCount() {
   if (VS::Effects::package == nullptr) return 0;
@@ -249,46 +247,6 @@ template <typename Apply>
     definition.b_curve = curve.blue;
   }
   return step;
-}
-
-using PresetBytes = std::span<const std::uint8_t, kColorPresetEntryBytes>;
-
-// A preset entry's red, green and blue curves; the fourth byte is padding in
-// the paired presets and the definition index in the table.
-[[nodiscard]] ParticleColorCurves CurvesOf(PresetBytes bytes) {
-  return {.red = bytes[0], .green = bytes[1], .blue = bytes[2]};
-}
-
-// D_800EC330's seven paired presets.
-[[nodiscard]] std::array<PairedColorPreset, kParticleColorPresets>
-PairedPresets() {
-  std::array<PairedColorPreset, kParticleColorPresets> presets{};
-  std::ranges::transform(
-      pairedParticleColorPresets, presets.begin(), [](const auto& preset) {
-        PairedColorPreset paired{};
-        std::ranges::transform(preset, paired.begin(), [](const auto& bytes) {
-          return CurvesOf(PresetBytes{bytes});
-        });
-        return paired;
-      });
-  return presets;
-}
-
-// D_800EC368's seven preset tables.
-[[nodiscard]] std::array<ColorPresetTable, kParticleColorPresets>
-PresetTables() {
-  std::array<ColorPresetTable, kParticleColorPresets> tables{};
-  std::ranges::transform(
-      particleColorPresetTable, tables.begin(), [](const auto& preset) {
-        ColorPresetTable table{};
-        std::ranges::transform(preset, table.begin(), [](const auto& bytes) {
-          const PresetBytes entry{bytes};
-          return ColorPresetEntry{.curves = CurvesOf(entry),
-                                  .definition = entry.back()};
-        });
-        return table;
-      });
-  return tables;
 }
 
 // The timeline map and timeline count a root instance's register timelines
@@ -482,7 +440,7 @@ int LiveLoadActionVariantRegister(LiveEffectInstance* instance) {
                    [](LiveEffectInstance& effect, ScriptCursor& /*cursor*/) {
                      auto registers = RegistersOf(effect);
                      const OpcodeStep step = LoadActionVariantRegister(
-                         actionVariant, VariantValues(), registers);
+                         actionVariant, actionVariantValues, registers);
                      StoreRegisters(effect, registers);
                      return step;
                    });
@@ -572,16 +530,15 @@ int LiveSetParticleColorCurvesFromScript(LiveEffectInstance* instance) {
 
 // decomp: func_800D4FB4 (src/BATTLE/BATTLE.PRG/5BF94.c:6757)
 int LiveApplyPairedParticleColorPreset(LiveEffectInstance* instance) {
-  return RunOpcode(
-      instance, "apply paired colour preset",
-      [](LiveEffectInstance& effect, ScriptCursor& /*cursor*/) {
-        const auto presets = PairedPresets();
-        return WithDefinitionCurves(
-            [&effect, &presets](std::span<ParticleColorCurves> curves) {
-              return ApplyPairedColorPreset(effect.context.target.color_preset,
-                                            presets, curves);
-            });
-      });
+  return RunOpcode(instance, "apply paired colour preset",
+                   [](LiveEffectInstance& effect, ScriptCursor& /*cursor*/) {
+                     return WithDefinitionCurves(
+                         [&effect](std::span<ParticleColorCurves> curves) {
+                           return ApplyPairedColorPreset(
+                               effect.context.target.color_preset,
+                               pairedParticleColorPresets, curves);
+                         });
+                   });
 }
 
 // decomp: func_800D5048 (src/BATTLE/BATTLE.PRG/5BF94.c:6771)
@@ -606,16 +563,15 @@ int LiveCompleteChildEffectScript(LiveEffectInstance* instance) {
 
 // decomp: func_800D5088 (src/BATTLE/BATTLE.PRG/5BF94.c:6780)
 int LiveApplyParticleColorPresetTable(LiveEffectInstance* instance) {
-  return RunOpcode(
-      instance, "apply colour preset table",
-      [](LiveEffectInstance& effect, ScriptCursor& /*cursor*/) {
-        const auto tables = PresetTables();
-        return WithDefinitionCurves(
-            [&effect, &tables](std::span<ParticleColorCurves> curves) {
-              return ApplyColorPresetTable(effect.context.target.color_preset,
-                                           tables, curves);
-            });
-      });
+  return RunOpcode(instance, "apply colour preset table",
+                   [](LiveEffectInstance& effect, ScriptCursor& /*cursor*/) {
+                     return WithDefinitionCurves(
+                         [&effect](std::span<ParticleColorCurves> curves) {
+                           return ApplyColorPresetTable(
+                               effect.context.target.color_preset,
+                               particleColorPresetTable, curves);
+                         });
+                   });
 }
 
 // decomp: func_800D5150 (src/BATTLE/BATTLE.PRG/5BF94.c:6794)

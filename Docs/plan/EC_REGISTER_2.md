@@ -44,6 +44,8 @@ Sound dispatch is typed. Actor/model, room/zone, menu, screen-effect overlay and
 `MOV/TITLE.STR` has
 no asset ID, while the ending requests `ENDING.XA` as `audio.xa.ending` (#62, ASSET_PIPELINE §6.6.1); other
 [remaining module copies](../ledgers/MODULE_DATA.csv) and relocations use BATTLE and SLUS, not PLG.
+[Native renderer templates and battle styles](../pipeline/EFFECTS.md#renderer-templates)
+replace the effect data copies ([#502](https://github.com/JEschete/VS-NativePort/issues/502)).
 
 ##### EC-04 asset T-shim ledger
 

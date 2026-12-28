@@ -115,6 +115,24 @@ class ContentLedgerTests(unittest.TestCase):
         self.assertIn("converts under #500, #502", row["notes"])
         self.assertEqual(self.fixture.rules(), [])
 
+    def test_shared_styles_and_plugin_templates_are_partial_sections(self) -> None:
+        battle = "BATTLE/BATTLE.PRG"
+        plugins = ["EFFECT/PLG073.BIN", "EFFECT/PLG074.BIN"]
+        styles = {"id": "effects.styles", "converter": "effect-templates-json", "source": battle,
+                  "files": ["effects/templates/styles.json"]}
+        library = {"id": "effects.templates", "converter": "effect-templates-json", "source": plugins[0],
+                   "dependencies": [{"source": plugins[1]}], "files": ["effects/templates/library.json"]}
+        files = [(path, 8192, "raw") for path in [battle, *plugins]]
+        self.fixture.data(files, [styles, library])
+        content.sync(self.fixture.root)
+        rows = self.fixture.rows()
+        for path in [battle, *plugins]:
+            self.assertEqual(rows[path]["status"], "unconverted")
+            self.assertIn("partial effects.styles" if path == battle else "partial effects.templates", rows[path]["notes"])
+        self.fixture.data(files, [dict(styles, source=plugins[0]), library])
+        with self.assertRaisesRegex(SystemExit, "invalid shared effect styles registration"):
+            content.sync(self.fixture.root)
+
     def test_learning_section_preserves_other_executable_owners_and_pending_status(self) -> None:
         learning = {"id": "catalog.battle.learning", "source": "SLUS_010.40",
                     "converter": "learning-csv", "files": ["catalogs/battle/break-art-learning.csv"]}

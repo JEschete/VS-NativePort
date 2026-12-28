@@ -3,8 +3,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <limits>
 #include <optional>
+#include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -676,7 +678,82 @@ void DrawAuthoredMesh() {
   CHECK(Word(host.packets.front(), 4) == 0x12342830U);
   CHECK(Word(host.packets.back(), 4) == Word(host.packets.front(), 4));
 }
+
+void WriteTemplateSources(const VS::test_support::ScratchDataRoot& root) {
+  std::string listing = "lba\tsize\tform\tpath\n";
+  std::size_t sector = 1;
+  const auto add = [&](std::string_view name, std::size_t size) {
+    root.Write(std::format("disc/{}", name), std::string(size, '\0'));
+    listing += std::format("{}\t{}\traw\t{}\n", sector, size, name);
+    sector += (size + 2047) / 2048;
+  };
+  add(content::kEffectStylesSource,
+      VS::Extract::kScriptStyleOffset + VS::Extract::kScriptStyleBytes);
+  std::set<std::string_view> modules;
+  for (const auto& source : VS::Extract::EffectTemplateSources()) {
+    if (modules.insert(source.module).second) {
+      add(source.module, std::size_t{32} * 1024);
+    }
+  }
+  root.Write("files.tsv", listing);
+}
+
+void CheckSchemaRepair(const std::filesystem::path& dir) {
+  using VS::test_support::ReadTestFile;
+  auto repaired = VS::Extract::ConvertEffectTemplates(dir, false);
+  if (!repaired) FAIL(repaired.error());
+  CHECK(ReadTestFile(dir / content::kEffectTemplatesSchemaPath) ==
+        content::FormatEffectTemplatesSchema());
+  CHECK(ReadTestFile(dir / content::kEffectStylesSchemaPath) ==
+        content::FormatEffectStylesSchema());
+  auto repeat = VS::Extract::ConvertEffectTemplates(dir, false);
+  if (!repeat) FAIL(repeat.error());
+  CHECK(repeat->unchanged == 2);
+}
+
+void CheckRefusedSchemaRepair(const VS::test_support::ScratchDataRoot& root) {
+  const auto& dir = root.Root();
+  root.Write(content::kEffectStylesPath, "{}");
+  CHECK_FALSE(VS::Extract::ConvertEffectTemplates(dir, false));
+  CHECK_FALSE(
+      std::filesystem::exists(dir / content::kEffectTemplatesSchemaPath));
+  CHECK_FALSE(std::filesystem::exists(dir / content::kEffectStylesSchemaPath));
+  CHECK(VS::test_support::ReadTestFile(dir / content::kEffectStylesPath) ==
+        "{}");
+}
 }  // namespace
+
+TEST_CASE(
+    "Missing effect schemas are repaired without replacing authored documents",
+    "[effect-templates][effect-styles]") {
+  using VS::Extract::ConvertEffectTemplates;
+  using VS::test_support::ReadTestFile;
+  const VS::test_support::ScratchDataRoot root("effect-templates");
+  WriteTemplateSources(root);
+  const auto& dir = root.Root();
+  auto first = ConvertEffectTemplates(dir, false);
+  if (!first) FAIL(first.error());
+  const auto library = dir / content::kEffectTemplatesPath;
+  const auto styles = dir / content::kEffectStylesPath;
+  const auto authored = ReadTestFile(library) + "\n";
+  content::EffectStyles edited;
+  edited.tables.front().front().definition = 300;
+  const auto custom = content::FormatEffectStyles(edited);
+  root.Write(content::kEffectTemplatesPath, authored);
+  root.Write(content::kEffectStylesPath, custom);
+  const auto schema = dir / content::kEffectTemplatesSchemaPath;
+  const auto style_schema = dir / content::kEffectStylesSchemaPath;
+  REQUIRE(std::filesystem::remove(schema));
+  REQUIRE(std::filesystem::remove(style_schema));
+  SECTION("a malformed edit prevents even the staged schema repairs") {
+    CheckRefusedSchemaRepair(root);
+  }
+  SECTION("a valid edit survives repair and a repeat") {
+    CheckSchemaRepair(dir);
+    CHECK(ReadTestFile(styles) == custom);
+  }
+  CHECK(ReadTestFile(library) == authored);
+}
 
 TEST_CASE(
     "Edited templates bind independently and draw beyond sixteen triangles",

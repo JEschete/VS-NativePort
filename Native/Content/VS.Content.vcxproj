@@ -260,6 +260,7 @@
     <ClInclude Include="include\Content\EffectPackage.hpp" />
     <ClInclude Include="include\Content\EffectPackageLoading.hpp" />
     <ClInclude Include="include\Content\EffectPackages.hpp" />
+    <ClInclude Include="include\Content\EffectStyles.hpp" />
     <ClInclude Include="include\Content\EffectTemplates.hpp" />
     <ClInclude Include="include\Content\EmbeddedAudio.hpp" />
     <ClInclude Include="include\Content\EndingArt.hpp" />

@@ -9,7 +9,6 @@
 #include "Legacy/Psx.hpp"
 
 // decomp: D_800EC2E4 (D_800EC2E4@BATTLE/BATTLE.PRG)
-// contents: module image (ModuleData.cpp)
 std::uint8_t VS::Effects::effectBufferIndex;
 
 // decomp: D_800EC324 (D_800EC324@BATTLE/BATTLE.PRG)
@@ -19,8 +18,7 @@ constinit const VS::Effects::BehaviorId
         VS::Effects::BehaviorId::Of(VS::Effects::kBoneTrailBehavior), {}};
 
 // decomp: D_800EC32C (D_800EC32C@BATTLE/BATTLE.PRG)
-// contents: module image (ModuleData.cpp)
-char VS::Effects::actionVariantValues[VS::Effects::kActionVariantImageBytes];
+VS::Effects::ActionVariantValues VS::Effects::actionVariantValues{};
 
 // decomp: D_800EC3F4 (D_800EC3F4@BATTLE/BATTLE.PRG)
 // contents: module image, relocated (ModulePointers.cpp)
@@ -28,7 +26,6 @@ VS::Effects::ScriptOpcodeHandler
     VS::Effects::scriptOpcodeHandlers[VS::Effects::kEffectScriptOpcodes];
 
 // decomp: D_800EC4B8 (D_800EC4B8@BATTLE/BATTLE.PRG)
-// contents: module image (ModuleData.cpp)
 std::uint8_t VS::Effects::lastReactionSoundVariant;
 
 // decomp: D_800F185C (D_800F185C@BATTLE/BATTLE.PRG)

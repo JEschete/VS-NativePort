@@ -49,7 +49,9 @@ files records the converter with no outputs.
 ([schema](../../Native/Content/schemas/effects/templates/library.schema.json);
 `vs.effect-templates` 1). `extract` and `authoring` include this step. Run it
 once on a root from before [#502](https://github.com/JEschete/VS-NativePort/issues/502).
-A normal repeat validates the edited library without exporting it to a module.
+A normal repeat validates both the edited library and the shared styles
+without exporting either to a module. Missing generated schemas are repaired
+without replacing edited documents. Invalid edits block publication of both.
 The manifest records the plugin files as import sources only. Keep the library
 and schema together; don't overwrite authored changes with `--force`.
 
@@ -79,6 +81,29 @@ and reconstruction of every original extent. It rejects unknown values
 instead of normalizing them. Sixteen triangles is a source-format limit;
 the ten vertex roles and six texture anchors are renderer rules. These are
 parameters of a procedural effect, not standalone character models.
+
+#### Shared battle styles
+
+The same command publishes `effects/templates/styles.json`
+([schema](../../Native/Content/schemas/effects/templates/styles.schema.json);
+`vs.effect-styles` 1). The two documents publish together. Updating a root
+with only the plugin library adds the styles without replacing library edits.
+
+- `additive_trail` and `distortion_trail` supply the eight textured and seven
+  distortion trail RGB colours before fading. `TrailPaletteColor` in
+  `BoneTrail.cpp` also resolves additive selectors 8–14 to distortion 0–6.
+- `register_by_action_variant` supplies the four byte values that
+  `LoadActionVariantRegister` writes to script register 3, indexed by variant.
+- `particle_presets` uses the seven selected affinities from
+  `GameplayDomains.hpp` (`ActionPreview.cpp`, `SecondaryEffectRequests.cpp`).
+  `paired` sets definitions 0 and 1. Each of the five ordered `assignments`
+  names a zero-based `definition` and its `curves`; a later assignment wins.
+  The script checks **all** target definitions before changing any.
+  The RGB curve fields name zero-based curve indices in the active package;
+  `null` means no curve. The script uses one-biased selectors internally.
+  Native assignments may address definitions beyond 255. Reconstructing the
+  original BATTLE data rejects those indices and verifies the padding and
+  both source ranges without touching the intervening handler or cursor.
 
 #### Package form
 

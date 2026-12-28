@@ -1,0 +1,206 @@
+{
+  "type": "object",
+  "properties": {
+    "schema": {
+      "const": "vs.effect-styles"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "additive_trail": {
+      "type": "array",
+      "minItems": 8,
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "properties": {
+          "red": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "green": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "blue": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "display_name": {
+            "type": "string"
+          }
+        },
+        "required": ["red", "green", "blue"],
+        "additionalProperties": false
+      }
+    },
+    "distortion_trail": {
+      "type": "array",
+      "minItems": 7,
+      "maxItems": 7,
+      "items": {
+        "type": "object",
+        "properties": {
+          "red": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "green": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "blue": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "display_name": {
+            "type": "string"
+          }
+        },
+        "required": ["red", "green", "blue"],
+        "additionalProperties": false
+      }
+    },
+    "register_by_action_variant": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 255
+      }
+    },
+    "particle_presets": {
+      "type": "object",
+      "properties": {
+        "physical": {
+          "$ref": "#/$defs/preset"
+        },
+        "air": {
+          "$ref": "#/$defs/preset"
+        },
+        "fire": {
+          "$ref": "#/$defs/preset"
+        },
+        "earth": {
+          "$ref": "#/$defs/preset"
+        },
+        "water": {
+          "$ref": "#/$defs/preset"
+        },
+        "light": {
+          "$ref": "#/$defs/preset"
+        },
+        "dark": {
+          "$ref": "#/$defs/preset"
+        },
+        "display_name": {
+          "type": "string"
+        }
+      },
+      "required": ["physical", "air", "fire", "earth", "water", "light", "dark"],
+      "additionalProperties": false
+    },
+    "display_name": {
+      "type": "string"
+    }
+  },
+  "required": ["schema", "schema_version", "additive_trail", "distortion_trail", "register_by_action_variant", "particle_presets"],
+  "additionalProperties": false,
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vs-nativeport/schemas/effects/templates/styles.schema.json",
+  "$defs": {
+    "preset": {
+      "type": "object",
+      "properties": {
+        "paired": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "object",
+            "properties": {
+              "red_curve": {
+                "type": ["integer", "null"],
+                "minimum": 0,
+                "maximum": 254
+              },
+              "green_curve": {
+                "type": ["integer", "null"],
+                "minimum": 0,
+                "maximum": 254
+              },
+              "blue_curve": {
+                "type": ["integer", "null"],
+                "minimum": 0,
+                "maximum": 254
+              },
+              "display_name": {
+                "type": "string"
+              }
+            },
+            "required": ["red_curve", "green_curve", "blue_curve"],
+            "additionalProperties": false
+          }
+        },
+        "assignments": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "properties": {
+              "definition": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "curves": {
+                "type": "object",
+                "properties": {
+                  "red_curve": {
+                    "type": ["integer", "null"],
+                    "minimum": 0,
+                    "maximum": 254
+                  },
+                  "green_curve": {
+                    "type": ["integer", "null"],
+                    "minimum": 0,
+                    "maximum": 254
+                  },
+                  "blue_curve": {
+                    "type": ["integer", "null"],
+                    "minimum": 0,
+                    "maximum": 254
+                  },
+                  "display_name": {
+                    "type": "string"
+                  }
+                },
+                "required": ["red_curve", "green_curve", "blue_curve"],
+                "additionalProperties": false
+              },
+              "display_name": {
+                "type": "string"
+              }
+            },
+            "required": ["definition", "curves"],
+            "additionalProperties": false
+          }
+        },
+        "display_name": {
+          "type": "string"
+        }
+      },
+      "required": ["paired", "assignments"],
+      "additionalProperties": false
+    }
+  }
+}

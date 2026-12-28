@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 
+#include "Content/EffectStyles.hpp"
 #include "Content/EffectTemplates.hpp"
 #include "Core/Math/Interpolation.hpp"
 #include "Core/Math/ScalarMath.hpp"
@@ -189,13 +190,7 @@ struct RingTexture {
   std::uint8_t h{};
 };
 
-struct RingColor {
-  std::uint8_t r{};
-  std::uint8_t g{};
-  std::uint8_t b{};
-
-  friend bool operator==(const RingColor&, const RingColor&) = default;
-};
+using RingColor = Content::TrailColor;
 
 struct RingUv {
   std::uint8_t u{};

@@ -609,6 +609,12 @@ def expected_rows(root: Path, evidence: Evidence) -> list[dict[str, str]]:
     dependents: dict[str, list[str]] = {}
     for output in manifest["outputs"]:
         if output["converter"] == "effect-templates-json":
+            if output["id"] == "effects.styles":
+                if output["source"] != "BATTLE/BATTLE.PRG" or output.get("alias_of"):
+                    raise SystemExit("invalid shared effect styles registration")
+                sections.setdefault(output["source"], []).append(
+                    "partial effects.styles (effect-templates-json; G00220-221 and G00224-226)")
+                continue
             if output["id"] != "effects.templates" or output.get("alias_of"):
                 raise SystemExit(f"{output['id']}: invalid effect template registration")
             for record in [output, *output.get("dependencies", [])]:

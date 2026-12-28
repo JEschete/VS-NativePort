@@ -145,7 +145,7 @@ class ScriptGlobalsScope {
   ScriptGlobalsScope()
       : selector_(fx::scriptSelector),
         variant_(fx::actionVariant),
-        values_(VariantValues()) {}
+        values_(fx::actionVariantValues) {}
   ScriptGlobalsScope(const ScriptGlobalsScope&) = delete;
   ScriptGlobalsScope& operator=(const ScriptGlobalsScope&) = delete;
   ScriptGlobalsScope(ScriptGlobalsScope&&) = delete;
@@ -153,24 +153,17 @@ class ScriptGlobalsScope {
   ~ScriptGlobalsScope() {
     fx::scriptSelector = selector_;
     fx::actionVariant = variant_;
-    std::ranges::copy(values_, std::begin(fx::actionVariantValues));
+    fx::actionVariantValues = values_;
   }
 
-  static void SetVariantValues(std::array<char, fx::kActionVariantValues> to) {
-    std::ranges::copy(to, std::begin(fx::actionVariantValues));
+  static void SetVariantValues(fx::ActionVariantValues to) {
+    fx::actionVariantValues = to;
   }
 
  private:
-  static std::array<char, fx::kActionVariantValues> VariantValues() {
-    std::array<char, fx::kActionVariantValues> values{};
-    std::ranges::copy_n(std::begin(fx::actionVariantValues), values.size(),
-                        values.begin());
-    return values;
-  }
-
   int selector_;
   std::uint8_t variant_;
-  std::array<char, fx::kActionVariantValues> values_;
+  fx::ActionVariantValues values_;
 };
 }  // namespace
 

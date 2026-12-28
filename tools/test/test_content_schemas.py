@@ -2146,6 +2146,27 @@ class EventColdReadTests(unittest.TestCase):
 
 
 class EffectTemplateSchemaTests(unittest.TestCase):
+    def test_battle_styles_use_named_affinities_and_native_definition_indices(self) -> None:
+        validator = schema_validator("effects/templates/styles.schema.json")
+        tint = {"red": 1, "green": 2, "blue": 3}
+        curves = {"red_curve": 0, "green_curve": None, "blue_curve": 254}
+        assignment = {"definition": 300, "curves": curves}
+        preset = {"paired": [curves] * 2, "assignments": [assignment] * 5}
+        styles = {
+            "schema": "vs.effect-styles", "schema_version": 1,
+            "additive_trail": [tint] * 8, "distortion_trail": [tint] * 7,
+            "register_by_action_variant": [0, 13, 42, 254],
+            "particle_presets": {
+                name: preset for name in ("physical", "air", "fire", "earth", "water", "light", "dark")
+            },
+        }
+        validator.validate(styles)
+        curves["red_curve"] = 255
+        self.assertFalse(validator.is_valid(styles))
+        curves["red_curve"] = 0
+        styles["particle_presets"]["unknown"] = styles["particle_presets"].pop("air")
+        self.assertFalse(validator.is_valid(styles))
+
     def test_triangle_anchors_and_palette_roles(self) -> None:
         validator = schema_validator("effects/templates/library.schema.json")
         point = {"x_q12": 0, "y_q12": -4096, "z_q12": 0}

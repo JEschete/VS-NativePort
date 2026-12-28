@@ -278,12 +278,8 @@ struct LiveTrailFrame {
     VS::Render::FrameScratchpad() = {};
     VS::Render::FrameScratchpad().ordering_table = ordering.data() + 16;
     const auto palettes = TestPalettes();
-    const auto color = [](RingColor value) {
-      return math::CVECTOR{value.r, value.g, value.b, 0};
-    };
-    std::ranges::transform(palettes.additive, fx::trailAdditiveColors.begin(),
-                           color);
-    std::ranges::transform(palettes.distortion, fx::trailColors.begin(), color);
+    fx::trailAdditiveColors = palettes.additive;
+    fx::trailColors = palettes.distortion;
   }
   ~LiveTrailFrame() {
     VS::Render::FrameScratchpad() = saved_frame;

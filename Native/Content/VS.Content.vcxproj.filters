@@ -642,6 +642,9 @@
     <ClInclude Include="include\Content\EffectPackages.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
+    <ClInclude Include="include\Content\EffectStyles.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
     <ClInclude Include="include\Content\EffectTemplates.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>

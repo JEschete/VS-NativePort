@@ -199,8 +199,7 @@ Result<std::string> Convert(const Inputs& inputs) {
   return text;
 }
 
-Result<void> ValidateExisting(const std::filesystem::path& root,
-                              const std::string& schema) {
+Result<void> ValidateExisting(const std::filesystem::path& root) {
   auto bytes =
       ReadFileBytes(root / Platform::Utf8Path(Content::kEffectTemplatesPath));
   if (!bytes) return std::unexpected(bytes.error());
@@ -222,11 +221,6 @@ Result<void> ValidateExisting(const std::filesystem::path& root,
       return std::unexpected(std::string(source.id) +
                              ": missing effect template");
     }
-  }
-  auto file = ReadFileBytes(
-      root / Platform::Utf8Path(Content::kEffectTemplatesSchemaPath));
-  if (!file || !std::ranges::equal(*file, std::as_bytes(std::span(schema)))) {
-    return std::unexpected("missing or altered effect template schema");
   }
   return {};
 }
@@ -268,14 +262,167 @@ Result<Bytes> EncodeEffectTemplate(const Library& library,
   return std::unexpected(std::string(source.id) + ": missing effect template");
 }
 
-Result<TableConversionReport> ConvertEffectTemplates(
-    const std::filesystem::path& root, bool force) {
-  auto start = StartRun(root);
-  if (!start) return std::unexpected(start.error());
-  auto inputs = ReadInputs(root, *start);
-  if (!inputs) return std::unexpected(inputs.error());
-  auto batch =
-      StartBatch(start->previous, kConverter.name, kConverter.version, force);
+Result<Bytes> EncodeEffectStyles(const Content::EffectStyles& styles) {
+  Bytes bytes;
+  const auto channels = [&](std::uint8_t r, std::uint8_t g, std::uint8_t b,
+                            std::uint8_t last) {
+    for (auto value : {r, g, b, last}) {
+      bytes.push_back(static_cast<std::byte>(value));
+    }
+  };
+  for (auto color : styles.additive) {
+    channels(color.r, color.g, color.b, 0);
+  }
+  for (auto color : styles.distortion) {
+    channels(color.r, color.g, color.b, 0);
+  }
+  for (auto value : styles.variants) {
+    bytes.push_back(static_cast<std::byte>(value));
+  }
+  for (const auto& pair : styles.paired) {
+    for (auto c : pair) {
+      channels(c.red, c.green, c.blue, 0);
+    }
+  }
+  for (const auto& table : styles.tables) {
+    for (const auto& [c, definition] : table) {
+      if (!std::in_range<std::uint8_t>(definition)) {
+        return std::unexpected("particle definition exceeds source byte");
+      }
+      channels(c.red, c.green, c.blue, static_cast<std::uint8_t>(definition));
+    }
+  }
+  return bytes;
+}
+
+namespace {
+Result<std::string> ConvertStyles(View image) {
+  static_assert((Content::kTrailColors + Content::kDistortionColors) *
+                    kRingStride ==
+                kTrailBytes);
+  static_assert(
+      Content::kVariantCount +
+          Content::kPresetCount * kRingStride *
+              (Content::PairedColorPreset{}.size() + Content::kTableEntries) ==
+      kScriptStyleBytes);
+  if (image.size() < kScriptStyleOffset + kScriptStyleBytes) {
+    return std::unexpected("BATTLE.PRG: truncated effect style tables");
+  }
+  const auto trails = image.subspan(kTrailOffset, kTrailBytes);
+  const auto scripts = image.subspan(kScriptStyleOffset, kScriptStyleBytes);
+  Content::EffectStyles styles;
+  auto remaining = trails;
+  const auto next = [&]() {
+    const auto value = Byte(remaining, 0);
+    remaining = remaining.subspan(1);
+    return value;
+  };
+  const auto color = [&]() {
+    const Content::TrailColor result{next(), next(), next()};
+    next();
+    return result;
+  };
+  std::ranges::generate(styles.additive, color);
+  std::ranges::generate(styles.distortion, color);
+  remaining = scripts;
+  std::ranges::generate(styles.variants, next);
+  for (auto& pair : styles.paired) {
+    for (auto& curves : pair) {
+      curves = {next(), next(), next()};
+      next();
+    }
+  }
+  for (auto& table : styles.tables) {
+    for (auto& entry : table) {
+      entry = {{next(), next(), next()}, next()};
+    }
+  }
+  const auto text = Content::FormatEffectStyles(styles);
+  auto parsed = Content::ParseEffectStyles(std::as_bytes(std::span(text)),
+                                           Content::kEffectStylesPath);
+  if (!parsed) return std::unexpected(parsed.error());
+  auto encoded = EncodeEffectStyles(*parsed);
+  if (*parsed != styles || !encoded ||
+      encoded->size() != trails.size() + scripts.size() ||
+      !std::ranges::equal(View(*encoded).first(kTrailBytes), trails) ||
+      !std::ranges::equal(View(*encoded).subspan(kTrailBytes), scripts)) {
+    return std::unexpected(
+        "BATTLE.PRG: effect styles or reserved bytes changed on reload");
+  }
+  return text;
+}
+
+struct Documents {
+  std::string templates;
+  std::string styles;
+  std::string template_schema = Content::FormatEffectTemplatesSchema();
+  std::string style_schema = Content::FormatEffectStylesSchema();
+  std::vector<OutputBytes> files;
+
+  void Add(std::string_view path, const std::string& text) {
+    files.push_back({path, std::as_bytes(std::span(text))});
+  }
+
+  Result<void> PrepareSchema(const std::filesystem::path& root,
+                             std::string_view path, const std::string& schema,
+                             bool force) {
+    const auto file = root / Platform::Utf8Path(path);
+    if (force || !std::filesystem::exists(file)) {
+      Add(path, schema);
+      return {};
+    }
+    auto bytes = ReadFileBytes(file);
+    if (!bytes) return std::unexpected(bytes.error());
+    if (!std::ranges::equal(*bytes, std::as_bytes(std::span(schema)))) {
+      return std::unexpected(std::string(path) + ": altered effect schema");
+    }
+    return {};
+  }
+};
+
+Result<bool> PrepareStyles(const std::filesystem::path& root,
+                           const RunStart& start, ConverterBatch& batch,
+                           Documents& docs, bool force) {
+  auto source = ReadSource(root, Content::kEffectStylesSource);
+  if (!source) return std::unexpected(source.error());
+  const auto record = std::ranges::find(start.entries, source->path,
+                                        &Content::DataStore::Entry::path);
+  if (record == start.entries.end() || record->form != "raw" ||
+      source->bytes.size() != record->size) {
+    return std::unexpected(
+        "BATTLE.PRG: expected a registered raw battle module");
+  }
+  Content::ConversionOutput output;
+  output.id = Content::kEffectStylesId;
+  output.source = source->path;
+  output.source_sha256 = HashOf(*source);
+  output.converter = kConverter.name;
+  output.files = {Content::kEffectStylesPath,
+                  std::string(Content::kEffectStylesSchemaPath)};
+  output.note =
+      "Bone trail colors, action register values and particle presets";
+  auto write = RecordAuthoringOutput(start.previous, root, batch,
+                                     std::move(output), force);
+  if (!write) return std::unexpected(write.error());
+  auto schema = docs.PrepareSchema(root, Content::kEffectStylesSchemaPath,
+                                   docs.style_schema, force);
+  if (!schema) return std::unexpected(schema.error());
+  const auto path = root / Platform::Utf8Path(Content::kEffectStylesPath);
+  if (!force && std::filesystem::exists(path)) {
+    auto data = ReadFileBytes(path);
+    if (!data) return std::unexpected(data.error());
+    auto parsed = Content::ParseEffectStyles(*data, Content::kEffectStylesPath);
+    if (!parsed) return std::unexpected(parsed.error());
+    return *write;
+  }
+  auto styles = ConvertStyles(source->bytes);
+  if (!styles) return std::unexpected(styles.error());
+  docs.styles = *std::move(styles);
+  docs.Add(Content::kEffectStylesPath, docs.styles);
+  return true;
+}
+
+Content::ConversionOutput TemplateOutput(const Inputs& inputs) {
   Content::ConversionOutput output;
   output.id = Content::kEffectTemplatesId;
   output.converter = kConverter.name;
@@ -284,7 +431,7 @@ Result<TableConversionReport> ConvertEffectTemplates(
   output.note =
       "Effect renderer palettes, profiles and meshes only; excludes plugin "
       "code";
-  for (const auto& [path, file] : *inputs) {
+  for (const auto& [path, file] : inputs) {
     if (output.source.empty()) {
       output.source = path;
       output.source_sha256 = HashOf(file);
@@ -292,23 +439,44 @@ Result<TableConversionReport> ConvertEffectTemplates(
       output.dependencies.push_back({path, HashOf(file)});
     }
   }
-  auto write =
-      RecordAuthoringOutput(start->previous, root, batch, output, force);
+  return output;
+}
+}  // namespace
+
+Result<TableConversionReport> ConvertEffectTemplates(
+    const std::filesystem::path& root, bool force) {
+  auto start = StartRun(root);
+  if (!start) return std::unexpected(start.error());
+  auto inputs = ReadInputs(root, *start);
+  if (!inputs) return std::unexpected(inputs.error());
+  auto batch =
+      StartBatch(start->previous, kConverter.name, kConverter.version, force);
+  Documents docs;
+  auto write = RecordAuthoringOutput(start->previous, root, batch,
+                                     TemplateOutput(*inputs), force);
   if (!write) return std::unexpected(write.error());
-  const auto schema = Content::FormatEffectTemplatesSchema();
-  if (!*write) {
-    auto valid = ValidateExisting(root, schema);
+  auto schema = docs.PrepareSchema(root, Content::kEffectTemplatesSchemaPath,
+                                   docs.template_schema, force);
+  if (!schema) return std::unexpected(schema.error());
+  if (force || !std::filesystem::exists(
+                   root / Platform::Utf8Path(Content::kEffectTemplatesPath))) {
+    auto text = Convert(*inputs);
+    if (!text) return std::unexpected(text.error());
+    docs.templates = *std::move(text);
+    docs.Add(Content::kEffectTemplatesPath, docs.templates);
+  } else {
+    auto valid = ValidateExisting(root);
     if (!valid) return std::unexpected(valid.error());
-    return TableConversionReport{.unchanged = 1};
   }
-  auto text = Convert(*inputs);
-  if (!text) return std::unexpected(text.error());
-  const std::array files{
-      OutputBytes{output.files.at(0), std::as_bytes(std::span(*text))},
-      OutputBytes{output.files.at(1), std::as_bytes(std::span(schema))}};
+  auto prepared = PrepareStyles(root, *start, batch, docs, force);
+  if (!prepared) return std::unexpected(prepared.error());
+  const std::size_t converted = static_cast<std::size_t>(*write) + *prepared;
+  if (!converted) return TableConversionReport{.unchanged = 2};
   auto published = PublishPreparedBatches(root, start->previous,
-                                          std::span(&batch, 1), files);
+                                          std::span(&batch, 1), docs.files);
   if (!published) return std::unexpected(published.error());
-  return TableConversionReport{.converted = 1, .removed = *published};
+  return TableConversionReport{.converted = converted,
+                               .unchanged = 2 - converted,
+                               .removed = *published};
 }
 }  // namespace VS::Extract

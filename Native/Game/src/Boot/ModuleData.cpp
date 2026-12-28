@@ -512,22 +512,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
      sizeof VS::Menu::kInformationHeaderSpriteWords,
      &VS::Menu::kInformationHeaderSpriteWords,
      sizeof VS::Menu::kInformationHeaderSpriteWords},  // G00218 D_800EC2D8
-    {"BATTLE/BATTLE.PRG", 0x83AE8, sizeof VS::Effects::trailAdditiveColors,
-     &VS::Effects::trailAdditiveColors,
-     sizeof VS::Effects::trailAdditiveColors},  // G00220 D_800EC2E8
-    {"BATTLE/BATTLE.PRG", 0x83B08, sizeof VS::Effects::trailColors,
-     &VS::Effects::trailColors,
-     sizeof VS::Effects::trailColors},  // G00221 D_800EC308
-    {"BATTLE/BATTLE.PRG", 0x83B2C, sizeof VS::Effects::actionVariantValues,
-     &VS::Effects::actionVariantValues,
-     sizeof VS::Effects::actionVariantValues},  // G00224 D_800EC32C
-    {"BATTLE/BATTLE.PRG", 0x83B30,
-     sizeof VS::Effects::pairedParticleColorPresets,
-     &VS::Effects::pairedParticleColorPresets,
-     sizeof VS::Effects::pairedParticleColorPresets},  // G00225 D_800EC330
-    {"BATTLE/BATTLE.PRG", 0x83B68, sizeof VS::Effects::particleColorPresetTable,
-     &VS::Effects::particleColorPresetTable,
-     sizeof VS::Effects::particleColorPresetTable},  // G00226 D_800EC368
     {"BATTLE/BATTLE.PRG", 0x88EEC, sizeof VS::Battle::Ai::directionDeltas,
      &VS::Battle::Ai::directionDeltas,
      sizeof VS::Battle::Ai::directionDeltas},  // G00230 D_800F16EC

@@ -1,6 +1,10 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 
+namespace VS::Content {
+struct EffectStyles;
+}
+
 // Live binding for the effect script loop (EffectScript.hpp) over an effect
 // instance: the cursor is the instance's effect script (the package's
 // Content::EffectInstruction list) and its next instruction index. The
@@ -10,6 +14,7 @@
 // an invalid instruction and ends the instance.
 namespace VS::Effects {
 struct LiveEffectInstance;
+void BindLiveEffectStyles(const Content::EffectStyles& styles) noexcept;
 
 // func_800D4720 (5BF94.c:7515).
 int LiveYieldEffectScriptAtOffset(LiveEffectInstance* instance);

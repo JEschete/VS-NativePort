@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <filesystem>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -22,7 +23,9 @@
 #include "Content/DataStore.hpp"
 #include "Content/EffectPackage.hpp"
 #include "Content/EffectPackageLoading.hpp"
+#include "Content/EffectStyles.hpp"
 #include "Content/ImageFiles.hpp"
+#include "Content/JsonText.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Math/Matrix.hpp"
 #include "Core/Math/MatrixLive.hpp"
@@ -30,6 +33,7 @@
 #include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/Memory/HeapLive.hpp"
+#include "Effects/BoneTrailLiveState.hpp"
 #include "Effects/Camera.hpp"
 #include "Effects/CameraLive.hpp"
 #include "Effects/CameraLiveState.hpp"
@@ -49,11 +53,13 @@
 #include "Effects/SpawnRequest.hpp"
 #include "Effects/Transforms.hpp"
 #include "Effects/TransformsLive.hpp"
+#include "Extract/EffectTemplateConversion.hpp"
 #include "Extract/ImageConversion.hpp"
 #include "Render/DrawPolygon.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/Render.hpp"
 #include "TestSupport/LiveProjection.hpp"
+#include "TestSupport/ScratchDataRoot.hpp"
 
 namespace {
 namespace Effects = VS::Effects;
@@ -2762,31 +2768,21 @@ Rgb CurvesOf(const VS::Effects::LiveParticleDefinition& definition) {
 // Restores the first preset of D_800EC330 and of D_800EC368.
 class PresetScope {
  public:
-  PresetScope() : paired_(Saved(Paired())), table_(Saved(Table())) {}
+  PresetScope() = default;
   PresetScope(const PresetScope&) = delete;
   PresetScope& operator=(const PresetScope&) = delete;
   PresetScope(PresetScope&&) = delete;
   PresetScope& operator=(PresetScope&&) = delete;
   ~PresetScope() {
-    std::ranges::copy(paired_, Paired().begin());
-    std::ranges::copy(table_, Table().begin());
+    VS::Effects::pairedParticleColorPresets[0] = paired_;
+    VS::Effects::particleColorPresetTable[0] = table_;
   }
 
  private:
-  static std::span<std::byte> Paired() {
-    return std::as_writable_bytes(
-        std::span{VS::Effects::pairedParticleColorPresets[0]});
-  }
-  static std::span<std::byte> Table() {
-    return std::as_writable_bytes(
-        std::span{VS::Effects::particleColorPresetTable[0]});
-  }
-  static std::vector<std::byte> Saved(std::span<const std::byte> bytes) {
-    return {bytes.begin(), bytes.end()};
-  }
-
-  std::vector<std::byte> paired_;
-  std::vector<std::byte> table_;
+  VS::Effects::PairedColorPreset paired_ =
+      VS::Effects::pairedParticleColorPresets[0];
+  VS::Effects::ColorPresetTable table_ =
+      VS::Effects::particleColorPresetTable[0];
 };
 }  // namespace
 
@@ -2854,25 +2850,136 @@ TEST_CASE(
   }));
 }
 
+namespace {
+using VS::Content::EffectStyles;
+
+struct StyleScope {
+  EffectStyles previous{Effects::trailAdditiveColors, Effects::trailColors,
+                        Effects::actionVariantValues,
+                        Effects::pairedParticleColorPresets,
+                        Effects::particleColorPresetTable};
+  std::uint8_t variant = Effects::actionVariant;
+  ~StyleScope() {
+    Effects::actionVariant = variant;
+    Effects::BindLiveEffectStyles(previous);
+  }
+};
+
+void CheckStyleSource(const EffectStyles& styles) {
+  const auto image =
+      VS::test_support::ReadTestFile("Native\\data\\disc\\BATTLE\\BATTLE.PRG");
+  const auto bytes = std::as_bytes(std::span(image));
+  auto encoded = VS::Extract::EncodeEffectStyles(styles);
+  if (!encoded) FAIL(encoded.error());
+  const auto result = std::span(*encoded);
+  REQUIRE(result.size() ==
+          VS::Extract::kTrailBytes + VS::Extract::kScriptStyleBytes);
+  REQUIRE(bytes.size() >=
+          VS::Extract::kScriptStyleOffset + VS::Extract::kScriptStyleBytes);
+  CHECK(std::ranges::equal(
+      result.first(VS::Extract::kTrailBytes),
+      bytes.subspan(VS::Extract::kTrailOffset, VS::Extract::kTrailBytes)));
+  CHECK(std::ranges::equal(result.subspan(VS::Extract::kTrailBytes),
+                           bytes.subspan(VS::Extract::kScriptStyleOffset,
+                                         VS::Extract::kScriptStyleBytes)));
+}
+
+EffectStyles EditedStyles() {
+  const auto path =
+      std::filesystem::path("Native\\data") / VS::Content::kEffectStylesPath;
+  if (!std::filesystem::exists(path)) SKIP("Extracted styles unavailable");
+  const auto text = VS::test_support::ReadTestFile(path);
+  const auto data = std::as_bytes(std::span(text));
+  auto original = VS::Content::ParseEffectStyles(data, "stock");
+  CheckStyleSource(Required(original));
+  auto parsed = VS::Content::ParseJsonText(data, "styles");
+  auto& json = Required(parsed);
+  for (auto slot : {5, 7, 1, 3, 2}) {
+    json.at("additive_trail").at(slot).at("red") = 73;
+  }
+  for (auto slot : {5, 3, 1, 2, 6}) {
+    json.at("distortion_trail").at(slot).at("blue") = 89;
+  }
+  json.at("register_by_action_variant") = {17, 18, 19, 20};
+  auto& presets = json.at("particle_presets");
+  for (const auto* affinity : {"water", "light", "earth", "air", "dark"}) {
+    presets.at(affinity).at("paired").at(0).at("red_curve") = nullptr;
+  }
+  for (const auto* affinity : {"fire", "dark", "water", "physical", "light"}) {
+    presets.at(affinity).at("assignments").at(0).at("definition") = 300;
+  }
+  const auto edited = VS::Content::FormatJsonText(json);
+  auto styles = VS::Content::ParseEffectStyles(std::as_bytes(std::span(edited)),
+                                               "edited");
+  return Required(styles);
+}
+
+void CheckTrailEdits() {
+  const Effects::TrailPalettes palettes{Effects::trailAdditiveColors,
+                                        Effects::trailColors};
+  for (auto slot : {5, 7, 1, 3, 2}) {
+    auto tint = Effects::TrailPaletteColor(
+        palettes, Effects::TrailPalette::kAdditive, slot);
+    CHECK(Required(tint).r == 73);
+  }
+  for (auto slot : {5, 3, 1, 2, 6}) {
+    auto tint = Effects::TrailPaletteColor(
+        palettes, Effects::TrailPalette::kDistortion, slot);
+    CHECK(Required(tint).b == 89);
+  }
+}
+
+void CheckStyleOpcodes(const EffectStyles& styles) {
+  LivePackageScope package;
+  std::vector<Effects::LiveParticleDefinition> definitions(301);
+  Effects::actionPackage.particle_definitions = definitions;
+  Effects::LiveEffectInstance instance{};
+  for (auto variant : {3, 2, 1, 0}) {
+    Effects::actionVariant = static_cast<std::uint8_t>(variant);
+    CHECK(Effects::LiveLoadActionVariantRegister(&instance) == 1);
+    CHECK(instance.registers[Effects::kActionVariantRegister] == 17 + variant);
+  }
+  for (auto preset : {4, 5, 3, 1, 6}) {
+    instance.context.target.color_preset = static_cast<std::uint16_t>(preset);
+    definitions[0].r_curve = 42;
+    CHECK(Effects::LiveApplyPairedParticleColorPreset(&instance) == 1);
+    CHECK(definitions[0].r_curve == 0);
+  }
+  for (auto preset : {2, 6, 4, 0, 5}) {
+    instance.context.target.color_preset = static_cast<std::uint16_t>(preset);
+    definitions[300].r_curve = 0;
+    CHECK(Effects::LiveApplyParticleColorPresetTable(&instance) == 1);
+    CHECK(definitions[300].r_curve ==
+          styles.tables.at(preset).front().curves.red);
+  }
+}
+}  // namespace
+
+TEST_CASE(
+    "Shared battle styles round trip and drive native trails and script "
+    "presets",
+    "[effect-styles][extract]") {
+  const StyleScope restore;
+  const auto styles = EditedStyles();
+  CHECK_FALSE(VS::Extract::EncodeEffectStyles(styles));
+  Effects::BindLiveEffectStyles(styles);
+  CheckTrailEdits();
+  CheckStyleOpcodes(styles);
+}
+
 TEST_CASE("Live effect script presets read the module's preset tables",
           "[effect-script]") {
   LivePackageScope scope;
   const PresetScope presets;
   std::array<VS::Effects::LiveParticleDefinition, 3> definitions{};
   VS::Effects::actionPackage.particle_definitions = definitions;
-  std::ranges::copy(std::array<std::uint8_t, 4>{1, 2, 3, 0},
-                    std::begin(VS::Effects::pairedParticleColorPresets[0][0]));
-  std::ranges::copy(std::array<std::uint8_t, 4>{4, 5, 6, 0},
-                    std::begin(VS::Effects::pairedParticleColorPresets[0][1]));
+  VS::Effects::pairedParticleColorPresets[0] = {{{1, 2, 3}, {4, 5, 6}}};
   VS::Effects::LiveEffectInstance instance{};
   CHECK(Effects::LiveApplyPairedParticleColorPreset(&instance) == 1);
   CHECK(CurvesOf(definitions[0]) == Rgb{1, 2, 3});
   CHECK(CurvesOf(definitions[1]) == Rgb{4, 5, 6});
 
-  for (auto& entry : VS::Effects::particleColorPresetTable[0]) {
-    std::ranges::copy(std::array<std::uint8_t, 4>{7, 8, 9, 2},
-                      std::begin(entry));
-  }
+  VS::Effects::particleColorPresetTable[0].fill({{7, 8, 9}, 2});
   CHECK(Effects::LiveApplyParticleColorPresetTable(&instance) == 1);
   CHECK(CurvesOf(definitions[2]) == Rgb{7, 8, 9});
   instance.context.target.color_preset = Effects::kParticleColorPresets;

@@ -8,6 +8,8 @@
 #include <utility>
 
 #include "Content/DataStore.hpp"
+#include "Content/EffectStyles.hpp"
+#include "Content/GameplayDomains.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
 
@@ -322,23 +324,246 @@ std::string FormatEffectTemplatesSchema() {
   return FormatJsonText(schema) + "\n";
 }
 
-Result<EffectTemplates> LoadEffectTemplates(const DataStore& store) {
+namespace {
+template <typename T>
+Result<T> ReadRegistered(const DataStore& store, Name id, Name path,
+                         Result<T> (*parse)(std::span<const std::byte>, Name)) {
   const auto* manifest = store.Conversions();
-  const auto* output = manifest ? manifest->Find(kEffectTemplatesId) : nullptr;
+  const auto* output = manifest ? manifest->Find(id) : nullptr;
   if (!output || output->converter != kEffectTemplatesConverter.name ||
-      !std::ranges::contains(output->files, kEffectTemplatesPath)) {
-    return std::unexpected(
-        "missing effect templates; run VS.Extract effect-templates <dir>");
+      !std::ranges::contains(output->files, path)) {
+    return std::unexpected(std::string(id) +
+                           " missing; run VS.Extract effect-templates <dir>");
   }
   const std::array required{kEffectTemplatesConverter};
   if (auto current = CheckRequiredConverters(*manifest, required); !current) {
     return std::unexpected(current.error());
   }
-  const auto text =
-      DirectoryFileReader(store.Root())(std::string(kEffectTemplatesPath));
+  const auto text = DirectoryFileReader(store.Root())(std::string(path));
   if (!text) {
-    return std::unexpected("cannot read " + std::string(kEffectTemplatesPath));
+    return std::unexpected("cannot read " + std::string(path));
   }
-  return ParseEffectTemplates(*text, kEffectTemplatesPath);
+  return parse(*text, path);
+}
+
+constexpr Name kStyleSchema = "vs.effect-styles";
+constexpr auto kLastDefinition = std::numeric_limits<std::uint32_t>::max();
+static_assert(kPresetCount == kPartAffinities.size());
+
+template <typename Array, typename Read>
+Result<void> ReadList(const JsonMembers& fields, Name name, Array& items,
+                      Read read) {
+  auto list = fields.Get(name);
+  if (!list) return std::unexpected(list.error());
+  return ReadArray(
+      **list, fields.Where(name), items.size(),
+      [&](std::size_t i, const Json& item, const std::string& path) {
+        return read(items.at(i), item, path);
+      });
+}
+
+Result<void> ReadTint(TrailColor& color, const Json& item,
+                      const std::string& path) {
+  JsonMembers fields(item, path);
+  if (auto valid = fields.Only({"red", "green", "blue"}); !valid) {
+    return valid;
+  }
+  auto red = fields.Unsigned("red", kMaxIntensity);
+  auto green = fields.Unsigned("green", kMaxIntensity);
+  auto blue = fields.Unsigned("blue", kMaxIntensity);
+  if (!red) return std::unexpected(red.error());
+  if (!green) return std::unexpected(green.error());
+  if (!blue) return std::unexpected(blue.error());
+  color = {static_cast<std::uint8_t>(*red), static_cast<std::uint8_t>(*green),
+           static_cast<std::uint8_t>(*blue)};
+  return {};
+}
+
+Result<void> ReadRegister(std::uint8_t& value, const Json& item,
+                          const std::string& path) {
+  const auto number = JsonWholeNumber(item);
+  if (!number || !std::in_range<std::uint8_t>(*number)) {
+    return std::unexpected(path + ": expected register value 0..255");
+  }
+  value = static_cast<std::uint8_t>(*number);
+  return {};
+}
+
+Result<std::uint8_t> ReadCurve(const JsonMembers& fields, Name key) {
+  const auto* item = fields.Find(key);
+  if (item && item->is_null()) return 0;
+  auto index = fields.Unsigned(key, kMaxIntensity - 1);
+  if (!index) return std::unexpected(index.error());
+  return static_cast<std::uint8_t>(*index + 1);
+}
+
+Result<void> ReadCurves(ParticleColorCurves& curves, const Json& item,
+                        const std::string& path) {
+  JsonMembers fields(item, path);
+  if (auto valid = fields.Only({"red_curve", "green_curve", "blue_curve"});
+      !valid) {
+    return valid;
+  }
+  auto red = ReadCurve(fields, "red_curve");
+  auto green = ReadCurve(fields, "green_curve");
+  auto blue = ReadCurve(fields, "blue_curve");
+  if (!red) return std::unexpected(red.error());
+  if (!green) return std::unexpected(green.error());
+  if (!blue) return std::unexpected(blue.error());
+  curves = {*red, *green, *blue};
+  return {};
+}
+
+Result<void> ReadAssignment(ColorPresetEntry& entry, const Json& item,
+                            const std::string& path) {
+  JsonMembers fields(item, path);
+  if (auto valid = fields.Only({"definition", "curves"}); !valid) {
+    return valid;
+  }
+  auto definition = fields.Unsigned("definition", kLastDefinition);
+  if (!definition) return std::unexpected(definition.error());
+  entry.definition = static_cast<std::uint32_t>(*definition);
+  auto curves = fields.Get("curves");
+  if (!curves) return std::unexpected(curves.error());
+  return ReadCurves(entry.curves, **curves, fields.Where("curves"));
+}
+
+Result<void> ReadPresets(EffectStyles& styles, const JsonMembers& fields) {
+  auto presets = fields.Get("particle_presets");
+  if (!presets) return std::unexpected(presets.error());
+  JsonMembers entries(**presets, fields.Where("particle_presets"));
+  std::array<Name, kPresetCount> names{};
+  std::ranges::transform(kPartAffinities, names.begin(), &EnumValue::name);
+  if (auto valid = entries.Only(names); !valid) {
+    return valid;
+  }
+  for (const auto& affinity : kPartAffinities) {
+    auto preset = entries.Get(affinity.name);
+    if (!preset) return std::unexpected(preset.error());
+    JsonMembers members(**preset, entries.Where(affinity.name));
+    if (auto valid = members.Only({"paired", "assignments"}); !valid) {
+      return valid;
+    }
+    const auto index = static_cast<std::size_t>(affinity.code);
+    auto pair =
+        ReadList(members, "paired", styles.paired.at(index), ReadCurves);
+    if (!pair) return pair;
+    auto table = ReadList(members, "assignments", styles.tables.at(index),
+                          ReadAssignment);
+    if (!table) return table;
+  }
+  return {};
+}
+
+Json TrailColors(std::span<const TrailColor> colors) {
+  auto result = Json::array();
+  for (auto c : colors) {
+    result.push_back({{"red", c.r}, {"green", c.g}, {"blue", c.b}});
+  }
+  return result;
+}
+Json ColorCurves(ParticleColorCurves c) {
+  const auto index = [](std::uint8_t value) {
+    return value == 0 ? Json(nullptr) : Json(value - 1);
+  };
+  return {{"red_curve", index(c.red)},
+          {"green_curve", index(c.green)},
+          {"blue_curve", index(c.blue)}};
+}
+}  // namespace
+
+Result<EffectTemplates> LoadEffectTemplates(const DataStore& store) {
+  return ReadRegistered(store, kEffectTemplatesId, kEffectTemplatesPath,
+                        ParseEffectTemplates);
+}
+
+Result<EffectStyles> LoadEffectStyles(const DataStore& store) {
+  return ReadRegistered(store, kEffectStylesId, kEffectStylesPath,
+                        ParseEffectStyles);
+}
+
+Result<EffectStyles> ParseEffectStyles(std::span<const std::byte> text,
+                                       Name where) {
+  auto json = ParseJsonText(text, where);
+  if (!json) return std::unexpected(json.error());
+  JsonMembers fields(*json, std::string(where));
+  if (auto valid = fields.Only(
+          {"schema", "schema_version", "additive_trail", "distortion_trail",
+           "register_by_action_variant", "particle_presets"});
+      !valid) {
+    return std::unexpected(valid.error());
+  }
+  if (auto valid = CheckJsonSchema(fields, where, kStyleSchema, kVersion);
+      !valid) {
+    return std::unexpected(valid.error());
+  }
+  EffectStyles styles;
+  auto additive = ReadList(fields, "additive_trail", styles.additive, ReadTint);
+  if (!additive) return std::unexpected(additive.error());
+  auto distortion =
+      ReadList(fields, "distortion_trail", styles.distortion, ReadTint);
+  if (!distortion) return std::unexpected(distortion.error());
+  auto variants = ReadList(fields, "register_by_action_variant",
+                           styles.variants, ReadRegister);
+  if (!variants) return std::unexpected(variants.error());
+  auto presets = ReadPresets(styles, fields);
+  if (!presets) return std::unexpected(presets.error());
+  return styles;
+}
+
+std::string FormatEffectStyles(const EffectStyles& styles) {
+  Json presets = Json::object();
+  for (const auto& affinity : kPartAffinities) {
+    const auto index = static_cast<std::size_t>(affinity.code);
+    auto& preset = presets[std::string(affinity.name)];
+    for (auto color : styles.paired.at(index)) {
+      preset["paired"].push_back(ColorCurves(color));
+    }
+    for (const auto& entry : styles.tables.at(index)) {
+      preset["assignments"].push_back({{"definition", entry.definition},
+                                       {"curves", ColorCurves(entry.curves)}});
+    }
+  }
+  return FormatJsonText({{"schema", kStyleSchema},
+                         {"schema_version", kVersion},
+                         {"additive_trail", TrailColors(styles.additive)},
+                         {"distortion_trail", TrailColors(styles.distortion)},
+                         {"register_by_action_variant", styles.variants},
+                         {"particle_presets", std::move(presets)}}) +
+         "\n";
+}
+
+std::string FormatEffectStylesSchema() {
+  const Json byte = {
+      {"type", "integer"}, {"minimum", 0}, {"maximum", kMaxIntensity}};
+  const auto tint = Object({{"red", byte}, {"green", byte}, {"blue", byte}});
+  const Json ref = {{"type", Json::array({"integer", "null"})},
+                    {"minimum", 0},
+                    {"maximum", kMaxIntensity - 1}};
+  const auto curves =
+      Object({{"red_curve", ref}, {"green_curve", ref}, {"blue_curve", ref}});
+  const auto assignment = Object(
+      {{"definition",
+        {{"type", "integer"}, {"minimum", 0}, {"maximum", kLastDefinition}}},
+       {"curves", curves}});
+  const auto preset =
+      Object({{"paired", Fixed(PairedColorPreset{}.size(), curves)},
+              {"assignments", Fixed(kTableEntries, assignment)}});
+  Json presets = Json::object();
+  for (const auto& affinity : kPartAffinities) {
+    presets[std::string(affinity.name)] = {{"$ref", "#/$defs/preset"}};
+  }
+  auto schema =
+      Object({{"schema", {{"const", kStyleSchema}}},
+              {"schema_version", {{"const", kVersion}}},
+              {"additive_trail", Fixed(kTrailColors, tint)},
+              {"distortion_trail", Fixed(kDistortionColors, tint)},
+              {"register_by_action_variant", Fixed(kVariantCount, byte)},
+              {"particle_presets", Object(std::move(presets))}});
+  schema["$schema"] = "https://json-schema.org/draft/2020-12/schema";
+  schema["$id"] =
+      "https://vs-nativeport/schemas/effects/templates/styles.schema.json";
+  schema["$defs"] = {{"preset", preset}};
+  return FormatJsonText(schema) + "\n";
 }
 }  // namespace VS::Content
