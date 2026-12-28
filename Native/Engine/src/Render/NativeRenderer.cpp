@@ -48,7 +48,7 @@ constexpr std::uint32_t kMinimumVertexBytes = 4096;
 constexpr std::size_t kTriangleCorners = 3;
 constexpr std::size_t kQuadCorners = 4;
 constexpr std::size_t kColorComponents = 3;
-constexpr std::size_t kMaterialUniformBytes = 48;
+constexpr std::size_t kMaterialUniformBytes = 176;
 constexpr std::array<std::size_t, 6> kQuadIndices{0, 1, 2, 1, 2, 3};
 constexpr auto kColorFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 
@@ -254,6 +254,7 @@ struct GpuVertex {
   std::array<float, 2> position{};
   std::array<float, 2> uv{};
   std::array<float, kColorComponents> color{};
+  float triangle = -1;
 };
 
 std::expected<Pipeline, std::string> MakePipeline(SDL_GPUDevice* device) {
@@ -283,7 +284,7 @@ std::expected<Pipeline, std::string> MakePipeline(SDL_GPUDevice* device) {
                              .offset = offsetof(GpuVertex, uv)},
       SDL_GPUVertexAttribute{.location = 2,
                              .buffer_slot = 0,
-                             .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
+                             .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,
                              .offset = offsetof(GpuVertex, color)}};
   SDL_GPUColorTargetDescription target{};
   target.format = kColorFormat;
@@ -388,16 +389,41 @@ struct MaterialUniforms {
   std::uint32_t dither = 0;
   std::array<std::uint32_t, 2> image_size{};
   std::array<float, 2> target_size{};
-  std::array<float, 2> padding{};
+  std::array<std::int32_t, 2> origin{};
+  std::array<std::array<std::int32_t, kQuadCorners>, kQuadCorners> corners{};
+  std::array<std::array<std::int32_t, kQuadCorners>, kQuadCorners> tints{};
 };
 static_assert(sizeof(MaterialUniforms) == kMaterialUniformBytes);
 
-GpuVertex VertexOf(const NativeVertex& value, NativeColor color) {
+// At unit scale integer vertices have exact pixel weights. Bound the signed
+// shader numerator by (max attribute + 1/2) * the bounding rectangle area.
+bool IntegralDraw(const Draw& draw) {
+  constexpr float kMaxSpan = 1024;
+  constexpr float kMaxTexel = 2047;
+  auto left = draw.vertices.front().x, right = left;
+  auto top = draw.vertices.front().y, bottom = top;
+  for (const auto& v : std::span(draw.vertices).first(draw.count)) {
+    if (std::trunc(v.x) != v.x || std::trunc(v.y) != v.y ||
+        std::trunc(v.u) != v.u || std::trunc(v.v) != v.v || v.u < 0 ||
+        v.u > kMaxTexel || v.v < 0 || v.v > kMaxTexel) {
+      return false;
+    }
+    left = std::min(left, v.x);
+    right = std::max(right, v.x);
+    top = std::min(top, v.y);
+    bottom = std::max(bottom, v.y);
+  }
+  return right - left <= kMaxSpan && bottom - top <= kMaxSpan;
+}
+
+GpuVertex VertexOf(const NativeVertex& value, NativeColor color,
+                   float triangle) {
   return {
       .position = {value.x, value.y},
       .uv = {value.u, value.v},
       .color = {static_cast<float>(color.red), static_cast<float>(color.green),
-                static_cast<float>(color.blue)}};
+                static_cast<float>(color.blue)},
+      .triangle = triangle};
 }
 
 bool Finite(const NativeVertex& vertex) {
@@ -561,19 +587,23 @@ struct NativeRenderer::Impl {
                      });
     std::vector<GpuVertex> result;
     result.reserve(pending.draws.size() * kQuadIndices.size());
+    const auto logical = targets.at(pending.target).description.logical;
+    const bool unit_scale = logical.width == pending.viewport.width &&
+                            logical.height == pending.viewport.height;
     for (const auto& draw : pending.draws) {
       const auto& material = materials.at(draw.material);
-      const auto add = [&](std::size_t index) {
+      const bool integral = unit_scale && IntegralDraw(draw);
+      const auto count = draw.count == kTriangleCorners ? kTriangleCorners
+                                                        : kQuadIndices.size();
+      for (std::size_t at = 0; at < count; ++at) {
+        const auto index = kQuadIndices.at(at);
         const auto& vertex = draw.vertices[index];
         const auto color = material.shading == NativeShading::kFlat
                                ? draw.vertices[0].color
                                : vertex.color;
-        result.push_back(VertexOf(vertex, color));
-      };
-      if (draw.count == kTriangleCorners) {
-        for (std::size_t at = 0; at < kTriangleCorners; ++at) add(at);
-      } else {
-        for (const auto at : kQuadIndices) add(at);
+        const float triangle =
+            integral ? (at < kTriangleCorners ? 0.0f : 1.0f) : -1.0f;
+        result.push_back(VertexOf(vertex, color, triangle));
       }
     }
     return result;
@@ -619,8 +649,8 @@ struct NativeRenderer::Impl {
   }
 
   void DrawItem(SDL_GPUCommandBuffer* command, SDL_GPURenderPass* pass,
-                const TargetResource& target, const Draw& draw,
-                std::uint32_t first, std::uint32_t count) {
+                const TargetResource& target, const NativeRect& viewport,
+                const Draw& draw, std::uint32_t first, std::uint32_t count) {
     const auto& material = materials.at(draw.material);
     SDL_GPUTexture* texture = blank.get();
     NativeExtent size{1, 1};
@@ -636,7 +666,7 @@ struct NativeRenderer::Impl {
             sampler.get()}};
     SDL_BindGPUFragmentSamplers(pass, 0, bindings.data(),
                                 static_cast<Uint32>(bindings.size()));
-    const MaterialUniforms uniforms{
+    MaterialUniforms uniforms{
         .textured = material.texture != NativeTextureHandle::kNone ? 1U : 0U,
         .raw_texture = material.raw_texture ? 1U : 0U,
         .translucent = material.translucent ? 1U : 0U,
@@ -646,7 +676,20 @@ struct NativeRenderer::Impl {
         .dither = material.dither ? 1U : 0U,
         .image_size = {size.width, size.height},
         .target_size = {static_cast<float>(target.description.pixels.width),
-                        static_cast<float>(target.description.pixels.height)}};
+                        static_cast<float>(target.description.pixels.height)},
+        .origin = {static_cast<std::int32_t>(viewport.x),
+                   static_cast<std::int32_t>(viewport.y)}};
+    for (std::size_t i = 0; i < draw.count; ++i) {
+      const auto& vertex = draw.vertices.at(i);
+      const auto color = material.shading == NativeShading::kFlat
+                             ? draw.vertices.front().color
+                             : vertex.color;
+      uniforms.corners.at(i) = {static_cast<std::int32_t>(vertex.x),
+                                static_cast<std::int32_t>(vertex.y),
+                                static_cast<std::int32_t>(vertex.u),
+                                static_cast<std::int32_t>(vertex.v)};
+      uniforms.tints.at(i) = {color.red, color.green, color.blue, 0};
+    }
     SDL_PushGPUFragmentUniformData(command, 0, &uniforms, sizeof(uniforms));
     SDL_DrawGPUPrimitives(pass, count, 1, first, 0);
   }
@@ -685,7 +728,8 @@ struct NativeRenderer::Impl {
           return std::unexpected(SdlError("begin blended triangle"));
         }
       }
-      DrawItem(command, pass, target, draw, first + offset, batch);
+      DrawItem(command, pass, target, pending.viewport, draw, first + offset,
+               batch);
     }
     return count;
   }

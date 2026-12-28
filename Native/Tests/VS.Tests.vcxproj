@@ -727,6 +727,7 @@
     <ClInclude Include="include\TestSupport\ModelFixtures.hpp" />
     <ClInclude Include="include\TestSupport\ModelGltfFiles.hpp" />
     <ClInclude Include="include\TestSupport\MpdRooms.hpp" />
+    <ClInclude Include="include\TestSupport\NativeGpu.hpp" />
     <ClInclude Include="include\TestSupport\PolygonRecordChecks.hpp" />
     <ClInclude Include="include\TestSupport\PublishedEvents.hpp" />
     <ClInclude Include="include\TestSupport\RoomEvents.hpp" />

@@ -10,12 +10,13 @@ cbuffer View : register(b0, space1) {
 struct Input {
     float2 position : TEXCOORD0;
     float2 uv : TEXCOORD1;
-    float3 color : TEXCOORD2;
+    float4 colorAndTriangle : TEXCOORD2;
 };
 struct Output {
     float4 position : SV_Position;
     noperspective float2 uv : TEXCOORD0;
     noperspective float3 color : TEXCOORD1;
+    nointerpolation int firstCorner : TEXCOORD2;
 };
 Output main(Input input) {
     Output output;
@@ -23,7 +24,8 @@ Output main(Input input) {
     output.position = float4(position.x * 2.0 - 1.0,
                              1.0 - position.y * 2.0, 0.0, 1.0);
     output.uv = input.uv;
-    output.color = input.color;
+    output.color = input.colorAndTriangle.xyz;
+    output.firstCorner = int(input.colorAndTriangle.w);
     return output;
 }
 )";
@@ -42,18 +44,36 @@ cbuffer Material : register(b0, space3) {
     uint dither;
     uint2 imageSize;
     float2 targetSize;
-    float2 unused;
+    int2 origin;
+    int4 corners[4];
+    int4 tints[4];
 };
 struct Input {
     float4 position : SV_Position;
     noperspective float2 uv : TEXCOORD0;
     noperspective float3 color : TEXCOORD1;
+    nointerpolation int firstCorner : TEXCOORD2;
 };
+int edgeWeight(int2 a, int2 b) {
+    return abs(a.x * b.y - a.y * b.x);
+}
 float4 main(Input input) : SV_Target0 {
     int3 color = int3(floor(input.color + 0.5));
+    int2 texel = int2(floor(input.uv + 0.5));
+    int i = input.firstCorner;
+    if (i >= 0) {
+        int2 p = int2(input.position.xy) - origin;
+        int4 a = corners[i], b = corners[i + 1], c = corners[i + 2];
+        int x = edgeWeight(b.xy - p, c.xy - p);
+        int y = edgeWeight(c.xy - p, a.xy - p);
+        int z = edgeWeight(a.xy - p, b.xy - p);
+        int area = x + y + z;
+        color = (tints[i].rgb * x + tints[i + 1].rgb * y +
+                 tints[i + 2].rgb * z + area / 2) / area;
+        texel = (a.zw * x + b.zw * y + c.zw * z + area / 2) / area;
+    }
     bool composite = translucent != 0;
     if (textured != 0) {
-        int2 texel = int2(floor(input.uv + 0.5));
         if (any(texel < 0) || any(texel >= int2(imageSize))) discard;
         float4 sampleValue = image.SampleLevel(
             imageSampler, (float2(texel) + 0.5) / float2(imageSize), 0);

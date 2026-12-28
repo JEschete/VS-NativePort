@@ -32,6 +32,7 @@
 #include "Render/PageSpace.hpp"
 #include "Render/TextureInstance.hpp"
 #include "TestSupport/ModelFixtures.hpp"
+#include "TestSupport/NativeGpu.hpp"
 #include "TestSupport/TitleArtFixture.hpp"
 #include "Title/MenuScene.hpp"
 #include "Title/TitleArt.hpp"
@@ -45,30 +46,7 @@ namespace title = VS::Title;
 namespace platform = VS::Platform;
 using VS::test_support::Required;
 
-struct Video {
-  Video() {
-    if (!SDL_InitSubSystem(SDL_INIT_VIDEO)) {
-      throw std::runtime_error(SDL_GetError());
-    }
-  }
-  ~Video() { SDL_QuitSubSystem(SDL_INIT_VIDEO); }
-};
-
-struct GpuFixture {
-  Video video;
-  std::unique_ptr<SDL_GPUDevice, decltype(&SDL_DestroyGPUDevice)> device{
-      SDL_CreateGPUDevice(
-          SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL, true,
-          nullptr),
-      SDL_DestroyGPUDevice};
-  render::NativeRenderer renderer;
-
-  GpuFixture() {
-    if (!device) throw std::runtime_error(SDL_GetError());
-    const auto initialized = renderer.Init(device.get());
-    if (!initialized) throw std::runtime_error(initialized.error());
-  }
-};
+using VS::test_support::GpuFixture;
 
 std::array<render::NativeVertex, 4> Quad(float x, float y, float width,
                                          float height,
@@ -694,6 +672,39 @@ TEST_CASE(
   REQUIRE(renderer.EndFrame());
   CHECK(Required(renderer.Readback(target)).rgba ==
         ReferencePixels(polygon, !raw));
+}
+
+TEST_CASE(
+    "Projected quads round halfway texels and tints toward the next value",
+    "[native-renderer][gpu][projected]") {
+  GpuFixture fixture;
+  auto& renderer = fixture.renderer;
+  const auto image = std::make_shared<content::NativeImage>(Pattern());
+  const auto texture = Required(renderer.CreateTexture(*image));
+  const auto material = Required(
+      renderer.CreateMaterial({.texture = texture,
+                               .shading = render::NativeShading::kGouraud,
+                               .translucent = true,
+                               .dither = true}));
+  const auto target = Required(renderer.CreateTarget({{32, 24}, {32, 24}}));
+  const auto source = std::make_shared<render::TextureInstance>(
+      Required(render::TextureInstance::Create(image)));
+  auto polygon =
+      ReferencePolygon(source, render::BlendMode::kAverage, false, true);
+  polygon.corners = {{{1, 2, 255, 255, 255, 0, 0},
+                      {23, 3, 0, 0, 0, 7, 0},
+                      {1, 19, 255, 255, 255, 0, 7},
+                      {29, 19, 0, 0, 0, 7, 7}}};
+  for (int right = 20; right <= 31; ++right) {
+    CAPTURE(right);
+    polygon.corners[1].x = static_cast<std::int16_t>(right);
+    RequireSuccess(renderer.BeginFrame(
+        target, {.clear = render::NativeColor{40, 56, 72}}));
+    RequireSuccess(renderer.Submit(material, NativeVertices(polygon)));
+    REQUIRE(renderer.EndFrame());
+    const auto actual = Required(renderer.Readback(target));
+    CHECK(std::ranges::equal(actual.rgba, ReferencePixels(polygon, true)));
+  }
 }
 
 TEST_CASE("Native GPU images and targets exceed page-space coordinate widths",
