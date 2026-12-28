@@ -135,7 +135,7 @@ LiveParticleDefinition ParticleDefinitionOf(
   return definition;
 }
 
-std::expected<LivePackageTexture, std::string> PackageTextureOf(
+std::expected<EffectMaterial, std::string> EffectMaterialOf(
     const Content::EffectSprite& sprite,
     const Content::EffectTextureBinding& binding) {
   std::uint32_t page = 0;
@@ -165,6 +165,35 @@ std::expected<LivePackageTexture, std::string> PackageTextureOf(
     x = vram.vram_x;
     y = vram.vram_y;
   }
+  const auto depth = sprite.depth == Content::EffectTextureDepth::kIndexed4
+                         ? Content::ImageDepth::kIndexed4
+                     : sprite.depth == Content::EffectTextureDepth::kIndexed8
+                         ? Content::ImageDepth::kIndexed8
+                         : Content::ImageDepth::kDirect16;
+  return EffectMaterial{
+      .surface = {.sheet = static_cast<std::uint8_t>(
+                      page - Content::kEffectFirstTexturePage),
+                  .row = static_cast<std::uint16_t>(
+                      y - Content::kEffectPaletteFirstRow),
+                  .first_color =
+                      static_cast<std::uint16_t>(x - Content::kEffectPaletteX),
+                  .depth = depth},
+      .blend = static_cast<Render::BlendMode>(sprite.blend),
+      .semi_transparent = sprite.semi_transparent};
+}
+
+std::expected<LivePackageTexture, std::string> PackageTextureOf(
+    const Content::EffectSprite& sprite,
+    const Content::EffectTextureBinding& binding) {
+  auto material = EffectMaterialOf(sprite, binding);
+  if (!material) return std::unexpected(material.error());
+  const auto& source = material->surface;
+  const std::uint32_t page = static_cast<std::uint8_t>(
+      Content::kEffectFirstTexturePage + source.sheet);
+  const std::uint32_t x =
+      static_cast<std::uint16_t>(Content::kEffectPaletteX + source.first_color);
+  const std::uint32_t y =
+      static_cast<std::uint16_t>(Content::kEffectPaletteFirstRow + source.row);
   LivePackageTexture texture{};
   texture.clut = static_cast<std::uint16_t>(
       ((x / kClutColumnPixels) & kClutColumnMask) |

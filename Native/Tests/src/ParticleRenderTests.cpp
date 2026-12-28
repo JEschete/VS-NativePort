@@ -81,9 +81,7 @@ using VS::test_support::SetProjectionDistance;
 using VS::test_support::SetScreenOffset;
 
 using VS::Legacy::ClearOTagR;
-using VS::Legacy::DrawPrim;
 using VS::Legacy::GpuHandle;
-using VS::Legacy::nextPrim;
 using VS::Legacy::POLY_GT4;
 using VS::test_support::RunBehavior;
 using VS::test_support::SlotState;
@@ -146,6 +144,9 @@ struct ParticleFixture {
   VS::Effects::LiveEffectInstance instance{};
   VS::Effects::LiveParticle particle{};
   VS::Effects::LivePackageTexture texture{};
+  VS::Effects::EffectMaterial material{.blend = VS::Render::BlendMode::kAdd};
+  VS::Effects::EffectResourceState saved_resources =
+      VS::Effects::LoadLiveEffectResourceState();
   VS::Content::EffectSpriteFrame info{.first = 0, .count = 1};
   // Shows frame 0 for eight ticks, then stops.
   VS::Content::EffectSpriteProgram script{
@@ -162,6 +163,17 @@ struct ParticleFixture {
     VS::Effects::particlePool = &particle;
     VS::Effects::particleCapacity = 1;
     package.textures = std::span(&texture, 1);
+    package.materials = std::span(&material, 1);
+    VS::Content::NativeImage sheet;
+    sheet.depth = VS::Content::ImageDepth::kIndexed4;
+    sheet.width = sheet.height = 256;
+    sheet.indices.resize(std::size_t{256} * 256, 1);
+    sheet.palettes.emplace_back(16);
+    const std::vector<std::uint16_t> colors(256, 0x801F);
+    VS::Effects::EffectResourceState resources;
+    REQUIRE(resources.images.SetSheet(0, std::move(sheet)));
+    REQUIRE(resources.images.SetColors(0, colors));
+    VS::Effects::StoreLiveEffectResourceState(resources);
     package.texture_table_count = 1;
     package.texture_tables[0] = std::span(&info, 1);
     package.curves = &curves;
@@ -187,7 +199,8 @@ struct ParticleFixture {
     VS::Render::FrameScratchpad().ordering_table = ordering.data() + 16;
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
     REQUIRE(VS::Render::GameFrameDrawList().Open(
-        ordering, {.surface = &VS::Render::GamePages()}));
+        ordering, {.surface = &VS::Render::GamePages(),
+                   .geometry = [](const VS::Render::DrawPolygon&) {}}));
     VS::Render::nearClip = 0;
     VS::Render::projectionDistance = 256;
     SetScreenOffset(160, 120);
@@ -196,6 +209,7 @@ struct ParticleFixture {
 
   ~ParticleFixture() {
     static_cast<void>(VS::Render::GameFrameDrawList().Abandon());
+    VS::Effects::StoreLiveEffectResourceState(saved_resources);
     VS::Render::FrameScratchpad() = saved_frame;
     VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
     VS::Render::legacyOrderingTables[0] = saved_ordering;
@@ -221,14 +235,19 @@ struct ParticleFixture {
   void CheckQuad() const {
     CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
           storage.data() + 17);
-    const auto* quad = storage.data() + 4;
-    CHECK(quad[1] == 0x2C808080);
-    CHECK(quad[2] == static_cast<std::uint32_t>(156 | (116 << 16)));
-    CHECK(quad[8] == static_cast<std::uint32_t>(164 | (124 << 16)));
-    CHECK(quad[3] == 0x12342010);
-    CHECK(quad[5] == 0x05672018);
-    CHECK(storage.front() == 0xDEADBEEF);
-    CHECK(storage.back() == 0xDEADBEEF);
+    const auto quad = render_tests::ListedItemAt(0).polygon;
+    REQUIRE(quad.corner_count == 4);
+    CHECK_FALSE(quad.material.semi_transparent);
+    if (!quad.material.native_texture) FAIL("no particle image");
+    CHECK(quad.material.native_texture->blend == VS::Render::BlendMode::kAdd);
+    CHECK(quad.corners[0] ==
+          VS::Render::DrawCorner{156, 116, 128, 128, 128, 16, 32});
+    CHECK(quad.corners[1] ==
+          VS::Render::DrawCorner{164, 116, 128, 128, 128, 24, 32});
+    CHECK(quad.corners[3] ==
+          VS::Render::DrawCorner{164, 124, 128, 128, 128, 24, 40});
+    CHECK(std::ranges::all_of(storage,
+                              [](auto word) { return word == 0xDEADBEEF; }));
   }
 
   void CheckPathPositions(const nlohmann::json& record) const {
@@ -455,14 +474,16 @@ TEST_CASE("Particle paths join local world projection and emitted primitives",
   fixture.instance.transforms[0].world.t[0] = 100;
   fixture.instance.transforms[0].world.t[1] = 200;
   fixture.instance.transforms[0].view.t[0] = 16;
-  fixture.texture.clut = std::bit_cast<std::int16_t>(std::uint16_t{0x9234});
+  fixture.material.semi_transparent = true;
   const auto motion = fixture.particle.motion;
   VS::Effects::DrawLiveAnimatedSpriteParticles(&fixture.particle);
   REQUIRE(scope.records.size() == 2);
   const auto particle = nlohmann::json::parse(scope.records.back().second);
   fixture.CheckPathPositions(particle);
   fixture.CheckPathIdentity(particle);
-  DrawPrim(fixture.storage.data() + 4);
+  const auto* entry =
+      fixture.ordering.data() + render_tests::ListedItemAt(0).slot;
+  VS::Render::GameFrameDrawList().DrawBefore(*entry & 0xFFFFFFU, {entry});
   REQUIRE(scope.records.size() == 3);
   const auto primitive = nlohmann::json::parse(scope.records.back().second);
   CHECK(particle.at("command_addresses").at(0) ==
@@ -492,6 +513,37 @@ TEST_CASE("Effect paths do not mistake framebuffer flips for particle motion",
           nlohmann::json::array({10, 20}));
     CHECK(record.at("vertices").at(0).at("raster") ==
           nlohmann::json::array({10, index == 1 ? 20 : 276}));
+  }
+}
+
+TEST_CASE("Native particle identities survive the draw delay and list reuse",
+          "[effects][particle-render][effect-path]") {
+  auto& pages = VS::Render::GamePages();
+  EffectTraceScope scope(pages);
+  pages.ConfigureEffectPathTrace(VS::Render::EffectPathTraceRange{1, 8});
+  std::uint64_t previous = 0;
+  for (const auto tick : {1U, 5U}) {
+    ParticleFixture fixture;
+    fixture.material.semi_transparent = true;
+    scope.records.clear();
+    VS::Core::SetLogTick(tick);
+    pages.SetEffectPathTraceTick(tick);
+    VS::Effects::DrawLiveAnimatedSpriteParticles(&fixture.particle);
+    REQUIRE(scope.records.size() == 2);
+    const auto particle = nlohmann::json::parse(scope.records.back().second);
+    const auto id = particle.at("command_addresses").at(0).get<std::uint64_t>();
+    CHECK(id != previous);
+    previous = id;
+    VS::Core::SetLogTick(tick + 2);
+    pages.SetEffectPathTraceTick(tick + 2);
+    const auto* entry =
+        fixture.ordering.data() + render_tests::ListedItemAt(0).slot;
+    VS::Render::GameFrameDrawList().DrawBefore(*entry & 0xFFFFFFU, {entry});
+    REQUIRE(scope.records.size() == 4);
+    const auto draw = nlohmann::json::parse(scope.records.back().second);
+    CHECK(scope.records.back().first == tick + 2);
+    CHECK(draw.at("command_address") == id);
+    CHECK(draw.at("texture_depth_bits") == 4);
   }
 }
 
@@ -576,13 +628,12 @@ TEST_CASE("Particles retain each original depth override and native link",
   VS::Effects::DrawLiveAnimatedSpriteParticles(&fixture.particle);
   constexpr std::array<int, 9> kDepths{256,  264, 272, 248, 240,
                                        2046, -15, -13, -11};
-  const auto* start = fixture.storage.data() + 1;
-  const auto* bucket = fixture.ordering.data() + 16 + kDepths[mode];
-  REQUIRE(nextPrim(bucket) == start + 13);
-  CHECK(nextPrim(start + 13) == start + 3);
-  CHECK(nextPrim(start + 3) == start);
-  CHECK(start[1] == 0xE1000200);
-  CHECK(start[14] == 0xE1000000);
+  REQUIRE(VS::Render::FieldDrawCount() == 1);
+  const auto item = render_tests::ListedItemAt(0);
+  CHECK(item.slot == static_cast<std::size_t>(16 + kDepths[mode]));
+  CHECK(item.polygon.material.dither == false);
+  CHECK(item.polygon.material.native_texture.has_value());
+  CHECK(fixture.storage[1] == 0xDEADBEEF);
 }
 
 TEST_CASE("Particle colors sample the next wrapped age through shared curves",
@@ -593,7 +644,8 @@ TEST_CASE("Particle colors sample the next wrapped age through shared curves",
   fixture.particle.color_curves[2] = 1;
   fixture.particle.age = 255;
   VS::Effects::DrawLiveAnimatedSpriteParticles(&fixture.particle);
-  CHECK(fixture.storage[5] == 0x2C3F3F3F);
+  CHECK(render_tests::ListedItemAt(0).polygon.corners.front() ==
+        VS::Render::DrawCorner{156, 116, 63, 63, 63, 16, 32});
 }
 
 TEST_CASE("Particle culling preserves texture advancement without emitting",
@@ -614,9 +666,9 @@ TEST_CASE("Attached particles project through their own native effect matrix",
   fixture.particle.emit_flags = 0x20000;
   fixture.instance.transforms[0].view.t[0] = 128;
   VS::Effects::DrawLiveAnimatedSpriteParticles(&fixture.particle);
-  const auto* quad = fixture.storage.data() + 4;
-  CHECK((quad[2] & 0xFFFF) == 188);
-  CHECK((quad[8] & 0xFFFF) == 196);
+  const auto quad = render_tests::ListedItemAt(0).polygon;
+  CHECK(quad.corners[0].x == 188);
+  CHECK(quad.corners[3].x == 196);
 }
 
 TEST_CASE(
@@ -624,12 +676,35 @@ TEST_CASE(
     "[effects][particle-render]") {
   ParticleFixture fixture;
   fixture.particle.texture_animation.rotation = 1024;
-  fixture.texture.clut = static_cast<std::int16_t>(-28108);
+  fixture.material.semi_transparent = true;
   VS::Effects::DrawLiveAnimatedSpriteParticles(&fixture.particle);
-  const auto* quad = fixture.storage.data() + 4;
-  CHECK(quad[1] == 0x2E808080);
-  CHECK(quad[2] == static_cast<std::uint32_t>(164 | (116 << 16)));
-  CHECK(quad[8] == static_cast<std::uint32_t>(156 | (124 << 16)));
+  const auto quad = render_tests::ListedItemAt(0).polygon;
+  CHECK(quad.material.semi_transparent);
+  CHECK(quad.corners[0] ==
+        VS::Render::DrawCorner{164, 116, 128, 128, 128, 16, 32});
+  CHECK(quad.corners[3] ==
+        VS::Render::DrawCorner{156, 124, 128, 128, 128, 24, 40});
+}
+
+TEST_CASE("A particle sprite run cannot publish a partial frame",
+          "[effects][particle-render][effect-images]") {
+  ParticleFixture fixture;
+  const std::array textures{fixture.texture, fixture.texture};
+  std::array materials{fixture.material, fixture.material};
+  fixture.info.count = 2;
+  fixture.package.textures = textures;
+  SECTION("missing second sheet") { materials[1].surface.sheet = 1; }
+  SECTION("missing second palette") { materials[1].surface.row = 1; }
+  SECTION("one word short") {
+    VS::Render::FrameScratchpad().primitive_cursor =
+        fixture.storage.data() + 1 + 0x8000 - 25;
+  }
+  fixture.package.materials = materials;
+  const auto cursor = VS::Render::FrameScratchpad().primitive_cursor;
+  VS::Effects::DrawLiveAnimatedSpriteParticles(&fixture.particle);
+  CHECK(VS::Render::FieldDrawCount() == 0);
+  CHECK(VS::Render::FrameScratchpad().primitive_cursor == cursor);
+  CHECK(fixture.particle.texture_animation.cursor == 1);
 }
 
 TEST_CASE("Particle texture timers advance once per render without resetting",
@@ -903,7 +978,8 @@ void CheckLineSegments(const ParticleFixture& fixture, int bias) {
   const auto draws = render_tests::ListedItems();
   REQUIRE(draws.size() == 8);
   constexpr std::array<int, 5> kDepths{112, 2046, -15, -13, -11};
-  const auto slot = static_cast<std::size_t>(16 + kDepths.at(bias));
+  const auto slot =
+      static_cast<std::size_t>(std::ptrdiff_t{16} + kDepths.at(bias));
   CHECK(draws.front().slot == slot);
   for (const auto& item : draws) {
     if (bias != 0) {
@@ -918,6 +994,14 @@ void CheckLineSegments(const ParticleFixture& fixture, int bias) {
   }
   CHECK(std::ranges::all_of(fixture.storage,
                             [](auto word) { return word == 0xDEADBEEF; }));
+}
+
+void CheckRibbonState(VS::Effects::LiveRendererSlot& renderer,
+                      const LiveParticleCase& live) {
+  const auto* state = renderer.state.As<VS::Effects::LiveParticleQuadSet>();
+  if (!state) FAIL("missing live particle set");
+  CHECK(state->age == 1);
+  CHECK(*live.counter == 4);
 }
 }  // namespace
 
@@ -964,13 +1048,7 @@ TEST_CASE("Live particle ticks link every ribbon segment into the scene table",
   const ParticleProjectionProbe independent;
   REQUIRE(RunBehavior(live.dispatch, renderer, 2, 0));
   independent.Check();
-  const auto* state = renderer.state.As<VS::Effects::LiveParticleQuadSet>();
-  REQUIRE(state != nullptr);
-  if (state == nullptr) {
-    return;
-  }
-  CHECK(state->age == 1);
-  CHECK(*live.counter == 4);
+  CheckRibbonState(renderer, live);
   if (line) {
     CheckLineSegments(fixture, bias);
   } else {

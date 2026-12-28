@@ -23,6 +23,7 @@
 #include "Core/Diagnostics.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/Memory/WordCopyLive.hpp"
+#include "Effects/EffectResourcesLive.hpp"
 #include "Effects/EffectRuntimeLive.hpp"
 #include "Effects/Runtime.hpp"
 #include "Event/ScriptVmLive.hpp"
@@ -143,6 +144,10 @@ class LiveGameplayOverlayHost final : public GameplayOverlayHost {
     using Menu::Framework::PackXy;
     const auto images = Content::LoadLiveSystemResources();
     if (!images) throw std::runtime_error(images.error());
+    if (!Effects::BindLiveSystemEffectImages(images->Get(kEffects),
+                                             images->Get(kEffectPalette))) {
+      throw std::runtime_error("battle effect image binding refused");
+    }
     if (auto* text = Render::LiveFieldText()) {
       text->BindFont(images->Get(kPrimaryFont), images->Get(kSecondaryFont));
     }

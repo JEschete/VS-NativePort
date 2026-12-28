@@ -162,13 +162,6 @@ struct CaptureBoundary {
   std::vector<CaptureComposite> composites{};
 };
 
-int ScreenCoordinate(std::int16_t value) {
-  constexpr unsigned kShift = 32 - 11;
-  return static_cast<std::int32_t>(static_cast<std::uint32_t>(value)
-                                   << kShift) >>
-         kShift;
-}
-
 void DrawHistory(NativeRenderer& gpu, NativeMaterialHandle material,
                  const FramebufferEffectFrame& frame, NativeSortKey key) {
   constexpr auto kStrip = kFramebufferEffectStripWidth;
@@ -343,9 +336,7 @@ class Layers final : public PageSpace::FragmentObserver {
       pages.ObserveFragments(this);
     }
     const auto& source = polygon.material;
-    const bool dither =
-        (source.solid_blend.has_value() || pages.DitherEnabled()) &&
-        (source.gouraud || (source.textured && !source.raw_texture));
+    const bool dither = FieldDither(source, pages.DitherEnabled());
     Geometry draw{.material = assets.Bind(source, dither),
                   .vertices = {},
                   .count = polygon.corner_count,

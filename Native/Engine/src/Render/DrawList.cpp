@@ -1,5 +1,6 @@
 #include "Render/DrawList.hpp"
 
+#include <format>
 #include <functional>
 #include <memory>
 #include <string>
@@ -40,6 +41,7 @@ bool FrameDrawList::Open(std::span<std::uint32_t> scene_table,
   }
   table_ = scene_table;
   target_ = target;
+  trace_base_ += kCapacity;
   items_.reserve(kCapacity);
   open_ = true;
   return true;
@@ -140,10 +142,60 @@ std::optional<std::size_t> FrameDrawList::SubmitField(
   return Append(polygon, slot, true);
 }
 
+namespace {
+void TraceFieldPrimitive(const DrawPolygon& draw, std::uint64_t id,
+                         const PageSpace& view) {
+  const auto& style = draw.material;
+  if (!style.semi_transparent || !view.IsEffectPathTraceEnabled() ||
+      !Core::IsLogEnabled(Core::LogLevel::Trace, "effect-path")) {
+    return;
+  }
+  std::string points;
+  for (const auto& corner : std::span(draw.corners).first(draw.corner_count)) {
+    const auto& tint = style.gouraud ? corner : draw.corners.front();
+    const int x = ScreenCoordinate(corner.x);
+    const int y = ScreenCoordinate(corner.y);
+    if (!points.empty()) points += ',';
+    points += std::format(
+        "{{\"screen\":[{},{}],\"raster\":[{},{}],\"uv\":[{},{}],\"rgb\":[{},{},"
+        "{}]}}",
+        x, y, x + view.DrawOffsetX(), y + view.DrawOffsetY(), corner.u,
+        corner.v, tint.red, tint.green, tint.blue);
+  }
+  const auto area = view.DrawArea();
+  const auto& image = style.native_texture;
+  const auto blend =
+      image ? image->blend : style.solid_blend.value_or(BlendMode::kAverage);
+  const bool dither = FieldDither(style, view.DitherEnabled());
+  std::string texture;
+  if (image && image->texture) {
+    const auto& pixels = image->texture->Image();
+    texture = std::format(
+        "\"native_texture\":true,\"dimensions\":[{},{}],\"palette_row\":{},"
+        "\"texture_depth_bits\":{},",
+        pixels.width, pixels.height, image->palette_row,
+        Content::BitsPerPixel(pixels.depth));
+  }
+  Core::LogTrace(
+      "effect-path",
+      "{{\"kind\":\"primitive\",\"command_address\":{},\"native\":true,"
+      "\"textured\":{},\"raw\":{},\"blend\":{},\"dither\":{},"
+      "\"draw_offset\":[{},{}],\"draw_area\":[{},{},{},{}],"
+      "{}\"vertices\":[{}]}}",
+      id, style.textured, style.raw_texture, static_cast<int>(blend), dither,
+      view.DrawOffsetX(), view.DrawOffsetY(), area.x, area.y,
+      area.x + area.w - 1, area.y + area.h - 1, texture, points);
+}
+}  // namespace
+
 void FrameDrawList::DrawBefore(std::uint32_t link,
                                const std::unordered_set<const void*>& walked) {
   VisitBefore(link, walked, [this](Item& item) {
     if (item.field && target_.geometry) {
+      TraceFieldPrimitive(
+          item.polygon,
+          TraceId(static_cast<std::size_t>(&item - items_.data())),
+          *target_.surface);
       target_.geometry(item.polygon);
     } else {
       static_cast<void>(target_.surface->Draw(item.polygon, target_.area));
@@ -180,10 +232,26 @@ std::optional<std::size_t> SceneOrigin() {
   return GameFrameDrawList().SlotOf(
       static_cast<const std::uint32_t*>(FrameScratchpad().ordering_table));
 }
+std::optional<std::size_t> FieldSlot(std::int64_t depth) {
+  const auto origin = SceneOrigin();
+  if (!origin) return std::nullopt;
+  if (!std::in_range<std::int32_t>(depth) ||
+      depth < -static_cast<std::int64_t>(*origin)) {
+    VS::Core::LogWarn("render", "field draw refused at depth {}", depth);
+    return std::nullopt;
+  }
+  return static_cast<std::size_t>(static_cast<std::int64_t>(*origin) + depth);
+}
 }  // namespace
 
 bool FieldDrawsReady() {
   return SceneOrigin().has_value() && ReserveLivePrimitiveWords(0) != nullptr;
+}
+
+bool FieldTraceEnabled() { return GamePages().IsEffectPathTraceEnabled(); }
+
+std::uint64_t FieldTraceId(std::size_t index) {
+  return GameFrameDrawList().TraceId(index);
 }
 
 std::size_t FieldDrawCount() { return GameFrameDrawList().ItemCount(); }
@@ -193,21 +261,42 @@ bool SubmitFieldTextureCopy(const TextureCopy& copy) {
 }
 
 bool SubmitFieldDraw(const DrawPolygon& polygon, std::int64_t depth) {
-  const auto origin = SceneOrigin();
-  if (!origin) return false;
-  if (!std::in_range<std::int32_t>(depth) ||
-      depth < -static_cast<std::int64_t>(*origin)) {
-    VS::Core::LogWarn("render", "field draw refused at depth {}", depth);
-    return false;
-  }
-  const auto slot =
-      static_cast<std::size_t>(static_cast<std::int64_t>(*origin) + depth);
+  const auto slot = FieldSlot(depth);
+  if (!slot) return false;
   const auto mode_words =
       polygon.material.solid_blend ? (polygon.material.gouraud ? 1U : 2U) : 0U;
   const auto words = RoomPacketEquivalentWords(polygon) + mode_words;
   auto* storage = ReserveLivePrimitiveWords(words);
-  if (!storage || !GameFrameDrawList().SubmitField(polygon, slot)) {
+  if (!storage || !GameFrameDrawList().SubmitField(polygon, *slot)) {
     return false;
+  }
+  FrameScratchpad().primitive_cursor = storage + words;
+  return true;
+}
+
+bool SubmitFieldSprites(std::span<const DrawPolygon> sprites,
+                        std::int32_t depth) {
+  auto& list = GameFrameDrawList();
+  const auto slot = FieldSlot(depth);
+  if (!slot || sprites.size() > FrameDrawList::kCapacity - list.ItemCount()) {
+    return false;
+  }
+  // Until the last mixed producer retires, charge the two state changes once
+  // for the whole run, and reserve all its space before adding a single draw.
+  constexpr std::size_t kRunOverhead = 6;
+  std::size_t words = kRunOverhead;
+  for (const auto& sprite : sprites) {
+    const auto& material = sprite.material;
+    if (sprite.corner_count != kDrawQuadCorners || !material.textured ||
+        !material.native_texture || !material.native_texture->Validate()) {
+      return false;
+    }
+    words += RoomPacketEquivalentWords(sprite);
+  }
+  auto* storage = ReserveLivePrimitiveWords(words);
+  if (!storage) return false;
+  for (const auto& sprite : sprites) {
+    if (!list.SubmitField(sprite, *slot)) return false;
   }
   FrameScratchpad().primitive_cursor = storage + words;
   return true;

@@ -431,11 +431,10 @@ in Debug and false in Release, where normal logging is also off.
 build\Debug\VS.CombatLab.exe --speed 1 --trace-effect-paths 1:1200
 ```
 
-The `effect-path` channel gets `frame` markers for every selected tick, `particle` records (pool slot, effect ID,
-age, positions, matrices, projection and emitted command addresses) and `primitive` records (final vertices, texture,
-color and blend state). Join particle `command_addresses` to primitive `command_address` within the same tick. Slots
-and addresses are reused, so they are not lifetime IDs. A recorded path does not prove the effect is placed
-correctly; watch the whole effect at normal speed. The Desktop game accepts the same option.
+Both hosts log `effect-path` frames, projected particles and translucent primitives.
+Join native `particle.command_addresses` to `primitive.command_address` by draw ID within a run.
+Include presentation in the window: it can follow submission by several ticks. Legacy addresses
+and slots can repeat. Check placement at normal speed too.
 
 ### Reviewing manual item tests
 

@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "Content/EffectPackage.hpp"
+#include "Effects/EffectResources.hpp"
 #include "Effects/ParticleRender.hpp"
 #include "Effects/Particles.hpp"
 #include "Effects/SpawnRequest.hpp"
@@ -80,6 +81,7 @@ struct LiveEffectPackage {
   std::array<std::span<const Content::EffectSpriteFrame>, kTextureTables>
       texture_tables;
   std::span<const LivePackageTexture> textures;
+  std::span<const EffectMaterial> materials;
   std::span<const Content::EffectSpriteProgram> sprite_programs;
   const Content::EffectParameters* parameters;
   // The transforms the package animates: its own definitions' count, or

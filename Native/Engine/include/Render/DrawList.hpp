@@ -61,6 +61,9 @@ class FrameDrawList {
   // Items submitted since Open, including discarded ones: the end of the
   // index range ForEachItem accepts.
   [[nodiscard]] std::size_t ItemCount() const noexcept { return items_.size(); }
+  [[nodiscard]] std::uint64_t TraceId(std::size_t index) const noexcept {
+    return trace_base_ + index + 1;
+  }
   [[nodiscard]] std::size_t LiveCount() const noexcept { return live_; }
   [[nodiscard]] std::size_t RefusedCount() const noexcept { return refused_; }
   // The scene slot of `entry`, or nothing when the list is closed or the
@@ -147,6 +150,7 @@ class FrameDrawList {
   std::vector<Item> items_;
   std::unordered_map<std::uint32_t, std::uint32_t> newest_by_anchor_;
   std::size_t live_ = 0;
+  std::uint64_t trace_base_ = 0;
   std::size_t refused_ = 0;
   bool open_ = false;
 };

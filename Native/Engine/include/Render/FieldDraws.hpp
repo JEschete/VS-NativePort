@@ -4,12 +4,20 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <span>
 
 #include "Render/DrawPolygon.hpp"
 #include "Render/TextureInstance.hpp"
 
 namespace VS::Render {
 inline constexpr std::size_t kFieldLineEndpoints = 2;
+
+[[nodiscard]] constexpr int ScreenCoordinate(std::int16_t value) noexcept {
+  constexpr unsigned kShift = 32 - 11;
+  return static_cast<std::int32_t>(static_cast<std::uint32_t>(value)
+                                   << kShift) >>
+         kShift;
+}
 
 [[nodiscard]] constexpr bool IsFieldLine(const DrawPolygon& draw) noexcept {
   return draw.corner_count == kFieldLineEndpoints && !draw.material.textured &&
@@ -29,10 +37,21 @@ struct TextureCopy {
 // Geometry is mutable until the frame is presented: tint and projection
 // passes operate on the draws emitted by one producer, not on source data.
 [[nodiscard]] bool FieldDrawsReady();
+[[nodiscard]] bool FieldTraceEnabled();
+[[nodiscard]] std::uint64_t FieldTraceId(std::size_t index);
+
+[[nodiscard]] constexpr bool FieldDither(const DrawMaterial& material,
+                                         bool inherited) {
+  return material.dither.value_or(material.solid_blend.has_value() ||
+                                  inherited) &&
+         (material.gouraud || (material.textured && !material.raw_texture));
+}
 [[nodiscard]] std::size_t FieldDrawCount();
 // Depth is relative to the scene origin. Foreground layers are negative.
 [[nodiscard]] bool SubmitFieldDraw(const DrawPolygon& polygon,
                                    std::int64_t depth);
+[[nodiscard]] bool SubmitFieldSprites(std::span<const DrawPolygon> sprites,
+                                      std::int32_t depth);
 [[nodiscard]] bool ModifyFieldDraws(
     std::size_t first, std::size_t end,
     const std::function<void(DrawPolygon&)>& modify);

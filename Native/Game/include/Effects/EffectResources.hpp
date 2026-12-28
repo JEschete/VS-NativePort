@@ -2,15 +2,21 @@
 // Hand-maintained (tools/port/owned.csv).
 
 #include <array>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
+#include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "Content/NativeImage.hpp"
 #include "Core/Math/ScalarMath.hpp"
+#include "Render/DrawPolygon.hpp"
 
 namespace VS::Content {
 struct EffectPackage;
@@ -56,6 +62,42 @@ static_assert(kAllEffectPaletteRows == (1U << kEffectClutRows) - 1U);
 // INITBTL.PRG uploads to (768, 240) at 18.c:311) unless an effect's CLUT
 // fills it.
 inline constexpr EffectPaletteRows kSystemPaletteRows = 1;
+
+struct EffectSurface {
+  std::uint8_t sheet = 0;
+  std::uint16_t row = 0;
+  std::uint16_t first_color = 0;
+  Content::ImageDepth depth = Content::ImageDepth::kIndexed4;
+  auto operator<=>(const EffectSurface&) const = default;
+};
+
+struct EffectMaterial {
+  EffectSurface surface{};
+  Render::BlendMode blend = Render::BlendMode::kAverage;
+  bool semi_transparent = false;
+  bool operator==(const EffectMaterial&) const = default;
+};
+
+// The system sheet and its colors occupy slot zero between package loads.
+// Replacing an input invalidates future bindings, not already submitted draws.
+class EffectImages {
+ public:
+  [[nodiscard]] bool SetSheet(std::size_t slot, Content::NativeImage image);
+  [[nodiscard]] bool SetColors(std::size_t row,
+                               std::span<const std::uint16_t> colors);
+  [[nodiscard]] std::expected<Render::NativeTextureMaterial, std::string> Bind(
+      EffectSurface surface, Render::BlendMode blend);
+
+ private:
+  std::array<std::shared_ptr<const Content::NativeImage>,
+             kEffectTexturePageCount>
+      sheets_{};
+  using Colors = std::array<std::uint16_t, kEffectClutWidth>;
+  std::array<std::shared_ptr<const Colors>, kEffectClutRows> colors_{};
+  std::map<EffectSurface, std::shared_ptr<const Render::TextureInstance>>
+      textures_;
+};
+
 // vs_effpurge_exec reserves the full particle pool.
 inline constexpr std::int32_t kEffectParticlePoolSize = 255;
 // The register timeline values (0-3) a root instance maps through the
@@ -125,6 +167,7 @@ struct EffectResourceState {
   std::uint32_t loaded_texture_pages{};
   PluginLoadState plugin_state{};
   std::int32_t plugin_entry_count{};
+  EffectImages images{};
 };
 
 // A VRAM rectangle.
@@ -186,14 +229,10 @@ class EffectResourceHost {
   virtual void ReleasePurgeOverlayWorkspace() = 0;
   virtual void ReserveTexturePage(std::uint32_t page) = 0;
   virtual void RetireTexturePage(std::uint32_t page) = 0;
-  // The converted texture page (ASSET_PIPELINE.md §6.4) `image` names: its
-  // packed VRAM words, row-major, as the FBT held them. Nothing when it is
-  // missing or invalid; the host reports why.
-  [[nodiscard]] virtual std::optional<std::vector<std::uint16_t>>
-  LoadTexturePage(std::string_view image) = 0;
-  // Uploads `area`'s words, row-major.
+  [[nodiscard]] virtual std::optional<Content::NativeImage> LoadTexturePage(
+      std::string_view image) = 0;
   virtual void UploadImage(const VramRect& area,
-                           std::span<const std::uint16_t> words) = 0;
+                           const Content::NativeImage& image) = 0;
   // The converted palette (ASSET_PIPELINE.md §6.4) `image` names: its rows of
   // kEffectClutWidth colour words, in file order. Nothing when it is missing
   // or invalid; the host reports why.

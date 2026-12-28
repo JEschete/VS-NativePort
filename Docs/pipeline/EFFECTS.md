@@ -188,5 +188,12 @@ stream) before it binds any of them. A refused package (a missing or stale docum
 palette, an unbuildable sound bank) is logged and binds nothing. A package replaces only the blocks it holds. The
 game reads no `.P` bytes and needs no repacking, so an edited document plays as written.
 
+[Animated sprite particles](https://github.com/JEschete/VS-NativePort/issues/639) use the
+decoded index sheets and emitted palette rows. The system sheet and colors supply slot zero
+between loads. Eight-bit sprites can cross into an adjacent 128-pixel sheet; four-bit sheets
+are already 256 pixels wide. A draw retains its image and colors across palette replacement
+or release. Unavailable sheets and colors refuse the entire sprite run, not just one quad.
+The remaining template renderers still use the shared upload path during migration.
+
 Unforced conversion migrates the previous block 12 programs to separately
 editable `.seq.json` tracks. The original `.P` layout is reconstruction-only.

@@ -69,6 +69,7 @@ struct ResourceStorage {
   // decomp: _plgEntryPointCount (_plgEntryPointCount@BATTLE/BATTLE.PRG)
   // decomp: D_800F5874 (D_800F5874@BATTLE/BATTLE.PRG)
   EffectResourceState state;
+  EffectImages system_images;
   // The package the action's effect configured, which binds it too.
   std::uint32_t configured_number = 0;
   Content::SharedEffectDocument configured;
@@ -127,6 +128,7 @@ struct PackageRecord {
       documents;
   std::vector<LiveParticleDefinition> particles;
   std::vector<LivePackageTexture> textures;
+  std::vector<EffectMaterial> materials;
   std::vector<TransformDefinition> transforms;
   SoundBankOwner sound_bank;
   // The identity the bound stream is named by; compared, never read.
@@ -155,6 +157,7 @@ struct RecordSlot {
 // refused package binds nothing.
 struct PreparedPackage {
   std::optional<std::vector<LivePackageTexture>> textures;
+  std::vector<EffectMaterial> materials;
   std::optional<std::vector<LiveParticleDefinition>> particles;
   std::optional<std::vector<TransformDefinition>> transforms;
   SoundBankOwner sound_bank;
@@ -210,6 +213,12 @@ PrepareStream(const std::string& id) {
     auto textures = PrepareTextures(source, palette_rows);
     if (!textures) return std::unexpected(textures.error());
     prepared.textures = std::move(*textures);
+    prepared.materials.reserve(source.sprites->sprites.size());
+    for (const auto& sprite : source.sprites->sprites) {
+      auto binding = EffectMaterialOf(sprite, source.texture_binding);
+      if (!binding) return std::unexpected(binding.error());
+      prepared.materials.push_back(*binding);
+    }
   }
   if (source.particles) {
     prepared.particles.emplace();
@@ -275,6 +284,8 @@ void Publish(LiveEffectPackage& package, PackageRecord& record,
     keep(ViewedBlock::kSprites);
     record.textures = std::move(*prepared.textures);
     package.textures = record.textures;
+    record.materials = std::move(prepared.materials);
+    package.materials = record.materials;
     BindTextureTables(package, *source.sprites);
   }
   if (source.sprite_programs) {
@@ -395,7 +406,7 @@ std::expected<std::vector<std::uint16_t>, std::string> LoadLiveEffectPalette(
   return std::move(image.texels);
 }
 
-std::expected<std::vector<std::uint16_t>, std::string> LoadLiveEffectTexture(
+std::expected<Content::NativeImage, std::string> LoadLiveEffectTexture(
     std::string_view image_id) {
   auto loaded = LoadLiveConvertedImage(image_id);
   if (!loaded) return std::unexpected(loaded.error());
@@ -408,7 +419,25 @@ std::expected<std::vector<std::uint16_t>, std::string> LoadLiveEffectTexture(
         std::format("{} is not an indexed {}x{}-word effect texture page",
                     image_id, kTexturePageWidth, kTexturePageHeight));
   }
-  return Content::PackedWords(image);
+  return std::move(loaded->image);
+}
+
+bool BindLiveSystemEffectImages(const Content::NativeImage& sheet,
+                                const Content::NativeImage& palette) {
+  EffectImages system;
+  if (palette.depth != Content::ImageDepth::kDirect16 ||
+      palette.width != kEffectClutWidth || palette.height != 1 ||
+      !system.SetSheet(0, sheet) || !system.SetColors(0, palette.texels)) {
+    return false;
+  }
+  Resources().system_images = std::move(system);
+  Resources().state.images = Resources().system_images;
+  return true;
+}
+
+std::expected<Render::NativeTextureMaterial, std::string> BindLiveEffectSurface(
+    EffectSurface surface, Render::BlendMode blend) {
+  return Resources().state.images.Bind(surface, blend);
 }
 
 namespace {
@@ -442,7 +471,7 @@ class LiveResourceHost final : public EffectResourceHost {
         Render::RetireLiveTexturePageRange(page, 1, kEffectOwnerTag));
   }
 
-  std::optional<std::vector<std::uint16_t>> LoadTexturePage(
+  std::optional<Content::NativeImage> LoadTexturePage(
       std::string_view image) override {
     auto page = LoadLiveEffectTexture(image);
     if (page) return std::move(*page);
@@ -454,7 +483,8 @@ class LiveResourceHost final : public EffectResourceHost {
   }
 
   void UploadImage(const VramRect& area,
-                   std::span<const std::uint16_t> words) override {
+                   const Content::NativeImage& image) override {
+    const auto words = Content::PackedWords(image);
     Render::GamePages().Upload(
         {.x = area.x, .y = area.y, .w = area.w, .h = area.h}, words.data());
   }
@@ -740,6 +770,7 @@ void StoreLiveEffectResourceContext(const EffectResourceContext& context) {
 // decomp: BATTLE.PRG func_800D7814 (src/BATTLE/BATTLE.PRG/6E4CC.c:75)
 void LiveInitializeEffectResources() {
   LiveReleaseEffectPurgeOverlay();
+  Resources().system_images = {};
   EffectResourceContext context = LoadLiveEffectResourceContext();
   InitializeEffectResources(Resources().state, context, LifecycleHost());
   StoreLiveEffectResourceContext(context);
@@ -785,10 +816,12 @@ LoadProgress LiveLoadEffectPurgeOverlay() {
 // decomp: BATTLE.PRG func_800D7C5C (src/BATTLE/BATTLE.PRG/6E4CC.c:221)
 void LiveReleaseEffectPackageResources() {
   ReleaseEffectPackageResources(Resources().state, ResourceHost());
+  Resources().state.images = Resources().system_images;
 }
 
 void LiveAbandonEffectResourceLoads() {
   AbandonEffectResourceLoads(Resources().state, ResourceHost());
+  Resources().state.images = Resources().system_images;
 }
 
 // decomp: BATTLE.PRG func_800D7CFC (src/BATTLE/BATTLE.PRG/6E4CC.c:241)

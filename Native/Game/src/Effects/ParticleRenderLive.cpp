@@ -15,32 +15,28 @@
 #include <utility>
 #include <vector>
 
+#include "Core/Diagnostics.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/Projection.hpp"
 #include "Core/Math/Records.hpp"
 #include "Effects/CurvesLive.hpp"
+#include "Effects/EffectResourcesLive.hpp"
 #include "Effects/Package.hpp"
 #include "Effects/ParticleRender.hpp"
 #include "Effects/ParticleTextureAnimationLive.hpp"
 #include "Effects/Particles.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/TransformsLiveState.hpp"
-#include "Legacy/Psx.hpp"
 #include "Render/Camera.hpp"
-#include "Render/Display.hpp"
-#include "Render/Frame.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/FrameProjection.hpp"
-#include "Render/PageSpace.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomDrawLive.hpp"
-#include "Render/UiPrimitives.hpp"
 #include "nlohmann/json.hpp"
 
 using VS::Core::Math::MATRIX;
 using VS::Core::Math::SVECTOR;
-
-using VS::Legacy::GpuHandle;
 
 namespace VS::Effects {
 namespace {
@@ -49,31 +45,8 @@ constexpr unsigned kCullBelow = 0x80000;
 constexpr unsigned kFollowVelocity = 0x10000;
 constexpr int kFixedShift = 12;
 constexpr int kVelocityShift = 5;
-constexpr unsigned kPrimitiveBytes = 0x20000;
-constexpr unsigned kQuadWords = 10;
-constexpr unsigned kModeWords = 3;
-constexpr unsigned kLinkMask = 0xFFFFFF;
-constexpr unsigned kLengthShift = 24;
 constexpr unsigned kHalfShift = 16;
-constexpr unsigned kHalfMask = 0xFFFF;
-constexpr unsigned kSemiTransparentQuad = 0x2E000000;
-constexpr unsigned kTexturedQuad = 0x2C000000;
-constexpr std::uint32_t kEnableTextureWindow = 0xE1000200;
-constexpr std::uint32_t kRestoreDrawMode = 0xE1000000;
 constexpr std::size_t kSpatialDimensions = 3;
-
-enum QuadWord {
-  kTag,
-  kColor,
-  kPosition0,
-  kTexture0,
-  kPosition1,
-  kTexture1,
-  kPosition2,
-  kTexture2,
-  kPosition3,
-  kTexture3
-};
 
 [[noreturn]] void Fail(const char* message) {
   VS::Core::Errorf("effects", "%s", message);
@@ -86,38 +59,6 @@ void Require(bool condition, const char* message) {
 
 std::int16_t Half(int value) {
   return std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(value));
-}
-
-unsigned Packed(int x, int y) {
-  return (static_cast<unsigned>(x) & kHalfMask) |
-         (static_cast<unsigned>(y) << kHalfShift);
-}
-
-void Link(std::uint32_t* packet, unsigned length, std::uint32_t* ordering) {
-  packet[0] = (*ordering & kLinkMask) | (length << kLengthShift);
-  *ordering = (*ordering & ~kLinkMask) | GpuHandle(packet);
-}
-
-void CheckCapacity(unsigned quads) {
-  const auto base = reinterpret_cast<std::uintptr_t>(
-      VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1]);
-  const auto cursor = reinterpret_cast<std::uintptr_t>(
-      VS::Render::FrameScratchpad().primitive_cursor);
-  const auto bytes = (static_cast<std::uint64_t>(quads) * kQuadWords +
-                      std::uint64_t{kModeWords} * 2) *
-                     sizeof(std::uint32_t);
-  Require(base != 0 && cursor >= base && cursor - base <= kPrimitiveBytes &&
-              bytes <= kPrimitiveBytes - (cursor - base),
-          "Particle rendering exceeds the native frame packet buffer");
-}
-
-void Mode(std::uint32_t word, std::uint32_t* ordering) {
-  auto* packet = static_cast<std::uint32_t*>(
-      VS::Render::FrameScratchpad().primitive_cursor);
-  Link(packet, 1, ordering);
-  packet[1] = word;
-  packet[2] = 0;
-  VS::Render::FrameScratchpad().primitive_cursor = packet + kModeWords;
 }
 
 std::optional<std::uint32_t> ColorSample(unsigned curve, unsigned age) {
@@ -133,9 +74,8 @@ std::optional<std::uint32_t> ColorSample(unsigned curve, unsigned age) {
 void TraceParticle(const LiveParticle& node, SVECTOR point,
                    VS::Core::Math::Word xy, VS::Core::Math::Word depth,
                    VS::Core::Math::Word flags, std::string_view outcome,
-                   const std::uint32_t* first_quad = nullptr,
-                   unsigned quad_count = 0) {
-  if (!VS::Render::GamePages().IsEffectPathTraceEnabled() ||
+                   std::size_t first_quad = 0, std::size_t quad_count = 0) {
+  if (!Render::FieldTraceEnabled() ||
       !VS::Core::IsLogEnabled(VS::Core::LogLevel::Trace, "effect-path")) {
     return;
   }
@@ -166,9 +106,8 @@ void TraceParticle(const LiveParticle& node, SVECTOR point,
     }
   }
   auto commands = nlohmann::json::array();
-  for (unsigned index = 0; index < quad_count; ++index) {
-    commands.push_back(reinterpret_cast<std::uintptr_t>(
-        first_quad + std::size_t{index} * kQuadWords + 1));
+  for (std::size_t index = 0; index < quad_count; ++index) {
+    commands.push_back(Render::FieldTraceId(first_quad + index));
   }
   const VS::Render::ScreenOffset offset =
       VS::Render::GetLiveProjectionScreenOffset();
@@ -342,8 +281,10 @@ class LiveParticleRenderer final : public ParticleRenderer {
     typed.v = texture.v;
     typed.w = texture.w;
     typed.h = texture.h;
-    typed.clut = texture.clut;
-    typed.tpage = texture.tpage;
+    const auto materials = VS::Effects::package->materials;
+    Require(index < materials.size(),
+            "Particle sprite has no material binding");
+    typed.material = materials[index];
     return typed;
   }
 
@@ -353,39 +294,56 @@ class LiveParticleRenderer final : public ParticleRenderer {
                                                              : "depth-clip");
   }
 
-  void BeginParticle(std::size_t particle, int bucket,
+  void BeginParticle(std::size_t particle, int /*bucket*/,
                      std::uint32_t quad_count) override {
-    CheckCapacity(quad_count);
-    Mode(kEnableTextureWindow, Ordering(bucket));
-    TraceParticle(Node(particle), point_, xy_, depth_, flags_, "draw",
-                  static_cast<const std::uint32_t*>(
-                      VS::Render::FrameScratchpad().primitive_cursor),
-                  quad_count);
+    particle_ = particle;
+    sprites_.clear();
+    sprites_.reserve(quad_count);
+    refused_ = false;
   }
 
-  void DrawQuad(int bucket, const ParticleQuad& quad) override {
-    auto* packet = static_cast<std::uint32_t*>(
-        VS::Render::FrameScratchpad().primitive_cursor);
-    Link(packet, kQuadWords - 1, Ordering(bucket));
-    packet[kColor] = quad.color | (quad.semi_transparent ? kSemiTransparentQuad
-                                                         : kTexturedQuad);
-    constexpr std::array<QuadWord, kParticleQuadCorners> kPositions{
-        kPosition0, kPosition1, kPosition2, kPosition3};
-    for (std::size_t corner = 0; corner < kParticleQuadCorners; ++corner) {
-      packet[kPositions.at(corner)] =
-          Packed(quad.vertices.at(corner).x, quad.vertices.at(corner).y);
+  void DrawQuad(int /*bucket*/, const ParticleQuad& quad) override {
+    if (refused_) return;
+    auto texture =
+        BindLiveEffectSurface(quad.material.surface, quad.material.blend);
+    if (!texture) {
+      Core::LogWarn("effects", "particle {} material refused: {}", particle_,
+                    texture.error());
+      refused_ = true;
+      return;
     }
-    packet[kTexture0] =
-        quad.uv[0] | (static_cast<unsigned>(quad.clut) << kHalfShift);
-    packet[kTexture1] =
-        quad.uv[1] | (static_cast<unsigned>(quad.tpage) << kHalfShift);
-    packet[kTexture2] = quad.uv[2];
-    packet[kTexture3] = quad.uv.back();
-    VS::Render::FrameScratchpad().primitive_cursor = packet + kQuadWords;
+    Render::DrawPolygon sprite{
+        .material = {.textured = true,
+                     .semi_transparent = quad.material.semi_transparent,
+                     .native_texture = *std::move(texture),
+                     .dither = false},
+        .corner_count = kParticleQuadCorners};
+    constexpr unsigned kByteBits = 8;
+    for (std::size_t corner = 0; corner < kParticleQuadCorners; ++corner) {
+      const auto at = quad.vertices.at(corner);
+      const auto uv = quad.uv.at(corner);
+      sprite.corners.at(corner) = {
+          at.x,
+          at.y,
+          static_cast<std::uint8_t>(quad.color),
+          static_cast<std::uint8_t>(quad.color >> kByteBits),
+          static_cast<std::uint8_t>(quad.color >> kHalfShift),
+          static_cast<std::uint8_t>(uv),
+          static_cast<std::uint8_t>(uv >> kByteBits)};
+    }
+    sprites_.push_back(std::move(sprite));
   }
 
   void EndParticle(int bucket) override {
-    Mode(kRestoreDrawMode, Ordering(bucket));
+    const auto first = Render::FieldDrawCount();
+    if (!refused_ && !Render::SubmitFieldSprites(sprites_, bucket)) {
+      Core::LogWarn("effects", "particle {} at depth {} exceeds scene capacity",
+                    particle_, bucket);
+      refused_ = true;
+    }
+    TraceParticle(Node(particle_), point_, xy_, depth_, flags_,
+                  refused_ ? "refused" : "draw", first,
+                  Render::FieldDrawCount() - first);
   }
 
   void Finish(std::size_t particles, std::size_t quads) override {
@@ -398,12 +356,9 @@ class LiveParticleRenderer final : public ParticleRenderer {
     return particlePool[particle];
   }
 
-  static std::uint32_t* Ordering(int bucket) {
-    return static_cast<std::uint32_t*>(
-               VS::Render::FrameScratchpad().ordering_table) +
-           bucket;
-  }
-
+  std::size_t particle_ = 0;
+  std::vector<Render::DrawPolygon> sprites_;
+  bool refused_ = false;
   SVECTOR point_{};
   Core::Math::Transform3 transform_{};
   Core::Math::PerspectiveProjection projection_{};

@@ -60,6 +60,7 @@ struct DrawMaterial {
   // coordinates, CLUTs or the legacy texture window. Blend is explicit.
   std::optional<NativeTextureMaterial> native_texture = std::nullopt;
   std::optional<BlendMode> solid_blend = std::nullopt;
+  std::optional<bool> dither = std::nullopt;
 
   friend bool operator==(const DrawMaterial&, const DrawMaterial&) = default;
 };

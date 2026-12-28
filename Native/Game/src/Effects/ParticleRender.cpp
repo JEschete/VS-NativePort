@@ -29,7 +29,6 @@ constexpr int kOverlayFront = -11;
 constexpr int kScaleDivisor = 4;
 constexpr unsigned kByteShift = 8;
 constexpr std::uint32_t kDefaultColorChannel = 128;
-constexpr std::uint16_t kSemiTransparentClut = 0x8000;
 
 [[noreturn]] void Fail(const char* message) {
   VS::Core::LogError("effects", "{}", message);
@@ -116,7 +115,6 @@ ParticleQuad BuildParticleQuad(const ParticleTexture& texture,
                                ParticleScreenPoint centre, std::int16_t cosine,
                                std::int16_t sine, std::uint32_t color) {
   ParticleQuad quad{};
-  quad.semi_transparent = (texture.clut & kSemiTransparentClut) != 0;
   quad.color = color;
   for (std::size_t corner = 0; corner < kParticleQuadCorners; ++corner) {
     const std::int64_t x = texture.corners.at(corner).x;
@@ -132,8 +130,7 @@ ParticleQuad BuildParticleQuad(const ParticleTexture& texture,
                              << kByteShift;
   quad.uv = {uv, uv + texture.w, static_cast<std::uint16_t>(uv + down),
              static_cast<std::uint16_t>(uv + texture.w + down)};
-  quad.clut = texture.clut;
-  quad.tpage = texture.tpage;
+  quad.material = texture.material;
   return quad;
 }
 

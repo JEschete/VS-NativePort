@@ -216,11 +216,10 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
     static_cast<void>(VS::Render::GameFrameTextureCopies().Open(
         ordering_table_ + kPresentSlot,
         VS::Legacy::GpuHandle(ordering_table_ + kPresentSlot - 1)));
-    // Typed scene items draw into the whole page space; feedback packets
-    // still narrow them through the draw area, as they narrow packets.
+    // Keep the foreground prefix addressable by negative scene depths.
     static_cast<void>(VS::Render::GameFrameDrawList().Open(
-        std::span(ordering_table_ + kFieldOrderingTableOffset,
-                  kFieldOrderingTableEntries),
+        std::span(ordering_table_,
+                  kFieldOrderingTableOffset + kFieldOrderingTableEntries),
         VS::Render::DrawTarget{.surface = &VS::Render::GamePages(),
                                .geometry = VS::Render::VisitFieldPolygon}));
     VS::Render::FrameScratchpad().primitive_cursor =

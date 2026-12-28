@@ -33,6 +33,10 @@ namespace VS::Effects {
     const Content::EffectSprite& sprite,
     const Content::EffectTextureBinding& binding);
 
+[[nodiscard]] std::expected<EffectMaterial, std::string> EffectMaterialOf(
+    const Content::EffectSprite& sprite,
+    const Content::EffectTextureBinding& binding);
+
 // The draw records of `sprites`; fails when a sprite's image is not bound or
 // a channel's frame draws sprites past the last.
 [[nodiscard]] std::expected<std::vector<LivePackageTexture>, std::string>

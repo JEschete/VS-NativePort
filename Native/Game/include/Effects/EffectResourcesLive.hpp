@@ -58,11 +58,13 @@ void StoreLiveEffectResourceContext(const EffectResourceContext& context);
 // invalid.
 [[nodiscard]] std::expected<std::vector<std::uint16_t>, std::string>
 LoadLiveEffectPalette(std::string_view image);
-// The converted texture page `image` names (the live host's
-// LoadTexturePage): its 64x256 packed words from the open extracted-data
-// store, or why it is missing or invalid.
-[[nodiscard]] std::expected<std::vector<std::uint16_t>, std::string>
+// The decoded indexed sheet, without the original word packing.
+[[nodiscard]] std::expected<Content::NativeImage, std::string>
 LoadLiveEffectTexture(std::string_view image);
+[[nodiscard]] bool BindLiveSystemEffectImages(
+    const Content::NativeImage& sheet, const Content::NativeImage& palette);
+[[nodiscard]] std::expected<Render::NativeTextureMaterial, std::string>
+BindLiveEffectSurface(EffectSurface surface, Render::BlendMode blend);
 
 // func_800D7814 (6F014.c:446).
 void LiveInitializeEffectResources();

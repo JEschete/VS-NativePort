@@ -38,8 +38,9 @@ ParticleTexture SquareTexture(std::uint16_t clut) {
   texture.v = 32;
   texture.w = 15;
   texture.h = 15;
-  texture.clut = clut;
-  texture.tpage = 0x12;
+  texture.material = {
+      .surface = {.sheet = 2, .row = static_cast<std::uint16_t>(clut & 0x7FFF)},
+      .semi_transparent = (clut & 0x8000) != 0};
   return texture;
 }
 
@@ -167,7 +168,7 @@ TEST_CASE("Particle quads rotate corners and keep source UV carries",
   texture.w = 10;
   const auto quad =
       VS::Effects::BuildParticleQuad(texture, {100, 50}, 0, 4096, 0x123456);
-  CHECK(quad.semi_transparent);
+  CHECK(quad.material.semi_transparent);
   CHECK(quad.color == 0x123456U);
   CHECK(quad.vertices[0] == ParticleScreenPoint{108, 42});
   CHECK(quad.vertices[3] == ParticleScreenPoint{92, 58});
@@ -175,15 +176,15 @@ TEST_CASE("Particle quads rotate corners and keep source UV carries",
   CHECK(quad.uv ==
         std::array<std::uint32_t, 4>{uv, uv + 10, (uv + (15U << 8)) & 0xFFFFU,
                                      (uv + 10 + (15U << 8)) & 0xFFFFU});
-  CHECK(quad.clut == 0x8001);
-  CHECK(quad.tpage == 0x12);
+  CHECK(quad.material.surface.row == 1);
+  CHECK(quad.material.surface.sheet == 2);
 }
 
 TEST_CASE("Particle quads clamp corners to signed 16-bit screen space",
           "[effects][particles][core]") {
   const auto edge = VS::Effects::BuildParticleQuad(SquareTexture(0),
                                                    {32760, -32760}, 4096, 0, 0);
-  CHECK_FALSE(edge.semi_transparent);
+  CHECK_FALSE(edge.material.semi_transparent);
   CHECK(edge.vertices[0] == ParticleScreenPoint{32752, -32768});
   CHECK(edge.vertices[3] == ParticleScreenPoint{32767, -32752});
 }
@@ -219,8 +220,8 @@ TEST_CASE("Particle drawing scales textured corners by projected depth",
   CHECK(renderer.quads[0].vertices[0] == ParticleScreenPoint{99, 49});
   CHECK(renderer.quads[0].vertices[3] == ParticleScreenPoint{101, 51});
   CHECK(renderer.quads[0].color == (1U | (128U << 8)));
-  CHECK(renderer.quads[0].clut == 0x8000);
-  CHECK(renderer.quads[1].clut == 0x8001);
+  CHECK(renderer.quads[0].material == SquareTexture(0x8000).material);
+  CHECK(renderer.quads[1].material == SquareTexture(0x8001).material);
 }
 
 TEST_CASE("Velocity-following particles face their projected lead",

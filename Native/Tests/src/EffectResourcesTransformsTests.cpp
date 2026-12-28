@@ -58,6 +58,7 @@
 #include "Render/DrawPolygon.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/Render.hpp"
+#include "Render/TextureInstance.hpp"
 #include "TestSupport/LiveProjection.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
 
@@ -227,14 +228,19 @@ class FakeResourceHost final : public Effects::EffectResourceHost {
   std::vector<std::uint32_t> reserved;
   std::vector<std::uint32_t> retired;
   std::vector<std::pair<Effects::VramRect, std::vector<std::uint16_t>>> uploads;
-  // One texture page whose words count up.
-  std::optional<std::vector<std::uint16_t>> texture = [] {
-    std::vector<std::uint16_t> page(std::size_t{64} * 256);
-    for (std::size_t i = 0; i < page.size(); ++i) {
-      page[i] = static_cast<std::uint16_t>(i);
+  static VS::Content::NativeImage Sheet(std::size_t words) {
+    VS::Content::NativeImage image;
+    image.width = 128;
+    image.height = 256;
+    image.palettes.emplace_back(256);
+    for (std::size_t i = 0; i < words; ++i) {
+      image.indices.push_back(static_cast<std::uint8_t>(i));
+      image.indices.push_back(static_cast<std::uint8_t>(i >> 8U));
     }
-    return page;
-  }();
+    return image;
+  }
+  std::optional<VS::Content::NativeImage> texture =
+      Sheet(std::size_t{64} * 256);
   std::vector<std::string> texture_requests;
   // One palette row whose words count up from 0x8001.
   std::optional<std::vector<std::uint16_t>> palette = [] {
@@ -267,15 +273,14 @@ class FakeResourceHost final : public Effects::EffectResourceHost {
   void RetireTexturePage(std::uint32_t page) override {
     retired.push_back(page);
   }
-  std::optional<std::vector<std::uint16_t>> LoadTexturePage(
+  std::optional<VS::Content::NativeImage> LoadTexturePage(
       std::string_view image) override {
     texture_requests.emplace_back(image);
     return texture;
   }
   void UploadImage(const Effects::VramRect& area,
-                   std::span<const std::uint16_t> words) override {
-    uploads.emplace_back(
-        area, std::vector<std::uint16_t>(words.begin(), words.end()));
+                   const VS::Content::NativeImage& image) override {
+    uploads.emplace_back(area, VS::Content::PackedWords(image));
   }
   std::optional<std::vector<std::uint16_t>> LoadPalette(
       std::string_view image) override {
@@ -1417,9 +1422,61 @@ TEST_CASE("Effect textures upload and reserve each texture page",
   REQUIRE(host.uploads.size() == 1);
   CHECK(host.uploads[0].first ==
         Effects::VramRect{.x = 704, .y = 256, .w = 64, .h = 256});
-  CHECK(host.uploads[0].second == Required(host.texture));
+  CHECK(host.uploads[0].second ==
+        VS::Content::PackedWords(Required(host.texture)));
   CHECK(host.reserved == std::vector<std::uint32_t>{27});
   CHECK(state.loaded_texture_pages == (1U << 27));
+}
+
+TEST_CASE("Effect materials retain joined sheets and colors across release",
+          "[effects][effect-images]") {
+  Effects::EffectResourceState state{};
+  FakeResourceHost host;
+  LoadClutAndPage(state, host);
+  const Effects::EffectSurface surface{
+      .sheet = 3, .row = 2, .depth = VS::Content::ImageDepth::kIndexed8};
+  using enum VS::Render::BlendMode;
+  auto single = state.images.Bind(surface, kAdd);
+  CHECK(Required(single).texture->Image().width == 128);
+  auto next = Required(host.texture);
+  next.indices.at(128) = 46;
+  REQUIRE(state.images.SetSheet(4, std::move(next)));
+  auto pair = state.images.Bind(surface, kSubtract);
+  const auto image = Required(pair).texture;
+  CHECK(image->Image().width == 256);
+  CHECK(image->Image().indices.at(256 + 128) == 46);
+  CHECK(image->Image().indices.at(256) ==
+        Required(host.texture).indices.at(128));
+  auto alternate = state.images.Bind(surface, kAverage);
+  CHECK(Required(alternate).texture == image);
+  Effects::ReleaseEffectPackageResources(state, host);
+  CHECK_FALSE(state.images.Bind(surface, kAdd));
+  CHECK(image->Image().palettes.front() == Required(host.palette));
+}
+
+TEST_CASE(
+    "Effect color replacement is bounded and leaves existing draws intact",
+    "[effects][effect-images]") {
+  Effects::EffectResourceState state{};
+  FakeResourceHost host;
+  LoadClutAndPage(state, host);
+  using enum VS::Render::BlendMode;
+  const auto depth = VS::Content::ImageDepth::kIndexed8;
+  const Effects::EffectSurface surface{.sheet = 3, .row = 2, .depth = depth};
+  auto old = state.images.Bind(surface, kAddQuarter);
+  const auto previous = Required(old).texture;
+  CHECK_FALSE(state.images.Bind({.sheet = 3, .row = 2}, kAdd));
+  CHECK_FALSE(state.images.Bind({.sheet = 3, .row = 1, .depth = depth}, kAdd));
+  CHECK_FALSE(state.images.Bind({3, 2, 1, depth}, kAdd));
+  CHECK_FALSE(
+      state.images.SetColors(2, std::span(Required(host.palette)).first(255)));
+  auto same = state.images.Bind(surface, kAdd);
+  CHECK(Required(same).texture == previous);
+  const std::vector<std::uint16_t> colors(256, 0x83E0);
+  REQUIRE(state.images.SetColors(2, colors));
+  auto changed = state.images.Bind(surface, kSubtract);
+  CHECK(Required(changed).texture->Image().palettes.front() == colors);
+  CHECK(previous->Image().palettes.front() == Required(host.palette));
 }
 
 TEST_CASE("Effect textures read converted images, not the disc",
@@ -1485,7 +1542,11 @@ struct PageLoadResult {
 PageLoadResult LoadPage(std::optional<std::vector<std::uint16_t>> words) {
   Effects::EffectResourceState state{};
   FakeResourceHost host;
-  host.texture = std::move(words);
+  if (words) {
+    host.texture = FakeResourceHost::Sheet(words->size());
+  } else {
+    host.texture.reset();
+  }
   ConfigureClutAndPage(state);
   static_cast<void>(Effects::UpdateEffectTextureLoading(state, host));
   const auto result = Effects::UpdateEffectTextureLoading(state, host);
@@ -1676,14 +1737,13 @@ void DrawIndices(Render::PageSpace& pages, bool eight_bit, std::uint16_t clut,
   const std::uint8_t width = IndexedWidth(eight_bit);
   const std::uint8_t rows = IndexedRows(eight_bit);
   pages.Fill({.x = 0, .y = y, .w = width, .h = rows}, 128, 64, 32);
-  // One unrotated descriptor over the whole texture; BuildParticleQuad
-  // takes the draw's semi-transparency from the CLUT word's bit 15.
+  // Convert the reference descriptor's bit 15 to the native coverage rule.
   Effects::ParticleTexture descriptor{};
   descriptor.corners = {{{0, 0}, {width, 0}, {0, rows}, {width, rows}}};
   descriptor.w = width;
   descriptor.h = rows;
-  descriptor.clut = clut;
-  descriptor.tpage = static_cast<std::uint16_t>(
+  descriptor.material.semi_transparent = (clut & kSemiTransparentClut) != 0;
+  const auto page = static_cast<std::uint16_t>(
       kIndexedPage | (eight_bit ? (1U << 7U) : kLowerPages) |
       (static_cast<unsigned>(mode) << 5U));
   const Effects::ParticleQuad quad = Effects::BuildParticleQuad(
@@ -1693,10 +1753,10 @@ void DrawIndices(Render::PageSpace& pages, bool eight_bit, std::uint16_t clut,
   // modulate by the particle colour and dither.
   strip.material = {.gouraud = false,
                     .textured = true,
-                    .semi_transparent = quad.semi_transparent,
+                    .semi_transparent = quad.material.semi_transparent,
                     .raw_texture = true,
-                    .page = {quad.tpage},
-                    .palette = {quad.clut}};
+                    .page = {page},
+                    .palette = {clut}};
   strip.corner_count = Render::kDrawQuadCorners;
   strip.corners = {QuadCorner(quad, 0), QuadCorner(quad, 1),
                    QuadCorner(quad, 2), QuadCorner(quad, 3)};
@@ -2414,7 +2474,7 @@ void LoadExtractedAsset(const ExtractedEffectData& data,
   REQUIRE(page.has_value());
   if (!page) return;
   // The converted image packs back to the FBT's bytes.
-  CHECK(*page == ExtractedPageWords(data, texture.image));
+  CHECK(Content::PackedWords(*page) == ExtractedPageWords(data, texture.image));
   host.texture = std::move(*page);
 }
 

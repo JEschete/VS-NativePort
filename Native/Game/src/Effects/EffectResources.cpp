@@ -5,17 +5,106 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
+#include <format>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "Content/EffectPackage.hpp"
 #include "Core/Math/Interpolation.hpp"
 #include "Core/Math/ScalarMath.hpp"
+#include "Render/TextureInstance.hpp"
 
 namespace VS::Effects {
+bool EffectImages::SetSheet(std::size_t slot, Content::NativeImage image) {
+  if (slot >= sheets_.size() || !Content::IsIndexed(image.depth) ||
+      image.width !=
+          kTexturePageWidth * Content::PixelsPerHalfword(image.depth) ||
+      image.height != kTexturePageHeight || !Content::ValidateImage(image)) {
+    return false;
+  }
+  sheets_.at(slot) =
+      std::make_shared<const Content::NativeImage>(std::move(image));
+  textures_.clear();
+  return true;
+}
+
+bool EffectImages::SetColors(std::size_t row,
+                             std::span<const std::uint16_t> colors) {
+  if (row >= colors_.size() || colors.empty() ||
+      colors.size() % kEffectClutWidth != 0 ||
+      colors.size() / kEffectClutWidth > colors_.size() - row) {
+    return false;
+  }
+  while (!colors.empty()) {
+    auto next = std::make_shared<Colors>();
+    std::ranges::copy(colors.first(kEffectClutWidth), next->begin());
+    colors_.at(row++) = std::move(next);
+    colors = colors.subspan(kEffectClutWidth);
+  }
+  textures_.clear();
+  return true;
+}
+
+std::expected<Render::NativeTextureMaterial, std::string> EffectImages::Bind(
+    EffectSurface surface, Render::BlendMode blend) {
+  if (blend > Render::BlendMode::kAddQuarter) {
+    return std::unexpected("unknown effect blend");
+  }
+  if (auto found = textures_.find(surface); found != textures_.end()) {
+    return Render::NativeTextureMaterial{found->second, 0, blend};
+  }
+  const std::size_t slot = surface.sheet;
+  if (slot >= sheets_.size() || !sheets_.at(slot)) {
+    return std::unexpected(std::format("effect sheet {} is not bound", slot));
+  }
+  const auto& source = *sheets_.at(slot);
+  if (source.depth != surface.depth) {
+    return std::unexpected(std::format("effect sheet {} depth mismatch", slot));
+  }
+  const auto count = Content::PaletteCapacity(source.depth);
+  if (surface.row >= colors_.size() || !colors_.at(surface.row) ||
+      surface.first_color + count > kEffectClutWidth) {
+    return std::unexpected(std::format("effect palette {}:{} is not bound",
+                                       surface.row, surface.first_color));
+  }
+  const auto palette =
+      std::span(*colors_.at(surface.row)).subspan(surface.first_color, count);
+  Content::NativeImage image = source;
+  image.palettes = {std::vector<std::uint16_t>(palette.begin(), palette.end())};
+  // Eight-bit sprite U coordinates can span two adjacent 128-pixel sheets.
+  if (image.depth == Content::ImageDepth::kIndexed8 &&
+      slot + 1 < sheets_.size()) {
+    const auto& right = sheets_.at(slot + 1);
+    if (right && right->depth == image.depth) {
+      image.width += right->width;
+      image.indices.resize(std::size_t{image.width} * image.height);
+      for (std::size_t y = 0; y < image.height; ++y) {
+        auto destination =
+            std::span(image.indices).subspan(y * image.width, image.width);
+        std::ranges::copy(
+            std::span(source.indices).subspan(y * source.width, source.width),
+            destination.begin());
+        std::ranges::copy(
+            std::span(right->indices).subspan(y * right->width, right->width),
+            destination.last(right->width).begin());
+      }
+    }
+  }
+  auto built = Render::TextureInstance::Create(
+      std::make_shared<const Content::NativeImage>(std::move(image)));
+  if (!built) return std::unexpected(built.error());
+  auto texture =
+      std::make_shared<const Render::TextureInstance>(*std::move(built));
+  textures_.emplace(surface, texture);
+  return Render::NativeTextureMaterial{std::move(texture), 0, blend};
+}
+
 namespace {
 namespace Math = VS::Core::Math;
 // One past the last effect texture page.
@@ -75,16 +164,15 @@ ResourceRefusal UploadTexture(EffectResourceState& state,
                               const TextureAsset& asset) {
   const auto area = TextureArea(asset);
   if (!area) return ResourceRefusal::kTextureSlot;
-  const auto words = host.LoadTexturePage(asset.image);
-  if (!words) return ResourceRefusal::kTextureMissing;
-  if (words->size() !=
-      static_cast<std::size_t>(area->w) * static_cast<std::size_t>(area->h)) {
+  const auto image = host.LoadTexturePage(asset.image);
+  if (!image) return ResourceRefusal::kTextureMissing;
+  if (!state.images.SetSheet(asset.slot, *image)) {
     return ResourceRefusal::kTextureSize;
   }
   const std::uint32_t page = kEffectTexturePageBase + asset.slot;
   host.ReserveTexturePage(page);
   state.loaded_texture_pages |= 1U << page;
-  host.UploadImage(*area, *words);
+  host.UploadImage(*area, *image);
   return ResourceRefusal::kNone;
 }
 
@@ -93,7 +181,8 @@ ResourceRefusal UploadTexture(EffectResourceState& state,
 // from its one-sector FBC read, whose bytes past the file are the sector's
 // zero padding; only slot 0's last row lay past that read, in stale staging
 // bytes, and is zero here too.
-ResourceRefusal UploadPalette(EffectResourceHost& host,
+ResourceRefusal UploadPalette(EffectResourceState& state,
+                              EffectResourceHost& host,
                               const TextureAsset& asset) {
   const auto area = TextureArea(asset);
   if (!area) return ResourceRefusal::kTextureSlot;
@@ -107,6 +196,9 @@ ResourceRefusal UploadPalette(EffectResourceHost& host,
   if (palette->size() > slot_words) return ResourceRefusal::kPaletteSlot;
   std::vector<std::uint16_t> words(slot_words, std::uint16_t{0});
   std::ranges::copy(*palette, words.begin());
+  if (!state.images.SetColors(asset.slot, words)) {
+    return ResourceRefusal::kPaletteSlot;
+  }
   host.UploadPalette(*area, words);
   return ResourceRefusal::kNone;
 }
@@ -129,7 +221,7 @@ ResourcePoll LoadNextTexture(EffectResourceState& state,
   }
   const auto& asset = state.textures.assets[static_cast<std::size_t>(index)];
   const ResourceRefusal refusal = asset.is_clut
-                                      ? UploadPalette(host, asset)
+                                      ? UploadPalette(state, host, asset)
                                       : UploadTexture(state, host, asset);
   ++state.texture_index;
   if (state.textures.asset_count == state.texture_index) {
@@ -157,6 +249,7 @@ void InitializeEffectResources(EffectResourceState& state,
                                EffectLifecycleHost& host) {
   state.texture_buffer = {};
   state.loaded_texture_pages = 0;
+  state.images = {};
   state.purge_overlay_loaded = false;
   host.ResetPackageRequests();
   SelectEffectResourceContext(context, 0);
@@ -215,6 +308,7 @@ ResourcePoll LoadEffectPurgeOverlay(EffectResourceState& state,
 // decomp: BATTLE.PRG func_800D7C5C (src/BATTLE/BATTLE.PRG/6E4CC.c:221)
 void ReleaseEffectPackageResources(EffectResourceState& state,
                                    EffectResourceHost& host) {
+  state.images = {};
   for (std::uint32_t page = kEffectTexturePageBase; page < kPageEnd; ++page) {
     const std::uint32_t bit = 1U << page;
     if ((state.loaded_texture_pages & bit) != 0) {

@@ -2024,7 +2024,8 @@ TEST_CASE("Live effect textures load the converted page by image id",
   const auto loaded = VS::Effects::LoadLiveEffectTexture(store.image);
   INFO((loaded ? std::string{} : loaded.error()));
   REQUIRE(loaded.has_value());
-  CHECK(*loaded == WordsOf(store.files.at("EFFECT/E000_0.FBT")));
+  CHECK(Content::PackedWords(*loaded) ==
+        WordsOf(store.files.at("EFFECT/E000_0.FBT")));
   // A page the store lacks, and the effect's palette, are no texture page.
   CHECK_FALSE(
       VS::Effects::LoadLiveEffectTexture("image.effect.e000_1").has_value());
@@ -2048,8 +2049,8 @@ TEST_CASE("Live effect textures load edits to the converted page",
   const Bytes& source = store.files.at("EFFECT/E000_0.FBT");
   const auto edited = VS::Effects::LoadLiveEffectTexture(store.image);
   REQUIRE(edited.has_value());
-  CHECK(*edited == Content::PackedWords(authored->image));
-  CHECK(*edited != WordsOf(source));
+  CHECK(*edited == authored->image);
+  CHECK(Content::PackedWords(*edited) != WordsOf(source));
   CHECK(ReadBytes(store.data.Root() / "disc" / "EFFECT" / "E000_0.FBT") ==
         source);
 }
@@ -2091,7 +2092,8 @@ TEST_CASE("Live effect textures load an aliased page from its target",
         VS::Effects::LoadLiveEffectTexture("image.effect.e001_0");
     INFO((loaded ? std::string{} : loaded.error()));
     REQUIRE(loaded.has_value());
-    CHECK(*loaded == WordsOf(files.at("EFFECT/E001_0.FBT")));
+    CHECK(Content::PackedWords(*loaded) ==
+          WordsOf(files.at("EFFECT/E001_0.FBT")));
   }
 }
 

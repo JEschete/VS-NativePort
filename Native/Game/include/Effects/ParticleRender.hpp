@@ -6,6 +6,8 @@
 #include <optional>
 #include <span>
 
+#include "Effects/EffectResources.hpp"
+
 namespace VS::Effects {
 
 inline constexpr int kParticleMaximumDepth = 2048;
@@ -60,19 +62,16 @@ struct ParticleTexture {
   std::uint8_t v;
   std::uint8_t w;
   std::uint8_t h;
-  std::uint16_t clut;
-  std::uint16_t tpage;
+  EffectMaterial material;
 };
 
 struct ParticleQuad {
-  bool semi_transparent;
   // r | g << 8 | b << 16; channels above 255 carry as in the source.
   std::uint32_t color;
   std::array<ParticleScreenPoint, kParticleQuadCorners> vertices;
   // Packed u | v << 8 per corner; corner 1 keeps the source u + w carry.
   std::array<std::uint32_t, kParticleQuadCorners> uv;
-  std::uint16_t clut;
-  std::uint16_t tpage;
+  EffectMaterial material;
 };
 
 // Raw curve samples for the next age; empty when the channel has no curve.
