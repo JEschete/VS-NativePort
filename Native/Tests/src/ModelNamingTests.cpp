@@ -196,7 +196,7 @@ TEST_CASE(
         "model.weapon.gastraph-bow-shape-15");
 }
 
-TEST_CASE("All extracted model owners are named and keep previous aliases",
+TEST_CASE("Extracted models leave only the unnamed ones untitled",
           "[content-models][model-naming][extract]") {
   const auto models = VS::test_support::ExtractedModels();
   if (!models) SKIP("Extracted Native/data is unavailable");
