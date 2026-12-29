@@ -8,7 +8,6 @@
 
 #include "Menu/Score/GazetteCamera.hpp"
 #include "Menu/Score/GazetteStatistics.hpp"
-#include "Render/UiTexturedQuads.hpp"
 
 namespace VS::Menu::Score {  // NOLINT(readability-identifier-naming)
 inline constexpr std::size_t kOriginalEncyclopediaEnemies = 78;
@@ -41,7 +40,7 @@ struct EnemyNumber {
 class EnemyQuadTarget {
  public:
   virtual ~EnemyQuadTarget() = default;
-  virtual bool DrawQuad(const Render::UiTexturedQuad& quad) = 0;
+  virtual bool DrawQuad(const GazetteSprite& quad) = 0;
 };
 
 class EnemyListHost {

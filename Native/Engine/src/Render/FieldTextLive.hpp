@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <span>
+#include <vector>
 
 #include "Render/BlendMode.hpp"
 #include "Render/DisplayControl.hpp"
@@ -22,6 +23,7 @@ void ForEachPendingRow(
 void QueueInformationGlyphs(const void* boundary, const TextLayout& text, int x,
                             int y, const FontStyle& style);
 void VisitFieldTextBoundary(const void* next);
+void ReplaceFieldTextOverlay(std::vector<DrawPolygon> draws);
 void QueueFieldCapture(const void* start, const void* end,
                        std::span<const CaptureComposite> composites);
 void QueueFieldHistory(const void* boundary,

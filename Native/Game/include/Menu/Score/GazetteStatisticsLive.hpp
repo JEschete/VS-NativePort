@@ -2,11 +2,16 @@
 
 #include <cstdint>
 
+#include "Render/InterfaceArt.hpp"
+
 namespace VS::Menu::Framework {
 struct Context;
 }  // namespace VS::Menu::Framework
 
 namespace VS::Menu::Score {  // NOLINT(readability-identifier-naming)
+struct GazetteSprite;
+[[nodiscard]] bool SubmitGazetteSprite(Render::OverlayLayer layer,
+                                       const GazetteSprite& sprite);
 void CreateLiveTitleRows();
 void RenderLiveTitles(std::int32_t presentation_step);
 void DrawLiveTitleNumber(std::int32_t x, std::int32_t y, std::int32_t number,

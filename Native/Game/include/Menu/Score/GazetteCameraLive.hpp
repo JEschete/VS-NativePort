@@ -6,16 +6,9 @@
 #include "Legacy/Psx.hpp"
 #include "Menu/Score/GazetteCamera.hpp"
 
-// Binds the gazette camera and panels (GazetteCamera.hpp) to the frame's
-// primitive buffer and scene ordering table (VS::Render::FrameScratchpad(),
-// vs_main_frameBuf), the frame camera, the score screen's camera settings and
-// backups, the score (Score::score), the GTE projection's screen offset,
-// the compact font and the actor preview, in the shapes the copied score
-// screen, records and encyclopedia call. A palette index outside 0-3, a
-// banner of more than kMaxEnemyBannerLines lines, a null matrix, an ordering
-// entry outside the frame's table and a call that does not fit the primitive
-// buffer are refused, before anything is written, and reported on the
-// "menu.score" channel.
+// Binds the camera, preview and compact text to the native field. Panels
+// submit as complete runs; missing layers or capacity are reported on
+// menu.score.
 namespace VS::Menu::Score {  // NOLINT(readability-identifier-naming)
 // MENU9.PRG (238.c).
 void RestoreLiveCamera();

@@ -11,6 +11,7 @@
 #include "Items/InventoryLive.hpp"
 #include "Menu/ContainerDetailControllersLiveFixture.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
+#include "Render/FrameDrawListProbe.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/SpritesLive.hpp"
 
@@ -273,6 +274,14 @@ TEST_CASE("F02944 real queue traversal preserves container layer and palettes",
   fixture.ResetFrame();
   detail::DrawLiveCategoryIcons(0, 0);
   const auto actual = fixture.Sprites();
+  const auto icons = render_tests::ListedItems();
+  REQUIRE(icons.size() == kCategoryCount);
+  CHECK(std::ranges::all_of(icons, [](const auto& item) {
+    return item.slot ==
+           equipment_detail_tests::kSceneOrderingEntry - kIconLayer;
+  }));
+  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+        fixture.primitives.data() + 1);
   fixture.ResetFrame();
   DrawExpectedIcons();
   const auto expected = fixture.Sprites();

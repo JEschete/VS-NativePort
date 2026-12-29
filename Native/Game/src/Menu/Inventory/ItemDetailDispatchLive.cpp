@@ -29,10 +29,6 @@
 #include "Menu/Inventory/ItemDetailDispatch.hpp"
 #include "Menu/Inventory/ItemDetailLiveSupport.hpp"
 #include "Menu/Inventory/ItemList.hpp"
-#include "Render/Frame.hpp"
-#include "Render/Render.hpp"
-#include "Render/SpritesLive.hpp"
-#include "Render/UiPrimitives.hpp"
 
 namespace VS::Menu::Inventory {
 namespace {
@@ -42,12 +38,6 @@ constexpr std::uint32_t kSelectionRowShift = 8;
 constexpr std::uint32_t kDispatchCategoryShift = 4;
 constexpr std::uint32_t kDispatchCategoryMask = 0xF;
 constexpr std::uint32_t kNonzeroSelectionMarker = 1U << 16;
-constexpr std::int32_t kIconSize = 16;
-constexpr std::uint32_t kFirstIconU = 120;
-constexpr std::uint32_t kIconV = 128;
-constexpr std::uint32_t kTextureVShift = 8;
-constexpr std::uint32_t kSelectedIconPalette = 0x37FD0000;
-constexpr std::uint32_t kIdleIconPalette = 0x37FE0000;
 EquipmentDetailState armorState;
 EquipmentDetailState gemState;
 ItemDetailDispatcherState detailDispatcher;
@@ -76,9 +66,7 @@ void RequireInventoryShown() {
 }
 
 void RequireFrame(bool overlay) {
-  if (VS::Render::FrameScratchpad().primitive_cursor == nullptr ||
-      (overlay ? VS::Render::FrameScratchpad().overlay_ordering_table
-               : VS::Render::FrameScratchpad().ordering_table) == nullptr) {
+  if (!Framework::DetailFrameReady(overlay)) {
     Refuse("missing current item detail presentation frame");
   }
 }
@@ -220,17 +208,7 @@ class LiveIconWorld final : public CategoryIconWorld {
   }
   void DrawIcon(CategoryIcon icon) override {
     RequireFrame(icon.overlay);
-    const auto xy = static_cast<int>(Framework::PackXy(icon.x, icon.y));
-    const auto size = static_cast<int>(Framework::PackXy(kIconSize, kIconSize));
-    auto* packet = icon.overlay
-                       ? Render::QueueLiveDefaultSprite(size, xy)
-                       : Render::QueueLiveSpriteWithTexturePage(
-                             Render::kDefaultSpriteBrightness, xy, size,
-                             static_cast<std::uint32_t*>(
-                                 VS::Render::FrameScratchpad().ordering_table));
-    packet[Render::kSpriteTextureWord] =
-        (kFirstIconU + icon.category * kIconSize) | (kIconV << kTextureVShift) |
-        (icon.selected_palette ? kSelectedIconPalette : kIdleIconPalette);
+    Framework::DrawCategoryIcon(framework_, icon, 0);
   }
 
  private:

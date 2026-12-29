@@ -131,8 +131,8 @@ TEST_CASE("Gazette statistics module entries reach real rows glyphs and digits",
   CheckTitleModuleEntries(fixture);
   fixture.ResetFrame();
   ModuleEntry(0x80105A0C, &score::DrawLiveTitleNumber)(46, 72, 32, 0);
-  CHECK(fixture.UsedWords() == 20);
-  CHECK(fixture.Packets().size() == 2);
+  CHECK(fixture.UsedWords() == 0);
+  CHECK(render_tests::ListedItems().size() == 2);
   CheckStatisticModuleEntries(fixture);
   CHECK(fixture.GuardsIntact());
   CHECK(score::LiveGazetteStatisticsRefusals() == refusals);

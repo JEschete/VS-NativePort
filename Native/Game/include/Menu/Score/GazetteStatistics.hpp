@@ -8,7 +8,7 @@
 
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Score/ScoreRank.hpp"
-#include "Render/UiTexturedQuads.hpp"
+#include "Render/InterfaceArt.hpp"
 
 namespace VS::Menu::Score {  // NOLINT(readability-identifier-naming)
 inline constexpr std::size_t kGazetteTitleCount = 32;
@@ -66,10 +66,20 @@ struct TitleNumber {
   bool dimmed = false;
 };
 
+struct GazetteSprite {
+  Render::ScreenRect area{};
+  Render::InterfaceSample sample{};
+  std::uint8_t brightness = Render::kInterfaceNeutral;
+  bool raw = false;
+};
+
+[[nodiscard]] GazetteSprite RecordDigit(std::int32_t x, std::int32_t y,
+                                        int digit, bool dimmed);
+
 class TitleNumberTarget {
  public:
   virtual ~TitleNumberTarget() = default;
-  virtual bool DrawQuad(const Render::UiTexturedQuad& quad) = 0;
+  virtual bool DrawQuad(const GazetteSprite& quad) = 0;
 };
 
 class GazetteRecordHost {

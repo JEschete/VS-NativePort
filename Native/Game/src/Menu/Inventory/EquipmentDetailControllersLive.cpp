@@ -15,6 +15,7 @@
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Items/ItemRecordsLive.hpp"
+#include "Menu/Framework/DetailDispatchLiveSupport.hpp"
 #include "Menu/Framework/EquipmentDetails.hpp"
 #include "Menu/Framework/EquipmentDetailsLive.hpp"
 #include "Menu/Framework/EquipmentDetailsLiveState.hpp"
@@ -29,29 +30,17 @@
 #include "Menu/Inventory/EquipmentDetailControllers.hpp"
 #include "Menu/Inventory/ItemDetailLiveSupport.hpp"
 #include "Menu/Inventory/ItemList.hpp"
-#include "Render/Frame.hpp"
-#include "Render/GameFontLive.hpp"
-#include "Render/Render.hpp"
-#include "Render/UiPrimitives.hpp"
 
 namespace VS::Menu::Inventory {
 namespace {
 using Category = Items::ItemCategory;
 constexpr std::size_t kControllerCount = 4;
 constexpr std::size_t kShieldControllerIndex = 3;
-constexpr std::size_t kGemDigit = 6;
 constexpr int kSelectionRowShift = 8;
 constexpr int kFirstWeaponGemRow = 3;
 constexpr int kLastWeaponGemRow = 5;
 constexpr int kLastShieldGemRow = 3;
-constexpr int kGemCountIcon = 22 | (1 << 8);
-constexpr int kGemIconX = 256;
-constexpr int kGemIconY = 32;
-constexpr int kGemTextX = 280;
-constexpr int kGemTextY = 36;
-constexpr std::uint8_t kDigitZero = 0x30;
 std::array<EquipmentDetailState, kControllerCount> detailStates{};
-std::array gemCountText{'X', ' ', ' ', ' ', ' ', ' ', '0', '\0'};
 
 [[noreturn]] void Refuse(const char* reason) {
   VS::Core::Errorf("menu.inventory", "Equipment details refused: %s", reason);
@@ -214,17 +203,10 @@ class LiveWorld final : public LiveDetailWorld<EquipmentDetailWorld> {
     return grip->gem_capacity;
   }
   void DrawGripGemSlotCount(std::uint8_t slots) override {
-    gemCountText[kGemDigit] =
-        static_cast<char>(static_cast<std::uint8_t>(slots + kDigitZero));
-    if (VS::Render::FrameScratchpad().primitive_cursor == nullptr ||
-        VS::Render::FrameScratchpad().overlay_ordering_table == nullptr) {
+    if (!Framework::DetailFrameReady(true)) {
       Refuse("missing current equipment presentation frame");
     }
-    Framework::DrawRowIcon(FrameworkContext(), kGemCountIcon, kGemIconX,
-                           kGemIconY);
-    Render::DrawLiveCompactText(
-        gemCountText.data(),
-        static_cast<int>(Framework::PackXy(kGemTextX, kGemTextY)), nullptr);
+    Framework::DrawGripSlotCount(FrameworkContext(), slots);
   }
 
  private:
@@ -315,8 +297,5 @@ int UpdateOwnedShieldDetails(Framework::Context& framework, int item_info) {
                              Selection(item_info));
 }
 
-void ResetLiveEquipmentDetailControllers() {
-  detailStates = {};
-  gemCountText = {'X', ' ', ' ', ' ', ' ', ' ', '0', '\0'};
-}
+void ResetLiveEquipmentDetailControllers() { detailStates = {}; }
 }  // namespace VS::Menu::Inventory

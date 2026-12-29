@@ -25,6 +25,7 @@ enum class InterfacePalette : std::uint8_t {
   kDigits = 12,
   kStatWord = 13,
   kCompact = 14,
+  kDimmedDigit = 15,
   kStatus = 28,
   kStatusAlternate = 29,
   kAlternateCursor = 30,

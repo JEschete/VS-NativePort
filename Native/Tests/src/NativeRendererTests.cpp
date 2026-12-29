@@ -36,6 +36,7 @@
 #include "Render/GameFont.hpp"
 #include "Render/InterfaceArt.hpp"
 #include "Render/NativeRenderer.hpp"
+#include "Render/NativeTextDraw.hpp"
 #include "Render/NativeTextLayout.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/Render.hpp"
@@ -495,6 +496,78 @@ void ResizeBetweenSwaps(render::FieldText& field, FieldFixture& fixture) {
   CheckRejectedResize(field, fixture);
 }
 }  // namespace
+
+TEST_CASE("Encyclopedia glyphs retain atlas rows and reject incomplete runs",
+          "[native-text][gazette-overlay]") {
+  auto image = std::make_shared<content::NativeImage>(FieldFixture::Font());
+  image->palettes.resize(3);
+  auto atlas = std::make_shared<render::TextureInstance>(
+      Required(render::TextureInstance::Create(image)));
+  render::TextLayout layout{
+      {{content::GlyphMetric{2, 3, 10, 9, 6, true}, 0.5, 0, 15, 15, 2}},
+      15,
+      15};
+  std::array draws{render::NativeTextDraw{&layout, -5, 4, false}};
+  CHECK_FALSE(render::NativeTextGeometry(draws, atlas));
+  draws[0].clip_to_viewport = true;
+  const auto quads = Required(render::NativeTextGeometry(draws, atlas));
+  REQUIRE(quads.size() == 1);
+  const auto& quad = quads.front();
+  CHECK(quad.material.native_texture ==
+        render::NativeTextureMaterial{atlas, 2, render::BlendMode::kAdd});
+  CHECK((quad.material.raw_texture && quad.material.semi_transparent));
+  CHECK(quad.corners.front() ==
+        render::DrawCorner{.x = -5, .y = 4, .u = 2, .v = 3});
+  CHECK(quad.corners.back() ==
+        render::DrawCorner{.x = 11, .y = 19, .u = 12, .v = 12});
+  layout.glyphs.push_back(
+      {content::GlyphMetric{2, 3, 10, 9, 6, true}, 0, 0, 12, 12, 3});
+  CHECK_FALSE(render::NativeTextGeometry(draws, atlas));
+  layout.glyphs.back().palette = 1;
+  layout.glyphs.back().source.x = 5;
+  CHECK_FALSE(render::NativeTextGeometry(draws, atlas));
+}
+
+TEST_CASE(
+    "Encyclopedia text follows the frame and expires on reset or abandonment",
+    "[native-renderer][gpu][field-geometry][gazette-overlay]") {
+  FieldFixture fixture;
+  render::FieldText field(fixture.gpu.renderer);
+  const int reset = GENERATE(0, 1, 2);
+  field.Begin();
+  {
+    auto image = std::make_shared<content::NativeImage>(FieldFixture::Font());
+    image->palettes.at(1).at(1) = 0x83E0;
+    auto atlas = std::make_shared<render::TextureInstance>(
+        Required(render::TextureInstance::Create(image)));
+    const render::TextLayout layout{
+        {{content::GlyphMetric{0, 0, 12, 12, 6, true}, 0, 0, 12, 12, 1}},
+        12,
+        12};
+    std::array draws{render::NativeTextDraw{&layout, 14, 4, true}};
+    render::QueueLiveNativeText(draws, atlas);
+    draws[0].x = -10;
+    render::QueueLiveNativeText(draws, atlas);
+  }
+  if (reset == 1) render::ResetQueuedNativeText();
+  if (reset == 2) field.Begin();
+  render::ComposeFieldText(
+      0, {0, 0, 320, 224},
+      [](std::uint32_t*) {
+        render::GamePages().SetDrawArea(0, 0, 319, 223);
+        render::VisitFieldPolygon(
+            render::SolidRectangle({0, 0, 32, 16}, 0x0000FF));
+      },
+      &fixture.boundary);
+  field.Begin();
+  render::ComposeFieldText(
+      1, {320, 0, 320, 224}, [](std::uint32_t*) {}, &fixture.boundary);
+  const auto pixels = fixture.Displayed();
+  CHECK(Pixel(pixels, 1, 12) == (reset == 0 ? 0xFF00FFFFU : 0xFF0000FFU));
+  CHECK(Pixel(pixels, 2, 12) == 0xFF0000FFU);
+  CHECK(Pixel(pixels, 14, 12) == 0xFF0000FFU);
+  CHECK(render::GamePages().At(1, 4) == 0);
+}
 
 TEST_CASE("An edge panel shades visible scanlines from one active picture",
           "[native-renderer][gpu][field-geometry][scroll-panel]") {

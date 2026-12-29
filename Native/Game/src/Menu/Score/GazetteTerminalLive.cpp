@@ -8,6 +8,7 @@
 #include <functional>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -48,14 +49,14 @@
 #include "Menu/TextBoxStateLive.hpp"
 #include "Menu/TextBoxTextLive.hpp"
 #include "Menu/VariableText.hpp"
-#include "Render/Display.hpp"
 #include "Render/EncodedTextLive.hpp"
+#include "Render/FieldDraws.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/NativeTextDraw.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomDrawLive.hpp"
-#include "Render/SpritesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
+#include "Render/TextureInstance.hpp"
 #include "State/Progress.hpp"
 
 using VS::Core::Math::MATRIX;
@@ -81,7 +82,7 @@ constexpr double kDescriptionWidth = 304, kDescriptionHeight = 28;
 using EnemyRows = std::vector<GazetteEnemy>;
 // NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
 struct EnemySession {
-  Content::NativeTextAssets text;
+  std::shared_ptr<const Render::TextureInstance> atlas;
   EnemyRows rows;
   std::map<std::string, Render::TextLayout, std::less<>> names;
   std::map<std::string, Render::TextLayout, std::less<>> descriptions;
@@ -188,22 +189,24 @@ void QueueEnemyText() {
           {&found->second, kDescriptionX, kDescriptionY, true});
     }
   }
-  Render::QueueLiveNativeText(session->draws, session->text.atlas.image);
+  Render::QueueLiveNativeText(session->draws, session->atlas);
   session->draws.clear();
 }
 
-bool AddEnemyLayout(EnemySession& session, std::string_view id, bool name) {
+bool AddEnemyLayout(EnemySession& session,
+                    const Content::NativeTextAssets& assets,
+                    std::string_view id, bool name) {
   auto& layouts = name ? session.names : session.descriptions;
   if (layouts.contains(id)) return true;
-  auto text = session.text.catalog.Find(id);
+  auto text = assets.catalog.Find(id);
   if (!text) {
     Refuse(text.error());
     return false;
   }
   auto layout = Render::LayoutNativeText(
-      *text, session.text.font,
+      *text, assets.font,
       {name ? kNameWidth : kDescriptionWidth,
-       name ? kNameHeight : kDescriptionHeight, session.text.catalog.scale});
+       name ? kNameHeight : kDescriptionHeight, assets.catalog.scale});
   if (!layout) {
     Refuse(std::string(id) + ": " + layout.error());
     return false;
@@ -212,38 +215,21 @@ bool AddEnemyLayout(EnemySession& session, std::string_view id, bool name) {
   return true;
 }
 
-bool EmitQuad(const Render::UiTexturedQuad& quad,
-              Render::LiveOrderingBase base) {
-  auto* ordering = Render::LiveFrameOrderingEntry(base, 0);
-  if (ordering == nullptr) return false;
-  auto* storage =
-      Render::ReserveLivePrimitiveWords(Render::kUiTexturedQuadWords);
-  if (storage == nullptr) return false;
-  Render::UiTexturedQuadPacket previous{};
-  std::ranges::copy(std::span(storage, Render::kUiTexturedQuadWords),
-                    previous.begin());
-  Render::LivePacketQueue queue(ordering);
-  return queue.Emit(
-      Render::BuildUiTexturedQuadPacket(quad, previous, queue.ChainLink()));
-}
-
 void DrawText(std::string_view text, std::uint32_t position,
               std::uint32_t color, ViewerTextLayer layer) {
-  auto* ordering = Render::LiveFrameOrderingEntry(
-      layer == ViewerTextLayer::kOverlay ? Render::LiveOrderingBase::kOverlay
-                                         : Render::LiveOrderingBase::kScene,
-      layer == ViewerTextLayer::kOverlay
-          ? 0
-          : (layer == ViewerTextLayer::kControls ? kControlsSlot
-                                                 : kIdentificationSlot));
-  if (ordering == nullptr) {
-    Refuse("text has no frame ordering entry");
-    return;
+  const auto depth =
+      layer == ViewerTextLayer::kControls ? kControlsSlot : kIdentificationSlot;
+  const auto target = layer == ViewerTextLayer::kOverlay
+                          ? std::optional{Render::OverlayLayer::kMenuFront}
+                          : Render::SceneOverlayLayer(depth);
+  const auto* field = Render::LiveFieldText();
+  const auto* font = Render::LiveCompactFont();
+  if (!target || !field || !font ||
+      !Render::SubmitCompactText(field->Art(), *target, *font, text,
+                                 std::bit_cast<std::int32_t>(position),
+                                 color)) {
+    Refuse("field refused viewer text");
   }
-  const std::string terminated(text);
-  Render::DrawLiveCompactTextColor(
-      terminated.c_str(), std::bit_cast<std::int32_t>(position),
-      std::bit_cast<std::int32_t>(color), ordering);
 }
 
 class LiveEnemyListHost final : public EnemyListHost {
@@ -291,15 +277,16 @@ class LiveEnemyListHost final : public EnemyListHost {
 
 class LiveEnemyNumberTarget final : public EnemyQuadTarget {
  public:
-  bool DrawQuad(const Render::UiTexturedQuad& quad) override {
-    return EmitQuad(quad, Render::LiveOrderingBase::kOverlay);
+  bool DrawQuad(const GazetteSprite& quad) override {
+    return SubmitGazetteSprite(Render::OverlayLayer::kMenuFront, quad);
   }
 };
 
 class LiveEnemyNavigationHost final : public EnemyNavigationHost {
  public:
-  bool DrawQuad(const Render::UiTexturedQuad& quad) override {
-    return EmitQuad(quad, Render::LiveOrderingBase::kScene);
+  bool DrawQuad(const GazetteSprite& quad) override {
+    const auto layer = Render::SceneOverlayLayer(0);
+    return layer && SubmitGazetteSprite(*layer, quad);
   }
   void DrawText(std::string_view text, std::uint32_t position,
                 std::uint32_t color) override {
@@ -347,9 +334,9 @@ class LiveEnemyViewerHost final : public EnemyViewerHost {
     return Framework::MenuItem(framework_, 0);
   }
   void DrawButton(ViewerButton button, int x, int y) override {
-    if (Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kScene,
-                                       kControlsSlot) == nullptr) {
-      Refuse("viewer button has no frame ordering entry");
+    if (!Render::SceneOverlayLayer(kControlsSlot) ||
+        !Render::RemainingFieldDraws()) {
+      Refuse("viewer button has no field layer");
       return;
     }
     Framework::DrawButtonIcon(framework_,
@@ -459,10 +446,24 @@ bool BeginRead() {
     Refuse("native encyclopedia view requires at least eight entries");
     return false;
   }
-  EnemySession session{*store->SaveText(), {}, {}, {}, {}, {}, false};
+  const auto& assets = *store->SaveText();
+  auto atlas = Render::TextureInstance::Create(
+      std::make_shared<const Content::NativeImage>(assets.atlas.image));
+  if (!atlas) {
+    Refuse(atlas.error());
+    return false;
+  }
+  EnemySession session{
+      std::make_shared<Render::TextureInstance>(*std::move(atlas)),
+      {},
+      {},
+      {},
+      {},
+      {},
+      false};
   for (const auto& definition : *definitions) {
-    if (!AddEnemyLayout(session, definition.name, true) ||
-        !AddEnemyLayout(session, definition.description, false)) {
+    if (!AddEnemyLayout(session, assets, definition.name, true) ||
+        !AddEnemyLayout(session, assets, definition.description, false)) {
       return false;
     }
     GazetteEnemy enemy;
@@ -478,8 +479,9 @@ bool BeginRead() {
         definition.unlock == Content::BestiaryUnlock::kAlways;
     session.rows.push_back(std::move(enemy));
   }
-  if (!AddEnemyLayout(session, "text.bestiary.locked.name", true) ||
-      !AddEnemyLayout(session, "text.bestiary.locked.description", false)) {
+  if (!AddEnemyLayout(session, assets, "text.bestiary.locked.name", true) ||
+      !AddEnemyLayout(session, assets, "text.bestiary.locked.description",
+                      false)) {
     return false;
   }
   if (enemyCursor &&
@@ -552,7 +554,7 @@ void DrawEnemyNavigationWith(int direction, const GazetteState& state) {
   LiveEnemyNavigationHost host;
   if (!DrawEnemyNavigation(direction, state.navigation_step, state.hide_ui != 0,
                            host)) {
-    Refuse("enemy navigation direction or primitive/ordering capacity");
+    Refuse("enemy navigation direction or field capacity");
   }
 }
 
@@ -953,8 +955,10 @@ void ShowLiveEnemyDescription() {
 // decomp: renderEnemyNo (src/MENU/MENU9.PRG/238.c:1883; was _renderEnemyNo).
 void DrawLiveEnemyNumber(int x, int y, int number, int dimmed) {
   LiveEnemyNumberTarget target;
-  if (!DrawEnemyNumber({x, y, number, dimmed != 0}, target)) {
-    Refuse("enemy number outside 0..999 or primitive/ordering capacity");
+  constexpr std::size_t kEnemyDigits = 3;
+  if (Render::RemainingFieldDraws() < kEnemyDigits ||
+      !DrawEnemyNumber({x, y, number, dimmed != 0}, target)) {
+    Refuse("enemy number outside 0..999 or unavailable field layer");
   }
 }
 

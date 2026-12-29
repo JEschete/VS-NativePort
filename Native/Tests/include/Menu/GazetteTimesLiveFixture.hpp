@@ -61,7 +61,6 @@ inline constexpr std::uint32_t kLinkMask = 0xFFFFFF;
 inline constexpr std::uint32_t kMissingTime = 0x800000;
 inline constexpr std::string_view kBattleModule = "BATTLE/BATTLE.PRG";
 inline constexpr std::string_view kGazetteModule = "MENU/MENU9.PRG";
-using Packet = std::vector<std::uint32_t>;
 using EncodedText = std::vector<std::uint8_t>;
 
 template <typename T>
@@ -252,7 +251,7 @@ struct RowObservation {
 struct ObservableState {
   std::array<RowObservation, score::kTimeTrialCount> rows{};
   EncodedText information;
-  std::vector<Packet> packets;
+  std::vector<render_tests::ListedItem> draws;
   friend bool operator==(const ObservableState&,
                          const ObservableState&) = default;
 };
@@ -377,53 +376,32 @@ class Fixture {
     return (end - start) / sizeof(std::uint32_t);
   }
 
-  [[nodiscard]] std::vector<Packet> Packets() const {
-    std::vector<Packet> packets;
-    const auto primitive_start =
-        reinterpret_cast<std::uintptr_t>(primitives.data() + 1);
-    const auto table_start = reinterpret_cast<std::uintptr_t>(ordering.data());
-    const std::size_t used_bytes = UsedWords() * sizeof(std::uint32_t);
-    const std::uint32_t* current = &ordering.back();
-    for (std::size_t visits = 0; visits < kPrimitiveWords + kOrderingWords;
-         ++visits) {
-      const auto address = reinterpret_cast<std::uintptr_t>(current);
-      const bool in_table =
-          address >= table_start && address - table_start < sizeof ordering;
-      const bool in_packets =
-          address >= primitive_start && address - primitive_start < used_bytes;
-      if ((!in_table && !in_packets) || address % alignof(std::uint32_t) != 0) {
-        throw std::runtime_error("Gazette Live chain left its frame owners");
-      }
-      const std::size_t length = *current >> 24;
-      if ((in_table && length != 0) ||
-          (in_packets && (length + 1) * sizeof(std::uint32_t) >
-                             used_bytes - (address - primitive_start))) {
-        throw std::runtime_error("Gazette Live packet length exceeds owner");
-      }
-      if (length != 0) {
-        Packet words(current, current + length + 1);
-        words.front() &= ~kLinkMask;
-        packets.push_back(std::move(words));
-      }
-      const auto next = *current & kLinkMask;
-      if (next == kLinkMask) return packets;
-      current = static_cast<const std::uint32_t*>(VS::Legacy::GpuPointer(next));
-    }
-    throw std::runtime_error("Gazette Live ordering chain contains a cycle");
-  }
-
   [[nodiscard]] std::vector<TextRun> TextRuns() const {
+    namespace r = VS::Render;
+    const auto material =
+        Art().Material(r::InterfaceSheet::kHud, r::InterfacePalette::kCompact);
+    const auto draws = render_tests::ListedItems();
     std::vector<TextRun> runs;
     bool continued = false;
-    for (const auto& packet : Packets()) {
-      constexpr std::size_t kCompactWords = 5;
-      if (packet.size() != kCompactWords ||
-          (packet[1] >> 24) != VS::Render::kSpriteCommand) {
+    for (auto item = draws.rbegin(); item != draws.rend(); ++item) {
+      const auto& draw = item->polygon;
+      if (draw.material.native_texture != material) {
         continued = false;
         continue;
       }
-      if (!continued) runs.emplace_back();
-      const Sprite sprite{packet[1], packet[2], packet[3], packet[4]};
+      const auto& first = draw.corners.front();
+      const auto& last = draw.corners.back();
+      if (!continued || runs.back().Y() != first.y ||
+          first.x <=
+              static_cast<std::int16_t>(runs.back().glyphs.back().position)) {
+        runs.emplace_back();
+      }
+      const Sprite sprite{
+          static_cast<std::uint32_t>(first.red | (first.green << 8) |
+                                     (first.blue << 16)),
+          fw::PackXy(first.x, first.y),
+          0x37F60000U | fw::PackUv(first.u, first.v),
+          fw::PackXy(last.x - first.x, last.y - first.y)};
       runs.back().text += CompactCharacter(sprite);
       runs.back().glyphs.push_back(sprite);
       continued = true;
@@ -467,6 +445,24 @@ class Fixture {
     return scene_.field.Art();
   }
 
+  [[nodiscard]] std::vector<render_tests::ListedItem> Digits() const {
+    namespace r = VS::Render;
+    const auto normal =
+        Art().Material(r::InterfaceSheet::kHud, r::InterfacePalette::kDigits);
+    const auto dimmed =
+        Art().Material(r::InterfaceSheet::kHud,
+                       r::InterfacePalette::kDimmedDigit, r::BlendMode::kAdd);
+    auto items = render_tests::ListedItems();
+    std::erase_if(items, [&](const auto& item) {
+      const auto& material = item.polygon.material;
+      return item.slot != kOverlayHead || !material.semi_transparent ||
+             material.raw_texture ||
+             (material.native_texture != normal &&
+              material.native_texture != dimmed);
+    });
+    return items;
+  }
+
   [[nodiscard]] static EncodedText InformationText() {
     if (const auto* layout = VS::Menu::LiveInformationHelp()) {
       EncodedText result;
@@ -485,7 +481,7 @@ class Fixture {
 
   [[nodiscard]] ObservableState Observe() const {
     ObservableState state{.information = InformationText(),
-                          .packets = Packets()};
+                          .draws = render_tests::ListedItems()};
     for (std::size_t i = 0; i < state.rows.size(); ++i) {
       const auto& row = Row(i);
       state.rows[i] = {

@@ -13,9 +13,11 @@
 #include <utility>
 #include <vector>
 
+#include "Battle/HudRenderingFixture.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Menu/Score/GazetteTerminal.hpp"
 #include "Menu/Score/GazetteTimes.hpp"
+#include "Render/UiTexturedQuads.hpp"
 
 namespace VS::tests::gazette {
 namespace score = Menu::Score;
@@ -29,6 +31,31 @@ constexpr std::size_t kBoxIndentY = 18;
 constexpr std::size_t kBoxX = 20;
 constexpr std::size_t kBoxY = 22;
 constexpr std::size_t kHalfwordBits = 8;
+
+inline Render::UiTexturedQuad ReferenceQuad(
+    const score::GazetteSprite& sprite) {
+  const auto& rect = sprite.area;
+  const auto& sample = sprite.sample;
+  const auto page = 12U | (static_cast<unsigned>(sample.blend) << 5);
+  Render::UiTexturedQuad quad{
+      .top_left = {rect.x, rect.y},
+      .bottom_right = {static_cast<std::int16_t>(rect.x + rect.width),
+                       static_cast<std::int16_t>(rect.y + rect.height)},
+      .texture = {.u = static_cast<std::uint8_t>(sample.uv),
+                  .v = static_cast<std::uint8_t>(sample.uv >> 8),
+                  .width = static_cast<std::uint8_t>(rect.width),
+                  .height = static_cast<std::uint8_t>(rect.height),
+                  .texture_page = static_cast<std::uint16_t>(page),
+                  .clut = static_cast<std::uint16_t>(
+                      hud_rendering_fixture::TextureWord(sample) >> 16)},
+      .raw_texture = sprite.raw,
+      .translucent = !sprite.raw};
+  if (!sprite.raw) {
+    quad.tint = Render::QuadColor{sprite.brightness, sprite.brightness,
+                                  sprite.brightness};
+  }
+  return quad;
+}
 
 inline std::vector<std::uint8_t> TextBytes(score::GazetteText text) {
   const auto end = std::ranges::find(text, std::uint8_t{0xE7});
@@ -149,11 +176,12 @@ class EncyclopediaHost final : public score::EnemyListHost,
   }
   void DrawRow() override { DrawRow(false); }
   void Refuse(std::string_view) override { ++refusals; }
-  bool DrawQuad(const Render::UiTexturedQuad& quad) override {
+  bool DrawQuad(const score::GazetteSprite& quad) override {
     if (packets.size() >= quad_capacity) return false;
     Render::UiTexturedQuadPacket previous{};
     if (packets.size() < storage.size()) previous = storage[packets.size()];
-    packets.push_back(Render::BuildUiTexturedQuadPacket(quad, previous, chain));
+    packets.push_back(Render::BuildUiTexturedQuadPacket(ReferenceQuad(quad),
+                                                        previous, chain));
     chain = (chain & 0xFF000000U) |
             ((primitive_address + static_cast<std::uint32_t>(
                                       (packets.size() - 1) *

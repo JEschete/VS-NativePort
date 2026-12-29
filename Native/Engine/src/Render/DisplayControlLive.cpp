@@ -14,7 +14,6 @@
 #include "Render/Display.hpp"
 #include "Render/FieldTextLive.hpp"
 #include "Render/FrameProjection.hpp"
-#include "Render/NativeTextDraw.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "State/GameClockLive.hpp"
@@ -157,11 +156,7 @@ class LiveFieldFrame final : public FieldFrameHost {
     const auto& area = legacyDrawEnvironments[frameBuf & 1].clip;
     ComposeFieldText(
         frameBuf, {area.x, area.y, area.w, area.h},
-        [](std::uint32_t* table) {
-          DrawOTag(table);
-          FlushLiveNativeText();
-        },
-        ordering_table_);
+        [](std::uint32_t* table) { DrawOTag(table); }, ordering_table_);
   }
 
  private:

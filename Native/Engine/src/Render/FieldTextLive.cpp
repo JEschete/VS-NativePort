@@ -658,6 +658,7 @@ struct FieldText::Impl {
   std::optional<WaitingBuffer> waiting;
   using Operation = std::variant<Run, Feedback, CaptureBoundary>;
   std::unordered_map<const void*, std::vector<Operation>> pending;
+  std::vector<DrawPolygon> overlay;
   std::unique_ptr<Layers> layers;
   std::unique_ptr<Layers> outer;
   NativeTargetHandle displayed_target = NativeTargetHandle::kNone;
@@ -719,6 +720,7 @@ struct FieldText::Impl {
   void ClearFrame() {
     if (layers) GamePages().ObserveFragments(nullptr);
     pending.clear();
+    overlay.clear();
     drawing_area.reset();
     displayed_target = NativeTargetHandle::kNone;
     reported_missing_history = false;
@@ -990,6 +992,16 @@ void VisitFieldPolygon(const DrawPolygon& polygon) {
   session->layers->Add(polygon, session->geometry);
 }
 
+void ReplaceFieldTextOverlay(std::vector<DrawPolygon> draws) {
+  if (!session || !session->building) {
+    if (!draws.empty()) {
+      throw std::logic_error("text overlay without an open field");
+    }
+    return;
+  }
+  session->overlay = std::move(draws);
+}
+
 void ComposeFieldText(int drawing, ScreenRect area,
                       void (*draw)(std::uint32_t*), std::uint32_t* ordering) {
   if (!session) {
@@ -1009,6 +1021,7 @@ void ComposeFieldText(int drawing, ScreenRect area,
     session->layers = std::make_unique<Layers>(*session->drawing_area);
   }
   draw(ordering);
+  for (const auto& glyph : session->overlay) VisitFieldPolygon(glyph);
   session->Finish(index, displayed);
 }
 }  // namespace VS::Render

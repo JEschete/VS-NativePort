@@ -11,6 +11,9 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Render/FieldDraws.hpp"
+#include "Render/FieldText.hpp"
+#include "Render/GameFont.hpp"
 
 namespace VS::Menu::Framework {
 using LiveDetailController = int (*)(int);
@@ -38,6 +41,21 @@ inline void SetLiveDetailCommand(bool menu) {
 
 inline void SetOwnedDetailCommand(Context& framework, bool menu) {
   SetCommandLabel(framework, menu ? MenuCommand::kMenu : MenuCommand::kNone);
+}
+
+inline bool DetailFrameReady(bool overlay) {
+  return Render::LiveFieldText() && Render::RemainingFieldDraws() &&
+         (overlay || Render::SceneOverlayLayer(0).has_value());
+}
+
+inline void DrawGripSlotCount(Context& ctx, std::uint8_t slots) {
+  constexpr int kGemIcon = 22 | (1 << 8);
+  constexpr int kIconX = 256, kIconY = 32;
+  constexpr auto kText = PackXy(280, 36);
+  char count[] = "X     0";
+  count[sizeof(count) - 2] = static_cast<char>('0' + slots);
+  DrawRowIcon(ctx, kGemIcon, kIconX, kIconY);
+  ctx.host.DrawCompactText({}, count, kText, Render::kCompactTextGray);
 }
 
 // A detail dispatcher's world on its screen's framework context.

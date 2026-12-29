@@ -43,7 +43,7 @@
 #include "Menu/TextBoxStateLive.hpp"
 #include "Menu/TextBoxTextLive.hpp"
 #include "Render/EncodedTextLive.hpp"
-#include "Render/GameFontLive.hpp"
+#include "Render/GameFont.hpp"
 
 namespace menub_menu_text = VS::Content::text::menub_prg::menu_text;
 
@@ -163,13 +163,18 @@ void Inform(Framework::Context* framework,
 class LiveCapacityHost final : public CapacityHost {
  public:
   void DrawLabel(CapacityLabel label, std::uint32_t xy) override {
-    Render::DrawLiveCompactText(Label(label, 0), static_cast<int>(xy), nullptr);
+    DrawColoredLabel(label, 0, xy, Render::kCompactTextGray);
   }
   void DrawColoredLabel(CapacityLabel label, std::uint8_t category,
                         std::uint32_t xy, std::uint32_t color) override {
-    Render::DrawLiveCompactTextColor(Label(label, category),
-                                     static_cast<int>(xy),
-                                     static_cast<int>(color), nullptr);
+    const auto draw = [=](Framework::Context& ctx) {
+      ctx.host.DrawCompactText({}, Label(label, category), xy, color);
+    };
+    if (framework_) {
+      draw(*framework_);
+    } else {
+      Framework::WithLiveContext(draw);
+    }
   }
   std::int32_t CountItems(std::uint8_t category) override {
     return items::Inventory::CountLiveItems(category, nullptr);

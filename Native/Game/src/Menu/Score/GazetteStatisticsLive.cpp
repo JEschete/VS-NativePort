@@ -20,11 +20,23 @@
 #include "Menu/Score/ScoreRankLive.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/EncodedTextLive.hpp"
-#include "Render/SpritesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
+#include "Render/FieldDraws.hpp"
+#include "Render/FieldText.hpp"
+#include "Render/GameFontLive.hpp"
 #include "State/Progress.hpp"
 
 namespace VS::Menu::Score {
+bool SubmitGazetteSprite(Render::OverlayLayer layer,
+                         const GazetteSprite& sprite) {
+  const auto* field = Render::LiveFieldText();
+  if (!field) return false;
+  constexpr std::uint32_t kGrayScale = 0x010101;
+  auto draw = field->Art().Rectangle(
+      sprite.sample, sprite.area, sprite.brightness * kGrayScale, !sprite.raw);
+  draw.material.raw_texture = sprite.raw;
+  return Render::SubmitFieldOverlay(layer, std::span(&draw, 1));
+}
+
 namespace {
 // The title and statistic lists' cursor animations, MENU9.PRG program state.
 struct StatisticsProgramState {
@@ -104,19 +116,8 @@ GazetteStatisticLabels StatisticLabels() {
 
 class LiveNumberTarget final : public TitleNumberTarget {
  public:
-  bool DrawQuad(const Render::UiTexturedQuad& quad) override {
-    auto* entry =
-        Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kOverlay, 0);
-    if (entry == nullptr) return false;
-    auto* storage =
-        Render::ReserveLivePrimitiveWords(Render::kUiTexturedQuadWords);
-    if (storage == nullptr) return false;
-    Render::UiTexturedQuadPacket previous{};
-    std::ranges::copy(std::span(storage, Render::kUiTexturedQuadWords),
-                      previous.begin());
-    Render::LivePacketQueue queue(entry);
-    return queue.Emit(
-        Render::BuildUiTexturedQuadPacket(quad, previous, queue.ChainLink()));
+  bool DrawQuad(const GazetteSprite& quad) override {
+    return SubmitGazetteSprite(Render::OverlayLayer::kMenuFront, quad);
   }
 };
 
@@ -222,8 +223,10 @@ void RenderOwnedTitles(Framework::Context& framework,
 void DrawLiveTitleNumber(std::int32_t x, std::int32_t y, std::int32_t number,
                          std::int32_t dimmed) {
   LiveNumberTarget target;
-  if (!DrawTitleNumber({x, y, number, dimmed != 0}, target)) {
-    Refuse("title number outside 0..99 or no primitive capacity/ordering");
+  constexpr std::size_t kTitleDigits = 2;
+  if (Render::RemainingFieldDraws() < kTitleDigits ||
+      !DrawTitleNumber({x, y, number, dimmed != 0}, target)) {
+    Refuse("title number outside 0..99 or unavailable field layer");
   }
 }
 

@@ -51,15 +51,13 @@
 #include "Menu/TextBoxTextLive.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/EncodedTextLive.hpp"
-#include "Render/GameFontLive.hpp"
-#include "Render/UiPacketsLive.hpp"
 
 namespace VS::Menu::Setup {
 namespace {
 // The information text box _repairMenu and the prompts close.
 constexpr std::size_t kInformationTextBox = 7;
 // _drawOk's "OK" goes 0xC bytes (three entries) before the scene table.
-constexpr int kConfirmationOrderingSlot = -3;
+constexpr Framework::Layer kConfirmationLayer{Framework::LayerBase::kScene, -3};
 // The action restriction the workshop lifts when it returns.
 constexpr int kWorkshopRestriction = 0x200;
 
@@ -202,14 +200,10 @@ class LiveHost final : public Host {
   }
   void DrawConfirmationText(std::uint32_t position,
                             std::uint32_t color) override {
-    std::uint32_t* const chain = Render::LiveFrameOrderingEntry(
-        Render::LiveOrderingBase::kScene, kConfirmationOrderingSlot);
-    if (chain == nullptr) {
-      Refuse("workshop OK label outside the frame's ordering table");
-      return;
-    }
-    Render::DrawLiveCompactTextColor("OK", static_cast<int>(position),
-                                     static_cast<int>(color), chain);
+    const auto draw = [=](Framework::Context& ctx) {
+      ctx.host.DrawCompactText(kConfirmationLayer, "OK", position, color);
+    };
+    Route(draw, [&] { Framework::WithLiveContext(draw); });
   }
   void SetMenuCommandLabel() override {
     Route(

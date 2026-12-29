@@ -16,6 +16,7 @@
 
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/String/GameText.hpp"
+#include "Menu/GazetteTerminalFixture.hpp"
 #include "Menu/Score/GazetteRows.hpp"
 #include "Menu/Score/GazetteStatistics.hpp"
 #include "Menu/Score/GazetteTimes.hpp"
@@ -72,9 +73,9 @@ class NumberTarget final : public score::TitleNumberTarget {
   PacketQueue queue;
   render::UiTexturedQuadPacket previous{};
   NumberTarget() { previous.fill(0xABCD9876); }
-  bool DrawQuad(const render::UiTexturedQuad& quad) override {
-    return queue.Emit(
-        render::BuildUiTexturedQuadPacket(quad, previous, queue.ChainLink()));
+  bool DrawQuad(const score::GazetteSprite& quad) override {
+    return queue.Emit(render::BuildUiTexturedQuadPacket(
+        VS::tests::gazette::ReferenceQuad(quad), previous, queue.ChainLink()));
   }
 };
 

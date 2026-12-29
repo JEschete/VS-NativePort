@@ -116,23 +116,25 @@ TEST_CASE(
   CHECK(fixture.GuardsIntact());
 }
 
-void CheckDigitGeometry(std::span<const std::uint32_t> packet, int x) {
-  CHECK(packet[2] == fw::PackXy(x, 26));
-  CHECK(packet[4] == fw::PackXy(x + 6, 26));
-  CHECK(packet[6] == fw::PackXy(x, 36));
-  CHECK(packet[8] == fw::PackXy(x + 6, 36));
-}
-void CheckDigitPacket(std::span<const std::uint32_t> packet, std::size_t index,
-                      bool dimmed) {
-  const std::array<unsigned, 3> digits{1, 2, 7};
-  REQUIRE(packet.size() == 10);
-  CHECK(packet[0] == 0x09000000);
-  CHECK(packet[1] == (dimmed ? 0x2E202020U : 0x2E808080U));
-  CheckDigitGeometry(packet, 34 + static_cast<int>(index) * 5);
-  CHECK(packet[3] ==
-        ((dimmed ? 0x37F70000U : 0x37F40000U) | digits.at(index) * 6));
-  CHECK(packet[5] ==
-        ((dimmed ? 0x002C0000U : 0x000C0000U) | (digits.at(index) + 1) * 6));
+void CheckDigit(const VS::Render::DrawPolygon& draw, std::size_t index,
+                bool dimmed) {
+  namespace r = VS::Render;
+  const std::array<int, 3> digits{7, 2, 1};
+  const auto x = static_cast<std::int16_t>(44 - static_cast<int>(index) * 5);
+  const auto right = static_cast<std::int16_t>(x + 6);
+  const auto u = static_cast<std::uint16_t>(digits.at(index) * 6);
+  const auto end = static_cast<std::uint16_t>(u + 6);
+  const std::uint8_t shade = dimmed ? 32 : 128;
+  const auto& texture = draw.material.native_texture;
+  if (!texture) FAIL("missing digit sheet");
+  CHECK(texture->palette_row == (dimmed ? 15 : 12));
+  CHECK(texture->blend ==
+        (dimmed ? r::BlendMode::kAdd : r::BlendMode::kAverage));
+  CHECK(draw.corners == std::array<r::DrawCorner, 4>{
+                            {{x, 26, shade, shade, shade, u, 0},
+                             {right, 26, shade, shade, shade, end, 0},
+                             {x, 36, shade, shade, shade, u, 10},
+                             {right, 36, shade, shade, shade, end, 10}}});
 }
 void CheckUnlockedRing(std::span<const score::GazetteEnemy> rows) {
   REQUIRE(rows.size() >= 78);
@@ -142,18 +144,17 @@ void CheckUnlockedRing(std::span<const score::GazetteEnemy> rows) {
   CHECK(rows[1].next == 77);
   CHECK(rows[77].next == 0);
 }
-TEST_CASE(
-    "F02817 Live queues three complete digit quads on the real overlay chain",
-    "[gazette-terminal][gazette-terminal-live][F02817]") {
+TEST_CASE("F02817 Live submits three complete digits on the front layer",
+          "[gazette-terminal][gazette-terminal-live][F02817]") {
   live::Fixture fixture;
   const bool dimmed = GENERATE(false, true);
   const auto refusals = score::LiveGazetteTerminalRefusals();
   score::DrawLiveEnemyNumber(20, 30, 127, dimmed ? 1 : 0);
-  REQUIRE(fixture.UsedWords() == 30);
-  const auto packets = fixture.Packets();
-  REQUIRE(packets.size() == 3);
-  for (std::size_t i = 0; i < packets.size(); ++i) {
-    CheckDigitPacket(packets[i], i, dimmed);
+  REQUIRE(fixture.UsedWords() == 0);
+  const auto digits = fixture.Digits();
+  REQUIRE(digits.size() == 3);
+  for (std::size_t i = 0; i < digits.size(); ++i) {
+    CheckDigit(digits[i].polygon, i, dimmed);
   }
   CHECK(score::LiveGazetteTerminalRefusals() == refusals);
 }
@@ -186,7 +187,8 @@ TEST_CASE(
   fw::InitializeLiveInformationBox();
   const auto refusals = score::LiveGazetteTerminalRefusals();
   score::RenderLiveEnemyList(8);
-  CHECK(fixture.UsedWords() >= 240);
+  CHECK(fixture.UsedWords() == 0);
+  CHECK(fixture.Digits().size() == 24);
   CHECK(fixture.Cursor().position == fw::PackXy(48, 48));
   CHECK(score::LiveBestiaryDescription() == "text.bestiary.zombie.description");
   CHECK(score::LiveBestiaryEnemies()[0].selected == 1);
@@ -205,12 +207,28 @@ TEST_CASE(
   const auto projection = VS::Render::GetLiveProjectionScreenOffset();
   const auto refusals = score::LiveGazetteTerminalRefusals();
   score::RenderLiveEnemyViewer(8, 3);
-  CHECK_FALSE(fixture.Packets().empty());
+  CHECK_FALSE(fixture.TextRuns().empty());
   CHECK(shared::Fixture::Row(0).state == fw::RowState::kInactive);
   CHECK(VS::Render::GetLiveProjectionScreenOffset().x == projection.x);
   CHECK(VS::Render::GetLiveProjectionScreenOffset().y == projection.y);
   CHECK(score::LiveGazetteTerminalRefusals() == refusals);
   CHECK(fixture.GuardsIntact());
+}
+
+void CheckNavigationArrow(const live::Fixture& fixture, int direction) {
+  const auto draws = render_tests::ListedItems();
+  REQUIRE_FALSE(draws.empty());
+  const auto& arrow = draws.back();
+  CHECK(arrow.slot == 18);
+  CHECK(arrow.polygon.material.raw_texture);
+  CHECK_FALSE(arrow.polygon.material.semi_transparent);
+  CHECK(arrow.polygon.material.native_texture ==
+        fixture.Art().Material(
+            VS::Render::InterfaceSheet::kHud,
+            direction < 2 ? VS::Render::InterfacePalette::kStatus
+                          : VS::Render::InterfacePalette::kStatusAlternate));
+  CHECK(arrow.polygon.corners.front().u == (direction % 2) * 16);
+  CHECK(arrow.polygon.corners.back().v == 64);
 }
 
 TEST_CASE("F02834 Live navigation emits its real arrow and directional font",
@@ -219,11 +237,12 @@ TEST_CASE("F02834 Live navigation emits its real arrow and directional font",
   const auto direction = GENERATE(0, 1, 2, 3);
   score::ScoreScreen().hide_ui = 0;
   score::DrawLiveEnemyNavigation(direction);
-  CHECK_FALSE(fixture.Packets().empty());
+  CheckNavigationArrow(fixture, direction);
+  CHECK_FALSE(fixture.TextRuns().empty());
   fixture.ResetFrame();
   score::ScoreScreen().hide_ui = 1;
   score::DrawLiveEnemyNavigation(direction);
-  CHECK(fixture.Packets().empty());
+  CHECK(render_tests::ListedItems().empty());
   CHECK(fixture.GuardsIntact());
 }
 
@@ -240,7 +259,7 @@ TEST_CASE(
   const auto projection = VS::Render::GetLiveProjectionScreenOffset();
   score::RenderLiveEnemyViewer(8, 0);
   CHECK(VS::Actors::actorRecords[1] != nullptr);
-  CHECK_FALSE(fixture.Packets().empty());
+  CHECK_FALSE(fixture.TextRuns().empty());
   CHECK(VS::Render::GetLiveProjectionScreenOffset().x == projection.x);
   CHECK(VS::Render::GetLiveProjectionScreenOffset().y == projection.y);
   CHECK(fixture.GuardsIntact());
@@ -437,7 +456,7 @@ TEST_CASE(
   fixture.AdvanceTo(phase);
   fixture.TickGazette();
   if (page == 2) {
-    CHECK_FALSE(fixture.Packets().empty());
+    CHECK_FALSE(fixture.TextRuns().empty());
   } else {
     CHECK(
         std::ranges::any_of(render_tests::ListedItems(), [](const auto& item) {

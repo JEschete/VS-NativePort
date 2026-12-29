@@ -3,6 +3,8 @@
 #include <climits>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -14,6 +16,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Actors/ActorRecord.hpp"
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Core/Math/Matrix.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/ScalarMath.hpp"
@@ -25,9 +28,11 @@
 #include "Menu/Score/Records.hpp"
 #include "Menu/Score/ScoreScreen.hpp"
 #include "Render/Display.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomDrawLive.hpp"
+#include "Render/UiPackets.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "TestSupport/CompactFontFixture.hpp"
 
@@ -37,13 +42,13 @@ using VS::Core::Math::VECTOR;
 
 using VS::Legacy::ClearOTagR;
 using VS::Legacy::GpuPointer;
-using VS::Legacy::nextPrim;
 
 // Contracts of the gazette's viewer camera, panels and overview (MENU9.PRG
 // 238.c:1402-1408, 1474-1509, 1552-1717, 2146-2174).
 namespace {
 namespace score = VS::Menu::Score;
 namespace math = VS::Core::Math;
+namespace r = VS::Render;
 
 using score::PanelColor;
 using score::PanelCorners;
@@ -64,12 +69,7 @@ struct ShadedCall {
   score::PanelShadedQuad quad;
   friend bool operator==(const ShadedCall&, const ShadedCall&) = default;
 };
-struct PageCall {
-  std::int32_t slot;
-  std::uint16_t page;
-  friend bool operator==(const PageCall&, const PageCall&) = default;
-};
-using PanelCall = std::variant<LineCall, FlatCall, ShadedCall, PageCall>;
+using PanelCall = std::variant<LineCall, FlatCall, ShadedCall>;
 
 class RecordingPanelTarget final : public score::PanelTarget {
  public:
@@ -83,9 +83,6 @@ class RecordingPanelTarget final : public score::PanelTarget {
   void DrawShadedQuad(std::int32_t slot,
                       const score::PanelShadedQuad& quad) override {
     calls.emplace_back(ShadedCall{slot, quad});
-  }
-  void SetTexturePage(std::int32_t slot, std::uint16_t page) override {
-    calls.emplace_back(PageCall{slot, page});
   }
 
   std::vector<PanelCall> calls;
@@ -113,7 +110,6 @@ TEST_CASE("DrawEnemyBanner slants its gradient lines and shadow",
       LineCall{7, {{10, 21}, {38, 21}, left, right}},
       LineCall{7, {{10, 22}, {37, 22}, left, right}},
       FlatCall{7, {Corners(12, 22, 41, 22, 12, 25, 38, 25), kBlack}},
-      PageCall{7, 0x60},
   };
   CHECK(target.calls == expected);
 }
@@ -124,9 +120,8 @@ TEST_CASE("DrawEnemyBanner draws only the shadow for one row or less",
   RecordingPanelTarget target;
   CHECK(score::DrawEnemyBanner({.x = 0, .y = 50, .width = 8, .height = height},
                                0, target) == score::PanelDrawResult::kDrawn);
-  REQUIRE(target.calls.size() == 2);
+  REQUIRE(target.calls.size() == 1);
   CHECK(std::holds_alternative<FlatCall>(target.calls[0]));
-  CHECK(target.calls[1] == PanelCall{PageCall{7, 0x60}});
 }
 
 TEST_CASE("DrawEnemyBanner refuses a colour outside the palette",
@@ -143,7 +138,7 @@ TEST_CASE("DrawEnemyBanner bounds its line count", "[gazette-camera]") {
   RecordingPanelTarget target;
   CHECK(score::DrawEnemyBanner({.x = 0, .y = 0, .width = 8, .height = 513}, 3,
                                target) == score::PanelDrawResult::kDrawn);
-  CHECK(target.calls.size() == 514);
+  CHECK(target.calls.size() == 513);
   target.calls.clear();
   CHECK(score::DrawEnemyBanner({.x = 0, .y = 0, .width = 8, .height = 514}, 3,
                                target) == score::PanelDrawResult::kRefused);
@@ -177,7 +172,6 @@ TEST_CASE("DrawGradientPanel draws the gradient quad then its shadow",
                   {left, right, left, right},
                   false}},
       FlatCall{7, {Corners(-6, 18, 129, 18, -6, 29, 129, 29), kBlack}},
-      PageCall{7, 0x60},
   };
   CHECK(target.calls == expected);
 }
@@ -213,7 +207,6 @@ TEST_CASE("DrawFooterBackground fades from its top then fills to the bottom",
                   {kBlack, kBlack, kGray, kGray},
                   true}},
       FlatCall{7, {Corners(0, 208, 320, 208, 0, 240, 320, 240), kBlack}},
-      PageCall{7, 0x40},
   };
   CHECK(target.calls == expected);
 }
@@ -231,32 +224,32 @@ TEST_CASE("DrawViewerEdgeFade fades both screen edges in its slot",
                  {Corners(256, 0, 320, 0, 256, 240, 320, 240),
                   {kBlack, kGray, kBlack, kGray},
                   true}},
-      PageCall{8, 0x40},
   };
   CHECK(target.calls == expected);
 }
 
-TEST_CASE("Panel packers lay out the GPU words", "[gazette-camera]") {
-  CHECK(score::PackPanelLine({{1, 2}, {-3, 4}, {5, 6, 7}, {8, 9, 10}}) ==
-        std::array<std::uint32_t, 4>{0x50070605, 0x00020001, 0x000A0908,
-                                     0x0004FFFD});
-  CHECK(score::PackPanelFlatQuad({Corners(1, 2, 3, 4, 5, 6, 7, 8), kBlack}) ==
-        std::array<std::uint32_t, 5>{0x28000000, 0x00020001, 0x00040003,
-                                     0x00060005, 0x00080007});
+TEST_CASE("Score panels bind signed geometry and subtractive edge shading",
+          "[gazette-camera]") {
+  const auto line = score::PanelGeometry(
+      score::PanelLine{{1, 2}, {-3, 4}, {5, 6, 7}, {8, 9, 10}});
+  CHECK(r::IsFieldLine(line));
+  CHECK(line.corners[1] == r::DrawCorner{-3, 4, 8, 9, 10});
+  const auto shadow = score::PanelGeometry(
+      score::PanelFlatQuad{Corners(1, 2, 3, 4, 5, 6, 7, 8), kBlack});
+  CHECK_FALSE(shadow.material.gouraud);
+  CHECK(shadow.corners.back() == r::DrawCorner{7, 8});
   const score::PanelShadedQuad shaded{
       Corners(1, 2, 3, 4, 5, 6, 7, 8),
       {PanelColor{1, 2, 3}, PanelColor{4, 5, 6}, PanelColor{7, 8, 9},
        PanelColor{10, 11, 12}},
       GENERATE(false, true)};
-  const std::uint32_t code = shaded.semi_transparent ? 0x3A : 0x38;
-  CHECK(score::PackPanelShadedQuad(shaded) ==
-        std::array<std::uint32_t, 8>{(code << 24) | 0x030201, 0x00020001,
-                                     0x060504, 0x00040003, 0x090807, 0x00060005,
-                                     0x0C0B0A, 0x00080007});
-  CHECK(score::PackPanelTexturePage(0x260) ==
-        std::array<std::uint32_t, 2>{0xE1000260, 0});
-  CHECK(score::PackPanelTexturePage(0xFE40) ==
-        std::array<std::uint32_t, 2>{0xE1000240, 0});
+  const auto draw = score::PanelGeometry(shaded);
+  CHECK((draw.material.gouraud && draw.material.dither == true));
+  CHECK(draw.material.semi_transparent == shaded.semi_transparent);
+  CHECK(draw.material.solid_blend == (shaded.semi_transparent
+                                          ? r::BlendMode::kSubtract
+                                          : r::BlendMode::kAddQuarter));
+  CHECK(draw.corners[3] == r::DrawCorner{7, 8, 10, 11, 12});
 }
 
 TEST_CASE("RestoreCamera copies every word of both backups",
@@ -522,6 +515,7 @@ struct LiveFrameFixture {
   VS::Actors::ActorRecord* saved_preview =
       VS::Actors::actorRecords[VS::Menu::Framework::kPreviewActorSlot];
   VS::test_support::CompactFontFixture compact;
+  hud_rendering_fixture::InterfaceScene scene;
   std::vector<std::uint32_t> storage =
       std::vector<std::uint32_t>(kStorageWords, kFill);
   std::vector<std::uint32_t> ordering =
@@ -554,6 +548,7 @@ struct LiveFrameFixture {
 
   void Reset() {
     std::ranges::fill(storage, kFill);
+    scene.Open(ordering);
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
     VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
     VS::Render::FrameScratchpad().ordering_table =
@@ -596,6 +591,78 @@ struct LiveFrameFixture {
     std::vector<std::uint32_t> storage;
     std::ptrdiff_t cursor = 0;
     std::array<std::int64_t, 8> camera{};
+
+    void Insert(std::size_t slot, std::initializer_list<std::uint32_t> words) {
+      const auto start = static_cast<std::size_t>(cursor);
+      storage.at(start) = static_cast<std::uint32_t>(words.size() << 24) |
+                          (ordering.at(slot) & 0xFFFFFFU);
+      ordering.at(slot) = 0x800000U | static_cast<std::uint32_t>(start);
+      ++cursor;
+      for (auto word : words) {
+        storage.at(static_cast<std::size_t>(cursor++)) = word;
+      }
+    }
+
+    // Reconstruct the original comparisons from the submitted layers only.
+    void AddDraw(const render_tests::ListedItem& item, bool last_glyph) {
+      const auto& draw = item.polygon;
+      const auto& c = draw.corners;
+      const auto xy = [](const r::DrawCorner& v) {
+        return VS::Menu::Framework::PackXy(v.x, v.y);
+      };
+      const auto rgb = [](const r::DrawCorner& v) {
+        return r::PackColorCommand(0, v.red, v.green, v.blue);
+      };
+      if (draw.material.textured) {
+        if (!draw.material.native_texture ||
+            draw.material.native_texture->palette_row != 14) {
+          throw std::runtime_error("unexpected Score caption material");
+        }
+        Insert(item.slot,
+               {0x64000000U | rgb(c[0]), xy(c[0]),
+                0xF60000U | VS::Menu::Framework::PackUv(c[0].u, c[0].v),
+                VS::Menu::Framework::PackXy(c[3].x - c[0].x, c[3].y - c[0].y)});
+        if (last_glyph) Insert(item.slot, {0xE100000CU});
+      } else if (r::IsFieldLine(draw)) {
+        Insert(item.slot,
+               {0x50000000U | rgb(c[0]), xy(c[0]), rgb(c[1]), xy(c[1])});
+      } else if (!draw.material.gouraud) {
+        Insert(item.slot, {0x28000000U | rgb(c[0]), xy(c[0]), xy(c[1]),
+                           xy(c[2]), xy(c[3])});
+      } else {
+        const auto code =
+            draw.material.semi_transparent ? 0x3A000000U : 0x38000000U;
+        Insert(item.slot, {code | rgb(c[0]), xy(c[0]), rgb(c[1]), xy(c[1]),
+                           rgb(c[2]), xy(c[2]), rgb(c[3]), xy(c[3])});
+      }
+    }
+
+    void AddScene(const std::vector<render_tests::ListedItem>& items) {
+      auto blend = r::BlendMode::kAddQuarter;
+      for (std::size_t i = 0; i < items.size(); ++i) {
+        const auto& item = items[i];
+        const auto& draw = item.polygon;
+        const auto* next = i + 1 < items.size() ? &items[i + 1] : nullptr;
+        // Captions submit right-to-left; the next caption restarts at the
+        // right.
+        AddDraw(item, !next || !next->polygon.material.textured ||
+                          next->polygon.corners[0].x > draw.corners[0].x);
+        if (draw.material.gouraud) {
+          if (!draw.material.solid_blend) {
+            throw std::runtime_error("unbound panel");
+          }
+          blend = *draw.material.solid_blend;
+        }
+        const bool shadow = !draw.material.textured && !draw.material.gouraud;
+        const bool edge = item.slot == kSceneEntry + score::kEdgeFadeSlot &&
+                          (!next || item.slot != next->slot);
+        if (shadow || edge) {
+          Insert(item.slot,
+                 {0xE1000200U | (static_cast<unsigned>(blend) << 5), 0});
+          blend = r::BlendMode::kAddQuarter;
+        }
+      }
+    }
   };
 
   // The frame, with every link located and the colour words' padding bytes,
@@ -605,24 +672,13 @@ struct LiveFrameFixture {
     for (std::uint32_t& entry : frame.ordering) {
       entry = Located(entry);
     }
-    for (const std::uint32_t& head : ordering) {
-      const void* packet = nextPrim(&head);
-      for (int guard = 0; InStorage(packet) && guard < 4096; ++guard) {
-        const auto* words = static_cast<const std::uint32_t*>(packet);
-        const auto index = static_cast<std::size_t>(words - storage.data());
-        frame.storage[index] = Located(words[0]);
-        const auto length = static_cast<std::uint32_t>(words[0]) >> 24;
-        for (std::size_t word = 3; word < length; word += 2) {
-          if (length == 4 || length == 8) {
-            frame.storage[index + word] &= 0x00FFFFFF;
-          }
-        }
-        packet = nextPrim(packet);
-      }
-    }
     frame.cursor = static_cast<const std::uint32_t*>(
                        VS::Render::FrameScratchpad().primitive_cursor) -
                    storage.data();
+    if (frame.cursor != 1) {
+      throw std::runtime_error("Score wrote primitive storage");
+    }
+    frame.AddScene(render_tests::ListedItems());
     const VS::Render::Camera& camera = VS::Render::FrameScratchpad().camera;
     frame.camera = {camera.position.vx,  camera.position.vy, camera.position.vz,
                     camera.position.pad, camera.angles.vx,   camera.angles.vy,
@@ -658,9 +714,10 @@ struct LiveFrameFixture {
     CHECK(storage.back() == kFill);
   }
 
-  // Whether a packet is linked in front of scene entry `slot`.
   [[nodiscard]] bool Linked(std::size_t slot) const {
-    return InStorage(nextPrim(&ordering[kSceneEntry + slot]));
+    return std::ranges::any_of(
+        render_tests::ListedItems(),
+        [slot](const auto& item) { return item.slot == kSceneEntry + slot; });
   }
 };
 
@@ -719,6 +776,7 @@ TEST_CASE("Live panels refuse bad colours, tall banners and missing entries",
   score::DrawLiveFooterBackground(0);
   score::DrawLiveViewerEdgeFade();
   CHECK(score::LiveGazetteCameraRefusals() == refused + 6);
+  CHECK(render_tests::ListedItems().empty());
   CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
         fixture.storage.data() + 1);
   CHECK(std::ranges::all_of(fixture.storage, [](std::uint32_t word) {
@@ -726,17 +784,21 @@ TEST_CASE("Live panels refuse bad colours, tall banners and missing entries",
   }));
 }
 
-TEST_CASE("Live panels refuse a call the primitive buffer cannot hold",
+TEST_CASE("Live panels refuse a gradient and shadow without room for both",
           "[gazette-camera-live]") {
   LiveFrameFixture fixture;
   const std::uint64_t refused = score::LiveGazetteCameraRefusals();
-  // Leaves room for less than a gradient panel's 18 words.
-  VS::Render::FrameScratchpad().primitive_cursor =
-      fixture.storage.data() + fixture.storage.size() - 12;
+  const auto fill = r::SolidRectangle({0, 0, 1, 1}, 0);
+  while (r::RemainingFieldDraws() > 1) {
+    if (!r::SubmitSceneOverlay(0, std::span(&fill, 1))) {
+      FAIL("cannot fill scene");
+    }
+  }
   score::DrawLiveGradientPanel(0, 0, 8, 8, 0);
   CHECK(score::LiveGazetteCameraRefusals() == refused + 1);
+  CHECK(r::RemainingFieldDraws() == 1);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        fixture.storage.data() + fixture.storage.size() - 12);
+        fixture.storage.data() + 1);
 }
 
 void SetCameraSettings(std::int16_t pitch, std::int16_t yaw, int distance,

@@ -89,28 +89,33 @@ void CheckHeadingGlyphs(const live::Fixture& fixture) {
 }
 
 void CheckPanels(const live::ObservableState& state) {
-  std::vector<live::Packet> shaded;
-  for (const auto& packet : state.packets) {
-    if (packet.size() == 9 && (packet[1] >> 24) == 0x38) {
-      shaded.push_back(packet);
+  using VS::Render::DrawCorner;
+  std::vector<std::array<DrawCorner, 4>> shaded;
+  std::size_t shadows = 0;
+  for (const auto& item : state.draws) {
+    if (item.slot != 25 || item.polygon.material.textured) continue;
+    if (item.polygon.material.gouraud) {
+      shaded.push_back(item.polygon.corners);
+    } else {
+      ++shadows;
     }
   }
-  const std::vector<live::Packet> expected_panels{
-      {0x08000000, 0x38663040, fw::PackXy(16, 158), 0x200808,
-       fw::PackXy(143, 158), 0x663040, fw::PackXy(16, 169), 0x200808,
-       fw::PackXy(143, 169)},
-      {0x08000000, 0x386C8219, fw::PackXy(0, 140), 0x262801,
-       fw::PackXy(111, 140), 0x6C8219, fw::PackXy(0, 151), 0x262801,
-       fw::PackXy(111, 151)},
-      {0x08000000, 0x38663040, fw::PackXy(16, 50), 0x200808,
-       fw::PackXy(143, 50), 0x663040, fw::PackXy(16, 133), 0x200808,
-       fw::PackXy(143, 133)},
-      {0x08000000, 0x386C8219, fw::PackXy(0, 32), 0x262801, fw::PackXy(95, 32),
-       0x6C8219, fw::PackXy(0, 43), 0x262801, fw::PackXy(95, 43)}};
-  CHECK(shaded == expected_panels);
-  CHECK(std::ranges::count_if(state.packets, [](const auto& packet) {
-          return packet.size() == 6 && packet[1] == 0x28000000;
-        }) == 4);
+  const auto heading = [](std::int16_t y, std::int16_t right,
+                          std::int16_t bottom) {
+    return std::array<DrawCorner, 4>{{{0, y, 25, 130, 108},
+                                      {right, y, 1, 40, 38},
+                                      {0, bottom, 25, 130, 108},
+                                      {right, bottom, 1, 40, 38}}};
+  };
+  const auto data = [](std::int16_t y, std::int16_t bottom) {
+    return std::array<DrawCorner, 4>{{{16, y, 64, 48, 102},
+                                      {143, y, 8, 8, 32},
+                                      {16, bottom, 64, 48, 102},
+                                      {143, bottom, 8, 8, 32}}};
+  };
+  CHECK(shaded == std::vector{heading(32, 95, 43), data(50, 133),
+                              heading(140, 111, 151), data(158, 169)});
+  CHECK(shadows == 4);
 }
 
 TEST_CASE(
@@ -209,7 +214,7 @@ TEST_CASE(
   CHECK(fixture.Cursor().position == fw::PackXy(182, 74));
   CHECK(fixture.Cursor().size == fw::PackXy(16, 16));
   CheckPanels(state);
-  CHECK(fixture.UsedWords() > 100);
+  CHECK(fixture.UsedWords() == 0);
   CHECK(fixture.GuardsIntact());
   CHECK(score::LiveTimeTrialRefusals() == refusals);
 }
@@ -252,7 +257,7 @@ TEST_CASE(
     fixture.SettleEntrance();
     fixture.ResetFrame();
     score::RenderLiveTimeTrialRecords(8);
-    REQUIRE_FALSE(fixture.Observe().packets.empty());
+    REQUIRE_FALSE(fixture.Observe().draws.empty());
     REQUIRE(live::SnapshotBorrowedInputs() != before);
   }
   CHECK(live::SnapshotBorrowedInputs() == before);

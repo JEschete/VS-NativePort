@@ -126,17 +126,14 @@ Radial warp maps field polygons at scene depths 1-2046. The mixed scheduler stil
 the same map to unmigrated UI until #636 and #637.
 
 **Interface ([#636](https://github.com/JEschete/VS-NativePort/issues/636)):**
-the HUD, timers, markers and floating labels use native field geometry. Targeting
-uses explicit wire and terrain blends, pitch arrows, label gradients, compact
-text and page hints. The minimap clips room geometry locally, leaving its door
-markers and pulsing frame outside that clip. Area-map geometry, markers,
-compass and controls use the same native layers. Darkening and Paling average
-the displayed picture with the active target. The main menu and area map
-retain native backgrounds. Status samples the active picture for model fades
-and uses retained art, limb overlays and HUD vitals. Warlock ranks, shared
-rows, icons, cursors, prompts, equipment stat pages, tab arrows, quantity
-digits and the Rename keyboard use explicit native layers. File presentation
-and other screen-specific draws remain.
+native layers draw HUD, markers, captions, targeting, both maps, Status,
+Warlock ranks, common menu controls, equipment pages, Rename and Score.
+Minimap clipping excludes markers and frame. Menu and map backgrounds are
+retained; Darkening and Paling average displayed and active pictures, while
+Status fades sample the active picture. Category strips, grip counts and
+Setup, transfer, loot and Break Arts labels use retained interface art.
+The encyclopedia owns its text atlas; the field retains its foreground glyphs
+until composition or reset. Manual, files and other screen-specific draws remain.
 
 **Remaining production ownership:**
 

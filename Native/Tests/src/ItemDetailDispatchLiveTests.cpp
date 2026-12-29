@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -9,6 +10,7 @@
 #include "Input/Pad.hpp"
 #include "Menu/Inventory/Inventory.hpp"
 #include "Menu/ItemDetailDispatchLiveFixture.hpp"
+#include "Render/FrameDrawListProbe.hpp"
 
 namespace {
 namespace inv = VS::Menu::Inventory;
@@ -35,6 +37,10 @@ TEST_CASE("F02568 native sprite queues preserve overlay position and palette",
   VS::Menu::Framework::SessionMenuMemory().inventory_cursors.category = 1;
   fixture.rows[31].x = 61;
   inv::DrawLiveItemCategoryIcons(0, 1);
+  const auto items = render_tests::ListedItems();
+  CHECK(std::ranges::count(items, 2, &render_tests::ListedItem::slot) == 1);
+  CHECK(std::ranges::count(items, equipment_detail_tests::kSceneOrderingEntry,
+                           &render_tests::ListedItem::slot) == 7);
   const auto sprites = fixture.Sprites();
   REQUIRE(sprites.size() == 8);
   CHECK(sprites.front().position == fw::PackXy(32, -16));

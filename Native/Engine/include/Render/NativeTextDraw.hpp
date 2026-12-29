@@ -1,10 +1,13 @@
 #pragma once
 
 #include <expected>
+#include <memory>
 #include <span>
 #include <string>
+#include <vector>
 
 #include "Content/NativeImage.hpp"
+#include "Render/DrawPolygon.hpp"
 #include "Render/NativeTextLayout.hpp"
 #include "Render/UiPackets.hpp"
 
@@ -24,10 +27,12 @@ struct NativeTextDraw {
 // both pixels and palette before returning. No renderer state survives reset.
 [[nodiscard]] std::expected<void, std::string> DrawLiveNativeText(
     std::span<const NativeTextDraw> draws, const Content::NativeImage& atlas);
-// Gazette builds ordering tables; submit its owned native overlay after the
-// table, not before queued backgrounds. No borrowed layout survives this call.
+[[nodiscard]] std::expected<std::vector<DrawPolygon>, std::string>
+NativeTextGeometry(std::span<const NativeTextDraw> draws,
+                   const std::shared_ptr<const TextureInstance>& atlas);
+// The last encyclopedia submission replaces the foreground for this frame.
+// No layout or session pointer survives the call.
 void QueueLiveNativeText(std::span<const NativeTextDraw> draws,
-                         const Content::NativeImage& atlas);
-void FlushLiveNativeText();
+                         const std::shared_ptr<const TextureInstance>& atlas);
 void ResetQueuedNativeText();
 }  // namespace VS::Render

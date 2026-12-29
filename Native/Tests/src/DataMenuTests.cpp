@@ -40,15 +40,10 @@
 
 using VS::Legacy::ClearOTagR;
 using VS::Legacy::getaddr;
-using VS::Legacy::getClut;
-using VS::Legacy::getTPage;
 using VS::Legacy::GpuHandle;
 using VS::Legacy::isendprim;
-using VS::Legacy::LINE_G2;
 using VS::Legacy::nextPrim;
 using VS::Legacy::P_TAG;
-using VS::Legacy::POLY_F4;
-using VS::Legacy::POLY_FT4;
 
 namespace {
 namespace files = VS::Menu::Files;
@@ -265,45 +260,56 @@ TEST_CASE("Empty Load summaries remain unavailable and can be cancelled",
   CHECK(VS::Menu::Files::selectCursorXy == 0);
 }
 
-TEST_CASE("Score list numbers retain every original digit and native link",
+namespace {
+void CheckScoreDigit(const render_tests::ListedItem& item,
+                     const VS::Render::NativeTextureMaterial& material, int x,
+                     int u, int shade) {
+  const auto& draw = item.polygon;
+  const auto& a = draw.corners.front();
+  const auto& b = draw.corners.back();
+  CHECK(item.slot == 2);
+  CHECK(draw.material.native_texture == material);
+  CHECK(draw.material.semi_transparent);
+  CHECK_FALSE(draw.material.raw_texture);
+  CHECK((std::array<int, 11>{a.red, a.green, a.blue, a.x, a.y, b.x, b.y, a.u,
+                             a.v, b.u, b.v} ==
+         std::array<int, 11>{shade, shade, shade, x, 46, x + 6, 56, u, 0, u + 6,
+                             10}));
+}
+}  // namespace
+
+TEST_CASE("Score list numbers retain every original digit and front layer",
           "[render][menu][score][digits]") {
+  namespace r = VS::Render;
   const bool enemy = GENERATE(false, true);
   const bool dimmed = GENERATE(false, true);
-  ClockFixture fixture;
+  hud_rendering_fixture::LiveFrame fixture;
+  const auto material = fixture.scene.field.Art().Material(
+      r::InterfaceSheet::kHud,
+      dimmed ? r::InterfacePalette::kDimmedDigit : r::InterfacePalette::kDigits,
+      dimmed ? r::BlendMode::kAdd : r::BlendMode::kAverage);
   const int digits = enemy ? 3 : 2;
   const int rows = enemy ? 78 : 32;
   for (int number = 1; number <= rows; ++number) {
-    fixture.ResetPackets();
-    const auto* first = static_cast<const POLY_FT4*>(
-        VS::Render::FrameScratchpad().primitive_cursor);
-    const void* initial_next = nextPrim(fixture.ordering.data() + 2);
+    fixture.scene.Open(fixture.ordering);
     if (enemy) {
       VS::Menu::Score::DrawLiveEnemyNumber(100, 50, number, dimmed);
     } else {
       VS::Menu::Score::DrawLiveTitleNumber(100, 50, number, dimmed);
     }
-    CHECK(VS::Render::FrameScratchpad().primitive_cursor == first + digits);
-    CHECK(nextPrim(fixture.ordering.data() + 2) == first + digits - 1);
+    CHECK(fixture.UsedWords() == 0);
+    const auto items = render_tests::ListedItems();
+    REQUIRE(items.size() == static_cast<std::size_t>(digits));
     const auto text =
         enemy ? std::format("{:03}", number) : std::format("{:02}", number);
     for (int index = 0; index < digits; ++index) {
-      const auto& packet = first[index];
       const int u = (text[digits - index - 1] - '0') * 6;
       const int x = 100 + (enemy ? 24 : 19) - index * 5;
-      const int shade = dimmed ? 32 : 128;
-      CHECK((std::array<int, 14>{packet.code, packet.r0, packet.g0, packet.b0,
-                                 packet.x0, packet.y0, packet.x3, packet.y3,
-                                 packet.u0, packet.v0, packet.u3, packet.v3,
-                                 packet.clut, packet.tpage} ==
-             std::array<int, 14>{0x2E, shade, shade, shade, x, 46, x + 6, 56, u,
-                                 0, u + 6, 10, getClut(dimmed ? 880 : 832, 223),
-                                 getTPage(0, dimmed ? 1 : 0, 768, 0)}));
-      CHECK(nextPrim(&packet) ==
-            (index == 0 ? initial_next : first + index - 1));
+      CheckScoreDigit(items.at(index), material, x, u, dimmed ? 32 : 128);
     }
   }
-  CHECK(fixture.storage.front() == 0xDEADBEEF);
-  CHECK(fixture.storage.back() == 0xDEADBEEF);
+  CHECK(fixture.primitives.front() == 0);
+  CHECK(fixture.primitives.back() == 0);
 }
 
 namespace {
@@ -370,8 +376,6 @@ TEST_CASE("Score scroll fades preserve twelve lines, underlay and arrow layers",
 
 namespace {
 struct ScoreViewerFixture : gazette_terminal_live_tests::TerminalFixture {
-  ClockFixture clock;
-
   ScoreViewerFixture() { BorrowMon(); }
 };
 }  // namespace
@@ -383,25 +387,24 @@ TEST_CASE("Score encyclopedia viewer retains the complete original ID header",
   VS::Menu::Score::ScoreScreen().selected_enemy =
       static_cast<int16_t>(selected);
   VS::Menu::Score::RenderLiveEnemyViewer(8, 3);
-  CHECK(fixture.clock.Clock(160) ==
-        std::format("NO.   {:03}/078", selected + 1));
-  CHECK(fixture.clock.storage.front() == 0xDEADBEEF);
-  CHECK(fixture.clock.storage.back() == 0xDEADBEEF);
+  const auto expected = std::format("NO.   {:03}/078", selected + 1);
+  CHECK(fixture.Text(expected, 160).text == expected);
+  CHECK(fixture.UsedWords() == 0);
+  CHECK(fixture.GuardsIntact());
 }
 
-TEST_CASE("Score viewer banners use the native main ordering pointer",
-          "[render][menu][score][banner]") {
-  ClockFixture fixture;
-  const auto* first = static_cast<const LINE_G2*>(
-      VS::Render::FrameScratchpad().primitive_cursor);
+TEST_CASE(
+    "Score viewer banners submit all lines and the shadow at scene depth seven",
+    "[render][menu][score][banner]") {
+  hud_rendering_fixture::LiveFrame fixture;
   VS::Menu::Score::DrawLiveEnemyBanner(8, 18, 96, 12, 3);
-  const size_t bytes =
-      11 * sizeof(LINE_G2) + sizeof(POLY_F4) + 3 * sizeof(std::uint32_t);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        reinterpret_cast<const std::uint8_t*>(first) + bytes);
-  CHECK(nextPrim(fixture.ordering.data() + 25) ==
-        reinterpret_cast<const std::uint8_t*>(first) + bytes -
-            3 * sizeof(std::uint32_t));
-  CHECK(fixture.storage.front() == 0xDEADBEEF);
-  CHECK(fixture.storage.back() == 0xDEADBEEF);
+  const auto items = render_tests::ListedItems();
+  REQUIRE(items.size() == 12);
+  CHECK(std::ranges::all_of(items,
+                            [](const auto& item) { return item.slot == 25; }));
+  CHECK(std::ranges::count_if(items, [](const auto& item) {
+          return VS::Render::IsFieldLine(item.polygon);
+        }) == 11);
+  CHECK(items.back().polygon.corner_count == 4);
+  CHECK(fixture.UsedWords() == 0);
 }

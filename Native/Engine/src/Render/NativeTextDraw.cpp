@@ -1,12 +1,12 @@
 #include "Render/NativeTextDraw.hpp"
 
-#include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
+#include "Render/TextureInstance.hpp"
 #include "Render/UiTexturedQuads.hpp"
 
 namespace VS::Render {
@@ -18,18 +18,16 @@ constexpr int kPaletteColors = 16, kLastTexel = 255;
 constexpr std::uint8_t kPaletteSlotCount = 4;
 constexpr int kScreenWidth = 320, kScreenHeight = 224;
 
-std::expected<std::vector<UiTexturedQuadPacket>, std::string> Packets(
-    std::span<const NativeTextDraw> draws, const Content::NativeImage& atlas) {
+template <typename Emit>
+std::expected<void, std::string> PlaceGlyphs(
+    std::span<const NativeTextDraw> draws, const Content::NativeImage& atlas,
+    Emit emit) {
   if (atlas.width > kAtlasWidth || atlas.height > kAtlasHeight ||
       atlas.depth != Content::ImageDepth::kIndexed4 || atlas.palettes.empty() ||
       atlas.PaletteEntries() != kPaletteColors) {
     return std::unexpected(
         "native text backend: atlas exceeds save-page binding");
   }
-  if (auto valid = Content::ValidateImage(atlas); !valid) {
-    return std::unexpected(valid.error());
-  }
-  std::vector<UiTexturedQuadPacket> packets;
   for (const auto& draw : draws) {
     if (draw.layout == nullptr) {
       return std::unexpected("native text backend: missing layout");
@@ -56,24 +54,14 @@ std::expected<std::vector<UiTexturedQuadPacket>, std::string> Packets(
         return std::unexpected(
             "native text backend: glyph rectangle out of bounds");
       }
-      const int palette_x =
-          kPaletteBaseX + (kPaletteBaseSlot + glyph.palette) * kPaletteColors;
-      const auto palette =
-          static_cast<std::uint16_t>((kPaletteY << 6) | (palette_x >> 4));
-      const UiTexturedQuad quad{
-          .top_left = {static_cast<std::int16_t>(std::lround(left)),
-                       static_cast<std::int16_t>(std::lround(top))},
-          .bottom_right = {static_cast<std::int16_t>(std::lround(right)),
-                           static_cast<std::int16_t>(std::lround(bottom))},
-          .texture = {static_cast<std::uint8_t>(source.x),
-                      static_cast<std::uint8_t>(source.y),
-                      static_cast<std::uint8_t>(source.width),
-                      static_cast<std::uint8_t>(source.height), kPage, palette},
-          .translucent = true};
-      packets.push_back(BuildUiTexturedQuadPacket(quad, {}, kPacketLinkMask));
+      emit(glyph,
+           ScreenVertex{static_cast<std::int16_t>(std::lround(left)),
+                        static_cast<std::int16_t>(std::lround(top))},
+           ScreenVertex{static_cast<std::int16_t>(std::lround(right)),
+                        static_cast<std::int16_t>(std::lround(bottom))});
     }
   }
-  return packets;
+  return {};
 }
 
 }  // namespace
@@ -81,10 +69,65 @@ std::expected<std::vector<UiTexturedQuadPacket>, std::string> Packets(
 std::expected<void, std::string> DrawNativeText(
     ImmediatePacketTarget& target, std::span<const NativeTextDraw> draws,
     const Content::NativeImage& atlas) {
-  auto packets = Packets(draws, atlas);
-  if (!packets) return std::unexpected(packets.error());
-  for (const auto& packet : *packets) target.Submit(packet);
+  if (auto valid = Content::ValidateImage(atlas); !valid) {
+    return std::unexpected(valid.error());
+  }
+  std::vector<UiTexturedQuadPacket> packets;
+  auto result = PlaceGlyphs(
+      draws, atlas,
+      [&](const PlacedTextGlyph& glyph, ScreenVertex first, ScreenVertex last) {
+        const auto& source = glyph.source;
+        const int palette_x =
+            kPaletteBaseX + (kPaletteBaseSlot + glyph.palette) * kPaletteColors;
+        const auto palette =
+            static_cast<std::uint16_t>((kPaletteY << 6) | (palette_x >> 4));
+        const UiTexturedQuad quad{
+            .top_left = first,
+            .bottom_right = last,
+            .texture = {static_cast<std::uint8_t>(source.x),
+                        static_cast<std::uint8_t>(source.y),
+                        static_cast<std::uint8_t>(source.width),
+                        static_cast<std::uint8_t>(source.height), kPage,
+                        palette},
+            .translucent = true};
+        packets.push_back(BuildUiTexturedQuadPacket(quad, {}, kPacketLinkMask));
+      });
+  if (!result) return result;
+  for (const auto& packet : packets) target.Submit(packet);
   return {};
+}
+
+std::expected<std::vector<DrawPolygon>, std::string> NativeTextGeometry(
+    std::span<const NativeTextDraw> draws,
+    const std::shared_ptr<const TextureInstance>& atlas) {
+  if (!atlas) return std::unexpected("native text backend: missing atlas");
+  std::vector<DrawPolygon> quads;
+  auto result = PlaceGlyphs(
+      draws, atlas->Image(),
+      [&](const PlacedTextGlyph& glyph, ScreenVertex first, ScreenVertex last) {
+        const auto& source = glyph.source;
+        const auto u = static_cast<std::uint16_t>(source.x);
+        const auto v = static_cast<std::uint16_t>(source.y);
+        const auto right = static_cast<std::uint16_t>(source.x + source.width);
+        const auto bottom =
+            static_cast<std::uint16_t>(source.y + source.height);
+        quads.push_back(
+            {.material = {.textured = true,
+                          .semi_transparent = true,
+                          .raw_texture = true,
+                          .native_texture =
+                              NativeTextureMaterial{atlas, glyph.palette,
+                                                    BlendMode::kAdd},
+                          .dither = false},
+             .corner_count = kDrawQuadCorners,
+             .corners = {
+                 {{.x = first.x, .y = first.y, .u = u, .v = v},
+                  {.x = last.x, .y = first.y, .u = right, .v = v},
+                  {.x = first.x, .y = last.y, .u = u, .v = bottom},
+                  {.x = last.x, .y = last.y, .u = right, .v = bottom}}}});
+      });
+  if (!result) return std::unexpected(result.error());
+  return quads;
 }
 
 }  // namespace VS::Render

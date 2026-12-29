@@ -47,10 +47,6 @@ constexpr int kDigitAdvance = 5;
 constexpr int kDigitWidth = 6;
 constexpr int kDigitHeight = 10;
 constexpr int kDigitRaise = 4;
-constexpr std::uint16_t kDigitPage = 0x0C;
-constexpr std::uint16_t kDimmedDigitPage = 0x2C;
-constexpr std::uint16_t kDigitClut = 0x37F4;
-constexpr std::uint16_t kDimmedDigitClut = 0x37F7;
 constexpr std::uint8_t kDigitBrightness = 128;
 constexpr std::uint8_t kDimmedDigitBrightness = 32;
 
@@ -255,34 +251,31 @@ bool RenderTitles(std::span<GazetteRecordRow> rows, GazetteRecordCursor cursor,
   return true;
 }
 
+GazetteSprite RecordDigit(std::int32_t x, std::int32_t y, int digit,
+                          bool dimmed) {
+  return {.area = {math::WrapSigned16(static_cast<std::uint32_t>(x)),
+                   math::WrapSigned16(static_cast<std::uint32_t>(
+                       math::WrappingSubtract(y, kDigitRaise))),
+                   kDigitWidth, kDigitHeight},
+          .sample = {.palette = dimmed ? Render::InterfacePalette::kDimmedDigit
+                                       : Render::InterfacePalette::kDigits,
+                     .uv = static_cast<std::uint16_t>(digit * kDigitWidth),
+                     .blend = dimmed ? Render::BlendMode::kAdd
+                                     : Render::BlendMode::kAverage},
+          .brightness = dimmed ? kDimmedDigitBrightness : kDigitBrightness};
+}
+
 // decomp: renderTitleNo (src/MENU/MENU9.PRG/238.c:1840; was _renderTitleNo),
 // MENU9.PRG 80105A0C-80105BCC. The bounded decimal replaces sprintf (#65).
 bool DrawTitleNumber(const TitleNumber& number, TitleNumberTarget& target) {
   if (number.value < 0 || number.value > kMaximumTitleNumber) return false;
   int x = math::WrappingAdd(number.x, kNumberRightOffset);
-  const auto shade = number.dimmed ? kDimmedDigitBrightness : kDigitBrightness;
   const std::array digits{number.value % kDecimalBase,
                           number.value / kDecimalBase};
   for (const int digit : digits) {
-    const Render::UiTexturedQuad quad{
-        .top_left = {math::WrapSigned16(static_cast<std::uint32_t>(x)),
-                     math::WrapSigned16(static_cast<std::uint32_t>(
-                         math::WrappingSubtract(number.y, kDigitRaise)))},
-        .bottom_right = {math::WrapSigned16(static_cast<std::uint32_t>(
-                             math::WrappingAdd(x, kDigitWidth))),
-                         math::WrapSigned16(
-                             static_cast<std::uint32_t>(math::WrappingAdd(
-                                 number.y, kDigitHeight - kDigitRaise)))},
-        .texture = {.u = static_cast<std::uint8_t>(digit * kDigitWidth),
-                    .width = kDigitWidth,
-                    .height = kDigitHeight,
-                    .texture_page =
-                        number.dimmed ? kDimmedDigitPage : kDigitPage,
-                    .clut = number.dimmed ? kDimmedDigitClut : kDigitClut},
-        .tint = Render::QuadColor{shade, shade, shade},
-        .raw_texture = false,
-        .translucent = true};
-    if (!target.DrawQuad(quad)) return false;
+    if (!target.DrawQuad(RecordDigit(x, number.y, digit, number.dimmed))) {
+      return false;
+    }
     x = math::WrappingSubtract(x, kDigitAdvance);
   }
   return true;

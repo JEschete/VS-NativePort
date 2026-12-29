@@ -21,6 +21,7 @@
 #include "Content/NativeText.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
+#include "Menu/Framework/CategoryIcons.hpp"
 #include "Menu/VariableText.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/FieldDraws.hpp"
@@ -2901,6 +2902,18 @@ void DrawRowIcon(Context& ctx, int icon, int x, int y) {
               .texture = {.palette = wide ? InterfacePalette::kPointer
                                           : InterfacePalette::kRowIcon,
                           .uv = uv}});
+}
+
+void DrawCategoryIcon(Context& ctx, CategoryIcon icon, int scene_depth) {
+  const auto layer =
+      icon.overlay ? Layer{} : Layer{LayerBase::kScene, scene_depth};
+  EmitSprite(ctx, layer,
+             {.position = PackXy(icon.x, icon.y),
+              .size = PackXy(kIconSize, kIconSize),
+              .texture = {
+                  .palette = icon.selected_palette ? InterfacePalette::kPointer
+                                                   : InterfacePalette::kRowIcon,
+                  .uv = kRowIconUvs.at(kFirstWideIcon + icon.category)}});
 }
 
 // decomp: MAINMENU.PRG vs_mainmenu_renderButtonBackground

@@ -126,7 +126,7 @@ TEST_CASE("Gazette enemy module entries use real links descriptions and digits",
   CHECK(score::LiveBestiaryDescription() == "text.bestiary.zombie.description");
   fixture.ResetFrame();
   ModuleEntry(0x80105BCC, &score::DrawLiveEnemyNumber)(32, 48, 78, 0);
-  CHECK(fixture.Packets().size() == 3);
+  CHECK(render_tests::ListedItems().size() == 3);
   CHECK(fixture.GuardsIntact());
 }
 
@@ -143,10 +143,10 @@ TEST_CASE(
   CHECK(score::LiveBestiaryDescription() == "text.bestiary.zombie.description");
   fixture.ResetFrame();
   ModuleEntry(0x801061F8, &score::RenderLiveEnemyViewer)(8, 3);
-  CHECK_FALSE(fixture.Packets().empty());
+  CHECK_FALSE(render_tests::ListedItems().empty());
   fixture.ResetFrame();
   ModuleEntry(0x80107A98, &score::DrawLiveEnemyNavigation)(0);
-  CHECK_FALSE(fixture.Packets().empty());
+  CHECK_FALSE(render_tests::ListedItems().empty());
   CHECK(score::LiveGazetteTerminalRefusals() == refusals);
   CHECK(fixture.GuardsIntact());
 }

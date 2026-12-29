@@ -9,7 +9,7 @@
 #include "Core/Math/Matrix.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Menu/Framework/Framework.hpp"
-#include "Render/UiPackets.hpp"
+#include "Render/FieldDraws.hpp"
 
 namespace VS::Menu::Score {
 namespace {
@@ -19,16 +19,6 @@ using Core::Math::WrappingMultiply;
 using Core::Math::WrappingNegate;
 using Core::Math::WrappingSubtract;
 using Core::Math::WrapSigned16;
-
-// The GPU command codes: LINE_G2, POLY_F4 and POLY_G4, whose code's bit 1
-// makes it semi-transparent (setSemiTrans).
-constexpr std::uint32_t kLineCode = 0x50;
-constexpr std::uint32_t kFlatQuadCode = 0x28;
-constexpr std::uint32_t kShadedQuadCode = 0x38;
-constexpr std::uint32_t kSemiTransparentBit = 0x02;
-// _insertTPage's draw-mode command: dithering on, and the page's nine bits.
-constexpr std::uint32_t kDrawModeCommand = 0xE1000200;
-constexpr std::uint32_t kTexturePageMask = 0x1FF;
 
 constexpr PanelColor kBlack{};
 constexpr PanelColor kHalfWhite{128, 128, 128};
@@ -66,12 +56,8 @@ constexpr std::int32_t kOverviewFooterStep = 6;
 constexpr std::uint32_t kPackedLowMask = 0xFFFF;
 constexpr int kPackedHighShift = 16;
 
-std::uint32_t PackColor(std::uint32_t code, const PanelColor& color) noexcept {
-  return Render::PackColorCommand(code, color.red, color.green, color.blue);
-}
-
-std::uint32_t PackPoint(const PanelPoint& point) noexcept {
-  return static_cast<std::uint32_t>(Render::PackScreenWord(point.x, point.y));
+Render::DrawCorner Corner(PanelPoint point, PanelColor color) {
+  return {point.x, point.y, color.red, color.green, color.blue};
 }
 
 PanelPoint Point(std::int32_t x, std::int32_t y) noexcept {
@@ -111,37 +97,38 @@ std::int32_t ShiftLeft(std::int32_t value, std::int32_t shift) noexcept {
 }
 }  // namespace
 
-std::array<std::uint32_t, kPanelLineWords> PackPanelLine(
-    const PanelLine& line) noexcept {
-  return {PackColor(kLineCode, line.from_color), PackPoint(line.from),
-          PackColor(0, line.to_color), PackPoint(line.to)};
+Render::DrawPolygon PanelGeometry(const PanelLine& line) {
+  return {.material = {.gouraud = true,
+                       .solid_blend = Render::BlendMode::kAddQuarter,
+                       .dither = true},
+          .corner_count = Render::kFieldLineEndpoints,
+          .corners = {Corner(line.from, line.from_color),
+                      Corner(line.to, line.to_color)}};
 }
 
-std::array<std::uint32_t, kPanelFlatQuadWords> PackPanelFlatQuad(
-    const PanelFlatQuad& quad) noexcept {
-  std::array<std::uint32_t, kPanelFlatQuadWords> words{
-      PackColor(kFlatQuadCode, quad.color)};
-  for (std::size_t corner = 0; corner < kPanelCorners; ++corner) {
-    words[corner + 1] = PackPoint(quad.corners[corner]);
+Render::DrawPolygon PanelGeometry(const PanelFlatQuad& quad) {
+  Render::DrawPolygon draw{
+      .material = {.solid_blend = Render::BlendMode::kAverage, .dither = false},
+      .corner_count = Render::kDrawQuadCorners};
+  for (std::size_t i = 0; i < kPanelCorners; ++i) {
+    draw.corners.at(i) = Corner(quad.corners.at(i), quad.color);
   }
-  return words;
+  return draw;
 }
 
-std::array<std::uint32_t, kPanelShadedQuadWords> PackPanelShadedQuad(
-    const PanelShadedQuad& quad) noexcept {
-  const std::uint32_t code =
-      kShadedQuadCode | (quad.semi_transparent ? kSemiTransparentBit : 0);
-  std::array<std::uint32_t, kPanelShadedQuadWords> words{};
-  for (std::size_t corner = 0; corner < kPanelCorners; ++corner) {
-    words[corner * 2] = PackColor(corner == 0 ? code : 0, quad.colors[corner]);
-    words[(corner * 2) + 1] = PackPoint(quad.corners[corner]);
+Render::DrawPolygon PanelGeometry(const PanelShadedQuad& quad) {
+  Render::DrawPolygon draw{
+      .material = {.gouraud = true,
+                   .semi_transparent = quad.semi_transparent,
+                   .solid_blend = quad.semi_transparent
+                                      ? Render::BlendMode::kSubtract
+                                      : Render::BlendMode::kAddQuarter,
+                   .dither = true},
+      .corner_count = Render::kDrawQuadCorners};
+  for (std::size_t i = 0; i < kPanelCorners; ++i) {
+    draw.corners.at(i) = Corner(quad.corners.at(i), quad.colors.at(i));
   }
-  return words;
-}
-
-std::array<std::uint32_t, kPanelTexturePageWords> PackPanelTexturePage(
-    std::uint16_t texture_page) noexcept {
-  return {kDrawModeCommand | (texture_page & kTexturePageMask), 0};
+  return draw;
 }
 
 std::int64_t EnemyBannerLineCount(const PanelRect& rect) noexcept {
@@ -178,7 +165,6 @@ PanelDrawResult DrawEnemyBanner(const PanelRect& rect, std::int32_t gradient,
       WrappingSubtract(WrappingAdd(shadow.x, shadow.width), shadow.height),
       bottom_right.y);
   target.DrawFlatQuad(kPanelSlot, {.corners = corners, .color = kBlack});
-  target.SetTexturePage(kPanelSlot, kPanelTexturePage);
   return PanelDrawResult::kDrawn;
 }
 
@@ -196,7 +182,6 @@ PanelDrawResult DrawGradientPanel(const PanelRect& rect, std::int32_t gradient,
                                                 stops.left, stops.right}});
   target.DrawFlatQuad(kPanelSlot,
                       {.corners = RectCorners(Shadow(rect)), .color = kBlack});
-  target.SetTexturePage(kPanelSlot, kPanelTexturePage);
   return PanelDrawResult::kDrawn;
 }
 
@@ -215,7 +200,6 @@ void DrawFooterBackground(std::int32_t top, PanelTarget& target) {
       {.corners = {Point(0, fade_bottom), Point(kScreenWidth, fade_bottom),
                    Point(0, kScreenHeight), Point(kScreenWidth, kScreenHeight)},
        .color = kBlack});
-  target.SetTexturePage(kPanelSlot, kAdditiveTexturePage);
 }
 
 // decomp: MENU9.PRG renderScreenEdgeFade (src/MENU/MENU9.PRG/238.c:2151; was
@@ -235,7 +219,6 @@ void DrawViewerEdgeFade(PanelTarget& target) {
                    PanelPoint{kScreenWidth, kScreenHeight}},
        .colors = {kBlack, kHalfWhite, kBlack, kHalfWhite},
        .semi_transparent = true});
-  target.SetTexturePage(kEdgeFadeSlot, kAdditiveTexturePage);
 }
 
 // decomp: MENU9.PRG restoreCamera (src/MENU/MENU9.PRG/238.c:1407; was

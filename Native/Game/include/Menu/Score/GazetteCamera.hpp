@@ -3,11 +3,8 @@
 // MENU9.PRG score screen (gazette): the viewer camera, the shaded panels the
 // overview, records and encyclopedia draw behind their text, and the
 // overview's composition (238.c:1402-1408, 1474-1509, 1552-1717, 2146-2174;
-// F02804, F02807, F02810-F02813, F02821). The cores hand typed primitives,
-// each with the ordering-table slot the original linked it into, to a
-// target, and reach the overview's text, projection offset and actor preview
-// through a host; none of them touches the frame scratch, the primitive
-// cursor or the copied globals (GazetteCameraLive.hpp binds them).
+// F02804, F02807, F02810-F02813, F02821). The cores hand typed geometry
+// and scene depths to a target, and use a host for text and actor previews.
 
 #include <array>
 #include <cstddef>
@@ -17,12 +14,10 @@
 
 #include "Core/Math/Matrix.hpp"
 #include "Core/Math/ScalarMath.hpp"
+#include "Render/DrawPolygon.hpp"
 
 namespace VS::Menu::Score {  // NOLINT(readability-identifier-naming)
-// Ordering-table slots relative to the frame's scene table
-// (VS::Render::FrameScratchpad().ordering_table): the panels, footer and
-// overview text
-// (+0x1C), and the viewer's edge fade (+0x20).
+// Scene depths for panels and the viewer fade.
 inline constexpr std::int32_t kPanelSlot = 7;
 inline constexpr std::int32_t kEdgeFadeSlot = 8;
 
@@ -83,32 +78,15 @@ class PanelTarget {
   PanelTarget& operator=(PanelTarget&&) = delete;
   virtual ~PanelTarget() = default;
 
-  // Each call queues one packet in front of ordering-table entry `slot`.
   virtual void DrawLine(std::int32_t slot, const PanelLine& line) = 0;
   virtual void DrawFlatQuad(std::int32_t slot, const PanelFlatQuad& quad) = 0;
   virtual void DrawShadedQuad(std::int32_t slot,
                               const PanelShadedQuad& quad) = 0;
-  // _insertTPage (insertTPage.h): a dithered draw-mode command selecting
-  // `texture_page`'s page and blending.
-  virtual void SetTexturePage(std::int32_t slot,
-                              std::uint16_t texture_page) = 0;
 };
 
-// The packet words after each primitive's tag, as the GPU reads them. The
-// padding bytes after the second, third and fourth colours, which the
-// original never writes, are 0.
-inline constexpr std::size_t kPanelLineWords = 4;
-inline constexpr std::size_t kPanelFlatQuadWords = 5;
-inline constexpr std::size_t kPanelShadedQuadWords = 8;
-inline constexpr std::size_t kPanelTexturePageWords = 2;
-[[nodiscard]] std::array<std::uint32_t, kPanelLineWords> PackPanelLine(
-    const PanelLine& line) noexcept;
-[[nodiscard]] std::array<std::uint32_t, kPanelFlatQuadWords> PackPanelFlatQuad(
-    const PanelFlatQuad& quad) noexcept;
-[[nodiscard]] std::array<std::uint32_t, kPanelShadedQuadWords>
-PackPanelShadedQuad(const PanelShadedQuad& quad) noexcept;
-[[nodiscard]] std::array<std::uint32_t, kPanelTexturePageWords>
-PackPanelTexturePage(std::uint16_t texture_page) noexcept;
+[[nodiscard]] Render::DrawPolygon PanelGeometry(const PanelLine& line);
+[[nodiscard]] Render::DrawPolygon PanelGeometry(const PanelFlatQuad& quad);
+[[nodiscard]] Render::DrawPolygon PanelGeometry(const PanelShadedQuad& quad);
 
 enum class PanelDrawResult : std::uint8_t {
   kDrawn,
@@ -139,11 +117,6 @@ inline constexpr PanelGradients kPanelGradientStops{{
     {.left = {64, 48, 102}, .right = {8, 8, 32}},
     {.left = {64, 56, 32}, .right = {16, 16, 8}},
 }};
-
-// getTPage(0, 3, 0, 0): the opaque panel page; getTPage(0, 2, 0, 0): the
-// additive page behind the footer and the edge fade.
-inline constexpr std::uint16_t kPanelTexturePage = 0x60;
-inline constexpr std::uint16_t kAdditiveTexturePage = 0x40;
 
 // Native bound: the original queues one line per banner row with no limit.
 // VRAM holds 512 lines, so no draw area shows a taller banner whole; a

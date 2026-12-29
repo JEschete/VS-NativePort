@@ -28,41 +28,21 @@
 #include "Menu/Framework/ItemRowsLive.hpp"
 #include "Menu/Framework/ItemRowsLiveHost.hpp"
 #include "Menu/Framework/ItemRowsLiveState.hpp"
-#include "Render/GameFontLive.hpp"
-#include "Render/Render.hpp"
-#include "Render/SpritesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
-#include "Render/UiPrimitives.hpp"
 
 namespace VS::Menu::container {
 namespace {
 using Category = Items::ItemCategory;
 constexpr std::size_t kControllerCount = 6;
-constexpr std::size_t kGemCountTextBytes = 8;
 constexpr int kWeaponFirstGemRow = 3;
-constexpr std::size_t kGemDigit = 6;
-constexpr int kGemCountIcon = 22 | (1 << 8);
-constexpr int kGemIconX = 256;
-constexpr int kGemIconY = 32;
-constexpr int kGemTextX = 280;
-constexpr int kGemTextY = 36;
-constexpr std::uint8_t kDigitZero = 0x30;
 constexpr std::uint8_t kAccessoryCategory = 7;
 constexpr std::uint32_t kSelectionRowShift = 8;
 constexpr std::uint32_t kDispatchCategoryShift = 4;
 constexpr std::uint32_t kDispatchCategoryMask = 0xF;
 constexpr std::uint32_t kNonzeroSelection = 1U << 16;
-constexpr std::int32_t kIconSize = 16;
 constexpr std::int32_t kCategoryHeader = 31;
 constexpr int kIconSceneLayer = -3;
-constexpr std::uint32_t kFirstIconU = 120;
-constexpr std::uint32_t kIconV = 128;
-constexpr std::uint32_t kSelectedIconPalette = 0x37FD0000;
-constexpr std::uint32_t kIdleIconPalette = 0x37FE0000;
 std::array<ControllerState, kControllerCount> controllerStates{};
 DispatcherState detailDispatcher;
-using GemCountText = std::array<char, kGemCountTextBytes>;
-GemCountText gemCountText{'X', ' ', ' ', ' ', ' ', ' ', '0', '\0'};
 
 ControllerState& State(Category category) {
   return controllerStates[static_cast<std::size_t>(category)];
@@ -168,9 +148,7 @@ std::optional<DispatchEntry> Dispatch(int selection) {
 }
 
 void RequireFrame(bool overlay) {
-  if (VS::Render::FrameScratchpad().primitive_cursor == nullptr ||
-      (overlay ? VS::Render::FrameScratchpad().overlay_ordering_table
-               : VS::Render::FrameScratchpad().ordering_table) == nullptr) {
+  if (!Framework::DetailFrameReady(overlay)) {
     Refuse("missing used container presentation frame");
   }
 }
@@ -315,13 +293,8 @@ class LiveControllerWorld final : public ControllerWorld {
         .gem_capacity;
   }
   void DrawGripGemSlotCount(std::uint8_t slots) override {
-    gemCountText[kGemDigit] =
-        static_cast<char>(static_cast<std::uint8_t>(slots + kDigitZero));
     RequireFrame(true);
-    Framework::DrawRowIcon(framework_, kGemCountIcon, kGemIconX, kGemIconY);
-    Render::DrawLiveCompactText(
-        gemCountText.data(),
-        static_cast<int>(Framework::PackXy(kGemTextX, kGemTextY)), nullptr);
+    Framework::DrawGripSlotCount(framework_, slots);
   }
   bool SelectedArmorShowsDp(ContainerSlot item) override {
     // #366: the original inventory owner disagrees with this container view.
@@ -410,24 +383,7 @@ class LiveIconWorld final : public CategoryIconWorld {
   }
   void DrawIcon(CategoryIcon icon) override {
     RequireFrame(icon.overlay);
-    const auto xy = static_cast<int>(Framework::PackXy(icon.x, icon.y));
-    const auto size = static_cast<int>(Framework::PackXy(kIconSize, kIconSize));
-    std::uint32_t* chain = nullptr;
-    if (!icon.overlay) {
-      chain = Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kScene,
-                                             kIconSceneLayer);
-      if (chain == nullptr) {
-        Refuse("container icon outside current scene ordering table");
-      }
-    }
-    auto* packet = icon.overlay
-                       ? Render::QueueLiveDefaultSprite(size, xy)
-                       : Render::QueueLiveSpriteWithTexturePage(
-                             Render::kDefaultSpriteBrightness, xy, size, chain);
-    packet[Render::kSpriteTextureWord] =
-        (kFirstIconU + icon.category * kIconSize) |
-        (kIconV << Framework::kByteShift) |
-        (icon.selected_palette ? kSelectedIconPalette : kIdleIconPalette);
+    Framework::DrawCategoryIcon(framework_, icon, kIconSceneLayer);
   }
 
  private:
@@ -593,6 +549,5 @@ int UpdateOwnedItemDetailDispatch(Framework::Context& framework,
 void ResetLiveContainerDetailControllers() {
   controllerStates = {};
   detailDispatcher = {};
-  gemCountText = {'X', ' ', ' ', ' ', ' ', ' ', '0', '\0'};
 }
 }  // namespace VS::Menu::container

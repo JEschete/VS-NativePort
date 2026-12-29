@@ -23,6 +23,8 @@ class CategoryIconWorld {
   virtual void DrawIcon(CategoryIcon icon) = 0;
 };
 
+void DrawCategoryIcon(Context& ctx, CategoryIcon icon, int scene_depth);
+
 // Each Live world retains its own category byte, row owner and draw layers.
 void DrawCategoryIconStrip(CategoryIconWorld& world,
                            std::int32_t animation_step,

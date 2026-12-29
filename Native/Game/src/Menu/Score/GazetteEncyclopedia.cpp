@@ -30,15 +30,6 @@ constexpr int kMaximumEnemyNumber = 999;
 constexpr int kDigitCount = 3;
 constexpr int kDigitRightOffset = 24;
 constexpr int kDigitAdvance = 5;
-constexpr int kDigitWidth = 6;
-constexpr int kDigitRaise = 4;
-constexpr int kDigitHeight = 10;
-constexpr std::uint16_t kDigitPage = 0x0C;
-constexpr std::uint16_t kDimmedDigitPage = 0x2C;
-constexpr std::uint16_t kDigitClut = 0x37F4;
-constexpr std::uint16_t kDimmedDigitClut = 0x37F7;
-constexpr std::uint8_t kBright = 128;
-constexpr std::uint8_t kDim = 32;
 constexpr std::size_t kBitsPerWord = 32;
 constexpr std::uint32_t kNoEnemy = UINT32_MAX;
 constexpr int kNoPreview = 3;
@@ -89,8 +80,6 @@ constexpr int kLeftArrowReturnX = 26;
 constexpr int kRightArrowX = 288;
 constexpr int kRightArrowReturnX = 294;
 constexpr std::uint8_t kArrowTextureY = 48;
-constexpr std::uint16_t kArrowClut = 0x37F8;
-constexpr std::uint16_t kTransitionArrowClut = 0x37F9;
 
 bool Terminated(GazetteText text) {
   return std::ranges::find(text, Core::String::kGameTextTerminator) !=
@@ -241,29 +230,11 @@ bool DrawEnemyNumber(const EnemyNumber& number, EnemyQuadTarget& target) {
   if (number.value < 0 || number.value > kMaximumEnemyNumber) return false;
   auto x = math::WrappingAdd(number.x, kDigitRightOffset);
   int value = number.value;
-  const std::uint8_t brightness = number.dimmed ? kDim : kBright;
-  const auto top = math::WrapSigned16(static_cast<std::uint32_t>(
-      math::WrappingSubtract(number.y, kDigitRaise)));
-  const auto bottom = math::WrapSigned16(static_cast<std::uint32_t>(
-      math::WrappingAdd(number.y, kDigitHeight - kDigitRaise)));
   for (int digit = 0; digit < kDigitCount; ++digit) {
-    const Render::UiTexturedQuad quad{
-        .top_left = {math::WrapSigned16(static_cast<std::uint32_t>(x)), top},
-        .bottom_right = {math::WrapSigned16(static_cast<std::uint32_t>(
-                             math::WrappingAdd(x, kDigitWidth))),
-                         bottom},
-        .texture = {.u = static_cast<std::uint8_t>((value % kDecimalBase) *
-                                                   kDigitWidth),
-                    .v = 0,
-                    .width = kDigitWidth,
-                    .height = kDigitHeight,
-                    .texture_page =
-                        number.dimmed ? kDimmedDigitPage : kDigitPage,
-                    .clut = number.dimmed ? kDimmedDigitClut : kDigitClut},
-        .tint = Render::QuadColor{brightness, brightness, brightness},
-        .raw_texture = false,
-        .translucent = true};
-    if (!target.DrawQuad(quad)) return false;
+    if (!target.DrawQuad(
+            RecordDigit(x, number.y, value % kDecimalBase, number.dimmed))) {
+      return false;
+    }
     value /= kDecimalBase;
     x = math::WrappingSubtract(x, kDigitAdvance);
   }
@@ -435,16 +406,13 @@ bool DrawEnemyNavigation(std::int32_t direction, std::int32_t animation_step,
                    : math::WrappingAdd(kLeftArrowReturnX, offset));
   const auto x = math::WrappingSubtract(base, kNavigationInset);
   return host.DrawQuad(
-      {.top_left = {math::WrapSigned16(static_cast<std::uint32_t>(x)),
-                    kNavigationY},
-       .bottom_right = {math::WrapSigned16(static_cast<std::uint32_t>(
-                            math::WrappingAdd(x, kNavigationSize))),
-                        kNavigationY + kNavigationSize},
-       .texture = {.u = static_cast<std::uint8_t>(side * kNavigationSize),
-                   .v = kArrowTextureY,
-                   .width = kNavigationSize,
-                   .height = kNavigationSize,
-                   .texture_page = kDigitPage,
-                   .clut = transitioning ? kTransitionArrowClut : kArrowClut}});
+      {.area = {math::WrapSigned16(static_cast<std::uint32_t>(x)), kNavigationY,
+                kNavigationSize, kNavigationSize},
+       .sample = {.palette = transitioning
+                                 ? Render::InterfacePalette::kStatusAlternate
+                                 : Render::InterfacePalette::kStatus,
+                  .uv = static_cast<std::uint16_t>(Framework::PackUv(
+                      side * kNavigationSize, kArrowTextureY))},
+       .raw = true});
 }
 }  // namespace VS::Menu::Score

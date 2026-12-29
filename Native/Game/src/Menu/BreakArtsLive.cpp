@@ -24,7 +24,7 @@
 #include "Menu/BreakArts.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/Menus.hpp"
-#include "Render/GameFontLive.hpp"
+#include "Render/GameFont.hpp"
 #include "State/Progress.hpp"
 
 namespace VS::Menu::break_arts {
@@ -182,9 +182,7 @@ class FrameworkHost final : public Host {
     Framework::SetActionCostText(ctx_, index, copy, x, disabled);
   }
   void DrawCompactText(std::string_view text, std::uint32_t position) override {
-    const std::string terminated(text);
-    Render::DrawLiveCompactText(terminated.c_str(), static_cast<int>(position),
-                                nullptr);
+    ctx_.host.DrawCompactText({}, text, position, Render::kCompactTextGray);
   }
   void SetDisplayActionCost(int enabled) override {
     ctx_.state.main_menu.display_action_cost =

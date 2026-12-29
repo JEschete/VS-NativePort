@@ -42,8 +42,7 @@
 #include "Menu/Inventory/ItemList.hpp"
 #include "Menu/Sounds.hpp"
 #include "Menu/TextBoxTextLive.hpp"
-#include "Render/GameFontLive.hpp"
-#include "Render/UiPacketsLive.hpp"
+#include "Render/GameFont.hpp"
 
 namespace VS::Menu::container {
 namespace {
@@ -52,10 +51,7 @@ using Category = Items::ItemCategory;
 constexpr std::size_t kStorageCount = 5;
 constexpr std::size_t kTextsPerRow = 2;
 // "OK" is linked 0xC bytes in front of the frame's ordering table.
-constexpr std::size_t kAboveMenuChainBytes = 0xC;
-static_assert(kAboveMenuChainBytes % sizeof(std::uint32_t) == 0);
-constexpr auto kChainSlots = kAboveMenuChainBytes / sizeof(std::uint32_t);
-constexpr int kAboveMenuChainSlot = -static_cast<int>(kChainSlots);
+constexpr Framework::Layer kAboveMenu{Framework::LayerBase::kScene, -3};
 
 // The registered MENUD entries' controller state, which lasts while MENUD.PRG
 // stays loaded; the framework's transfer screen owns its own
@@ -537,19 +533,14 @@ class LiveTransferWorld final : public TransferWorld {
   void DrawCompactText(std::string_view text, std::int32_t xy,
                        std::optional<std::uint32_t> color,
                        TransferTextLayer layer) override {
-    std::uint32_t* chain = nullptr;
-    if (layer == TransferTextLayer::kAboveMenu) {
-      chain = Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kScene,
-                                             kAboveMenuChainSlot);
-      if (chain == nullptr) Refuse("text chain outside the ordering table");
-    }
-    const std::string terminated(text);
-    if (color) {
-      Render::DrawLiveCompactTextColor(terminated.c_str(), xy,
-                                       static_cast<int>(*color), chain);
-    } else {
-      Render::DrawLiveCompactText(terminated.c_str(), xy, chain);
-    }
+    const auto target = layer == TransferTextLayer::kAboveMenu
+                            ? kAboveMenu
+                            : Framework::Layer{};
+    const auto draw = [&](Framework::Context& ctx) {
+      ctx.host.DrawCompactText(target, text, static_cast<std::uint32_t>(xy),
+                               color.value_or(Render::kCompactTextGray));
+    };
+    Route(draw, [&] { Framework::WithLiveContext(draw); });
   }
   std::uint8_t DrawCursor(std::uint8_t animation,
                           std::int32_t position) override {
@@ -579,8 +570,6 @@ class LiveTransferWorld final : public TransferWorld {
           Framework::DrawLiveButtonPromptBackground(x, y, width, height);
         });
   }
-  // The Live entry's null `before` is the overlay table's head, which is the
-  // default Layer.
   void DrawButtonIcon(Framework::ButtonIcon button, std::int32_t x,
                       std::int32_t y) override {
     Route(

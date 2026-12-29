@@ -16,12 +16,10 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/Program.hpp"
+#include "Menu/Score/GazetteCamera.hpp"
 #include "Menu/Score/GazetteCameraLive.hpp"
 #include "Menu/Score/GazetteTimes.hpp"
 #include "Menu/Score/Records.hpp"
-#include "Render/GameFontLive.hpp"
-#include "Render/Render.hpp"
-#include "Render/UiPrimitives.hpp"
 #include "State/Progress.hpp"
 
 namespace VS::Menu::Score {
@@ -29,7 +27,6 @@ namespace {
 constexpr std::uint32_t kMissingPackedTime = 0x800000;
 constexpr unsigned kMinutesShift = 16;
 constexpr unsigned kSecondsShift = 8;
-constexpr std::size_t kTextOrderingSlot = 7;
 
 // The time trial list's cursor animation, MENU9.PRG program state.
 struct TimesProgramState {
@@ -124,17 +121,9 @@ class LiveTimeTrialHost final : public TimeTrialHost {
   }
   void DrawText(std::string_view text, int x, int y,
                 std::uint32_t color) override {
-    auto* ordering = static_cast<std::uint32_t*>(
-        VS::Render::FrameScratchpad().ordering_table);
-    if (ordering == nullptr) {
-      Score::Refuse("time trial text without a scene ordering table");
-      return;
-    }
-    const std::string terminated(text);
-    Render::DrawLiveCompactTextColor(
-        terminated.c_str(),
-        std::bit_cast<std::int32_t>(Framework::PackXy(x, y)),
-        static_cast<int>(color), ordering + kTextOrderingSlot);
+    framework_.host.DrawCompactText(
+        {.base = Framework::LayerBase::kScene, .slot = kPanelSlot}, text,
+        Framework::PackXy(x, y), color);
   }
   void DrawPanel(const PanelRect& rect, int gradient) override {
     DrawLiveGradientPanel(rect.x, rect.y, rect.width, rect.height, gradient);

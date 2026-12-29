@@ -16,14 +16,12 @@
 #include "Menu/GazetteStatisticsLiveFixture.hpp"
 #include "Menu/HelpArtStore.hpp"
 #include "Menu/Score/GazetteStatistics.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/FieldTextLive.hpp"
 #include "Render/NativeTextLayout.hpp"
 #include "Render/UiPackets.hpp"
-#include "Render/UiPacketsLive.hpp"
 #include "State/Progress.hpp"
 #include "TestSupport/FieldLocationsRoot.hpp"
-
-using VS::Legacy::GpuHandle;
 
 namespace {
 namespace live = gazette_statistics_live_tests;
@@ -138,17 +136,6 @@ Text ValueGlyphs(const live::StatisticsFixture& fixture, int y) {
   return result;
 }
 
-std::vector<shared::Packet> TitleDigits(
-    const live::StatisticsFixture& fixture) {
-  constexpr std::uint32_t kTitleCommand = 0x2E;
-  auto packets = fixture.Packets();
-  std::erase_if(packets, [](const auto& packet) {
-    return packet.size() != render::kUiTexturedQuadWords ||
-           (packet[1] >> 24) != kTitleCommand;
-  });
-  return packets;
-}
-
 void PublishStatistics(help_art_tests::HelpArtStore& store,
                        std::uint16_t rooms) {
   namespace support = VS::test_support;
@@ -223,19 +210,6 @@ void CheckTitleInformationOwnership(live::StatisticsFixture& fixture) {
   CHECK(shared::Fixture::InformationText() == information);
 }
 
-void CheckDigitPayload(std::span<const std::uint32_t> units,
-                       std::span<const std::uint32_t> tens, bool dimmed) {
-  CHECK(units[1] == (dimmed ? 0x2E202020U : 0x2E808080U));
-  CHECK(units[2] == 0x00440041U);
-  CHECK(units[3] == (dimmed ? 0x37F7000CU : 0x37F4000CU));
-  CHECK(units[4] == 0x00440047U);
-  CHECK(units[5] == (dimmed ? 0x002C0012U : 0x000C0012U));
-  CHECK(units[7] == 0xDEAD0A0CU);
-  CHECK(units[9] == 0xDEAD0A12U);
-  CHECK(tens[2] == 0x0044003CU);
-  CHECK(tens[3] == (dimmed ? 0x37F70012U : 0x37F40012U));
-}
-
 void CheckSummaryGlyphs(const live::StatisticsFixture& fixture) {
   CHECK(ValueGlyphs(fixture, 56) == Text{3});
   CHECK(ValueRun(fixture, 56) == GlyphRun{{3, 282}});
@@ -281,7 +255,7 @@ TEST_CASE("F02814 Live title creation borrows original tables and bit 31",
   score::RenderLiveTitles(8);
   CHECK(shared::Fixture::InformationText() ==
         shared::ExpectedHelp(VS::Content::kScoreTitles.back().help));
-  CHECK(TitleDigits(fixture).size() == 16);
+  CHECK(fixture.Digits().size() == 16);
   CHECK_FALSE(GlyphRuns(fixture, 168).empty());
   CHECK(fixture.GuardsIntact());
 }
@@ -315,10 +289,12 @@ TEST_CASE(
   CHECK(score::ScoreScreen().gazette_rows[31].animation_state == 8);
   CHECK(fixture.Cursor().position == 0x00A00030);
   CheckTitleGlyphs(fixture);
-  const auto digits = TitleDigits(fixture);
+  const auto digits = fixture.Digits();
   CHECK(digits.size() == 16);
-  CHECK(std::ranges::count_if(digits, [](const auto& packet) {
-          return packet[1] == 0x2E202020U && (packet[5] >> 16) == 0x2CU;
+  CHECK(std::ranges::count_if(digits, [](const auto& item) {
+          const auto& texture = item.polygon.material.native_texture;
+          return texture && texture->blend == render::BlendMode::kAdd &&
+                 item.polygon.corners.front().red == 32;
         }) == 2);
   CheckTitleInformationOwnership(fixture);
   CHECK(fixture.GuardsIntact());
@@ -341,44 +317,49 @@ TEST_CASE("F02815 Live refuses an out-of-owner visible title before drawing",
   CHECK(shared::Fixture::InformationText().empty());
 }
 
-TEST_CASE("F02816 Live digits use the real primitive owner and ordering links",
+TEST_CASE("F02816 Live digits use the front layer and retained HUD palettes",
           "[gazette-statistics][gazette-statistics-live][F02816]") {
   live::StatisticsFixture fixture;
   const bool dimmed = GENERATE(false, true);
-  auto* head =
-      render::LiveFrameOrderingEntry(render::LiveOrderingBase::kOverlay, 0);
-  REQUIRE(head != nullptr);
-  const auto prior = *head & shared::kLinkMask;
   const auto refused = score::LiveGazetteStatisticsRefusals();
   score::DrawLiveTitleNumber(46, 72, 32, dimmed ? 1 : 0);
   CHECK(score::LiveGazetteStatisticsRefusals() == refused);
-  CHECK(fixture.UsedWords() == 20);
-  const auto* units = fixture.primitives.data() + 1;
-  const auto* tens = units + render::kUiTexturedQuadWords;
-  CHECK(units[0] == (0x09000000U | prior));
-  CHECK(tens[0] == (0x09000000U | GpuHandle(units)));
-  CHECK(*head == GpuHandle(tens));
-  CheckDigitPayload({units, render::kUiTexturedQuadWords},
-                    {tens, render::kUiTexturedQuadWords}, dimmed);
-  CHECK(fixture.Packets().size() == 2);
+  CHECK(fixture.UsedWords() == 0);
+  const auto digits = fixture.Digits();
+  REQUIRE(digits.size() == 2);
+  const std::uint8_t shade = dimmed ? 32 : 128;
+  const auto material = fixture.Art().Material(
+      render::InterfaceSheet::kHud,
+      dimmed ? render::InterfacePalette::kDimmedDigit
+             : render::InterfacePalette::kDigits,
+      dimmed ? render::BlendMode::kAdd : render::BlendMode::kAverage);
+  CHECK(digits[0].polygon.material.native_texture == material);
+  CHECK(digits[1].polygon.material.native_texture == material);
+  CHECK(digits[0].polygon.corners ==
+        std::array<render::DrawCorner, 4>{
+            {{65, 68, shade, shade, shade, 12, 0},
+             {71, 68, shade, shade, shade, 18, 0},
+             {65, 78, shade, shade, shade, 12, 10},
+             {71, 78, shade, shade, shade, 18, 10}}});
+  CHECK(digits[1].polygon.corners.front() ==
+        render::DrawCorner{60, 68, shade, shade, shade, 18, 0});
   CHECK(fixture.GuardsIntact());
 }
 
-TEST_CASE("F02816 Live refuses absent capacity without changing a real chain",
+TEST_CASE("F02816 Live refuses both digits when only one draw fits",
           "[gazette-statistics][gazette-statistics-live][F02816]") {
   live::StatisticsFixture fixture;
-  auto* head =
-      render::LiveFrameOrderingEntry(render::LiveOrderingBase::kOverlay, 0);
-  REQUIRE(head != nullptr);
-  const auto previous = *head;
-  VS::Render::FrameScratchpad().primitive_cursor =
-      fixture.primitives.data() + shared::kPrimitiveWords - 8;
-  const auto words = fixture.UsedWords();
+  const auto draw = render::SolidRectangle({0, 0, 1, 1}, 0);
+  while (render::RemainingFieldDraws() > 1) {
+    if (!render::SubmitSceneOverlay(0, std::span(&draw, 1))) {
+      FAIL("could not fill scene");
+    }
+  }
   const auto refused = score::LiveGazetteStatisticsRefusals();
   score::DrawLiveTitleNumber(0, 0, 1, 0);
   CHECK(score::LiveGazetteStatisticsRefusals() == refused + 1);
-  CHECK(fixture.UsedWords() == words);
-  CHECK(*head == previous);
+  CHECK(fixture.UsedWords() == 0);
+  CHECK(render::RemainingFieldDraws() == 1);
   CHECK(fixture.GuardsIntact());
 }
 
@@ -554,7 +535,7 @@ TEST_CASE("Gazette statistics Live fixture restores all borrowed owners",
     VS::Battle::menu9CursorMemory.record_time_row = 0;
     score::RenderLiveStatistics(8);
     CHECK(fixture.GuardsIntact());
-    CHECK_FALSE(fixture.Packets().empty());
+    CHECK_FALSE(render_tests::ListedItems().empty());
   }
   CHECK(live::SnapshotBorrowedInputs() == before);
 }
