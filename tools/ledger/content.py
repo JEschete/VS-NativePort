@@ -364,7 +364,7 @@ EVIDENCE = {
         "puzzle challenge conversion is stable",
         "puzzle challenge conversion preserves authored data",
         "puzzle challenge conversion rejects stale dependencies",
-        "F03046 live start uploads native images and uses the room rating",
+        "F03046 live start binds native images and uses the room rating",
         "F03046 live start releases converted data on completion",
         "F03046 live start reloads converted data on reentry",
     ),
