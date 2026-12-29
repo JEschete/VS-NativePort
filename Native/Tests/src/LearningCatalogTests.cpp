@@ -20,6 +20,7 @@
 #include "Battle/LearningLive.hpp"
 #include "Content/ActionCatalog.hpp"
 #include "Content/CatalogDatabase.hpp"
+#include "Content/JsonText.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/LearningConversion.hpp"
 #include "Menu/AbilityFoundationWorld.hpp"
@@ -375,6 +376,63 @@ TEST_CASE(
   Source(foreign);
   foreign.Write(content::kBreakArtLearningPath, "foreign");
   CHECK_FALSE(extract::ConvertDiscLearning(foreign.Root(), true));
+}
+
+namespace {
+std::string EnumArtSchema(const std::string& schema) {
+  auto json =
+      Value(content::ParseJsonText(std::as_bytes(std::span(schema)), "schema"));
+  auto values = content::JsonDocument::object();
+  constexpr int kCategories = 10;
+  constexpr int kTiers = 4;
+  for (int group = 1; group <= kCategories; ++group) {
+    const int category = group % kCategories;
+    for (int tier = 1; tier <= kTiers; ++tier) {
+      const int action = content::BreakArtLearningAction(category, tier);
+      const auto identity = content::BreakArtActionIdentity(category, tier);
+      values[std::to_string(action)] = identity.substr(identity.find('.') + 1);
+    }
+  }
+  for (auto& column : json.at("columns")) {
+    if (column.at("name") == "action") {
+      column = {{"name", "action"},
+                {"type", "enum"},
+                {"enum", values},
+                {"legacy_numeric_aliases", true},
+                {"description",
+                 "Semantic action reference; enum codes explicitly "
+                 "adapt the current action table and saved flags."}};
+    }
+  }
+  return content::FormatJsonText(json) + "\n";
+}
+}  // namespace
+
+TEST_CASE("Learning replaces only the owned obsolete action enum schema",
+          "[learning-catalog][learning-schema]") {
+  LearningRoot root;
+  Source(root);
+  constexpr auto kArt = "catalogs/battle/break-art-learning.schema.json";
+  constexpr auto kAbility =
+      "catalogs/battle/battle-ability-learning.schema.json";
+  REQUIRE(Value(extract::ConvertDiscLearning(root.Root(), false)).converted ==
+          1);
+  const auto current = Read(root.Root() / kArt);
+  const auto old = EnumArtSchema(current);
+  root.Write(kArt, old);
+  const auto edited = content::FormatBreakArtLearning(root.definitions);
+  root.Write(content::kBreakArtLearningPath, edited);
+  const bool missing = GENERATE(false, true);
+  if (missing) {
+    REQUIRE(std::filesystem::remove(root.Root() / kAbility));
+  }
+  CHECK(Value(extract::ConvertDiscLearning(root.Root(), false)).converted == 1);
+  CHECK(Read(root.Root() / kArt) == current);
+  CHECK(Read(root.Root() / content::kBreakArtLearningPath) == edited);
+  CHECK(Value(extract::ConvertDiscLearning(root.Root(), false)).unchanged == 1);
+  root.Write(kArt, old + "\n");
+  CHECK(Value(extract::ConvertDiscLearning(root.Root(), false)).unchanged == 1);
+  CHECK(Read(root.Root() / kArt) == old + "\n");
 }
 
 TEST_CASE("Committed learning schemas match both native authoring contracts",

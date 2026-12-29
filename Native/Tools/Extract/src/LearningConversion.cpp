@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "Content/JsonText.hpp"
+#include "Core/Sha256.hpp"
 #include "Extract/ConverterBatch.hpp"
 
 namespace VS::Extract {
@@ -63,9 +64,25 @@ std::expected<void, std::string> ReadBytes(const Content::JsonMembers& members,
   return {};
 }
 
+std::expected<bool, std::string> HasOriginalArtSchema(
+    const std::filesystem::path& root,
+    const Content::ConversionManifest& previous) {
+  const auto* owner = previous.Find(Content::kLearningOutputId);
+  if (!owner || !std::ranges::contains(owner->files, kArtSchema)) return false;
+  const auto path = root / kArtSchema;
+  if (!std::filesystem::exists(path)) return false;
+  auto bytes = ReadFileBytes(path);
+  if (!bytes) return std::unexpected(bytes.error());
+  // Exact generated break-art-learning.schema.json before a644a53e5.
+  // A different enum or even an edited description belongs to the author.
+  constexpr std::string_view kEnumSchema =
+      "5ca194a4073e6ed072a2fe49807807bfbfe2c3484c35fae3e0442978ed44941b";
+  return Core::Sha256Hex(*bytes) == kEnumSchema;
+}
+
 std::expected<void, std::string> WriteLearning(
     const std::filesystem::path& root, const ImportedLearning& imported,
-    std::string_view hash, bool preserve_existing) {
+    std::string_view hash, bool preserve_existing, bool upgrade_art_schema) {
   const auto arts = Content::FormatBreakArtLearning(imported.definitions);
   const auto abilities = Content::FormatAbilityLearning(imported.definitions);
   auto checked = Content::ParseLearning(arts, abilities);
@@ -85,7 +102,8 @@ std::expected<void, std::string> WriteLearning(
       OutputBytes{kLearningImportPath, std::as_bytes(std::span(provenance))}};
   std::vector<OutputBytes> pending;
   for (const auto& file : files) {
-    if (!preserve_existing || !std::filesystem::exists(root / file.name)) {
+    if (!preserve_existing || (upgrade_art_schema && file.name == kArtSchema) ||
+        !std::filesystem::exists(root / file.name)) {
       pending.push_back(file);
     }
   }
@@ -236,7 +254,10 @@ std::expected<TableConversionReport, std::string> ConvertDiscLearning(
           "and actorExtraShp (256 bytes) are import-only provenance, "
           "not learning definitions or whole-executable adoption.",
       .alias_of = {}};
-  if (batch.reuse && MatchingOutput(start->previous, root, output) != nullptr) {
+  const auto upgrade = HasOriginalArtSchema(root, start->previous);
+  if (!upgrade) return std::unexpected(upgrade.error());
+  if (batch.reuse && !*upgrade &&
+      MatchingOutput(start->previous, root, output) != nullptr) {
     return TableConversionReport{.unchanged = 1};
   }
   const auto bytes = std::span(source->bytes)
@@ -253,7 +274,8 @@ std::expected<TableConversionReport, std::string> ConvertDiscLearning(
                   std::string(kLearningImportPath)};
   auto published =
       PublishAuthoredBatch(start->previous, root, batch, output, force, [&] {
-        return WriteLearning(root, *imported, output.source_sha256, !force);
+        return WriteLearning(root, *imported, output.source_sha256, !force,
+                             *upgrade);
       });
   if (!published) return std::unexpected(published.error());
   return TableConversionReport{.converted = 1, .removed = *published};

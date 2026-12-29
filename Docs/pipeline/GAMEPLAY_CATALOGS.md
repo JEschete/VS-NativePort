@@ -83,13 +83,13 @@ and both menu readers use them directly, with no reconstructed halfword table, m
   weapon-kill award the uint16 counter cannot hold is refused and rolls back its kill-counted mark; it does not
   truncate the threshold or add a clamp. Changing persistent progress width is separate work. Threshold edits are
   authored content, not earned progress.
-- **Original extent:** `src/SLUS_010.40/main.c:722,735,751,755` and the executable agree on 80 requirement bytes at
+- **Original extent:** 80 requirement bytes at
   `0x405E4`, 40 unused `artsActionIds` bytes at `0x40634`, 44 requirement bytes at `0x4065C`, then 256
-  `actorExtraShp` bytes at `0x40688` (the old G01916/G01917 extents wrongly included the gaps). Only **40 plus 22
+  `actorExtraShp` bytes at `0x40688`. Only **40 plus 22
   requirements** become definitions. Original CSV snapshots and the two neighboring byte arrays reload independently
-  of edits and reconstruct all 420 bytes **offline**. G01918's actor-shape consumer is unmigrated; the placeholder
-  actor's name no longer reads a fake threshold tail (native padding is zero, original bytes stay offline).
-- **Reruns:** edited files and timestamps survive; missing owned schemas are repaired without replacing owned CSVs.
+  of edits and reconstruct all 420 bytes **offline**. The Combat Lab encounter listing still reads G01918 as
+  source metadata. Production enemy spawns use [typed body bindings](ENEMY_CATALOGS.md).
+- **Reruns:** repair missing schemas and upgrade the stock action enum schema to IDs. Preserve edited CSVs and schemas.
   Foreign output files are refused even with `--force`; a changed source requires explicit force before replacing
   owned content. Material, bestiary, text/font, FAR and save assets keep their ownership.
 
