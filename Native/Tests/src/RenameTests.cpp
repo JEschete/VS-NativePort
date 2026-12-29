@@ -56,16 +56,6 @@ constexpr std::uint32_t Xy(int x, int y) {
   return static_cast<std::uint32_t>(x) | (static_cast<std::uint32_t>(y) << 16);
 }
 
-class FakeQueue final : public VS::Render::PacketQueue {
- public:
-  std::vector<std::vector<std::uint32_t>> packets;
-  std::uint32_t ChainLink() const override { return 0; }
-  bool Emit(std::span<const std::uint32_t> packet) override {
-    packets.emplace_back(packet.begin(), packet.end());
-    return true;
-  }
-};
-
 class FakeHost final : public rename::Host {
  public:
   std::vector<std::string> choices;
@@ -77,7 +67,8 @@ class FakeHost final : public rename::Host {
   std::optional<rename::Weapon> weapon;
   VS::Content::NativeTextCatalog catalog;
 
-  FakeQueue queue;
+  std::vector<VS::Render::DrawPolygon> geometry;
+  std::vector<VS::Render::InterfaceSample> icons;
   std::array<framework::MenuRow, framework::kNoRow> rows{};
   std::vector<std::string> refusals;
   std::vector<MenuSound> sounds;
@@ -120,8 +111,13 @@ class FakeHost final : public rename::Host {
   framework::Buttons Input() override { return buttons; }
   void PlaySound(MenuSound sound) override { sounds.push_back(sound); }
   void PlaySoundEffect(int effect) override { effects.push_back(effect); }
-  VS::Render::PacketQueue& Queue(framework::Layer /*layer*/) override {
-    return queue;
+  void DrawGeometry(framework::Layer,
+                    const VS::Render::DrawPolygon& draw) override {
+    geometry.push_back(draw);
+  }
+  void DrawSprite(VS::Render::InterfaceSample sample,
+                  const VS::Render::InterfaceSprite&) override {
+    icons.push_back(sample);
   }
   void DrawGlyph(std::uint8_t /*glyph*/, int /*x*/, int /*y*/,
                  framework::Layer /*layers*/) override {
@@ -404,17 +400,25 @@ TEST_CASE("Rename selection boxes emit additive overlay quads",
           "[menu-files][menu][menu-rename]") {
   RenameFixture fixture;
   rename::DrawSelectionBox(fixture.ctx, {.x = 10, .y = 20, .w = 30, .h = 40});
-  REQUIRE(fixture.host.queue.packets.size() == 1);
-  const std::vector<std::uint32_t>& box = fixture.host.queue.packets[0];
-  CHECK(box == std::vector<std::uint32_t>{9U << VS::Render::kPacketLengthShift,
-                                          0xE1000220, 0x3AC0A080, Xy(10, 20), 0,
-                                          Xy(40, 20), 0, Xy(10, 60), 0xC0A080,
-                                          Xy(40, 60)});
+  REQUIRE(fixture.host.geometry.size() == 1);
+  const auto& box = fixture.host.geometry.front();
+  CHECK(box.material ==
+        VS::Render::DrawMaterial{.gouraud = true,
+                                 .semi_transparent = true,
+                                 .solid_blend = VS::Render::BlendMode::kAdd,
+                                 .dither = true});
+  CHECK(box.corners ==
+        std::array<VS::Render::DrawCorner, 4>{{{10, 20, 128, 160, 192},
+                                               {40, 20},
+                                               {10, 60},
+                                               {40, 60, 128, 160, 192}}});
   CHECK(rename::HighlightGridCharacter(fixture.ctx, 5,
                                        {.column = 2, .row = 1}) == 6);
-  REQUIRE(fixture.host.queue.packets.size() == 2);
-  CHECK(fixture.host.queue.packets[1][3] == Xy(152, 92));
-  CHECK(fixture.host.queue.packets[1][9] == Xy(162, 110));
+  REQUIRE(fixture.host.geometry.size() == 2);
+  CHECK(fixture.host.geometry.back().corners[0] ==
+        VS::Render::DrawCorner{152, 92, 128, 160, 192});
+  CHECK(fixture.host.geometry.back().corners[3] ==
+        VS::Render::DrawCorner{162, 110, 128, 160, 192});
   CHECK(fixture.host.cursors == std::vector{std::pair{5, Xy(136, 82)}});
 }
 
@@ -430,7 +434,7 @@ TEST_CASE("Rename editor waits out its delay before its grid",
   fixture.Press(0);
   CHECK(fixture.state.editor_step == rename::EditorStep::kGrid);
   CHECK(fixture.host.cursors.size() == 1);
-  CHECK(fixture.host.queue.packets.size() == 2);
+  CHECK(fixture.host.geometry.size() == 2);
 }
 
 TEST_CASE("Rename editor types and erases grid glyphs",
@@ -444,7 +448,8 @@ TEST_CASE("Rename editor types and erases grid glyphs",
   fixture.Press(kCircle);
   CHECK(fixture.state.name[0] == kGridGlyph);
   CHECK(fixture.state.position == 1);
-  CHECK(fixture.host.queue.packets.back()[3] == Xy(167, 48));
+  CHECK(fixture.host.geometry.back().corners[0] ==
+        VS::Render::DrawCorner{167, 48, 128, 160, 192});
   fixture.Press(0, kCross);
   CHECK(fixture.state.position == 0);
   CHECK(fixture.state.name[0] == kSpace);
@@ -619,7 +624,8 @@ TEST_CASE("Rename screen loads the weapon's name",
   CHECK(fixture.state.name[1] == kSpace);
   CHECK(fixture.state.name[3] == kSpace);
   CHECK(fixture.state.name[4] == 0x0C);
-  CHECK(fixture.host.queue.packets.empty());
+  CHECK(fixture.host.geometry.empty());
+  CHECK(fixture.host.icons.empty());
 }
 
 TEST_CASE("Rename screen slides its frame in after loading the name",
@@ -637,7 +643,10 @@ TEST_CASE("Rename screen slides its frame in after loading the name",
   rename::Update(fixture.ctx, step);
   CHECK(step == 2);
   CHECK(fixture.state.animation_step == 9);
-  CHECK_FALSE(fixture.host.queue.packets.empty());
+  CHECK(fixture.host.geometry.size() == 48 + 4);
+  REQUIRE(fixture.host.icons.size() == 1);
+  CHECK(fixture.host.icons.front().palette ==
+        VS::Render::InterfacePalette::kBadge);
   CHECK(fixture.host.refusals.empty());
 }
 

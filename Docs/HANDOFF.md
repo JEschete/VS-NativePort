@@ -2,20 +2,21 @@
 
 ## Current work
 
-`main` revision `f9a2111d4`: [shared UI](https://github.com/JEschete/VS-NativePort/issues/636)
+`main` revision `7f7f77c8a`: [shared UI](https://github.com/JEschete/VS-NativePort/issues/636)
 is in progress. Native field draws cover the [HUD, floating labels and actor markers](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8160832046),
 [targeting](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8161532920),
 [minimap](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8162352741),
 [area geometry and feedback](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8163358464),
 [retained menu backgrounds, scrolling edges and preview shading](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8165482675),
 [Status model fades, limb overlays and vitals](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8166629558),
-[Warlock ranks](https://github.com/JEschete/VS-NativePort/issues/702#issuecomment-8167087689)
-and [common menu rows, prompts, tabs and quantities](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8168303442).
+[Warlock ranks](https://github.com/JEschete/VS-NativePort/issues/702#issuecomment-8167087689),
+[common menu rows, prompts, tabs and quantities](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8168303442)
+and [equipment stat pages and comparisons](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8168990040).
 
 ## Next step
 
 Continue [EC-01](plan/EC_REGISTER.md#ec-01-gpu-packet-interpreter-and-page-image-renderer)
-with equipment stat pages and the Rename keyboard. Migrate the remaining
+with the Rename keyboard and Score presentation. Migrate the remaining
 menus, fonts, text boxes, results and file screens before
 [host integration and retirement](https://github.com/JEschete/VS-NativePort/issues/637).
 

@@ -32,7 +32,7 @@
 #include "Menu/TextBoxTextLive.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/GameFontLive.hpp"
-#include "Render/UiPacketsLive.hpp"
+#include "Render/InterfaceArt.hpp"
 
 // decomp: renderRenameMenuStrings (src/MENU/MENU8.PRG/21A0.c:129; was
 // _renderRenameMenuStrings)
@@ -68,31 +68,41 @@ class LiveHost final : public Host {
     Audio::LivePlaySfxCentered(kMenuSoundChannelGroup, effect);
   }
 
-  Render::PacketQueue& Queue(Framework::Layer layer) override {
-    return queue_.emplace(Chain(layer));
+  void DrawGeometry(Framework::Layer layer,
+                    const Render::DrawPolygon& draw) override {
+    WithMenu([&](Framework::Context& ctx) {
+      ctx.host.DrawGeometry(layer, std::span(&draw, 1));
+    });
+  }
+  void DrawSprite(Render::InterfaceSample sample,
+                  const Render::InterfaceSprite& sprite) override {
+    WithMenu([&](Framework::Context& ctx) {
+      ctx.host.DrawSprite({}, sample, sprite);
+    });
   }
   void DrawGlyph(std::uint8_t glyph, int x, int y,
-                 Framework::Layer layers) override {
-    std::uint32_t* const chain = Chain(layers);
-    if (chain == nullptr) {
-      Refuse("rename glyph outside the frame's ordering table");
-      return;
-    }
-    Render::DrawLiveVariableWidthGlyph(glyph, x, y, chain);
+                 Framework::Layer layer) override {
+    if (glyph == Render::kTextSpaceGlyph) return;
+    WithMenu([&](Framework::Context& ctx) {
+      const auto& style = ctx.host.FontStyle();
+      const auto sample = Render::VariableGlyphSample(style, glyph);
+      if (!sample || glyph >= ctx.tables.glyph_widths.size()) {
+        Refuse("rename glyph outside the font or palette");
+        return;
+      }
+      constexpr auto kCell = Render::kVariableFontCellSize;
+      ctx.host.DrawSprite(
+          layer, *sample,
+          {static_cast<int>(style.color), Render::PackScreenWord(x, y),
+           Render::PackScreenWord(kCell, kCell)});
+    });
   }
   void SetFontStyle(int style) override { Render::SetLiveMenuFontStyle(style); }
   void DrawCompactText(std::string_view text, std::uint32_t position,
                        std::uint32_t color) override {
-    if (ctx_ != nullptr) {
-      ctx_->host.DrawCompactText(
-          {.base = Framework::LayerBase::kOverlay, .slot = 0}, text, position,
-          color);
-      return;
-    }
-    const std::string terminated(text);
-    Render::DrawLiveCompactTextColor(terminated.c_str(),
-                                     static_cast<int>(position),
-                                     static_cast<int>(color), nullptr);
+    WithMenu([&](Framework::Context& ctx) {
+      ctx.host.DrawCompactText({}, text, position, color);
+    });
   }
   void DrawButtonIcon(Framework::ButtonIcon button, int x, int y) override {
     if (ctx_ != nullptr) {
@@ -267,22 +277,16 @@ class LiveHost final : public Host {
   }
 
  private:
-  // The ordering table entry a layer links into; null when it lies outside
-  // the frame's table.
-  [[nodiscard]] static std::uint32_t* Chain(Framework::Layer layer) {
-    switch (layer.base) {
-      case Framework::LayerBase::kScene:
-        return Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kScene,
-                                              layer.slot);
-      case Framework::LayerBase::kOverlay:
-        return Render::LiveFrameOrderingEntry(
-            Render::LiveOrderingBase::kOverlay, layer.slot);
+  template <typename Draw>
+  void WithMenu(Draw draw) {
+    if (ctx_) {
+      draw(*ctx_);
+    } else {
+      Framework::WithLiveContext(draw);
     }
-    return nullptr;
   }
 
   Framework::Context* ctx_ = nullptr;
-  std::optional<Render::LivePacketQueue> queue_;
 };
 }  // namespace
 

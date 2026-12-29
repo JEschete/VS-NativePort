@@ -16,13 +16,12 @@
 #include "Content/GameTextCodec.hpp"
 #include "Content/NativeText.hpp"
 #include "Render/EncodedText.hpp"
-#include "Render/Sprites.hpp"
+#include "Render/FieldDraws.hpp"
 
 namespace VS::Menu::Rename {
 namespace {
 using Framework::Layer;
 using Framework::LayerBase;
-using Framework::PackUvClut;
 using Framework::PackXy;
 
 // libpad's button bits.
@@ -46,21 +45,11 @@ constexpr int kGridColumns = Content::RenameKeyboard::kColumns;
 constexpr int kLastGridRow = Content::RenameKeyboard::kRows - 1;
 constexpr int kLastGridColumn = kGridColumns - 1;
 
-// The scene table's entry before its head, the command glyphs' text layers
-// (0x14 bytes before the head), the overlay head and the name and grid
-// glyphs' text layers (8 bytes before it).
+// The two text layers include the variable glyph drawer's foreground offset.
 constexpr Layer kSceneBack{.base = LayerBase::kScene, .slot = -1};
-constexpr Layer kCommandText{.base = LayerBase::kScene, .slot = -5};
+constexpr Layer kCommandText{.base = LayerBase::kScene, .slot = -2};
 constexpr Layer kOverlayFront{.base = LayerBase::kOverlay, .slot = 0};
-constexpr Layer kOverlayText{.base = LayerBase::kOverlay, .slot = -2};
-
-// vs_getTpage(0, 0, 0, abr, dtd) and the primitive codes in a colour word.
-constexpr std::uint32_t kDitheredDrawMode = 0xE1000200;
-constexpr std::uint32_t kPlainDrawMode = 0xE1000000;
-constexpr std::uint32_t kAdditiveDrawMode = 0xE1000220;
-constexpr std::uint32_t kLineG2 = 0x50000000;
-constexpr int kLinePacketWords = 7;
-constexpr int kQuadPacketWords = 10;
+constexpr Layer kOverlayText{.base = LayerBase::kOverlay, .slot = 1};
 
 // The command column: the button icons, the Start
 // icon above them and the highlight bars, twelve lines a command that fade
@@ -69,7 +58,6 @@ constexpr int kIconX = 16;
 constexpr std::array<int, 3> kIconRows{50, 66, 82};
 constexpr int kStartIconY = 34;
 constexpr std::uint32_t kIconSize = PackXy(16, 16);
-constexpr std::uint32_t kStartIconTexture = PackUvClut(176, 112, 944, 223);
 constexpr int kFirstBarCommand = 1;
 constexpr int kBarCommandEnd = 5;
 constexpr int kBarLines = 12;
@@ -100,30 +88,23 @@ constexpr std::uint8_t kNavRestFrame = 11;
 constexpr int kNavNudgeShift = 2;
 constexpr std::uint32_t kNavDimColor = 0x404040;
 constexpr std::uint32_t kNavLitColor = 0x808080;
-constexpr std::uint32_t kNavRestClut = 0x37F9;
 constexpr int kNavIconY = 48;
 constexpr int kLeftNavIconX = 136;
 constexpr int kRightNavIconX = 296;
-constexpr std::uint32_t kLeftNavUv = Framework::PackUv(0, 48);
-constexpr std::uint32_t kRightNavUv = Framework::PackUv(16, 48);
+constexpr std::uint16_t kLeftNavUv = Framework::PackUv(0, 48);
+constexpr std::uint16_t kRightNavUv = Framework::PackUv(16, 48);
 constexpr std::uint32_t kLeftNavOne = PackXy(152, 51);
 constexpr std::uint32_t kLeftNavLetter = PackXy(146, 51);
 constexpr std::uint32_t kRightNavOne = PackXy(292, 51);
 constexpr std::uint32_t kRightNavLetter = PackXy(286, 51);
 constexpr std::uint8_t kFrameCycle = 12;
-// The gradient quad drawn with the hints: the words after its tag.
-constexpr std::array<std::uint32_t, kQuadPacketWords> kNavQuad{
-    0, kDitheredDrawMode, 0x38000000, PackXy(208, 30),
-    0, PackXy(232, 32),   0xC0A080,   PackXy(232, 46),
-    0, PackXy(256, 30),
-};
 // The character grid.
 constexpr int kGridX = 0x82;
 constexpr int kGridY = 78;
 constexpr int kGridColumnPitch = 12;
 constexpr int kGridRowPitch = 16;
 // The four backdrop quads (_renderRenameMenu's hexagon coordinates).
-constexpr std::uint32_t kBackdropColor = 0x386B4100;
+constexpr std::uint32_t kBackdropColor = 0x6B4100;
 constexpr std::uint32_t kBackdropShade = 0x330500;
 constexpr std::size_t kBackdropCorners = 4;
 constexpr std::size_t kBackdropQuads = 4;
@@ -134,8 +115,6 @@ constexpr std::array<BackdropQuad, kBackdropQuads> kBackdrop{{
     {PackXy(216, 72), PackXy(290, 180), PackXy(216, 224), PackXy(320, 224)},
     {PackXy(216, 72), PackXy(320, 72), PackXy(290, 180), PackXy(320, 224)},
 }};
-// The selection box: vs_getRGB0(PolyG4SemiTrans, 128, 160, 192).
-constexpr std::uint32_t kBoxColor = 0x3AC0A080;
 constexpr std::uint32_t kBoxShade = 0xC0A080;
 constexpr Box kGridBox{.x = 128, .y = 76, .w = 10, .h = 18};
 constexpr int kGridCursorX = 112;
@@ -167,30 +146,26 @@ constexpr std::uint8_t kEditorDelay = 8;
   return static_cast<std::uint32_t>(value);
 }
 
-[[nodiscard]] std::uint32_t TagWord(std::uint32_t link, std::size_t words) {
-  return (link & Render::kPacketLinkMask) |
-         (static_cast<std::uint32_t>(words - 1) << Render::kPacketLengthShift);
+Render::DrawCorner Corner(std::uint32_t xy, std::uint32_t rgb) {
+  return {Core::Math::WrapSigned16(xy),
+          Core::Math::WrapSigned16(xy >> Framework::kHalfwordShift),
+          static_cast<std::uint8_t>(rgb),
+          static_cast<std::uint8_t>(rgb >> Framework::kByteShift),
+          static_cast<std::uint8_t>(rgb >> Framework::kHalfwordShift)};
 }
 
-template <std::size_t N>
-void EmitPacket(Render::PacketQueue& queue,
-                std::array<std::uint32_t, N>& packet) {
-  packet[0] = TagWord(queue.ChainLink(), N);
-  queue.Emit(packet);
+Render::DrawMaterial Gradient(bool additive = false) {
+  return {.gouraud = true,
+          .semi_transparent = additive,
+          .solid_blend =
+              additive ? Render::BlendMode::kAdd : Render::BlendMode::kAverage,
+          .dither = true};
 }
 
-// vs_battle_setSprite with the default texture page; the caller's texture
-// word replaces the template's.
-void EmitSprite(Context& ctx, std::uint32_t position, std::uint32_t texture) {
-  Render::PacketQueue& queue = ctx.host.Queue(kOverlayFront);
-  Render::SpritePacket packet = Render::BuildSpritePacket(
-      {.draw_mode = Render::kDefaultSpriteDrawMode,
-       .brightness_transparency = Render::kDefaultSpriteBrightness,
-       .packed_position = static_cast<int>(position),
-       .packed_size = static_cast<int>(kIconSize)},
-      queue.ChainLink());
-  packet[Render::kSpriteTextureWord] = texture;
-  queue.Emit(packet);
+void EmitSprite(Context& ctx, std::uint32_t position,
+                Render::InterfaceSample sample) {
+  ctx.host.DrawSprite(sample, {.packed_position = static_cast<int>(position),
+                               .packed_size = static_cast<int>(kIconSize)});
 }
 
 const Content::RenameKeyboard* Keyboard(Context& ctx) {
@@ -302,11 +277,14 @@ void LoadName(Context& ctx) {
 }
 
 void DrawCommandIcons(Context& ctx, int x_offset) {
+  constexpr Render::InterfaceSample kStartIcon{
+      .palette = Render::InterfacePalette::kBadge,
+      .uv = Framework::PackUv(176, 112)};
   const int x = kIconX - x_offset;
   ctx.host.DrawButtonIcon(Framework::ButtonIcon::kCross, x, kIconRows[0]);
   ctx.host.DrawButtonIcon(Framework::ButtonIcon::kSquare, x, kIconRows[1]);
   ctx.host.DrawButtonIcon(Framework::ButtonIcon::kTriangle, x, kIconRows[2]);
-  EmitSprite(ctx, PackXy(x, kStartIconY), kStartIconTexture);
+  EmitSprite(ctx, PackXy(x, kStartIconY), kStartIcon);
 }
 
 void DrawCommandBars(Context& ctx, int x_offset) {
@@ -328,21 +306,17 @@ void DrawCommandBars(Context& ctx, int x_offset) {
       --counter;
     }
     const std::uint32_t start =
-        ctx.host.GradientStopColor(kFlashFrames - frames, 0, kBarBrightness) |
-        kLineG2;
+        ctx.host.GradientStopColor(kFlashFrames - frames, 0, kBarBrightness);
     const std::uint32_t end =
         ctx.host.GradientStopColor(frames, 0, kBarBrightness);
     for (int line = 0; line < kBarLines; ++line) {
       const int y = line + kBarTop + (command * kBarPitch);
-      std::array<std::uint32_t, kLinePacketWords> packet{
-          0,
-          kDitheredDrawMode,
-          start,
-          PackXy(-x_offset, y),
-          end,
-          PackXy(-x_offset - line + kBarWidth, y),
-          kPlainDrawMode};
-      EmitPacket(ctx.host.Queue(kSceneBack), packet);
+      ctx.host.DrawGeometry(
+          kSceneBack,
+          {.material = Gradient(),
+           .corner_count = Render::kFieldLineEndpoints,
+           .corners = {Corner(PackXy(-x_offset, y), start),
+                       Corner(PackXy(-x_offset - line + kBarWidth, y), end)}});
     }
   }
 }
@@ -377,30 +351,33 @@ void DrawName(Context& ctx, int x_offset) {
 }
 
 void DrawNameNavigation(Context& ctx) {
+  constexpr std::array<Render::DrawCorner, Render::kDrawQuadCorners>
+      kNavCorners{{{208, 30}, {232, 32}, {232, 46, 128, 160, 192}, {256, 30}}};
   State& state = ctx.state;
   std::uint32_t color = kNavDimColor;
-  std::uint32_t clut = kNavRestClut;
+  auto palette = Render::InterfacePalette::kStatusAlternate;
   if (state.nav_icon_pulse || state.nav_icon_animation != kNavRestFrame) {
     color = kNavLitColor;
     ++state.nav_icon_animation;
-    --clut;
+    palette = Render::InterfacePalette::kStatus;
     if (state.nav_icon_animation > kNavRestFrame) {
       state.nav_icon_animation = 0;
     }
   }
   state.nav_icon_pulse = false;
   const int nudge = state.nav_icon_animation >> kNavNudgeShift;
-  const std::uint32_t texture = clut << Framework::kHalfwordShift;
   ctx.host.DrawCompactText("1", kLeftNavOne, color);
   ctx.host.DrawCompactText("L", kLeftNavLetter, color);
   EmitSprite(ctx, PackXy(kLeftNavIconX - nudge, kNavIconY),
-             texture | kLeftNavUv);
+             {.palette = palette, .uv = kLeftNavUv});
   ctx.host.DrawCompactText("1", kRightNavOne, color);
   ctx.host.DrawCompactText("R", kRightNavLetter, color);
   EmitSprite(ctx, PackXy(nudge + kRightNavIconX, kNavIconY),
-             texture | kRightNavUv);
-  std::array<std::uint32_t, kQuadPacketWords> quad = kNavQuad;
-  EmitPacket(ctx.host.Queue(kOverlayFront), quad);
+             {.palette = palette, .uv = kRightNavUv});
+  ctx.host.DrawGeometry(kOverlayFront,
+                        {.material = Gradient(),
+                         .corner_count = Render::kDrawQuadCorners,
+                         .corners = kNavCorners});
   if (++state.unused_frame_cycle >= kFrameCycle) {
     state.unused_frame_cycle = 0;
   }
@@ -420,19 +397,13 @@ void DrawGrid(Context& ctx, const Content::RenameKeyboard& keyboard,
 void DrawBackdrop(Context& ctx, int x_offset) {
   const std::uint32_t shift = Word(x_offset);
   for (const auto& [first, second, third, fourth] : kBackdrop) {
-    std::array<std::uint32_t, kQuadPacketWords> packet{
-        0,
-        kDitheredDrawMode,
-        kBackdropColor,
-        shift + first,
-        kBackdropShade,
-        shift + second,
-        kBackdropShade,
-        shift + third,
-        kBackdropShade,
-        shift + fourth,
-    };
-    EmitPacket(ctx.host.Queue(kSceneBack), packet);
+    ctx.host.DrawGeometry(
+        kSceneBack, {.material = Gradient(),
+                     .corner_count = Render::kDrawQuadCorners,
+                     .corners = {Corner(shift + first, kBackdropColor),
+                                 Corner(shift + second, kBackdropShade),
+                                 Corner(shift + third, kBackdropShade),
+                                 Corner(shift + fourth, kBackdropShade)}});
   }
 }
 
@@ -823,13 +794,14 @@ void DrawSelectionBox(Context& ctx, const Box& box) {
   const auto corner = [](int x, int y) {
     return Word(x) | (Word(y) << Framework::kHalfwordShift);
   };
-  std::array<std::uint32_t, kQuadPacketWords> packet{
-      0,         kAdditiveDrawMode,
-      kBoxColor, corner(box.x, box.y),
-      0,         corner(box.x + box.w, box.y),
-      0,         corner(box.x, box.y + box.h),
-      kBoxShade, corner(box.x + box.w, box.y + box.h)};
-  EmitPacket(ctx.host.Queue(kOverlayFront), packet);
+  ctx.host.DrawGeometry(
+      kOverlayFront,
+      {.material = Gradient(true),
+       .corner_count = Render::kDrawQuadCorners,
+       .corners = {Corner(corner(box.x, box.y), kBoxShade),
+                   Corner(corner(box.x + box.w, box.y), 0),
+                   Corner(corner(box.x, box.y + box.h), 0),
+                   Corner(corner(box.x + box.w, box.y + box.h), kBoxShade)}});
 }
 
 // decomp: MENU8.PRG highlightCharSelection (src/MENU/MENU8.PRG/21A0.c:352; was

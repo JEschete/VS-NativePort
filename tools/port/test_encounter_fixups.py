@@ -5061,9 +5061,7 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
         self.assertIn("std::vector<DoorRecord> doors;", owned_header)
         self.assertNotIn("MpdDoorRecord", owned_header)
 
-    def test_weapon_naming_draw_links_use_native_handles(self):
-        # #276 slice 51: the naming screen is the typed Menu::Rename core; its frame and selection box hand
-        # complete packets to the host instead of linking 24-bit truncated pointers.
+    def test_weapon_naming_draws_use_native_layers(self):
         root = Path(__file__).resolve().parents[2]
         source = (root / "Native/Game/src/Menu/Rename.cpp").read_text(encoding="utf-8")
         self.assertTrue(source.startswith("// Hand-maintained (tools/port/owned.csv)."))
@@ -5084,6 +5082,12 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
             .read_text(encoding="utf-8")
             .split()
         )
+        self.assertIn("ctx.host.DrawGeometry(", source)
+        self.assertIn("ctx.host.DrawGeometry(layer,", rename_live)
+        self.assertIn("ctx.host.DrawSprite(", rename_live)
+        for retired in ("PacketQueue", "LiveFrameOrderingEntry", "ChainLink", "BuildSpritePacket"):
+            self.assertNotIn(retired, source)
+            self.assertNotIn(retired, rename_live)
         branch = framework_live.index("if(RunsOnContext(submenu)){returnRunContextScreen(submenu,state_index);}")
         self.assertGreater(branch, 0)
         self.assertNotIn("CallOutScopescope;switch(submenu)", framework_live)

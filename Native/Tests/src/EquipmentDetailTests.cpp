@@ -28,6 +28,7 @@
 #include "Menu/Inventory/EquipmentRowsLive.hpp"
 #include "Menu/RenameLive.hpp"
 #include "Render/Display.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/Frame.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/Render.hpp"
@@ -89,7 +90,6 @@ struct EquipmentFixture {
     VS::Render::frameBuf = 0;
     VS::Render::legacyPrimitiveBuffers[0] = storage.data() + 1;
     VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
-    // The typed UI packets only link into the frame's own ordering table.
     VS::Render::legacyOrderingTables[0] = ordering.data();
     VS::Render::FrameScratchpad().overlay_ordering_table = ordering.data() + 2;
     VS::Render::FrameScratchpad().ordering_table = ordering.data() + 18;
@@ -152,16 +152,10 @@ struct RenameFrameFixture {
   VS::Menu::Rename::State state{};
   std::span<VS::Menu::Framework::MenuRow> saved_rows =
       VS::Menu::Framework::SessionWorkspace().rows;
-  void* saved_table = VS::Render::legacyOrderingTables[0];
   std::array<VS::Menu::Framework::MenuRow, 40> rows{};
 
   RenameFrameFixture() {
     VS::Menu::Framework::SessionWorkspace().rows = rows;
-    // The live chain lookups only accept the frame's own ordering table.
-    VS::Render::legacyOrderingTables[0] = frame.ordering.data();
-    VS::Render::FrameScratchpad().ordering_table = frame.ordering.data() + 24;
-    VS::Render::FrameScratchpad().overlay_ordering_table =
-        frame.ordering.data() + 8;
     auto& keyboard = state.keyboard.emplace();
     for (auto& command : keyboard.commands) command.push_back(10);
     for (auto& row : keyboard.cells) row.fill(10);
@@ -172,19 +166,6 @@ struct RenameFrameFixture {
 
   ~RenameFrameFixture() {
     VS::Menu::Framework::SessionWorkspace().rows = saved_rows;
-    VS::Render::legacyOrderingTables[0] = saved_table;
-  }
-
-  std::vector<const std::uint32_t*> Packets() const {
-    std::vector<const std::uint32_t*> packets;
-    const void* packet = &frame.ordering.back();
-    for (unsigned count = 0; packet != nullptr && count < 2048; ++count) {
-      if (!frame.Owns(packet)) break;
-      const auto* words = static_cast<const std::uint32_t*>(packet);
-      if ((*words >> 24) != 0) packets.push_back(words);
-      packet = isendprim(packet) ? nullptr : nextPrim(packet);
-    }
-    return packets;
   }
 };
 
@@ -245,6 +226,35 @@ TEST_CASE("Equipment page headers interpret encoded font controls as controls",
   CHECK(fixture.HeaderGlyphs() == 19);
 }
 
+namespace {
+void CheckKeyboardLayers(const RenameFrameFixture& fixture, int offset) {
+  namespace r = VS::Render;
+  const auto items = render_tests::ListedItems();
+  const auto font =
+      fixture.frame.scene.field.Art()
+          .Material(r::InterfaceSheet::kVariable, r::InterfacePalette::kDigits)
+          .texture;
+  const auto glyphs = [&](std::size_t slot) {
+    return std::ranges::count_if(items, [&](const auto& item) {
+      const auto& binding = item.polygon.material.native_texture;
+      return item.slot == slot && binding && binding->texture == font &&
+             binding->blend == r::BlendMode::kAdd;
+    });
+  };
+  CHECK(glyphs(3) == 9 * 14 + 1);
+  CHECK(glyphs(16) == 4);
+  CHECK(std::ranges::count_if(items, [](const auto& item) {
+          return item.slot == 17 && r::IsFieldLine(item.polygon);
+        }) == 48);
+  CHECK(std::ranges::count_if(items, [](const auto& item) {
+          return item.polygon.material.gouraud &&
+                 item.polygon.corner_count == 4;
+        }) == (offset == 0 ? 5 : 4));
+  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+        fixture.frame.storage.data() + 1);
+}
+}  // namespace
+
 TEST_CASE("Weapon naming frame retains its grid name commands and backdrops",
           "[render][menu][equipment][rename]") {
   const int offset = GENERATE(0, 32, 320);
@@ -253,37 +263,25 @@ TEST_CASE("Weapon naming frame retains its grid name commands and backdrops",
           UINT32_MAX);
   VS::Menu::Rename::DrawLiveFrame(fixture.state, offset);
   CHECK(fixture.frame.ReachesLastEntry());
-  const auto packets = fixture.Packets();
-  const auto glyphs = std::count_if(
-      packets.begin(), packets.end(), [](const std::uint32_t* packet) {
-        return (*packet >> 24) == 5 && packet[5] == 0x000C000C;
-      });
-  const auto lines = std::count_if(
-      packets.begin(), packets.end(), [](const std::uint32_t* packet) {
-        return (*packet >> 24) == 6 && (packet[2] >> 24) == 0x50;
-      });
-  const auto backdrops = std::count_if(
-      packets.begin(), packets.end(), [](const std::uint32_t* packet) {
-        return (*packet >> 24) == 9 && (packet[2] >> 24) == 0x38;
-      });
-  CHECK(glyphs == 9 * 14 + 4 + 1);
-  CHECK(lines == 48);
-  CHECK(backdrops == (offset == 0 ? 5 : 4));
+  CheckKeyboardLayers(fixture, offset);
   CHECK(fixture.rows[29].selected == 1);
   CHECK(fixture.frame.storage.front() == 0xDEADBEEF);
   CHECK(fixture.frame.storage.back() == 0xDEADBEEF);
 }
 
-TEST_CASE("Weapon naming selection highlight retains the lower UI chain",
+TEST_CASE("Weapon naming selection highlight uses the front overlay layer",
           "[render][menu][equipment][rename]") {
   RenameFrameFixture fixture;
   VS::Menu::Rename::DrawLiveSelectionBox(fixture.state,
                                          {.x = 128, .y = 76, .w = 10, .h = 18});
   CHECK(fixture.frame.ReachesLastEntry());
-  const auto packets = fixture.Packets();
-  REQUIRE(packets.size() == 1);
-  CHECK(packets[0][3] == 0x004C0080);
-  CHECK(packets[0][9] == 0x005E008A);
+  const auto draws = render_tests::ListedItems();
+  REQUIRE(draws.size() == 1);
+  CHECK(draws[0].slot == 2);
+  CHECK(draws[0].polygon.corners[0] ==
+        VS::Render::DrawCorner{128, 76, 128, 160, 192});
+  CHECK(draws[0].polygon.corners[3] ==
+        VS::Render::DrawCorner{138, 94, 128, 160, 192});
   CHECK(fixture.frame.storage.front() == 0xDEADBEEF);
   CHECK(fixture.frame.storage.back() == 0xDEADBEEF);
 }

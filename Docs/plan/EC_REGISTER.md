@@ -134,8 +134,9 @@ compass and controls use the same native layers. Darkening and Paling average
 the displayed picture with the active target. The main menu and area map
 retain native backgrounds. Status samples the active picture for model fades
 and uses retained art, limb overlays and HUD vitals. Warlock ranks, shared
-rows, icons, cursors, prompts, equipment stat pages, tab arrows and quantity
-digits use explicit native layers. File presentation and screen-specific draws remain.
+rows, icons, cursors, prompts, equipment stat pages, tab arrows, quantity
+digits and the Rename keyboard use explicit native layers. File presentation
+and other screen-specific draws remain.
 
 **Remaining production ownership:**
 

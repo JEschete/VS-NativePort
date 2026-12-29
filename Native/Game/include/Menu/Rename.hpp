@@ -14,12 +14,12 @@
 #include "Items/ItemHandle.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Sounds.hpp"
-#include "Render/UiPackets.hpp"
+#include "Render/InterfaceArt.hpp"
 
 // MENU8.PRG's weapon naming screen (21A0.c): the name line, the command
 // column, the character grid and the confirmation. Every function works on a
 // Context: the screen's State and a Host (RenameLive.hpp binds it to the menu
-// framework, the frame's ordering tables, the pad, the inventory and the item
+// framework, native field layers, the pad, the inventory and the item
 // names).
 namespace VS::Menu::Rename {
 // _stringBuf: the edited name, one glyph a column.
@@ -115,16 +115,15 @@ class Host {
   // An effect of the menu sound group (the accepted name's).
   virtual void PlaySoundEffect(int effect) = 0;
 
-  [[nodiscard]] virtual Render::PacketQueue& Queue(Framework::Layer layer) = 0;
-  // vs_battle_printVariableWidthFontChar into the four text layers at
-  // `layers`.
+  virtual void DrawGeometry(Framework::Layer layer,
+                            const Render::DrawPolygon& draw) = 0;
+  virtual void DrawSprite(Render::InterfaceSample sample,
+                          const Render::InterfaceSprite& sprite) = 0;
   virtual void DrawGlyph(std::uint8_t glyph, int x, int y,
-                         Framework::Layer layers) = 0;
+                         Framework::Layer layer) = 0;
   virtual void SetFontStyle(int style) = 0;
-  // In front of the frame's overlay ordering table.
   virtual void DrawCompactText(std::string_view text, std::uint32_t position,
                                std::uint32_t color) = 0;
-  // In front of the frame's overlay ordering table.
   virtual void DrawButtonIcon(Framework::ButtonIcon button, int x, int y) = 0;
   [[nodiscard]] virtual std::uint32_t GradientStopColor(
       std::uint32_t gradient, std::uint32_t color_index, int brightness) = 0;

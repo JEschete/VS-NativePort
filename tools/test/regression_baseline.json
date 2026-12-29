@@ -11706,7 +11706,7 @@
       "Weapon menu shows none when the held weapon is unlisted",
       "Weapon menu waits for the model reload before closing",
       "Weapon naming frame retains its grid name commands and backdrops",
-      "Weapon naming selection highlight retains the lower UI chain",
+      "Weapon naming selection highlight uses the front overlay layer",
       "Weapon overrides preserve the source matrix-byte palette mask",
       "Weapon owners gate the weapon pass",
       "Weapon pose preflight does not leave a partial chain",
