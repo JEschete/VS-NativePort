@@ -50,6 +50,7 @@
 #include "Menu/TextBoxStateLive.hpp"
 #include "Menu/TextBoxTextLive.hpp"
 #include "Render/Display.hpp"
+#include "Render/DisplayReference.hpp"
 #include "Render/Frame.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/NativeTextLayout.hpp"
@@ -938,9 +939,8 @@ struct LiveManualFixture {
     VS::Render::frameBuf = 0;
     VS::Render::legacyOrderingTables[0] = ordering.data();
     VS::Render::legacyPrimitiveBuffers[0] = storage.data();
-    VS::Render::FrameScratchpad().ordering_table =
-        ordering.data() + kFrameSlotBase;
-    VS::Render::FrameScratchpad().primitive_cursor = storage.data();
+    VS::Render::packetScratch.ordering_table = ordering.data() + kFrameSlotBase;
+    VS::Render::packetScratch.primitive_cursor = storage.data();
   }
   LiveManualFixture(const LiveManualFixture&) = delete;
   LiveManualFixture& operator=(const LiveManualFixture&) = delete;

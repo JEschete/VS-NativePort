@@ -15,6 +15,7 @@
 #include "Content/ActorAssetResources.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Menu/StatusTerminalLiveFixture.hpp"
+#include "Render/Frame.hpp"
 
 namespace {
 using status_terminal_live_tests::Fixture;
@@ -619,7 +620,7 @@ TEST_CASE(
   const auto draws = render_tests::ListedItems();
   REQUIRE(draws.size() == 5);
   CHECK(draws.back().slot == 2063);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+  CHECK(VS::Render::packetScratch.primitive_cursor ==
         fixture.primitives.data());
   CHECK(st::RefusedLiveTerminalControllerCount() == refused);
   static_cast<void>(VS::Render::GameFrameDrawList().Abandon());
@@ -639,7 +640,7 @@ TEST_CASE(
   CHECK(st::RefusedLiveTerminalControllerCount() == refused);
   CHECK(st::StatusScreen().delay_screen_update == 1);
   CHECK(VS::Render::FrameScratchpad().camera.look_at.vy == -67108864);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+  CHECK(VS::Render::packetScratch.primitive_cursor ==
         fixture.primitives.data());
   CHECK(render_tests::ListedItems().size() == 4);
   {
@@ -718,7 +719,7 @@ TEST_CASE("Terminal Live rejects expired item text and preview allocations",
   VS::Actors::actorRecords[1] = expired_preview;
   st::LiveDrawFrame();
   CHECK(st::RefusedLiveTerminalControllerCount() == refused + 2);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+  CHECK(VS::Render::packetScratch.primitive_cursor ==
         fixture.primitives.data());
   VS::Actors::actorRecords[1] = nullptr;
 }

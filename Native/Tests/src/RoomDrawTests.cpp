@@ -40,8 +40,18 @@ namespace Math = VS::Core::Math;
 namespace Content = VS::Content;
 
 constexpr std::size_t kWordBytes = sizeof(std::uint32_t);
-constexpr auto kTriangleBytes = Render::kRoomTrianglePacketWords * kWordBytes;
-constexpr auto kQuadBytes = Render::kRoomQuadPacketWords * kWordBytes;
+inline constexpr std::size_t kRoomTrianglePacketWords = 10;
+inline constexpr std::size_t kRoomQuadPacketWords = 13;
+inline constexpr std::size_t kSkyDomePacketWords = 7;
+[[nodiscard]] constexpr std::size_t RoomPacketEquivalentWords(
+    const Render::DrawPolygon& polygon) noexcept {
+  const std::size_t corners = polygon.corner_count;
+  return 1 + corners * (polygon.material.textured ? 2 : 1) +
+         (polygon.material.gouraud ? corners : 1);
+}
+
+constexpr auto kTriangleBytes = kRoomTrianglePacketWords * kWordBytes;
+constexpr auto kQuadBytes = kRoomQuadPacketWords * kWordBytes;
 
 Render::RoomView IdentityView(std::int32_t depth) {
   Render::RoomView view;
@@ -121,7 +131,7 @@ class RecordingQueue final : public Render::RoomDrawQueue {
   bool Submit(const Render::DrawPolygon& polygon, std::uint32_t slot) override {
     auto words = PacketWords(polygon);
     const std::size_t bytes = words.size() * kWordBytes;
-    CHECK(bytes == Render::RoomPacketEquivalentWords(polygon) * kWordBytes);
+    CHECK(bytes == RoomPacketEquivalentWords(polygon) * kWordBytes);
     if (bytes > capacity_ - used_) return false;
     used_ += bytes;
     packets.push_back({polygon, std::move(words), slot});
@@ -210,8 +220,8 @@ Render::RoomPolygonResult Subdivide(bool quad, int levels,
 }
 
 void CheckPacketMaterial(const RecordedPacket& packet) {
-  const bool quad = packet.words.size() == Render::kRoomQuadPacketWords;
-  REQUIRE((quad || packet.words.size() == Render::kRoomTrianglePacketWords));
+  const bool quad = packet.words.size() == kRoomQuadPacketWords;
+  REQUIRE((quad || packet.words.size() == kRoomTrianglePacketWords));
   CHECK(packet.words[0] == 0);
   CHECK((packet.words[1] >> 24) == (quad ? 0x3Cu : 0x34u));
   CHECK((packet.words[3] >> 16) == 0x1234);
@@ -223,7 +233,7 @@ std::array<int, 2> CountPackets(const RecordingQueue& queue) {
   int quads = 0;
   for (const auto& packet : queue.packets) {
     CheckPacketMaterial(packet);
-    packet.words.size() == Render::kRoomQuadPacketWords ? ++quads : ++triangles;
+    packet.words.size() == kRoomQuadPacketWords ? ++quads : ++triangles;
   }
   return {triangles, quads};
 }
@@ -335,7 +345,7 @@ Render::RoomCamera FacingCamera(std::int32_t depth) {
 void CheckBatchTriangle(const RecordingQueue& queue) {
   REQUIRE_FALSE(queue.packets.empty());
   const auto& triangle = queue.packets.front().words;
-  REQUIRE(triangle.size() == Render::kRoomTrianglePacketWords);
+  REQUIRE(triangle.size() == kRoomTrianglePacketWords);
   CHECK(triangle[2] == (128u | (88u << 16)));
   CHECK(triangle[5] == (192u | (88u << 16)));
   CHECK(triangle[8] == (128u | (152u << 16)));
@@ -564,8 +574,8 @@ struct LiveFrame {
     camera.t[2] = 1024;
     VS::Render::frameBuf = 0;
     VS::Render::legacyPrimitiveBuffers[0] = Buffer();
-    VS::Render::FrameScratchpad().primitive_cursor = Buffer();
-    VS::Render::FrameScratchpad().ordering_table = ordering.data();
+    VS::Render::packetScratch.primitive_cursor = Buffer();
+    VS::Render::packetScratch.ordering_table = ordering.data();
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
     cleared = ordering;
     REQUIRE(Reopen());
@@ -586,18 +596,16 @@ struct LiveFrame {
   LiveFrame& operator=(LiveFrame&&) = delete;
 
   // Starts a new frame of the draw list over the table.
-  bool Reopen() {
+  bool Reopen(std::size_t origin = 0) {
     static_cast<void>(Render::GameFrameDrawList().Abandon());
-    return Render::GameFrameDrawList().Open(
-        std::span(ordering),
-        Render::DrawTarget{.surface = &Render::GamePages()});
+    return Render::GameFrameDrawList().OpenField(origin, ordering.size());
   }
 
   std::uint32_t* Buffer() { return memory.data() + 1; }
   [[nodiscard]] std::size_t Used() const {
     return static_cast<std::size_t>(
         static_cast<const std::byte*>(
-            VS::Render::FrameScratchpad().primitive_cursor) -
+            VS::Render::packetScratch.primitive_cursor) -
         reinterpret_cast<const std::byte*>(memory.data() + 1));
   }
   // No packet was written: the frame buffer and table are as prepared.
@@ -616,18 +624,17 @@ using render_tests::ListedItems;
   polygon.material.gouraud = true;
   polygon.material.textured = textured;
   polygon.corner_count = static_cast<std::uint8_t>(corners);
-  return Render::RoomPacketEquivalentWords(polygon);
+  return RoomPacketEquivalentWords(polygon);
 }
 }  // namespace
 
 TEST_CASE("Room packet-equivalent words are the original's packet sizes",
           "[render][room]") {
   CHECK(PacketWordsOf(true, Render::kDrawTriangleCorners) ==
-        Render::kRoomTrianglePacketWords);
-  CHECK(PacketWordsOf(true, Render::kDrawQuadCorners) ==
-        Render::kRoomQuadPacketWords);
+        kRoomTrianglePacketWords);
+  CHECK(PacketWordsOf(true, Render::kDrawQuadCorners) == kRoomQuadPacketWords);
   CHECK(PacketWordsOf(false, Render::kDrawTriangleCorners) ==
-        Render::kSkyDomePacketWords);
+        kSkyDomePacketWords);
 }
 
 TEST_CASE("Room group views follow the camera and face camera-facing groups",
@@ -1228,7 +1235,7 @@ TEST_CASE("Sky dome emits rotated Gouraud faces at the farthest slot",
   REQUIRE(queue.packets.size() == 1);
   const auto& packet = queue.packets.front();
   CHECK(packet.depth == Render::kRoomFarDepth);
-  REQUIRE(packet.words.size() == Render::kSkyDomePacketWords);
+  REQUIRE(packet.words.size() == kSkyDomePacketWords);
   CHECK(packet.polygon.material == Render::DrawMaterial{.gouraud = true});
   CHECK(ScreenX(packet.words[2]) == 140);
   CHECK(ScreenY(packet.words[2]) == 100);
@@ -1354,9 +1361,9 @@ void CheckLiveRoomListCapacity(LiveFrame& frame, const BatchRoom& room) {
   Render::FrameDrawList& list = Render::GameFrameDrawList();
   const Render::DrawPolygon filler = LinkPolygon(false);
   while (list.ItemCount() < Render::FrameDrawList::kCapacity) {
-    REQUIRE(list.Submit(filler, 0).has_value());
+    REQUIRE(list.SubmitField(filler, 0).has_value());
   }
-  VS::Render::FrameScratchpad().primitive_cursor = frame.Buffer();
+  VS::Render::packetScratch.primitive_cursor = frame.Buffer();
   CHECK(Render::DrawLiveRoomGeometry(room.groups, room.states, 0) ==
         Render::RoomDrawStatus::kBufferFull);
   CHECK(frame.Used() == 0);
@@ -1380,11 +1387,11 @@ void CheckLiveRoomTintRanges(const Render::DrawPolygon& tinted,
 // and 2 of the list are the room's.
 void DrawLiveRoomBetween(const Render::DrawPolygon& other) {
   Render::FrameDrawList& list = Render::GameFrameDrawList();
-  REQUIRE(list.Submit(other, 3).has_value());
+  REQUIRE(list.SubmitField(other, 3).has_value());
   const BatchRoom room;
   REQUIRE(Render::DrawLiveRoomGeometry(room.groups, room.states, 0) ==
           Render::RoomDrawStatus::kDrawn);
-  REQUIRE(list.Submit(other, 4).has_value());
+  REQUIRE(list.SubmitField(other, 4).has_value());
 }
 
 // Only the room's items 1 and 2 changed from `before`, each by the reference
@@ -1400,7 +1407,7 @@ void CheckOnlyRoomTinted(const std::vector<render_tests::ListedItem>& before,
 }
 }  // namespace
 
-TEST_CASE("Live room draws submit typed items at the frame's ordering slot",
+TEST_CASE("Live room draws submit typed items at the frame layer",
           "[render][room][live][typed-draw]") {
   LiveFrame frame;
   auto& clip = Render::LiveRoomClipState();
@@ -1408,10 +1415,10 @@ TEST_CASE("Live room draws submit typed items at the frame's ordering slot",
   const BatchRoom room;
   for (int repeat = 0; repeat < 2; ++repeat) {
     CAPTURE(repeat);
-    VS::Render::FrameScratchpad().primitive_cursor = frame.Buffer();
+    VS::Render::packetScratch.primitive_cursor = frame.Buffer();
     REQUIRE(Render::DrawLiveRoomGeometry(room.groups, room.states, 0) ==
             Render::RoomDrawStatus::kDrawn);
-    CHECK(frame.Used() == kTriangleBytes + kQuadBytes);
+    CHECK(frame.Used() == 0);
     CHECK(frame.Untouched());
     CHECK(Render::GameFrameDrawList().ItemCount() == 2);
     CheckLiveRoomItems(256);
@@ -1419,11 +1426,11 @@ TEST_CASE("Live room draws submit typed items at the frame's ordering slot",
   }
 }
 
-TEST_CASE("Live room draws address the scene table from the ordering pointer",
+TEST_CASE("Live room draws respect the explicit scene origin",
           "[render][room][live][typed-draw]") {
   LiveFrame frame;
   const BatchRoom room;
-  VS::Render::FrameScratchpad().ordering_table = frame.ordering.data() + 100;
+  REQUIRE(frame.Reopen(100));
   REQUIRE(Render::DrawLiveRoomGeometry(room.groups, room.states, 0) ==
           Render::RoomDrawStatus::kDrawn);
   CheckLiveRoomItems(356);
@@ -1433,10 +1440,10 @@ TEST_CASE("Live room draws refuse states that do not match the groups",
           "[render][room][live][typed-draw]") {
   LiveFrame frame;
   const BatchRoom room;
-  auto* const before = VS::Render::FrameScratchpad().primitive_cursor;
+  auto* const before = VS::Render::packetScratch.primitive_cursor;
   CHECK(Render::DrawLiveRoomGeometry(room.groups, {}, 0) ==
         Render::RoomDrawStatus::kInvalidGeometry);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == before);
+  CHECK(VS::Render::packetScratch.primitive_cursor == before);
   CHECK(Render::GameFrameDrawList().ItemCount() == 0);
   CHECK(Render::DrawLiveRoomGeometry({}, {}, 0) ==
         Render::RoomDrawStatus::kDrawn);
@@ -1446,47 +1453,40 @@ TEST_CASE("Live room draws queue nothing before the frame is ready",
           "[render][room][live][typed-draw]") {
   LiveFrame frame;
   const BatchRoom room;
-  auto* const before = VS::Render::FrameScratchpad().primitive_cursor;
+  auto* const before = VS::Render::packetScratch.primitive_cursor;
   const auto check_nothing_queued = [&] {
     CHECK(Render::DrawLiveRoomGeometry(room.groups, room.states, 0) ==
           Render::RoomDrawStatus::kDrawn);
-    CHECK(VS::Render::FrameScratchpad().primitive_cursor == before);
+    CHECK(VS::Render::packetScratch.primitive_cursor == before);
     CHECK(Render::GameFrameDrawList().ItemCount() == 0);
   };
-  SECTION("no ordering table") {
-    VS::Render::FrameScratchpad().ordering_table = nullptr;
-    check_nothing_queued();
-  }
-  SECTION("an ordering table the list was not opened over") {
-    std::array<std::uint32_t, 4> other{};
-    VS::Render::FrameScratchpad().ordering_table = other.data();
+  SECTION("invalid scene origin") {
+    CHECK_FALSE(frame.Reopen(frame.ordering.size()));
     check_nothing_queued();
   }
   SECTION("no open draw list") {
     static_cast<void>(Render::GameFrameDrawList().Abandon());
     check_nothing_queued();
   }
-  SECTION("a cursor outside the frame buffer") {
-    VS::Render::FrameScratchpad().primitive_cursor = frame.memory.data();
-    CHECK(Render::DrawLiveRoomGeometry(room.groups, room.states, 0) ==
-          Render::RoomDrawStatus::kDrawn);
-    CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-          frame.memory.data());
-    CHECK(Render::GameFrameDrawList().ItemCount() == 0);
+  SECTION("geometry no longer consumes primitive storage") {
+    VS::Render::packetScratch.primitive_cursor = nullptr;
+    REQUIRE(Render::DrawLiveRoomGeometry(room.groups, room.states, 0) ==
+            Render::RoomDrawStatus::kDrawn);
+    CHECK(Render::FieldDrawCount() == 2);
+    CHECK(frame.Untouched());
   }
 }
 
-TEST_CASE("Live room draws keep the frame buffer budget and list capacity",
+TEST_CASE("Live room draws respect partial and exhausted field capacity",
           "[render][room][live][typed-draw]") {
   LiveFrame frame;
   const BatchRoom room;
-  auto* const last_triangle =
-      frame.Buffer() + (0x20000 - kTriangleBytes) / kWordBytes;
-  VS::Render::FrameScratchpad().primitive_cursor = last_triangle;
+  render_tests::LeaveDrawCapacity(1);
   CHECK(Render::DrawLiveRoomGeometry(room.groups, room.states, 0) ==
         Render::RoomDrawStatus::kBufferFull);
-  CHECK(Render::GameFrameDrawList().ItemCount() == 1);
-  CHECK(frame.Used() == 0x20000);
+  CHECK(Render::RemainingFieldDraws() == 0);
+  CHECK(render_tests::ListedItems().back().polygon.corner_count == 3);
+  CHECK(frame.Used() == 0);
   CHECK(frame.Untouched());
   REQUIRE(frame.Reopen());
   CheckLiveRoomListCapacity(frame, room);

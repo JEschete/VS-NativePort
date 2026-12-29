@@ -31,6 +31,7 @@
 #include "Render/DrawList.hpp"
 #include "Render/DrawPolygon.hpp"
 #include "Render/FieldTextLive.hpp"
+#include "Render/Frame.hpp"
 #include "Render/FrameCapture.hpp"
 #include "Render/FrameCaptureLive.hpp"
 #include "Render/GameFont.hpp"
@@ -288,7 +289,7 @@ namespace {
 struct FieldFixture {
   GpuFixture gpu;
   render::PageSpace saved = std::move(render::GamePages());
-  std::uint32_t boundary = 0;
+  static constexpr std::size_t kBoundary = 1;
   FieldFixture() {
     render::GamePages() = render::PageSpace{};
     render::GamePages().DisplayState().enabled = true;
@@ -308,32 +309,37 @@ struct FieldFixture {
     field.Begin();
     render::TextLayout layout;
     layout.glyphs.push_back({{0, 0, 12, 12, 6}, 0, 0, 12, 12, 1});
-    render::QueueInformationGlyphs(&boundary, layout, 2, 4, {0, 4, 128});
+    render::QueueInformationGlyphs(kBoundary, layout, 2, 4, {0, 4, 128});
   }
-  void Present(render::FieldText& field) {
-    render::ComposeFieldText(
-        0, {0, 0, 320, 224},
-        [](std::uint32_t* next) {
-          auto& source = render::GamePages();
-          render::VisitFieldTextBoundary(next);
-          // A foreground cursor and a translucent red overlay cover the name.
-          source.Execute(std::array{0x600000FFU, 0x40003U, 0x10001U});
-          source.Execute(std::array{0x620000FFU, 0x40004U, 0x10001U});
-          source.Copy({3, 4, 1, 1}, 5, 4);
-          source.Fill({6, 4, 1, 1}, 0, 0, 0);
-          const std::uint16_t blue = 0xFC00;
-          source.Upload({7, 4, 1, 1}, &blue);
-          source.SetMask(false, true);
-          source.Copy({3, 4, 1, 1}, 7, 4);
-          source.SetMask(false, false);
-          auto snapshot = source;
-          snapshot.Fill({2, 4, 1, 1}, 0, 0, 0);
-        },
-        &boundary);
+  static render::DrawPolygon TintPixel(std::int16_t x, std::uint32_t color) {
+    auto draw = render::SolidRectangle({x, 4, 1, 1}, color);
+    draw.material.semi_transparent = true;
+    return draw;
+  }
+  void Present(render::FieldText& field, std::uint32_t background = 0) {
+    render::ComposeFieldText(0, [background] {
+      render::VisitFieldPolygon(
+          render::SolidRectangle({0, 0, 320, 224}, background));
+      render::VisitFieldLayersAbove(std::nullopt);
+      render::VisitFieldPolygon(render::SolidRectangle({3, 4, 1, 1}, 0xff));
+      render::VisitFieldPolygon(TintPixel(4, 0xff));
+      auto copy = render::SolidRectangle({5, 4, 1, 1}, 0x808080);
+      copy.material = {
+          .gouraud = true,
+          .textured = true,
+          .dither = false,
+          .picture = render::PictureSample{render::Picture::kActive}};
+      for (auto& vertex : copy.corners) {
+        vertex.u = static_cast<std::uint16_t>(vertex.x - 2);
+        vertex.v = static_cast<std::uint16_t>(vertex.y);
+      }
+      render::VisitFieldPolygon(copy);
+      render::VisitFieldPolygon(render::SolidRectangle({6, 4, 1, 1}, 0));
+      render::VisitFieldPolygon(render::SolidRectangle({7, 4, 1, 1}, 0xff0000));
+    });
     CHECK_FALSE(gpu.renderer.Presentation());
     field.Begin();
-    render::ComposeFieldText(
-        1, {320, 0, 320, 224}, [](std::uint32_t*) {}, &boundary);
+    render::ComposeFieldText(1, [] {});
   }
   render::NativePixels Displayed() {
     const auto selected = gpu.renderer.Presentation();
@@ -347,23 +353,16 @@ struct FieldFixture {
     return Pixel(image, x * scale, y * scale);
   }
 
-  static void DrawClippedTriangle(std::uint32_t*) {
-    auto& source = render::GamePages();
-    source.SetDrawOffset(1, 1);
-    source.SetDither(false);
-    source.SetDrawArea(4, 3, 7, 7);
+  static void DrawClippedTriangle() {
     render::DrawPolygon triangle;
-    triangle.corners[0] = {0, 0, 255, 0, 0};
-    triangle.corners[1] = {16, 0};
-    triangle.corners[2] = {0, 16};
+    triangle.corners[0] = {1, 1, 255, 0, 0};
+    triangle.corners[1] = {17, 1};
+    triangle.corners[2] = {1, 17};
+    triangle.clip = render::ScreenRect{4, 3, 4, 5};
     render::VisitFieldPolygon(triangle);
-    source.SetDrawArea(0, 0, 319, 223);
-    source.SetDrawOffset(0, 0);
-    source.Fill({6, 4, 1, 1}, 0, 255, 0);
-    for (int i = 0; i < 96; ++i) {
-      source.Execute(std::array{0x620000FFU, 0x4000AU, 0x10001U});
-    }
-    source.Execute(std::array{0x62FF0000U, 0x4000AU, 0x10001U});
+    render::VisitFieldPolygon(render::SolidRectangle({6, 4, 1, 1}, 0xff00));
+    for (int i = 0; i < 96; ++i) render::VisitFieldPolygon(TintPixel(10, 0xff));
+    render::VisitFieldPolygon(TintPixel(10, 0xff0000));
   }
 };
 }  // namespace
@@ -427,21 +426,49 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "Ordinary room entry restores the owned loading strip through a heap reset",
+    "[native-renderer][gpu][field-geometry]") {
+  FieldFixture fixture;
+  auto& gpu = fixture.gpu.renderer;
+  render::FieldText field(gpu);
+  const render::ScreenRect area{97, 102, 2, 1};
+  std::array<std::uint16_t, 2> colors{0x001F, 0x03E0};
+  render::BindLoadingPicture(area, colors);
+  colors.fill(0);
+  CHECK(Pixel(fixture.Displayed(), 97, 110) == 0xFF0000FFU);
+  CHECK(Pixel(fixture.Displayed(), 98, 110) == 0xFF00FF00U);
+  CHECK(Pixel(fixture.Displayed(), 97, 109) == 0xFF000000U);
+  CHECK_THROWS_AS(render::BindLoadingPicture(area, std::span(colors).first(1)),
+                  std::invalid_argument);
+  field.Begin();
+  render::ComposeFieldText(0, [] {
+    render::VisitFieldPolygon(render::SolidRectangle({0, 0, 320, 224}, 0));
+  });
+  field.Begin();
+  render::ComposeFieldText(1, [] {});
+  CHECK(Pixel(fixture.Displayed(), 97, 110) == 0xFF000000U);
+  render::ResetRoomPictures();
+  CHECK(Pixel(fixture.Displayed(), 97, 110) == 0xFF0000FFU);
+  field.Reset();
+  CheckReleased(gpu);
+}
+
+TEST_CASE(
     "Empty transition frames retain painted pictures and never show a blank "
     "resize target",
     "[native-renderer][gpu][field-geometry]") {
   FieldFixture fixture;
   auto& gpu = fixture.gpu.renderer;
   render::FieldText field(gpu);
-  const auto swap = [&](int index, void (*paint)(std::uint32_t*)) {
+  const auto swap = [&](int index, void (*paint)()) {
     field.Begin();
-    render::ComposeFieldText(index, {0, 0, 320, 224}, paint, nullptr);
+    render::ComposeFieldText(index, paint);
   };
-  const auto empty = +[](std::uint32_t*) {};
-  swap(0, [](std::uint32_t*) {
+  const auto empty = +[]() {};
+  swap(0, [] {
     render::VisitFieldPolygon(render::SolidRectangle({0, 0, 320, 224}, 0xFF));
   });
-  swap(1, [](std::uint32_t*) {
+  swap(1, [] {
     render::VisitFieldPolygon(render::SolidRectangle({0, 0, 320, 224}, 0xFF00));
   });
   CHECK(Pixel(fixture.Displayed(), 10, 10) == 0xFF0000FFU);
@@ -463,14 +490,11 @@ TEST_CASE(
   auto& gpu = fixture.gpu.renderer;
   render::FieldText field(gpu);
   field.Begin();
-  render::ComposeFieldText(0, {0, 0, 320, 224},
-                           FieldFixture::DrawClippedTriangle,
-                           &fixture.boundary);
+  render::ComposeFieldText(0, FieldFixture::DrawClippedTriangle);
   CHECK(render::GamePages().At(4, 3) == 0);
   CHECK_FALSE(gpu.Presentation());
   field.Begin();
-  render::ComposeFieldText(
-      1, {320, 0, 320, 224}, [](std::uint32_t*) {}, &fixture.boundary);
+  render::ComposeFieldText(1, [] {});
   const auto image = fixture.Displayed();
   CHECK(Pixel(image, 3, 11) == 0xFF000000U);
   CHECK(Pixel(image, 4, 11) == 0xFF0000FFU);
@@ -482,28 +506,21 @@ TEST_CASE(
   CheckReleased(gpu);
 }
 
-TEST_CASE(
-    "Field feedback samples the shaded scene rather than the software underlay",
-    "[native-renderer][gpu][field-geometry]") {
+TEST_CASE("Field feedback samples the shaded scene rather than the background",
+          "[native-renderer][gpu][field-geometry]") {
   FieldFixture fixture;
   auto& gpu = fixture.gpu.renderer;
   render::FieldText field(gpu);
   field.Begin();
-  render::QueueFieldShade(&fixture.boundary, 64);
-  render::ComposeFieldText(
-      0, {0, 0, 320, 224},
-      [](std::uint32_t* next) {
-        auto& pages = render::GamePages();
-        pages.SetDrawArea(0, 0, 319, 223);
-        pages.SetDither(false);
-        render::DrawPolygon triangle;
-        triangle.corners[0] = {0, 0, 255, 0, 0};
-        triangle.corners[1] = {100, 0};
-        triangle.corners[2] = {0, 100};
-        render::VisitFieldPolygon(triangle);
-        render::VisitFieldTextBoundary(next);
-      },
-      &fixture.boundary);
+  render::QueueFieldShade(FieldFixture::kBoundary, 64);
+  render::ComposeFieldText(0, [] {
+    render::DrawPolygon triangle;
+    triangle.corners[0] = {0, 0, 255, 0, 0};
+    triangle.corners[1] = {100, 0};
+    triangle.corners[2] = {0, 100};
+    render::VisitFieldPolygon(triangle);
+    render::VisitFieldLayersAbove(std::nullopt);
+  });
   render::FramebufferEffectFrame sample;
   const bool transformed = GENERATE(false, true);
   if (transformed) {
@@ -520,14 +537,12 @@ TEST_CASE(
         {{left, 4096}, {right, 4096}, {left, 4319}, {right, 4319}}};
   }
   field.Begin();
-  render::QueueFieldHistory(&fixture.boundary, sample);
-  render::ComposeFieldText(
-      1, {320, 0, 320, 224},
-      [](std::uint32_t* next) {
-        render::GamePages().Fill({320, 0, 320, 224}, 0, 0, 255);
-        render::VisitFieldTextBoundary(next);
-      },
-      &fixture.boundary);
+  render::QueueFieldHistory(FieldFixture::kBoundary, sample);
+  render::ComposeFieldText(1, [] {
+    render::VisitFieldPolygon(
+        render::SolidRectangle({0, 0, 320, 224}, 0xFF0000));
+    render::VisitFieldLayersAbove(std::nullopt);
+  });
   CHECK(Pixel(fixture.Displayed(), 2, 10) == 0xFF00007BU);
   const unsigned scale = GENERATE(1U, 2U);
   RequireSuccess(field.Reconfigure({320 * scale, 240 * scale}));
@@ -537,8 +552,7 @@ TEST_CASE(
   field.SetVisible(true);
   field.Begin();
   CHECK_FALSE(field.Reconfigure({320, 240}));
-  render::ComposeFieldText(
-      0, {0, 0, 320, 224}, [](std::uint32_t*) {}, &fixture.boundary);
+  render::ComposeFieldText(0, [] {});
   CHECK(FieldFixture::LogicalPixel(fixture.Displayed(), 2, 10) == 0xFF7B0039U);
   field.Reset();
   CheckReleased(gpu);
@@ -640,17 +654,11 @@ TEST_CASE(
   }
   if (reset == 1) render::ResetQueuedNativeText();
   if (reset == 2) field.Begin();
-  render::ComposeFieldText(
-      0, {0, 0, 320, 224},
-      [](std::uint32_t*) {
-        render::GamePages().SetDrawArea(0, 0, 319, 223);
-        render::VisitFieldPolygon(
-            render::SolidRectangle({0, 0, 32, 16}, 0x0000FF));
-      },
-      &fixture.boundary);
+  render::ComposeFieldText(0, [] {
+    render::VisitFieldPolygon(render::SolidRectangle({0, 0, 32, 16}, 0x0000FF));
+  });
   field.Begin();
-  render::ComposeFieldText(
-      1, {320, 0, 320, 224}, [](std::uint32_t*) {}, &fixture.boundary);
+  render::ComposeFieldText(1, [] {});
   const auto pixels = fixture.Displayed();
   CHECK(Pixel(pixels, 1, 12) == (reset == 0 ? 0xFF00FFFFU : 0xFF0000FFU));
   CHECK(Pixel(pixels, 2, 12) == 0xFF0000FFU);
@@ -663,23 +671,17 @@ TEST_CASE("An edge panel shades visible scanlines from one active picture",
   FieldFixture fixture;
   render::FieldText field(fixture.gpu.renderer);
   field.Begin();
-  render::ComposeFieldText(
-      0, {0, 0, 320, 224},
-      [](std::uint32_t*) {
-        render::GamePages().SetDrawArea(0, 0, 319, 223);
-        render::VisitFieldPolygon(
-            render::SolidRectangle({0, 0, 256, 4}, 0x0000FF));
-        render::VisitFieldPolygon(
-            render::SolidRectangle({256, 0, 64, 4}, 0xFF0000));
-        auto shadow = render::SolidRectangle({254, 2, 4, 2}, 0);
-        shadow.underlay = render::UnderlayShade{
-            32, 8, render::ScreenRect{254, -1, 4, 3}, 256};
-        render::VisitFieldPolygon(shadow);
-      },
-      &fixture.boundary);
+  render::ComposeFieldText(0, [] {
+    render::VisitFieldPolygon(render::SolidRectangle({0, 0, 256, 4}, 0x0000FF));
+    render::VisitFieldPolygon(
+        render::SolidRectangle({256, 0, 64, 4}, 0xFF0000));
+    auto shadow = render::SolidRectangle({254, 2, 4, 2}, 0);
+    shadow.underlay =
+        render::UnderlayShade{32, 8, render::ScreenRect{254, -1, 4, 3}, 256};
+    render::VisitFieldPolygon(shadow);
+  });
   field.Begin();
-  render::ComposeFieldText(
-      1, {320, 0, 320, 224}, [](std::uint32_t*) {}, &fixture.boundary);
+  render::ComposeFieldText(1, [] {});
   const auto image = fixture.Displayed();
   CHECK(Pixel(image, 253, 8) == 0xFF0000FFU);
   CHECK(Pixel(image, 255, 8) == 0xFF00004AU);
@@ -694,30 +696,17 @@ TEST_CASE(
     "draw",
     "[native-renderer][gpu][field-geometry][minimap]") {
   const int index = GENERATE(0, 1);
-  const std::array<render::ScreenRect, 2> targets{
-      {{0, 0, 320, 224}, {320, 0, 320, 224}}};
-  const auto area = targets.at(index);
-  const auto x = area.x;
   FieldFixture fixture;
   render::FieldText field(fixture.gpu.renderer);
-  auto& pages = render::GamePages();
-  pages.SetDrawOffset(x, 0);
-  pages.SetDrawArea(x + 5, 0, x + 319, 223);
   field.Begin();
-  render::ComposeFieldText(
-      index, area,
-      [](std::uint32_t*) {
-        auto quad = render::SolidRectangle({0, 0, 20, 20}, 0x0000FF);
-        quad.clip = render::ScreenRect{3, 4, 5, 4};
-        render::VisitFieldPolygon(quad);
-        render::VisitFieldPolygon(
-            render::SolidRectangle({9, 5, 1, 1}, 0x00FF00));
-      },
-      &fixture.boundary);
+  render::ComposeFieldText(index, [] {
+    auto quad = render::SolidRectangle({0, 0, 20, 20}, 0x0000FF);
+    quad.clip = render::ScreenRect{5, 4, 3, 4};
+    render::VisitFieldPolygon(quad);
+    render::VisitFieldPolygon(render::SolidRectangle({9, 5, 1, 1}, 0x00FF00));
+  });
   field.Begin();
-  render::ComposeFieldText(
-      1 - index, targets.at(1 - index), [](std::uint32_t*) {},
-      &fixture.boundary);
+  render::ComposeFieldText(1 - index, [] {});
   const auto pixels = fixture.Displayed();
   CHECK(Pixel(pixels, 4, 13) == 0xFF000000U);
   CHECK(Pixel(pixels, 5, 12) == 0xFF0000FFU);
@@ -734,49 +723,37 @@ TEST_CASE(
   auto& gpu = fixture.gpu.renderer;
   render::FieldText field(gpu);
   field.Begin();
-  render::ComposeFieldText(
-      0, {0, 0, 320, 224},
-      [](std::uint32_t*) {
-        auto& pages = render::GamePages();
-        pages.SetDrawArea(0, 0, 319, 223);
-        pages.Fill({0, 0, 320, 224}, 0, 0, 255);
-        render::DrawPolygon red;
-        red.corners = {{{64, 0, 255, 0, 0}, {120, 0}, {64, 60}, {}}};
-        render::VisitFieldPolygon(red);
-      },
-      &fixture.boundary);
+  render::ComposeFieldText(0, [] {
+    render::VisitFieldPolygon(
+        render::SolidRectangle({0, 0, 320, 224}, 0xFF0000));
+    render::DrawPolygon red;
+    red.corners = {{{64, 0, 255, 0, 0}, {120, 0}, {64, 60}, {}}};
+    render::VisitFieldPolygon(red);
+  });
   field.Begin();
-  render::ComposeFieldText(
-      1, {320, 0, 320, 224},
-      [](std::uint32_t*) {
-        auto& pages = render::GamePages();
-        pages.SetDrawOffset(320, 0);
-        pages.SetDrawArea(320, 0, 639, 223);
-        pages.Fill({320, 0, 320, 224}, 0, 255, 0);
-        render::DrawPolygon trail{
-            .material = {.gouraud = true,
-                         .textured = true,
-                         .dither = false,
-                         .picture =
-                             render::PictureSample{render::Picture::kDisplayed,
-                                                   64}},
-            .corner_count = 4,
-            .corners = {{{10, 10, 128, 128, 128, 2, 2},
-                         {18, 10, 128, 128, 128, 10, 2},
-                         {10, 18, 128, 128, 128, 2, 10},
-                         {18, 18, 128, 128, 128, 10, 10}}}};
-        render::VisitFieldPolygon(trail);
-        trail.material.picture =
-            render::PictureSample{render::Picture::kDisplayed};
-        for (auto& corner : trail.corners) corner.x += 10;
-        render::VisitFieldPolygon(trail);
-      },
-      &fixture.boundary);
+  render::ComposeFieldText(1, [] {
+    render::VisitFieldPolygon(render::SolidRectangle({0, 0, 320, 224}, 0xFF00));
+    render::DrawPolygon trail{
+        .material = {.gouraud = true,
+                     .textured = true,
+                     .dither = false,
+                     .picture =
+                         render::PictureSample{render::Picture::kDisplayed,
+                                               64}},
+        .corner_count = 4,
+        .corners = {{{10, 10, 128, 128, 128, 2, 2},
+                     {18, 10, 128, 128, 128, 10, 2},
+                     {10, 18, 128, 128, 128, 2, 10},
+                     {18, 18, 128, 128, 128, 10, 10}}}};
+    render::VisitFieldPolygon(trail);
+    trail.material.picture = render::PictureSample{render::Picture::kDisplayed};
+    for (auto& corner : trail.corners) corner.x += 10;
+    render::VisitFieldPolygon(trail);
+  });
   const unsigned scale = GENERATE(1U, 2U);
   if (scale == 2) ResizeBetweenSwaps(field, fixture);
   field.Begin();
-  render::ComposeFieldText(
-      0, {0, 0, 320, 224}, [](std::uint32_t*) {}, &fixture.boundary);
+  render::ComposeFieldText(0, [] {});
   const auto output = fixture.Displayed();
   CHECK(output.size == render::NativeExtent{320 * scale, 240 * scale});
   CHECK(FieldFixture::LogicalPixel(output, 11, 19) == 0xFF0000FFU);
@@ -794,35 +771,29 @@ TEST_CASE("Missing field history refuses the sample, not the new picture",
   for (bool distortion : {false, true}) {
     CAPTURE(distortion);
     field.Begin();
-    if (!distortion) render::QueueFieldHistory(&fixture.boundary, {});
-    fixture.boundary = distortion ? 1 : 0;
-    render::ComposeFieldText(
-        0, {0, 0, 320, 224},
-        [](std::uint32_t* next) {
-          auto& pages = render::GamePages();
-          pages.SetDrawArea(0, 0, 319, 223);
-          pages.Fill({0, 0, 320, 224}, 0, 255, 0);
-          if (*next == 0) {
-            render::VisitFieldTextBoundary(next);
-          } else {
-            render::VisitFieldPolygon(
-                {.material = {.gouraud = true,
-                              .textured = true,
-                              .dither = false,
-                              .picture =
-                                  render::PictureSample{
-                                      render::Picture::kDisplayed}},
-                 .corner_count = 4,
-                 .corners = {{{0, 0, 128, 128, 128},
-                              {8, 0, 128, 128, 128},
-                              {0, 8, 128, 128, 128},
-                              {8, 8, 128, 128, 128}}}});
-          }
-        },
-        &fixture.boundary);
+    if (!distortion) render::QueueFieldHistory(FieldFixture::kBoundary, {});
+    render::ComposeFieldText(0, [distortion] {
+      render::VisitFieldPolygon(
+          render::SolidRectangle({0, 0, 320, 224}, 0xFF00));
+      if (!distortion) {
+        render::VisitFieldLayersAbove(std::nullopt);
+      } else {
+        render::VisitFieldPolygon(
+            {.material = {.gouraud = true,
+                          .textured = true,
+                          .dither = false,
+                          .picture =
+                              render::PictureSample{
+                                  render::Picture::kDisplayed}},
+             .corner_count = 4,
+             .corners = {{{0, 0, 128, 128, 128},
+                          {8, 0, 128, 128, 128},
+                          {0, 8, 128, 128, 128},
+                          {8, 8, 128, 128, 128}}}});
+      }
+    });
     field.Begin();
-    render::ComposeFieldText(
-        1, {320, 0, 320, 224}, [](std::uint32_t*) {}, &fixture.boundary);
+    render::ComposeFieldText(1, [] {});
     CHECK(Pixel(fixture.Displayed(), 2, 10) == 0xFF00FF00U);
     field.Reset();
     CheckReleased(gpu);
@@ -835,30 +806,23 @@ TEST_CASE(
   FieldFixture fixture;
   auto& gpu = fixture.gpu.renderer;
   render::FieldText field(gpu);
-  std::array<std::uint32_t, 2> boundaries{};
   const std::array composites{
       render::CaptureComposite{.destination = {20, 0, 16, 16}}};
   field.Begin();
-  render::QueueFieldCapture(&boundaries[0], &boundaries[1], composites);
-  render::ComposeFieldText(
-      0, {0, 0, 320, 224},
-      [](std::uint32_t* next) {
-        auto& pages = render::GamePages();
-        pages.SetDrawArea(0, 0, 319, 223);
-        pages.Fill({0, 0, 320, 224}, 0, 255, 0);
-        render::VisitFieldTextBoundary(next);
-        render::DrawPolygon triangle;
-        triangle.corners[0] = {0, 0, 255, 0, 0};
-        triangle.corners[1] = {10, 0};
-        triangle.corners[2] = {0, 10};
-        render::VisitFieldPolygon(triangle);
-        pages.Fill({1, 1, 1, 1}, 0, 0, 0);
-        render::VisitFieldTextBoundary(next + 1);
-      },
-      boundaries.data());
+  render::QueueFieldCapture(2, 1, composites);
+  render::ComposeFieldText(0, [] {
+    render::VisitFieldPolygon(render::SolidRectangle({0, 0, 320, 224}, 0xFF00));
+    render::VisitFieldLayersAbove(1);
+    render::DrawPolygon triangle;
+    triangle.corners[0] = {0, 0, 255, 0, 0};
+    triangle.corners[1] = {10, 0};
+    triangle.corners[2] = {0, 10};
+    render::VisitFieldPolygon(triangle);
+    render::VisitFieldPolygon(render::SolidRectangle({1, 1, 1, 1}, 0));
+    render::VisitFieldLayersAbove(std::nullopt);
+  });
   field.Begin();
-  render::ComposeFieldText(
-      1, {320, 0, 320, 224}, [](std::uint32_t*) {}, &fixture.boundary);
+  render::ComposeFieldText(1, [] {});
   const auto image = fixture.Displayed();
   CHECK(Pixel(image, 2, 10) == 0xFF00FF00U);
   CHECK(Pixel(image, 22, 10) == 0xFF0000FFU);
@@ -872,25 +836,24 @@ namespace {
 struct FeedbackFrame {
   std::array<std::uint32_t, 160> slots{};
   VS::Effects::LiveScreenEffectOverlay controls{};
-  void* saved_scene = render::FrameScratchpad().ordering_table;
+  void* saved_scene = render::packetScratch.ordering_table;
   VS::Effects::LiveScreenEffectOverlay* saved_overlay =
       VS::Effects::screenEffectOverlay;
   static constexpr std::size_t kScene = 18;
 
   FeedbackFrame() {
     VS::Legacy::ClearOTagR(slots.data(), static_cast<int>(slots.size()));
-    render::FrameScratchpad().ordering_table = slots.data() + kScene;
+    render::packetScratch.ordering_table = slots.data() + kScene;
     VS::Effects::screenEffectOverlay = &controls;
   }
   ~FeedbackFrame() {
     static_cast<void>(render::GameFrameDrawList().Abandon());
-    render::FrameScratchpad().ordering_table = saved_scene;
+    render::packetScratch.ordering_table = saved_scene;
     VS::Effects::screenEffectOverlay = saved_overlay;
   }
   void Submit() {
     auto& list = render::GameFrameDrawList();
-    REQUIRE(list.Open(slots, {.surface = &render::GamePages(),
-                              .geometry = render::VisitFieldPolygon}));
+    REQUIRE(list.OpenField(kScene, slots.size()));
     render::DrawPolygon source;
     source.corners[0] = {0, 0, 255, 0, 0};
     source.corners[1] = {48, 0};
@@ -904,20 +867,17 @@ struct FeedbackFrame {
 
   void Compose(render::FieldText& field, int index, int layer) {
     namespace sd = VS::Effects::ScreenDistortion;
-    auto& pages = render::GamePages();
-    pages.SetDrawOffset(0, 0);
-    pages.SetDrawArea(0, 0, 319, 223);
-    pages.Fill({0, 0, 320, 224}, 0, 0, 255);
     field.Begin();
     Submit();
+    REQUIRE(render::GameFrameDrawList().SubmitField(
+        render::SolidRectangle({0, 0, 320, 224}, 0xff0000), slots.size() - 1));
     sd::SetLiveFeedbackLayer(layer);
     if (layer < 3) {
       CHECK_FALSE(
           render::SubmitFieldCapture(layer - 3, sd::DrawFeedbackTiles()));
     }
     sd::DrawLiveFeedbackTiles();
-    render::ComposeFieldText(index, {0, 0, 320, 224}, VS::Legacy::DrawOTag,
-                             &slots.back());
+    render::ComposeFieldText(index);
     CHECK(render::GameFrameDrawList().Close() == 0);
   }
 };
@@ -935,9 +895,7 @@ TEST_CASE(
       FeedbackFrame frame;
       frame.Compose(field, index, layer);
       field.Begin();
-      render::ComposeFieldText(
-          1 - index, {320, 0, 320, 224}, [](std::uint32_t*) {},
-          &fixture.boundary);
+      render::ComposeFieldText(1 - index, [] {});
       const auto output = fixture.Displayed();
       CHECK(Pixel(output, 1, 9) == 0xFF00FF00U);
       CHECK(Pixel(output, 10, 18) == (layer > 3 ? 0xFF0000E7U : 0xFF0000FFU));
@@ -953,38 +911,26 @@ TEST_CASE("An active picture strip samples earlier draws through its own clip",
   FieldFixture fixture;
   render::FieldText field(fixture.gpu.renderer);
   const int index = GENERATE(0, 1);
-  const std::array<render::ScreenRect, 2> targets{
-      {{0, 0, 320, 224}, {320, 0, 320, 224}}};
-  const auto area = targets.at(index);
-  auto& pages = render::GamePages();
-  pages.SetDrawOffset(area.x, 0);
-  pages.SetDrawArea(area.x, 0, area.x + 319, 223);
   field.Begin();
-  render::ComposeFieldText(
-      index, area,
-      [](std::uint32_t*) {
-        render::VisitFieldPolygon(render::SolidRectangle({0, 0, 20, 20}, 0xFF));
-        auto panel = render::SolidRectangle({4, 0, 8, 20}, 0);
-        panel.material = {
-            .gouraud = true,
-            .textured = true,
-            .dither = false,
-            .picture = render::PictureSample{render::Picture::kActive}};
-        panel.clip = render::ScreenRect{4, 0, 6, 20};
-        for (auto& vertex : panel.corners) {
-          vertex.u = static_cast<std::uint16_t>(vertex.x);
-          vertex.v = static_cast<std::uint16_t>(vertex.y);
-          if (vertex.x == 12) vertex.red = 128;
-        }
-        render::VisitFieldPolygon(panel);
-        render::VisitFieldPolygon(
-            render::SolidRectangle({7, 0, 1, 20}, 0xFF00));
-      },
-      &fixture.boundary);
+  render::ComposeFieldText(index, [] {
+    render::VisitFieldPolygon(render::SolidRectangle({0, 0, 20, 20}, 0xFF));
+    auto panel = render::SolidRectangle({4, 0, 8, 20}, 0);
+    panel.material = {
+        .gouraud = true,
+        .textured = true,
+        .dither = false,
+        .picture = render::PictureSample{render::Picture::kActive}};
+    panel.clip = render::ScreenRect{4, 0, 6, 20};
+    for (auto& vertex : panel.corners) {
+      vertex.u = static_cast<std::uint16_t>(vertex.x);
+      vertex.v = static_cast<std::uint16_t>(vertex.y);
+      if (vertex.x == 12) vertex.red = 128;
+    }
+    render::VisitFieldPolygon(panel);
+    render::VisitFieldPolygon(render::SolidRectangle({7, 0, 1, 20}, 0xFF00));
+  });
   field.Begin();
-  render::ComposeFieldText(
-      1 - index, targets.at(1 - index), [](std::uint32_t*) {},
-      &fixture.boundary);
+  render::ComposeFieldText(1 - index, [] {});
   const auto image = fixture.Displayed();
   CHECK(Pixel(image, 3, 10) == 0xFF0000FFU);
   CHECK(Pixel(image, 4, 10) == 0xFF000000U);
@@ -1002,19 +948,15 @@ TEST_CASE("Model slide shading captures and modulates just the selected strip",
   render::FieldText field(gpu);
   field.Begin();
   CHECK_THROWS_AS(
-      render::QueueFieldGradient(&fixture.boundary, 310, 11, 0, 128),
+      render::QueueFieldGradient(FieldFixture::kBoundary, 310, 11, 0, 128),
       std::invalid_argument);
-  render::QueueFieldGradient(&fixture.boundary, 4, 8, 0, 128);
-  render::ComposeFieldText(
-      0, {0, 0, 320, 224},
-      [](std::uint32_t* next) {
-        render::GamePages().Fill({0, 0, 320, 224}, 255, 0, 0);
-        render::VisitFieldTextBoundary(next);
-      },
-      &fixture.boundary);
+  render::QueueFieldGradient(FieldFixture::kBoundary, 4, 8, 0, 128);
+  render::ComposeFieldText(0, [] {
+    render::VisitFieldPolygon(render::SolidRectangle({0, 0, 320, 224}, 0xFF));
+    render::VisitFieldLayersAbove(std::nullopt);
+  });
   field.Begin();
-  render::ComposeFieldText(
-      1, {320, 0, 320, 224}, [](std::uint32_t*) {}, &fixture.boundary);
+  render::ComposeFieldText(1, [] {});
   const auto image = fixture.Displayed();
   CHECK(Pixel(image, 3, 10) == 0xFF0000FFU);
   CHECK(Pixel(image, 4, 10) == 0xFF000000U);
@@ -1076,24 +1018,20 @@ TEST_CASE("Immediate file overlays reach the field buffer awaiting display",
   const auto font = fixture.Font();
   field.BindFont(font, font);
   fixture.Queue(field);
-  render::ComposeFieldText(
-      0, {0, 0, 320, 224},
-      [](std::uint32_t* next) { render::VisitFieldTextBoundary(next); },
-      &fixture.boundary);
+  render::ComposeFieldText(0,
+                           [] { render::VisitFieldLayersAbove(std::nullopt); });
   field.Begin();
-  auto& pages = render::GamePages();
-  // Immediate picker draws on the old draw area before the next buffer swap.
-  pages.Fill({20, 4, 1, 1}, 0, 0, 255);
-  pages.Fill({3, 4, 1, 1}, 0, 0, 0);
-  pages.Execute(std::array{0x620000FFU, 0x40004U, 0x10001U});
-  render::ComposeFieldText(
-      1, {320, 0, 320, 224}, [](std::uint32_t*) {}, &fixture.boundary);
+  REQUIRE(render::DrawImmediate(
+      std::array{render::SolidRectangle({20, 4, 1, 1}, 0xff0000),
+                 render::SolidRectangle({3, 4, 1, 1}, 0),
+                 FieldFixture::TintPixel(4, 0xff)}));
+  render::ComposeFieldText(1, [] {});
   const auto image = fixture.Displayed();
   CHECK(Pixel(image, 2, 12) == 0xFF00FF00U);
   CHECK(Pixel(image, 3, 12) == 0xFF000000U);
   CHECK(Pixel(image, 4, 12) == 0xFF007B7BU);
   CHECK(Pixel(image, 20, 12) == 0xFFFF0000U);
-  CHECK(pages.At(2, 4) == 0);
+  CHECK(render::GamePages().At(2, 4) == 0);
 }
 
 TEST_CASE("A pending field buffer retains its font but not across reset",
@@ -1105,14 +1043,11 @@ TEST_CASE("A pending field buffer retains its font but not across reset",
   const auto prepare = [&] {
     fixture.Queue(field);
     render::ComposeFieldText(
-        0, {0, 0, 320, 224},
-        [](std::uint32_t* next) { render::VisitFieldTextBoundary(next); },
-        &fixture.boundary);
+        0, [] { render::VisitFieldLayersAbove(std::nullopt); });
   };
   const auto show = [&] {
     field.Begin();
-    render::ComposeFieldText(
-        1, {320, 0, 320, 224}, [](std::uint32_t*) {}, &fixture.boundary);
+    render::ComposeFieldText(1, [] {});
   };
   prepare();
   font.palettes.at(9).at(1) = 0x001F;
@@ -1138,19 +1073,18 @@ TEST_CASE("Feathered row clipping preserves the original scanline intensities",
   auto font = fixture.Font();
   font.palettes.at(8).at(1) = 0x801F;
   field.BindFont(font, font);
-  render::GamePages().Fill({0, 0, 320, 224}, 0, 0, 255);
   field.Begin();
   render::TextLayout layout;
   layout.glyphs.push_back({{0, 0, 12, 12, 6}, 0, 0, 12, 12, 0});
-  render::QueueRowGlyphs(&fixture.boundary, layout, 80, 20,
+  render::QueueRowGlyphs(FieldFixture::kBoundary, layout, 80, 20,
                          render::RowFade::kIn);
-  render::QueueRowGlyphs(&fixture.boundary, layout, 100, 20,
+  render::QueueRowGlyphs(FieldFixture::kBoundary, layout, 100, 20,
                          render::RowFade::kOut);
-  render::QueueRowGlyphs(&fixture.boundary, layout, 120, -3,
+  render::QueueRowGlyphs(FieldFixture::kBoundary, layout, 120, -3,
                          render::RowFade::kIn);
-  render::QueueRowGlyphs(&fixture.boundary, layout, 140, 218,
+  render::QueueRowGlyphs(FieldFixture::kBoundary, layout, 140, 218,
                          render::RowFade::kOut);
-  fixture.Present(field);
+  fixture.Present(field, 0xff0000);
   const auto image = fixture.Displayed();
   for (std::size_t i = 0; i < 12; ++i) {
     const auto red = (31U * (i + 1) * 8) >> 7;
@@ -1179,19 +1113,16 @@ TEST_CASE(
   REQUIRE_THROWS_AS(field.BindFont(font, broken), std::runtime_error);
   CHECK(gpu.Resources().textures == 4);
   fixture.Queue(field);
-  REQUIRE_THROWS_AS(render::ComposeFieldText(
-                        0, {0, 0, 320, 224}, [](std::uint32_t*) {}, nullptr),
-                    std::runtime_error);
+  REQUIRE_THROWS_AS(render::ComposeFieldText(0, [] {}), std::runtime_error);
   CHECK_FALSE(gpu.FrameOpen());
   fixture.Queue(field);
-  REQUIRE_THROWS_AS(render::ComposeFieldText(
-                        0, {0, 0, 320, 224},
-                        [](std::uint32_t* next) {
-                          render::VisitFieldTextBoundary(next);
-                          throw std::runtime_error("cancelled walk");
-                        },
-                        &fixture.boundary),
-                    std::runtime_error);
+  REQUIRE_THROWS_AS(
+      render::ComposeFieldText(0,
+                               [] {
+                                 render::VisitFieldLayersAbove(std::nullopt);
+                                 throw std::runtime_error("cancelled walk");
+                               }),
+      std::runtime_error);
   render::GamePages().Fill({2, 4, 1, 1}, 0, 0, 0);
   fixture.Queue(field);
   fixture.Present(field);

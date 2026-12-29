@@ -260,7 +260,7 @@ struct LiveWeatherFixture {
     render::legacyPrimitiveBuffers[0] = storage.data();
     render::legacyOrderingTables[0] = ordering.data();
     render::legacyCurrentOrderingTable = ordering.data();
-    render::FrameScratchpad().ordering_table = ordering.data() + 18;
+    render::packetScratch.ordering_table = ordering.data() + 18;
     VS::test_support::SetProjectionDistance(256);
     VS::test_support::SetScreenOffset(160, 120);
     const math::Transform3 view{math::BuildRotationXyz({512, 0, 0}),
@@ -308,11 +308,11 @@ struct LiveWeatherFixture {
          .kind = 1,
          .screen_fade = 16});
     VS::Core::BiosRand().Seed(495);
-    render::FrameScratchpad().primitive_cursor = storage.data();
+    render::packetScratch.primitive_cursor = storage.data();
     VS::Legacy::ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
     auto& list = render::GameFrameDrawList();
     static_cast<void>(list.Abandon());
-    REQUIRE(list.Open(ordering, {.surface = &render::GamePages()}));
+    REQUIRE(list.OpenField(18, ordering.size()));
   }
   fx::WeatherFrame Frame() const {
     return {.paused = field::areRoomUpdatesPaused != 0,
@@ -432,19 +432,17 @@ TEST_CASE("Live weather refusals preserve independent transforms",
     fixture.room.Room().gameplay.environment.reset();
   }
   if (refusal == Refusal::kFull) {
-    render::FrameScratchpad().primitive_cursor =
-        fixture.storage.data() + fixture.storage.size();
+    render_tests::LeaveDrawCapacity(0);
   }
   const VS::test_support::FrameViewProbe independent;
-  const auto cursor = render::FrameScratchpad().primitive_cursor;
+  const auto before = render::FieldDrawCount();
   const auto storage = fixture.storage;
   const auto ordering = fixture.ordering;
   DrawLiveWeather(refusal == Refusal::kNoArea ? WeatherDraw::kEmber
                                               : WeatherDraw::kRain);
-  CHECK(render::FrameScratchpad().primitive_cursor == cursor);
+  CHECK(render::FieldDrawCount() == before);
   CHECK(fixture.storage == storage);
   CHECK(fixture.ordering == ordering);
-  CHECK(render::GameFrameDrawList().ItemCount() == 0);
   independent.Check();
 }
 

@@ -74,11 +74,6 @@ _RENDER_LIVE = {
         ("SetLiveCameraProjectionDistance", "F00287"), ("SetLiveCameraFarClip", "F00288"),
         ("PrepareLiveActorCameraMatrices", "F01006")),
     "DepthCueLive.hpp": (("ApplyLiveDepthCueColor", "F03404"), ("SetLiveFogNearDistance", "F03408")),
-    # #276 row 6 (render textures): the texture-page reservations and the TIM parse.
-    "TexturePagesLive.hpp": (
-        ("InitializeLiveTexturePages", "F00329"), ("AdvanceLiveTexturePageRetirements", "F00330"),
-        ("ReserveLiveTexturePageRange", "F00331"), ("RetireLiveTexturePageRange", "F00332")),
-    "TimImageLive.hpp": (("ParseLiveTim", "F00609"), ("ParseLiveTim", "F02452")),
     # #276 slice A5 (screen overlays): the framebuffer effect and the room transition draw.
     "ScreenOverlayLive.hpp": (
         ("DrawLiveScreenTransition", "F00070"), ("ResetLiveFramebufferEffect", "F00306"),

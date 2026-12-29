@@ -98,8 +98,8 @@ struct LiveFrame {
     VS::Render::legacyPrimitiveBuffers[0] = storage.data();
     VS::Render::legacyOrderingTables[0] = ordering.data();
     VS::Render::legacyCurrentOrderingTable = ordering.data();
-    VS::Render::FrameScratchpad().primitive_cursor = storage.data();
-    VS::Render::FrameScratchpad().ordering_table = ordering.data() + 18;
+    VS::Render::packetScratch.primitive_cursor = storage.data();
+    VS::Render::packetScratch.ordering_table = ordering.data() + 18;
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
   }
   LiveFrame(const LiveFrame&) = delete;
@@ -115,7 +115,7 @@ struct LiveFrame {
   }
 
   [[nodiscard]] bool Unchanged() const {
-    return VS::Render::FrameScratchpad().primitive_cursor == storage.data() &&
+    return VS::Render::packetScratch.primitive_cursor == storage.data() &&
            std::ranges::all_of(storage,
                                [](auto word) { return word == 0xDEADBEEF; });
   }

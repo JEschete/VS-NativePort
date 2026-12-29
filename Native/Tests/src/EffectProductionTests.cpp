@@ -209,8 +209,8 @@ struct FrameScope {
   }
   // A new frame: an empty primitive buffer and ordering table.
   void Begin() {
-    render::FrameScratchpad().primitive_cursor = storage.data();
-    render::FrameScratchpad().ordering_table = ordering.data() + 18;
+    render::packetScratch.primitive_cursor = storage.data();
+    render::packetScratch.ordering_table = ordering.data() + 18;
     VS::Legacy::ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
   }
 };

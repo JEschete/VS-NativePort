@@ -149,11 +149,11 @@ struct RenderFixture {
     projection = VS::Render::LiveFrameProjection();
     VS::Render::frameBuf = framebuffer;
     VS::Render::legacyPrimitiveBuffers[framebuffer] = packets.data();
-    VS::Render::FrameScratchpad().primitive_cursor = packets.data();
-    VS::Render::FrameScratchpad().ordering_table = ordering.data();
+    VS::Render::packetScratch.primitive_cursor = packets.data();
+    VS::Render::packetScratch.ordering_table = ordering.data();
     VS::Field::roomAnimationTicks = 0;
     std::memset(&VS::State::stateFlags, 0, sizeof VS::State::stateFlags);
-    scene.Open(ordering);
+    scene.Open(ordering, 0);
     packets.back() = 0xDEADBEEF;
   }
 
@@ -170,7 +170,7 @@ struct RenderFixture {
   void DrawScene() const { VS::Field::DrawLiveMinimapScene(view, projection); }
 
   std::vector<render_tests::ListedItem> Draws() const {
-    CHECK(r::FrameScratchpad().primitive_cursor == packets.data());
+    CHECK(r::packetScratch.primitive_cursor == packets.data());
     CHECK(std::ranges::all_of(ordering, [](auto value) { return value == 0; }));
     return render_tests::ListedItems();
   }
@@ -614,8 +614,8 @@ TEST_CASE("Minimap draws use independent transforms and projections",
     const auto expected = ReferenceMinimapQuad(fixture);
     VS::test_support::SetProjection(independent);
     const VS::test_support::FrameViewProbe before;
-    VS::Render::FrameScratchpad().primitive_cursor = fixture.packets.data();
-    fixture.scene.Open(fixture.ordering);
+    VS::Render::packetScratch.primitive_cursor = fixture.packets.data();
+    fixture.scene.Open(fixture.ordering, 0);
     fixture.DrawScene();
     CHECK(DrawnMinimapQuad(fixture) == expected);
     before.Check();
@@ -661,8 +661,7 @@ TEST_CASE("Live minimap draws refuse a missing room or minimap before drawing",
     CHECK_THROWS_AS(fixture.DrawScene(), std::runtime_error);
   }
   CHECK(fixture.ordering == saved);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        fixture.packets.data());
+  CHECK(VS::Render::packetScratch.primitive_cursor == fixture.packets.data());
   before.Check();
 }
 

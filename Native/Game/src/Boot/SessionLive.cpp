@@ -77,10 +77,7 @@
 
 using VS::Content::disc::Locate;
 
-using VS::Legacy::ClearImage;
 using VS::Legacy::InitCARD;
-using VS::Legacy::RECT;
-using VS::Legacy::SetDispMask;
 using VS::Legacy::StartCARD;
 
 namespace VS::Boot {
@@ -90,10 +87,6 @@ SessionState liveState;
 // libpad port IDs (ControllerLive.hpp).
 constexpr int kFirstPadPortId = 0x00;
 constexpr int kSecondPadPortId = 0x10;
-// The whole of VRAM, cleared at boot.
-constexpr std::int16_t kVramWidth = 1024;
-constexpr std::int16_t kVramHeight = 512;
-
 void ShowLoadingArt() {
   const auto image =
       Content::LoadLiveSystemImage(Content::SystemImage::kLoading);
@@ -104,6 +97,18 @@ void ShowLoadingArt() {
            .pixels = image->texels})) {
     throw std::runtime_error("invalid Now Loading image");
   }
+}
+
+void ReleaseGameplayOwners() {
+  Effects::LiveAbandonActionEffect();
+  Battle::ResetLiveActionState();
+  Actors::ResetLiveActorHandles();
+  if (!Render::AbandonLiveFrameBeforeHeapReset()) {
+    VS::Core::Errorf("boot", "frame cleanup refused before session reset");
+    std::abort();
+  }
+  Content::ResetLiveActorAssetResources();
+  Field::ResetLiveGimmickResources();
 }
 
 void CleanupMenuOwners() {
@@ -226,6 +231,9 @@ class LiveLifecycleHost final : public OverlayLoadHost,
   }
 
   void RestoreBattleProgramState() override {
+    // Continue can reload BATTLE before the outgoing gameplay stack unwinds.
+    // Cancellation must still see the installed actors and texture leases.
+    if (liveState.gameplay_active) ReleaseGameplayOwners();
     // The door list owns its records; it is emptied by type.
     static constexpr std::array<const void*, 1> kTypedState{
         &Field::matchingDoorRecords};
@@ -242,7 +250,7 @@ class LiveLifecycleHost final : public OverlayLoadHost,
   }
 
   void ResetNativeSession() override { ResetLiveSessionState(); }
-  void HideDisplay() override { SetDispMask(0); }
+  void HideDisplay() override { Render::HideLiveDisplay(); }
   void StopControllerMotors() override {
     VS::Input::SetLiveMotorCommand(0, 0, 0);
     VS::Input::SetLiveMotorCommand(0, 1, 0);
@@ -314,10 +322,7 @@ class LiveLifecycleHost final : public OverlayLoadHost,
     liveState.soft_reset.enabled = enabled;
   }
 
-  void ClearFramebuffer() override {
-    RECT rect{.x = 0, .y = 0, .w = kVramWidth, .h = kVramHeight};
-    ClearImage(&rect, 0, 0, 0);
-  }
+  void ClearFramebuffer() override { Render::ClearLiveDisplay(); }
   void EnableReverb() override { VS::Audio::Driver::EnableOutputReverb(true); }
   void ResetGameHeap() override { ResetLiveSessionHeap(); }
   void InvalidateAiBindings() override {
@@ -348,7 +353,7 @@ void RunLoadedGame() {
   liveState.gameplay_active = true;
   RunGameplayLoopLive();
   VS::Boot::ResetGameplayInspection();
-  SetDispMask(0);
+  Render::HideLiveDisplay();
   VS::Audio::LiveStopAndFreeCurrentMusic();
 }
 
@@ -481,18 +486,7 @@ void ResetLiveSessionState() {
 
 void ResetLiveSessionHeap() {
   CleanupMenuOwners();
-  // The action's effect holds disc reads, heap blocks, texture pages, the
-  // particle pool, a token and the purge overlay; it lets them go before the
-  // heap and the queue are replaced (#61).
-  Effects::LiveAbandonActionEffect();
-  Battle::ResetLiveActionState();
-  Actors::ResetLiveActorHandles();
-  if (!Render::AbandonLiveFrameBeforeHeapReset()) {
-    VS::Core::Errorf("boot", "frame cleanup refused before heap replacement");
-    std::abort();
-  }
-  Content::ResetLiveActorAssetResources();
-  Field::ResetLiveGimmickResources();
+  ReleaseGameplayOwners();
   Core::Memory::ResetLiveGameHeap();
 }
 

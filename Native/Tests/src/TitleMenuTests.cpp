@@ -41,9 +41,6 @@
 #include "Title/TitleMenu.hpp"
 #include "Title/TitleMenuLive.hpp"
 
-using VS::Legacy::DISPENV;
-using VS::Legacy::DRAWENV;
-
 namespace {
 namespace title = VS::Title;
 using title::MenuItemMotion;
@@ -746,10 +743,7 @@ class PresetLiveExit {
 // writes when the test ends.
 class LiveHostGuard {
  public:
-  LiveHostGuard() {
-    std::ranges::copy(VS::Render::legacyDrawEnvironments, draw_.begin());
-    std::ranges::copy(VS::Render::legacyDisplayEnvironments, display_.begin());
-  }
+  LiveHostGuard() = default;
   LiveHostGuard(const LiveHostGuard&) = delete;
   LiveHostGuard& operator=(const LiveHostGuard&) = delete;
   LiveHostGuard(LiveHostGuard&&) = delete;
@@ -757,16 +751,13 @@ class LiveHostGuard {
   ~LiveHostGuard() {
     VS::Input::LiveSettings() = settings_;
     VS::Boot::LiveSessionState().title_visits = visits_;
-    std::ranges::copy(draw_, std::begin(VS::Render::legacyDrawEnvironments));
-    std::ranges::copy(display_,
-                      std::begin(VS::Render::legacyDisplayEnvironments));
+    VS::Render::fieldLayout = layout_;
   }
 
  private:
   VS::Input::Settings settings_ = VS::Input::LiveSettings();
   int visits_ = VS::Boot::LiveSessionState().title_visits;
-  std::array<DRAWENV, 2> draw_{};
-  std::array<DISPENV, 2> display_{};
+  VS::Render::FieldDisplayLayout layout_ = VS::Render::fieldLayout;
 };
 
 void ApplyLiveGameDisplay() {
@@ -1978,26 +1969,19 @@ TEST_CASE("Title live host draws the game into the second buffer",
           "[title][title-menu]") {
   const LiveHostGuard guard;
   ApplyLiveGameDisplay();
-  const DRAWENV& draw = VS::Render::legacyDrawEnvironments[1];
-  CHECK(draw.clip.x == 640);
-  CHECK(draw.clip.w == 640);
-  CHECK(draw.clip.h == 224);
-  CHECK(draw.isbg == 1);
-  CHECK(draw.dtd == 0);
-  CHECK(draw.r0 == 1);
-  CHECK(draw.b0 == 3);
+  const auto& layout = VS::Render::fieldLayout;
+  CHECK(layout.draw_areas[1] == VS::Render::ScreenRect{640, 0, 640, 224});
+  CHECK(layout.clear == VS::Render::ClearColor{1, 2, 3});
 }
 
 TEST_CASE("Title live host shows the game from the other buffer",
           "[title][title-menu]") {
   const LiveHostGuard guard;
   ApplyLiveGameDisplay();
-  const DISPENV& shown = VS::Render::legacyDisplayEnvironments[0];
-  CHECK(shown.disp.x == 640);
-  CHECK(shown.screen.y == 8);
-  CHECK(shown.screen.w == 256);
-  CHECK(shown.screen.h == 224);
-  CHECK(VS::Render::legacyDisplayEnvironments[1].disp.x == 0);
+  const auto& layout = VS::Render::fieldLayout;
+  CHECK(layout.display_areas[0].x == 640);
+  CHECK(layout.screen == VS::Render::ScreenRect{0, 8, 256, 224});
+  CHECK(layout.display_areas[1].x == 0);
 }
 
 TEST_CASE("Title live file elements reset to the title's defaults",

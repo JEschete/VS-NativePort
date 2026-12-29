@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <memory>
@@ -18,8 +19,8 @@ struct TextLayout;
 struct DrawPolygon;
 
 void VisitFieldPolygon(const DrawPolygon& polygon);
-void QueueFieldShade(const void* boundary, std::uint8_t brightness);
-void QueueFieldGradient(const void* boundary, std::uint32_t x,
+void QueueFieldShade(std::size_t boundary, std::uint8_t brightness);
+void QueueFieldGradient(std::size_t boundary, std::uint32_t x,
                         std::uint32_t width, std::uint8_t left,
                         std::uint8_t right);
 

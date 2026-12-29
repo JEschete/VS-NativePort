@@ -85,7 +85,7 @@ struct InformationFixture {
   }
 
   void ResetPackets() {
-    VS::Render::FrameScratchpad().primitive_cursor = memory.data() + 8;
+    VS::Render::packetScratch.primitive_cursor = memory.data() + 8;
     VS::Menu::SessionTextBoxOrdering().Begin(0);
   }
 };
@@ -116,7 +116,7 @@ void CheckMessage(InformationFixture& fixture, std::size_t glyphs) {
   CHECK(VS::Menu::textBoxes[7].flags.done);
   CHECK(VS::Menu::textBoxes[7].previous_chunks == glyphs);
   CHECK(VS::Menu::SessionTextBoxOrdering().Box(7).glyphs.size() == glyphs);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+  CHECK(VS::Render::packetScratch.primitive_cursor ==
         fixture.memory.data() + 8);
 }
 }  // namespace
@@ -151,7 +151,7 @@ TEST_CASE("Information control repair does not accelerate ordinary dialogue",
   CHECK_FALSE(dialogue.flags.done);
   CHECK(dialogue.previous_chunks == 1);
   CHECK(VS::Menu::SessionTextBoxOrdering().Box(7).glyphs.size() == 1);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+  CHECK(VS::Render::packetScratch.primitive_cursor ==
         fixture.memory.data() + 8);
 }
 
@@ -205,14 +205,14 @@ TEST_CASE("Render text drawers draw a caller's text into the caller's layers",
     CHECK(view.previous_chunks == 1);
     REQUIRE(layer.size() == 1);
     CHECK(layer.front().corners.front().u == 60);
-    CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+    CHECK(VS::Render::packetScratch.primitive_cursor ==
           fixture.memory.data() + 8);
   }
   fixture.ResetPackets();
   layer.clear();
   VS::Render::DrawLiveScaledText(view, 1 << 16, &layer);
   CHECK(layer.size() == 3);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+  CHECK(VS::Render::packetScratch.primitive_cursor ==
         fixture.memory.data() + 8);
 }
 
@@ -226,7 +226,7 @@ TEST_CASE("Render text drawers refuse missing layers",
   VS::Render::DrawLiveScaledText(view, 1 << 16, nullptr);
   CHECK(VS::Render::RefusedLiveTextCount() == refused + 2);
   CHECK(view.previous_chunks == 0);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+  CHECK(VS::Render::packetScratch.primitive_cursor ==
         fixture.memory.data() + 8);
 }
 
@@ -246,6 +246,6 @@ TEST_CASE("Text box drawers refuse a box outside the dialogue text boxes",
   CHECK(VS::Menu::RefusedLiveTextBoxCount() == refused + 2);
   CHECK_FALSE(outside.flags.done);
   CHECK(outside.previous_chunks == 0);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+  CHECK(VS::Render::packetScratch.primitive_cursor ==
         fixture.memory.data() + 8);
 }

@@ -319,9 +319,9 @@ class Fixture {
     VS::Render::frameBuf = 0;
     VS::Render::legacyPrimitiveBuffers[0] = primitives.data() + 1;
     VS::Render::legacyOrderingTables[0] = ordering.data();
-    VS::Render::FrameScratchpad().primitive_cursor = primitives.data() + 1;
-    VS::Render::FrameScratchpad().ordering_table = ordering.data() + kSceneHead;
-    VS::Render::FrameScratchpad().overlay_ordering_table =
+    VS::Render::packetScratch.primitive_cursor = primitives.data() + 1;
+    VS::Render::packetScratch.ordering_table = ordering.data() + kSceneHead;
+    VS::Render::packetScratch.overlay_ordering_table =
         ordering.data() + kOverlayHead;
     VS::Legacy::ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
   }
@@ -368,7 +368,7 @@ class Fixture {
   [[nodiscard]] std::size_t UsedWords() const {
     const auto start = reinterpret_cast<std::uintptr_t>(primitives.data() + 1);
     const auto end = reinterpret_cast<std::uintptr_t>(
-        VS::Render::FrameScratchpad().primitive_cursor);
+        VS::Render::packetScratch.primitive_cursor);
     if (end < start || end - start > kPrimitiveWords * sizeof(std::uint32_t) ||
         (end - start) % sizeof(std::uint32_t) != 0) {
       throw std::runtime_error("Gazette Live primitive cursor left its owner");

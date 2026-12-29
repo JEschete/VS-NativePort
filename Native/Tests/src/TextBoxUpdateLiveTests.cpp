@@ -23,6 +23,7 @@
 #include "Menu/TextBoxUpdate.hpp"
 #include "Menu/TextBoxUpdateLive.hpp"
 #include "Menu/TextBoxUpdateLiveRestore.hpp"
+#include "Render/Frame.hpp"
 #include "Render/FrameDrawListProbe.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/InterfaceArt.hpp"
@@ -55,8 +56,7 @@ struct LiveUpdateFixture {
     REQUIRE(menu::SessionTextBoxOrdering().Begin(buffer));
     VS::Render::frameBuf = 0;
     VS::Render::legacyOrderingTables[0] = ordering.data();
-    VS::Render::FrameScratchpad().ordering_table =
-        ordering.data() + kSceneEntry;
+    VS::Render::packetScratch.ordering_table = ordering.data() + kSceneEntry;
     VS::State::tickSpeed = 2;
     VS::Battle::lowerScreenUiState = 0;
     VS::Core::interfaceRandomState = kRandomSeed;
@@ -112,7 +112,7 @@ TEST_CASE(
   hud_rendering_fixture::InterfaceScene scene;
   scene.Open(fixture.ordering);
   if (GENERATE(false, true)) {
-    VS::Render::FrameScratchpad().ordering_table = nullptr;
+    static_cast<void>(VS::Render::GameFrameDrawList().Abandon());
   } else {
     menu::SessionTextBoxOrdering() = {};
   }

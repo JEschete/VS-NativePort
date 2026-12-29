@@ -1,3 +1,4 @@
+// Historical packet oracle. Only VS.Tests owns the page image and frame links.
 #include "Legacy/Render/LibGpu.hpp"
 
 #include <array>
@@ -13,7 +14,7 @@
 #include "Core/Unported.hpp"
 #include "Legacy/Psx.hpp"
 #include "Platform/CrashHandler.hpp"
-#include "Render/DrawList.hpp"
+#include "Render/ComparisonList.hpp"
 #include "Render/FieldTextLive.hpp"
 #include "Render/Frame.hpp"
 #include "Render/PageSpace.hpp"
@@ -224,7 +225,7 @@ bool BindGpuLinkRegion(GpuLinkRegion region, std::span<std::byte> memory) {
     return false;
   }
   FrameLinkRegion& bound = regions.at(index);
-  VS::Render::GameFrameTextureCopies().DiscardMemory(
+  VS::Render::comparison::GameFrameTextureCopies().DiscardMemory(
       std::span(bound.base, bound.bytes));
   AdvanceGeneration(bound);
   bound.base = nullptr;
@@ -264,7 +265,7 @@ void BeginGpuLinkFrame(std::size_t buffer) {
   auto& regions = FrameRegions();
   const auto& table = regions.at(
       static_cast<std::size_t>(GpuLinkRegion::kOrderingTable0) + buffer);
-  VS::Render::GameFrameTextureCopies().DiscardMemory(
+  VS::Render::comparison::GameFrameTextureCopies().DiscardMemory(
       std::span(table.base, table.bytes));
   AdvanceGeneration(regions.at(
       static_cast<std::size_t>(GpuLinkRegion::kPrimitives0) + buffer));
@@ -279,7 +280,8 @@ int GpuWalkList(const void* p) {
   int count = 0;
   const P_TAG* previous = nullptr;
   std::unordered_set<const void*> visited;
-  VS::Render::FrameDrawList& items = VS::Render::GameFrameDrawList();
+  VS::Render::comparison::FrameDrawList& items =
+      VS::Render::comparison::GameFrameDrawList();
   for (; p != nullptr;) {
     const P_TAG* tag = static_cast<const P_TAG*>(p);
     if (!visited.insert(p).second) {
@@ -301,12 +303,11 @@ int GpuWalkList(const void* p) {
       if (previous != nullptr) VS::Platform::LogAddress(previous);
       return -1;
     }
-    VS::Render::VisitFieldTextBoundary(p);
     SubmitPacket(tag);
     ++count;
     previous = tag;
     const std::uint32_t link = tag->addr;
-    VS::Render::GameFrameTextureCopies().CopyBefore(link, visited);
+    VS::Render::comparison::GameFrameTextureCopies().CopyBefore(link, visited);
     items.DrawBefore(link, visited);
     if (link == kGpuLinkEnd) {
       break;
@@ -416,9 +417,10 @@ std::uint16_t GetTPage(int tp, int abr, int x, int y) {
 std::uint32_t* ClearOTag(std::uint32_t* ot, int n) {
   // forward list: each entry links to the next, the last ends the list
   if (n > 0) {
-    VS::Render::GameFrameDrawList().DiscardEntries(ot, static_cast<usize>(n));
-    VS::Render::GameFrameTextureCopies().DiscardEntries(ot,
-                                                        static_cast<usize>(n));
+    VS::Render::comparison::GameFrameDrawList().DiscardEntries(
+        ot, static_cast<usize>(n));
+    VS::Render::comparison::GameFrameTextureCopies().DiscardEntries(
+        ot, static_cast<usize>(n));
   }
   for (int i = 0; i < n; ++i) {
     ot[i] = 0;
@@ -435,9 +437,10 @@ std::uint32_t* ClearOTagR(std::uint32_t* ot, int n) {
   // reverse list: each entry links to the previous, entry 0 ends the list;
   // drawing starts at ot[n - 1]
   if (n > 0) {
-    VS::Render::GameFrameDrawList().DiscardEntries(ot, static_cast<usize>(n));
-    VS::Render::GameFrameTextureCopies().DiscardEntries(ot,
-                                                        static_cast<usize>(n));
+    VS::Render::comparison::GameFrameDrawList().DiscardEntries(
+        ot, static_cast<usize>(n));
+    VS::Render::comparison::GameFrameTextureCopies().DiscardEntries(
+        ot, static_cast<usize>(n));
   }
   for (int i = 0; i < n; ++i) {
     ot[i] = 0;

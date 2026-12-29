@@ -11,9 +11,7 @@
 #include "Render/BlendMode.hpp"
 #include "Render/DisplayControl.hpp"
 
-// A typed polygon draw: what a GP0 polygon packet expressed, without the
-// packet. PageSpace rasterizes it directly and FrameDrawList (DrawList.hpp)
-// orders it among the frame's remaining packets.
+// Typed geometry and material state shared by the field and immediate draws.
 namespace VS::Render {
 
 class TextureInstance;

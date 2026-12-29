@@ -38,9 +38,9 @@
 #include "Platform/Enhancements.hpp"
 #include "Platform/Paths.hpp"
 #include "Render/Device.hpp"
+#include "Render/EffectPathTrace.hpp"
 #include "Render/FieldText.hpp"
 #include "Render/NativeRenderer.hpp"
-#include "Render/PageSpace.hpp"
 
 namespace fs = std::filesystem;
 using VS::i32;
@@ -191,7 +191,6 @@ struct Capture {
   fs::path dir;
   std::vector<u64> ticks;
   std::vector<Render::EffectPathTraceRange> ranges;
-  bool pages = false;
 
   bool Selects(u64 tick) const {
     return std::ranges::binary_search(ticks, tick) ||
@@ -241,11 +240,10 @@ struct Capture {
     if (dir.empty() || !Selects(tick)) return;
     const auto pixels = ReadNativeFrame(target);
     Write(tick, pixels.rgba, static_cast<i32>(pixels.size.width),
-          static_cast<i32>(pixels.size.height), false);
+          static_cast<i32>(pixels.size.height));
   }
 
-  void Write(u64 tick, const std::vector<u32>& rgba, i32 w, i32 h,
-             bool compatibility_pages = true) const {
+  void Write(u64 tick, const std::vector<u32>& rgba, i32 w, i32 h) const {
     if (dir.empty() || !Selects(tick)) {
       return;
     }
@@ -261,53 +259,17 @@ struct Capture {
     } else {
       VS::Core::LogInfo("capture", "{} ({}x{})", file.string(), w, h);
     }
-    if (pages && compatibility_pages) {
-      constexpr u32 kChannelBits = 5;
-      constexpr u32 kChannelMaximum = (1u << kChannelBits) - 1;
-      constexpr u32 kByteMaximum = (1u << CHAR_BIT) - 1;
-      constexpr u32 kOpaqueAlpha = 0xFF000000u;
-      const auto source = Render::GamePages().Pixels();
-      std::ofstream raw(dir / ("pages_" + std::to_string(tick) + ".bin"),
-                        std::ios::binary);
-      raw.write(reinterpret_cast<const char*>(source.data()),
-                static_cast<std::streamsize>(source.size_bytes()));
-      if (!raw) {
-        VS::Core::LogError("capture", "Failed to write raw pages at tick {}",
-                           tick);
-      }
-      std::vector<u32> colors(source.size());
-      for (usize index = 0; index < source.size(); ++index) {
-        const u32 pixel = source[index];
-        const u32 red =
-            (pixel & kChannelMaximum) * kByteMaximum / kChannelMaximum;
-        const u32 green = ((pixel >> kChannelBits) & kChannelMaximum) *
-                          kByteMaximum / kChannelMaximum;
-        const u32 blue = ((pixel >> (2 * kChannelBits)) & kChannelMaximum) *
-                         kByteMaximum / kChannelMaximum;
-        colors[index] =
-            kOpaqueAlpha | red | (green << CHAR_BIT) | (blue << (2 * CHAR_BIT));
-      }
-      const std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)>
-          page_surface(SDL_CreateSurfaceFrom(
-                           Render::PageSpace::Width, Render::PageSpace::Height,
-                           SDL_PIXELFORMAT_ABGR8888, colors.data(),
-                           Render::PageSpace::Width * sizeof(u32)),
-                       SDL_DestroySurface);
-      const fs::path output = dir / ("pages_" + std::to_string(tick) + ".bmp");
-      if (!page_surface ||
-          !SDL_SaveBMP(page_surface.get(), output.string().c_str())) {
-        VS::Core::LogError("capture", "{}: {}", output.string(),
-                           SDL_GetError());
-      }
-    }
   }
 };
 
 Capture ParseCapture(int argc, char** argv) {
   Capture c;
-  c.pages = std::any_of(argv + 1, argv + argc, [](const char* argument) {
-    return std::string_view(argument) == "--capture-pages";
-  });
+  if (std::any_of(argv + 1, argv + argc, [](const char* argument) {
+        return std::string_view(argument) == "--capture-pages";
+      })) {
+    throw std::invalid_argument(
+        "--capture-pages was retired; use --capture for the presented image");
+  }
   if (auto dir = Option(argc, argv, "--capture")) {
     c.dir = *dir;
     const std::string at = Option(argc, argv, "--at").value_or("");
@@ -618,7 +580,7 @@ void ConfigureEffectPathTrace(const RunSettings& settings,
         "effect-path tracing requires trace logging and the effect-path "
         "channel");
   }
-  Render::GamePages().ConfigureEffectPathTrace(settings.effect_paths);
+  Render::FieldEffectTrace().ConfigureEffectPathTrace(settings.effect_paths);
   if (settings.effect_paths && trace != nullptr) {
     trace->Event("effect.paths.settings",
                  {{"first", settings.effect_paths->first},
@@ -629,7 +591,7 @@ void ConfigureEffectPathTrace(const RunSettings& settings,
 
 void BeginLogicalTick(u64 tick, bool trace_frames) {
   Core::SetLogTick(tick);
-  Render::GamePages().SetEffectPathTraceTick(tick);
+  Render::FieldEffectTrace().SetEffectPathTraceTick(tick);
   if (trace_frames) VS::Core::LogTrace("frame", "begin tick");
 }
 
@@ -674,7 +636,9 @@ bool UpdatePresentedFrame(PresentedFrame& frame) {
     frame.native = presentation->target;
     return presentation->enabled;
   }
-  return Render::GamePages().Present(frame.pixels, frame.width, frame.height);
+  frame.pixels.clear();
+  frame.width = frame.height = 0;
+  return false;
 }
 
 // The development fixture of the shared enhancement path (#605).

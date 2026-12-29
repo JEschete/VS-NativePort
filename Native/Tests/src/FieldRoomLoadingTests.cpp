@@ -1356,7 +1356,7 @@ class RoomLoadRecorder
     return {.sector = 2000 + room_id, .bytes = 4096};
   }
   [[nodiscard]] int RoomFileCount() const override { return 4; }
-  void AllocatePrimitiveBuffers() override { Log("AllocatePrimitiveBuffers"); }
+  void InitializeRoomPalettes() override { Log("InitializeRoomPalettes"); }
   [[nodiscard]] CurrentRoom PendingDestination() const override {
     return destination;
   }
@@ -1552,7 +1552,7 @@ TEST_CASE("Finishing a room load enters the room and starts its play",
         std::vector<std::string>{"ResetGameplayInspection",
                                  "BeginRead",
                                  "ReleaseRead",
-                                 "AllocatePrimitiveBuffers",
+                                 "InitializeRoomPalettes",
                                  "ClearRoomTint",
                                  "InstallReadRoom",
                                  "InitializeRoomSystems",
@@ -1647,7 +1647,7 @@ TEST_CASE("A refused room id loads nothing", "[field][field-room-loading]") {
           std::vector<Refusal>{
               {.refusal = RoomLoadRefusal::kRoomFileId, .value = room_id}});
     CHECK(unknown.log == std::vector<std::string>{"ResetGameplayInspection",
-                                                  "AllocatePrimitiveBuffers"});
+                                                  "InitializeRoomPalettes"});
   }
 }
 
@@ -1661,7 +1661,7 @@ TEST_CASE("A failed read or a read without records loads nothing",
             {.refusal = RoomLoadRefusal::kRoomReadFailed, .value = 0}});
   CHECK(failed.log == std::vector<std::string>{
                           "ResetGameplayInspection", "BeginRead", "ReleaseRead",
-                          "FreeLoadedData", "AllocatePrimitiveBuffers"});
+                          "FreeLoadedData", "InitializeRoomPalettes"});
 
   RoomLoadRecorder unconverted;
   unconverted.read_room.reset();
@@ -1671,7 +1671,7 @@ TEST_CASE("A failed read or a read without records loads nothing",
             {.refusal = RoomLoadRefusal::kUnconvertedRoom, .value = 2}});
   CHECK(unconverted.log == std::vector<std::string>{"ResetGameplayInspection",
                                                     "BeginRead", "ReleaseRead",
-                                                    "AllocatePrimitiveBuffers",
+                                                    "InitializeRoomPalettes",
                                                     "FreeLoadedData"});
   CHECK_FALSE(unconverted.room.loaded);
 }
@@ -1877,7 +1877,7 @@ TEST_CASE("A room load waits for an already pending read",
   CHECK(pending.loading_updates == 2);
   CHECK(LogFrom(pending.log, "ResetGameplayInspection", 3) ==
         std::vector<std::string>{"ResetGameplayInspection", "ReleaseRead",
-                                 "AllocatePrimitiveBuffers"});
+                                 "InitializeRoomPalettes"});
 }
 
 class UnloadRecorder : public SectionStore<Recording<RoomUnloadHost>> {
@@ -1893,7 +1893,6 @@ class UnloadRecorder : public SectionStore<Recording<RoomUnloadHost>> {
   void MarkCurrentRoomVisited() override { Log("MarkCurrentRoomVisited"); }
   void FreeScriptedActorAi() override { Log("FreeScriptedActorAi"); }
   void ResetRoomActorState() override { Log("ResetRoomActorState"); }
-  void FreePrimitiveBuffers() override { Log("FreePrimitiveBuffers"); }
   void RemoveActor(int slot) override {
     Log("RemoveActor " + std::to_string(slot));
   }
@@ -1920,7 +1919,6 @@ TEST_CASE("Unloading the room frees it and removes the room's actors",
     expected.push_back("RemoveActor " + std::to_string(slot));
   }
   expected.emplace_back("ResetRoomActorState");
-  expected.emplace_back("FreePrimitiveBuffers");
   CHECK(host.log == expected);
   CHECK(host.room == RoomDisplay{});
 }
@@ -1933,7 +1931,7 @@ TEST_CASE("Unloading keeps another room record's sections loaded",
   CHECK_FALSE(other.Called("ReleaseRoomResources"));
   CHECK_FALSE(other.Called("FreeRoom"));
   CHECK(other.room.loaded);
-  CHECK(other.Called("FreePrimitiveBuffers"));
+  CHECK(other.Called("ResetRoomActorState"));
 }
 
 TEST_CASE("Removing the room's actors removes every room actor slot",

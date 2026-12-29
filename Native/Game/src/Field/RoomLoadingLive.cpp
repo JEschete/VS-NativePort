@@ -94,10 +94,8 @@
 #include "Legacy/Psx.hpp"
 #include "Render/Camera.hpp"
 #include "Render/CameraViewLive.hpp"
-#include "Render/Display.hpp"
 #include "Render/DisplayControlLive.hpp"
 #include "Render/DrawList.hpp"
-#include "Render/Frame.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomTextures.hpp"
@@ -114,7 +112,6 @@ using VS::Core::Math::SVECTOR;
 using VS::Core::Math::VECTOR;
 
 using VS::Core::Math::kQ12Unit;
-using VS::Legacy::ClearOTagR;
 
 // decomp: zoneContext (_zoneContext@BATTLE/BATTLE.PRG)
 VS::Field::ZoneContext VS::Field::zoneContext;
@@ -130,8 +127,6 @@ static_assert(sizeof(std::uint32_t) == kOrderingEntryBytes);
 namespace VS::Field {
 namespace {
 constexpr const char* kChannel = "field";
-// Each of the two primitive buffers a room takes (146C.c:15296-15297).
-constexpr std::size_t kPrimitiveBufferBytes = 0x20000;
 // Ashley drops onto the entrance from above as a walking actor
 // (146C.c:15150).
 constexpr int kEntranceDropHeight = -0x800;
@@ -148,10 +143,6 @@ constexpr int kProjectionDistanceDivisor = 8;
 constexpr int kRoomMusicVolume = 0x7F;
 // The ticks the previous zone's music fades out over (146C.c:14821).
 constexpr int kZoneMusicFadeTicks = 0x78;
-// The unload's frames draw into the ordering table 0x10 bytes into the
-// frame's block and present its last entry (146C.c:15496-15500).
-constexpr std::ptrdiff_t kOrderingTableOffsetEntries = 4;
-constexpr int kOrderingTableEntries = 0x800;
 constexpr std::size_t kColorBytes = 2;
 // The scene timer's reset scopes (VS::State::sceneTimer.resetScope).
 constexpr int kRoomTimerScope = 0;
@@ -753,13 +744,7 @@ class LiveRoomLoadHost final
   }
 
   // decomp: BATTLE.PRG func_80089DC0 (src/BATTLE/BATTLE.PRG/146C.c:15296-15299)
-  void AllocatePrimitiveBuffers() override {
-    for (std::size_t buffer = 0; buffer < Render::kFrameBufferCount; ++buffer) {
-      Render::SetLegacyFrameMemory(
-          Render::FrameMemory::kPrimitives, buffer,
-          Core::Memory::AllocateLiveFromLowEnd(kPrimitiveBufferBytes),
-          kPrimitiveBufferBytes);
-    }
+  void InitializeRoomPalettes() override {
     Render::InitializeLiveClutAnimation();
   }
 
@@ -1022,26 +1007,13 @@ class LiveRoomUnloadHost final
 
   // decomp: BATTLE.PRG func_8008A3A0 (src/BATTLE/BATTLE.PRG/146C.c:15359-15389)
   void DrawTransitionFrame() override {
-    const int buffer = VS::Render::frameBuf;
-    if (buffer < 0 ||
-        static_cast<std::size_t>(buffer) >=
-            std::size(VS::Render::legacyOrderingTables) ||
-        VS::Render::legacyOrderingTables[buffer] == nullptr) {
-      RefuseCall("DrawTransitionFrame", "no ordering table for the frame");
-      return;
-    }
-    std::uint32_t* ordering_table =
-        static_cast<std::uint32_t*>(VS::Render::legacyOrderingTables[buffer]) +
-        kOrderingTableOffsetEntries;
-    Scratch().ordering_table = ordering_table;
-    ClearOTagR(ordering_table, kOrderingTableEntries);
     auto& draws = Render::GameFrameDrawList();
-    if (!draws.OpenField(std::span(ordering_table, kOrderingTableEntries))) {
+    if (!draws.OpenField()) {
       RefuseCall("DrawTransitionFrame", "cannot open the transition scene");
       return;
     }
     Render::DrawLiveScreenTransition();
-    Render::PresentLiveFieldFrame(ordering_table + (kOrderingTableEntries - 1));
+    Render::PresentLiveFieldFrame();
     static_cast<void>(draws.Close());
   }
 
@@ -1067,17 +1039,6 @@ class LiveRoomUnloadHost final
     VS::Battle::SetLiveActorMarker(0, 0);
     Actors::ResetAllLiveActorMovement();
     Items::ClearLiveRoomLootList();
-  }
-
-  // The original freed both and left them set; natively both are cleared and
-  // every link into them ends.
-  void FreePrimitiveBuffers() override {
-    FreeLowEnd(VS::Render::legacyPrimitiveBuffers[1]);
-    FreeLowEnd(VS::Render::legacyPrimitiveBuffers[0]);
-    Render::SetLegacyFrameMemory(Render::FrameMemory::kPrimitives, 1, nullptr,
-                                 0);
-    Render::SetLegacyFrameMemory(Render::FrameMemory::kPrimitives, 0, nullptr,
-                                 0);
   }
 };
 }  // namespace

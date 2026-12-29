@@ -14,13 +14,17 @@
 
 #include "Content/ModuleData.hpp"
 #include "Core/Math/FixedPoint.hpp"
+#include "Effects/ScreenDistortion/RadialWarp.hpp"
 #include "Effects/ScreenDistortion/RadialWarpLive.hpp"
 #include "Effects/ScreenDistortion/ScreenOverlaysLive.hpp"
 #include "Effects/ScreenEffectState.hpp"
 #include "Legacy/Psx.hpp"
+#include "Render/ComparisonList.hpp"
 #include "Render/DrawList.hpp"
 #include "Render/DrawPolygon.hpp"
+#include "Render/Frame.hpp"
 #include "Render/FrameDrawListProbe.hpp"
+#include "Render/FrameWarpLive.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
@@ -31,6 +35,14 @@ namespace {
 std::uint32_t Point(int x, int y) {
   return static_cast<std::uint16_t>(x) |
          (static_cast<std::uint32_t>(static_cast<std::uint16_t>(y)) << 16);
+}
+
+void WarpComparison() {
+  const auto& overlay = *VS::Effects::screenEffectOverlay;
+  VS::Effects::ScreenDistortion::WarpPolygonVertices(
+      {.scale = static_cast<std::uint16_t>(overlay.radial_warp_scale),
+       .growth = overlay.radial_warp_growth},
+      VS::Render::comparison::WarpFieldScene);
 }
 
 struct WarpFixture {
@@ -45,7 +57,7 @@ struct WarpFixture {
     overlay.radial_warp_scale = 2048;
     VS::Effects::screenEffectOverlay = &overlay;
     VS::Render::FrameScratchpad() = {};
-    VS::Render::FrameScratchpad().ordering_table = ordering.data();
+    VS::Render::packetScratch.ordering_table = ordering.data();
     ordering[0] = 0x12FFFFFF;
     triangle[0] = 0x04000000 | GpuHandle(ordering.data());
     triangle[1] = 0x20010203;
@@ -154,7 +166,7 @@ void CheckWarpPoints(WarpFixture& fixture,
   for (unsigned vertex = 0; vertex < points.size(); ++vertex) {
     fixture.triangle[2 + vertex] = points[vertex];
   }
-  VS::Effects::ScreenDistortion::WarpLivePolygonVertices();
+  WarpComparison();
   for (unsigned vertex = 0; vertex < points.size(); ++vertex) {
     CHECK(fixture.triangle[2 + vertex] ==
           ReferencePoint(points[vertex], scales));
@@ -165,16 +177,23 @@ void CheckWarpPoints(WarpFixture& fixture,
 TEST_CASE("The production screen overlay applies radial warp to scene vertices",
           "[effects][screen-warp]") {
   WarpFixture fixture;
-  const auto tag = fixture.triangle[0];
-  const auto root = fixture.ordering[0];
+  auto& list = VS::Render::GameFrameDrawList();
+  REQUIRE(list.OpenField());
+  struct Guard {
+    ~Guard() { static_cast<void>(VS::Render::GameFrameDrawList().Abandon()); }
+  } guard;
+  VS::Render::DrawPolygon polygon;
+  polygon.corners[0] = {32, 64};
+  polygon.corners[1] = {288, 64};
+  polygon.corners[2] = {160, 192};
+  REQUIRE(list.SubmitField(polygon, list.Origin() + 1));
+  const auto original = fixture.triangle;
   VS::Effects::ScreenDistortion::DrawLiveScreenOverlay();
-  CHECK(fixture.triangle[2] == Point(96, 88));
-  CHECK(fixture.triangle[3] == Point(224, 88));
-  CHECK(fixture.triangle[4] == Point(160, 152));
-  CHECK(fixture.triangle[0] == tag);
-  CHECK(fixture.triangle[1] == 0x20010203);
-  CHECK(fixture.ordering[0] == root);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == nullptr);
+  CHECK(fixture.triangle == original);
+  const auto& points = render_tests::ListedItemAt(0).polygon.corners;
+  CHECK(Point(points[0].x, points[0].y) == Point(96, 88));
+  CHECK(Point(points[1].x, points[1].y) == Point(224, 88));
+  CHECK(Point(points[2].x, points[2].y) == Point(160, 152));
 }
 
 TEST_CASE(
@@ -194,7 +213,7 @@ TEST_CASE(
     expected[index] = ReferencePoint(expected[index], scales);
   }
   const auto ordering = fixture.ordering;
-  VS::Effects::ScreenDistortion::WarpLivePolygonVertices();
+  WarpComparison();
   CHECK(packet == expected);
   CHECK(fixture.ordering == ordering);
 }
@@ -243,7 +262,7 @@ TEST_CASE(
   for (const int distance : {0, 1, 2, 3, 4, 7, 8, 15, 16, 443, 444, 1023}) {
     const auto original = Point(160 + distance, 112);
     fixture.triangle[2] = original;
-    VS::Effects::ScreenDistortion::WarpLivePolygonVertices();
+    WarpComparison();
     CHECK(fixture.triangle[2] == ReferencePoint(original, scales));
   }
 }
@@ -257,7 +276,7 @@ TEST_CASE(
   const auto before = sky;
   const auto scale = fixture.overlay.radial_warp_scale;
   const auto growth = fixture.overlay.radial_warp_growth;
-  VS::Effects::ScreenDistortion::WarpLivePolygonVertices();
+  WarpComparison();
   CHECK(sky == before);
   CHECK(fixture.overlay.radial_warp_scale == scale);
   CHECK(fixture.overlay.radial_warp_growth == growth);
@@ -272,8 +291,9 @@ TEST_CASE("Screen warp no longer publishes an original overlay entry",
   const auto symbols = VS::Content::ModuleSymbols();
   CHECK(VS::Content::ResolveModuleAddress(symbols, "GIM/SCREFF2.PRG",
                                           0x800F9BD8u) == nullptr);
+  const auto old = fixture.triangle;
   VS::Effects::ScreenDistortion::DrawLiveScreenOverlay();
-  CHECK(fixture.triangle[2] == Point(96, 88));
+  CHECK(fixture.triangle == old);
 }
 
 TEST_CASE(
@@ -288,7 +308,7 @@ TEST_CASE(
   const auto expected_mode = mode;
   std::array<std::byte, sizeof(VS::Render::FrameScratch)> before{}, after{};
   std::memcpy(before.data(), &VS::Render::FrameScratchpad(), before.size());
-  VS::Effects::ScreenDistortion::WarpLivePolygonVertices();
+  WarpComparison();
   std::memcpy(after.data(), &VS::Render::FrameScratchpad(), after.size());
   CHECK(mode == expected_mode);
   CHECK(fixture.triangle[2] == Point(96, 88));
@@ -308,7 +328,7 @@ TEST_CASE("Identity screen warp preserves all signed coordinate words",
   fixture.triangle[3] = Point(32767, -32768);
   fixture.triangle[4] = Point(-32608, -32656);
   const auto before = fixture.triangle;
-  VS::Effects::ScreenDistortion::WarpLivePolygonVertices();
+  WarpComparison();
   CHECK(fixture.triangle == before);
 }
 
@@ -331,8 +351,14 @@ VS::Render::DrawPolygon WarpTriangle() {
 
 // Whether draw-list item `index` is a triangle with `corners`.
 bool ItemHasCorners(std::size_t index, const WarpCorners& corners) {
-  const VS::Render::DrawPolygon item =
-      render_tests::ListedItemAt(index).polygon;
+  const VS::Render::DrawPolygon item = [](std::size_t i) {
+    auto& reference = VS::Render::comparison::GameFrameDrawList();
+    if (!reference.IsOpen()) return render_tests::ListedItemAt(i).polygon;
+    VS::Render::DrawPolygon found{.corner_count = 0};
+    reference.ForEachItem(i, i + 1,
+                          [&](auto& draw, std::size_t) { found = draw; });
+    return found;
+  }(index);
   for (std::size_t corner = 0; corner < corners.size(); ++corner) {
     if (item.corners[corner].x != corners[corner][0] ||
         item.corners[corner].y != corners[corner][1]) {
@@ -346,7 +372,9 @@ bool ItemHasCorners(std::size_t index, const WarpCorners& corners) {
 void SubmitTriangles(std::initializer_list<std::size_t> slots) {
   const VS::Render::DrawPolygon polygon = WarpTriangle();
   for (const std::size_t slot : slots) {
-    REQUIRE(VS::Render::GameFrameDrawList().Submit(polygon, slot).has_value());
+    REQUIRE(VS::Render::comparison::GameFrameDrawList()
+                .Submit(polygon, slot)
+                .has_value());
   }
 }
 
@@ -368,12 +396,12 @@ TEST_CASE("Native radial warp uses scene depth without following UI links",
   constexpr std::size_t kOrigin = 18;
   std::array<std::uint32_t, kOrigin + 2048> table{};
   VS::Legacy::ClearOTagR(table.data(), static_cast<int>(table.size()));
-  VS::Render::FrameScratchpad().ordering_table = table.data() + kOrigin;
+  VS::Render::packetScratch.ordering_table = table.data() + kOrigin;
   auto& list = VS::Render::GameFrameDrawList();
   struct Guard {
     ~Guard() { static_cast<void>(VS::Render::GameFrameDrawList().Abandon()); }
   } guard;
-  REQUIRE(list.OpenField(table));
+  REQUIRE(list.OpenField());
   for (const int depth : {-16, 0, 1, 1000, 2046, 2047}) {
     REQUIRE(
         list.SubmitField(WarpTriangle(), static_cast<std::size_t>(18 + depth)));
@@ -398,18 +426,21 @@ TEST_CASE("Screen warp warps typed scene items the walk reaches",
   WarpFixture fixture;
   VS::Legacy::ClearOTagR(fixture.ordering.data(),
                          static_cast<int>(fixture.ordering.size()));
-  VS::Render::FrameDrawList& list = VS::Render::GameFrameDrawList();
+  VS::Render::comparison::FrameDrawList& list =
+      VS::Render::comparison::GameFrameDrawList();
   struct Guard {
-    ~Guard() { static_cast<void>(VS::Render::GameFrameDrawList().Abandon()); }
+    ~Guard() {
+      static_cast<void>(VS::Render::comparison::GameFrameDrawList().Abandon());
+    }
   } guard;
-  REQUIRE(
-      list.Open(std::span(fixture.ordering),
-                VS::Render::DrawTarget{.surface = &VS::Render::GamePages()}));
+  REQUIRE(list.Open(
+      std::span(fixture.ordering),
+      VS::Render::comparison::DrawTarget{.surface = &VS::Render::GamePages()}));
 
   SECTION("slots 1 to 2046, behind later packets") {
     SubmitTriangles({0, 1, 1000, 2046, 2047});
     VS::Legacy::AddPrim(&fixture.ordering[1000], fixture.triangle.data());
-    VS::Effects::ScreenDistortion::WarpLivePolygonVertices();
+    WarpComparison();
     CheckWarpedItems({false, true, true, true, false});
     CHECK(fixture.triangle[2] == Point(96, 88));
     CHECK(fixture.triangle[4] == Point(160, 152));
@@ -418,7 +449,7 @@ TEST_CASE("Screen warp warps typed scene items the walk reaches",
   SECTION("not past a link that ends the list") {
     fixture.ordering[500] = 0x00FFFFFF;
     SubmitTriangles({1, 500, 1000});
-    VS::Effects::ScreenDistortion::WarpLivePolygonVertices();
+    WarpComparison();
     CheckWarpedItems({false, false, true});
   }
 }

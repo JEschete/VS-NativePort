@@ -11,6 +11,7 @@
 #include "Input/ControllerLive.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
 #include "Menu/StatusTerminalLiveFixture.hpp"
+#include "Render/Frame.hpp"
 
 using VS::Content::disc::Locate;
 
@@ -436,7 +437,7 @@ TEST_CASE(
   ModuleEntry(0x80106150, &st::LiveDrawFrame)();
   CHECK(VS::Render::FrameScratchpad().camera.look_at.vy == -67108864);
   CHECK(st::StatusScreen().delay_screen_update == 1);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+  CHECK(VS::Render::packetScratch.primitive_cursor ==
         fixture.primitives.data());
   CHECK(render_tests::ListedItems().size() == 4);
   CHECK(st::RefusedLiveTerminalControllerCount() == refused);

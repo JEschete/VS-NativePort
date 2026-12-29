@@ -279,7 +279,7 @@ struct LiveTrailFrame {
     VS::Render::legacyPrimitiveBuffers[0] = storage.data() + 1;
     VS::Render::legacyOrderingTables[0] = ordering.data();
     VS::Render::FrameScratchpad() = {};
-    VS::Render::FrameScratchpad().ordering_table = ordering.data() + 16;
+    VS::Render::packetScratch.ordering_table = ordering.data() + 16;
     const auto palettes = TestPalettes();
     fx::trailAdditiveColors = palettes.additive;
     fx::trailColors = palettes.distortion;
@@ -314,7 +314,8 @@ struct LiveTrailFrame {
                                       exhausted);
     auto& queue = VS::Render::GameFrameDrawList();
     static_cast<void>(queue.Abandon());
-    REQUIRE(queue.Open(ordering, {.surface = &VS::Render::GamePages()}));
+    REQUIRE(queue.OpenField(16, ordering.size()));
+    if (exhausted) render_tests::LeaveDrawCapacity(0);
   }
 
   static void CheckSegment(const render_tests::ListedItem& actual,
@@ -346,19 +347,14 @@ struct LiveTrailFrame {
   }
 
   void CheckPackets(const std::vector<SubmittedQuad>& quads, bool exhausted) {
-    auto* const begin = storage.data() + 1;
-    const auto* cursor = static_cast<const std::uint32_t*>(
-        VS::Render::FrameScratchpad().primitive_cursor);
     std::array<std::uint32_t, 2064> expected_ordering{};
     expected_ordering.fill(0xFFFFFF);
     const auto draws = render_tests::ListedItems();
     if (exhausted) {
-      CHECK(cursor == begin + 0x8000);
-      CHECK(draws.empty());
+      CHECK(VS::Render::RemainingFieldDraws() == 0);
+      CHECK(std::ranges::all_of(
+          draws, [](const auto& item) { return item.slot == 0; }));
     } else {
-      constexpr std::size_t kWordsPerSegment = 15;
-      REQUIRE(cursor - begin ==
-              static_cast<std::ptrdiff_t>(quads.size() * kWordsPerSegment));
       REQUIRE(draws.size() == quads.size());
       for (std::size_t i = 0; i < draws.size(); ++i) {
         CheckSegment(draws.at(i), quads.at(i));

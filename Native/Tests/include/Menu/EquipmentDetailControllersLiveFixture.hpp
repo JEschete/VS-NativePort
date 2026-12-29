@@ -251,10 +251,10 @@ struct LiveFixture {
     scene.Open(ordering);
     VS::Render::frameBuf = 0;
     VS::Render::legacyPrimitiveBuffers[0] = primitives.data() + 1;
-    VS::Render::FrameScratchpad().primitive_cursor = primitives.data() + 1;
+    VS::Render::packetScratch.primitive_cursor = primitives.data() + 1;
     VS::Render::legacyOrderingTables[0] = ordering.data();
-    VS::Render::FrameScratchpad().overlay_ordering_table = ordering.data() + 2;
-    VS::Render::FrameScratchpad().ordering_table =
+    VS::Render::packetScratch.overlay_ordering_table = ordering.data() + 2;
+    VS::Render::packetScratch.ordering_table =
         ordering.data() + kSceneOrderingEntry;
     VS::Legacy::ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
   }

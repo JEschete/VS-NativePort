@@ -149,8 +149,8 @@ struct PuzzleTimerFixture {
     VS::Render::frameBuf = 0;
     VS::Render::legacyPrimitiveBuffers[0] = storage.data() + 1;
     VS::Render::legacyOrderingTables[0] = ordering.data();
-    VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
-    VS::Render::FrameScratchpad().ordering_table = ordering.data() + 18;
+    VS::Render::packetScratch.primitive_cursor = storage.data() + 1;
+    VS::Render::packetScratch.ordering_table = ordering.data() + 18;
     VS::State::stateFlags.puzzle_timer_hundredths =
         static_cast<char>(hundredths);
     VS::Battle::DrawLivePuzzleTimer(&timer);
@@ -191,7 +191,7 @@ struct PuzzleTimerFixture {
 
   void CheckRendering(std::string_view expected) const {
     CHECK(std::string_view(VS::Battle::puzzleTimerText.data(), 8) == expected);
-    CHECK(VS::Render::FrameScratchpad().primitive_cursor == storage.data() + 1);
+    CHECK(VS::Render::packetScratch.primitive_cursor == storage.data() + 1);
     const auto draws = render_tests::ListedItems();
     REQUIRE(draws.size() == 8);
     for (std::size_t glyph = 0; glyph < 8; ++glyph) {

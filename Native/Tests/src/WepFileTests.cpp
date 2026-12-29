@@ -766,11 +766,10 @@ struct LiveWeaponFixture {
     std::ranges::fill(VS::Render::legacyWeaponTextureSlots,
                       VS::Render::TextureSlot{});
     VS::Render::FrameScratchpad() = {};
-    VS::Render::FrameScratchpad().primitive_cursor = primitives.data();
-    VS::Render::FrameScratchpad().ordering_table = ordering.data();
+    VS::Render::packetScratch.primitive_cursor = primitives.data();
+    VS::Render::packetScratch.ordering_table = ordering.data();
     VS::Legacy::ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-    REQUIRE(VS::Render::GameFrameDrawList().Open(
-        ordering, {.surface = &VS::Render::GamePages()}));
+    REQUIRE(VS::Render::GameFrameDrawList().OpenField(0, ordering.size()));
     VS::Render::frameBuf = 0;
     VS::Render::legacyPrimitiveBuffers[0] = primitives.data();
     VS::test_support::SetProjectionDistance(256);

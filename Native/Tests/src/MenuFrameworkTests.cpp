@@ -29,6 +29,7 @@
 #include "Field/GameModeLive.hpp"
 #include "Items/ItemHandle.hpp"
 #include "Legacy/Psx.hpp"
+#include "Legacy/Render/LibGpu.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"

@@ -13,6 +13,7 @@
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/Projection.hpp"
 #include "Core/Math/Records.hpp"
+#include "Render/Frame.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 
@@ -134,7 +135,7 @@ inline void BeginPacketDraw(std::span<std::uint32_t> storage,
                             int depth, bool exhausted) {
   std::ranges::fill(storage, 0xDEADBEEF);
   std::ranges::fill(ordering, 0xFFFFFF);
-  Render::FrameScratchpad().primitive_cursor =
+  Render::packetScratch.primitive_cursor =
       storage.subspan(exhausted ? 0x8001 : 1).data();
   LoadAlternatingDrawView(draw, depth);
 }

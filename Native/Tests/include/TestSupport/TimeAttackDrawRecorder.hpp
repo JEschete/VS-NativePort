@@ -135,6 +135,7 @@ struct LiveTimeAttackFixture {
   results::ResultsArtwork art = Artwork();
   Render::ScopedRegionImages images{art};
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
+  VS::Render::PacketScratch saved_packets = VS::Render::packetScratch;
   void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
   void* saved_ordering = VS::Render::legacyOrderingTables[0];
   int saved_framebuffer = VS::Render::frameBuf;
@@ -152,6 +153,7 @@ struct LiveTimeAttackFixture {
   ~LiveTimeAttackFixture() {
     static_cast<void>(Render::GameFrameDrawList().Abandon());
     VS::Render::FrameScratchpad() = saved_frame;
+    VS::Render::packetScratch = saved_packets;
     VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
     VS::Render::legacyOrderingTables[0] = saved_ordering;
     VS::Render::frameBuf = saved_framebuffer;
@@ -163,21 +165,20 @@ struct LiveTimeAttackFixture {
   LiveTimeAttackFixture(LiveTimeAttackFixture&&) = delete;
   LiveTimeAttackFixture& operator=(LiveTimeAttackFixture&&) = delete;
 
-  void Reset() {
+  void Reset(std::size_t origin = kLiveSceneHead) {
     std::ranges::fill(storage, 0);
     std::ranges::fill(ordering, kLiveEnd);
     VS::Render::frameBuf = 0;
     VS::Render::legacyOrderingTables[0] = ordering.data();
     VS::Render::legacyPrimitiveBuffers[0] = storage.data();
     VS::Render::FrameScratchpad() = {};
-    VS::Render::FrameScratchpad().primitive_cursor = storage.data();
-    VS::Render::FrameScratchpad().ordering_table =
-        ordering.data() + kLiveSceneHead;
-    VS::Render::FrameScratchpad().overlay_ordering_table =
+    VS::Render::packetScratch.primitive_cursor = storage.data();
+    VS::Render::packetScratch.ordering_table = ordering.data() + origin;
+    VS::Render::packetScratch.overlay_ordering_table =
         ordering.data() + kLiveOverlayHead;
     auto& list = Render::GameFrameDrawList();
     if (list.IsOpen()) static_cast<void>(list.Abandon());
-    if (!list.OpenField(ordering)) {
+    if (!list.OpenField(origin, ordering.size())) {
       throw std::runtime_error("Results field unavailable");
     }
   }

@@ -189,9 +189,9 @@ class LiveFrame {
     VS::Render::frameBuf = 0;
     VS::Render::legacyOrderingTables[0] = ordering.data();
     VS::Render::legacyPrimitiveBuffers[0] = primitives.data();
-    VS::Render::FrameScratchpad().primitive_cursor = primitives.data();
-    VS::Render::FrameScratchpad().ordering_table = ordering.data() + kSceneHead;
-    VS::Render::FrameScratchpad().overlay_ordering_table =
+    VS::Render::packetScratch.primitive_cursor = primitives.data();
+    VS::Render::packetScratch.ordering_table = ordering.data() + kSceneHead;
+    VS::Render::packetScratch.overlay_ordering_table =
         ordering.data() + kOverlayHead;
     static_assert(sizeof(storage_) == sizeof(*VS::Battle::floatingLabels));
     VS::Battle::floatingLabels = storage_.data();
@@ -213,7 +213,7 @@ class LiveFrame {
   LiveFrame& operator=(const LiveFrame&) = delete;
 
   [[nodiscard]] std::size_t ReferenceWords() const {
-    if (Render::FrameScratchpad().primitive_cursor != primitives.data()) {
+    if (Render::packetScratch.primitive_cursor != primitives.data()) {
       throw std::runtime_error("native label consumed primitive storage");
     }
     std::size_t count = 0;
@@ -226,7 +226,7 @@ class LiveFrame {
   void ClearDraws() {
     ordering.fill(kEnd);
     scene_.Open(ordering);
-    VS::Render::FrameScratchpad().primitive_cursor = primitives.data();
+    VS::Render::packetScratch.primitive_cursor = primitives.data();
   }
   [[nodiscard]] std::vector<Packet> Traversal(std::size_t bucket) const {
     if (bucket >= ordering.size()) {

@@ -59,9 +59,11 @@
 #include "Render/CameraViewLive.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameDrawListProbe.hpp"
 #include "Render/ModelDraw.hpp"
 #include "Render/ModelGeometry.hpp"
 #include "Render/ModelGeometryLive.hpp"
+#include "Render/ModelReference.hpp"
 #include "Render/ModelWorkspace.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomTextures.hpp"
@@ -79,7 +81,6 @@ using VS::test_support::SetScreenOffset;
 using VS::Battle::ActionState;
 using VS::Battle::TargetVolume;
 using VS::Legacy::ClearOTagR;
-using VS::Legacy::GpuHandle;
 using VS::Legacy::nextPrim;
 using VS::Legacy::setVector;
 
@@ -159,20 +160,13 @@ int Tests_TargetLabelStride(void) {
 }
 
 int Tests_TargetSphereWireframe(void) {
+  auto& draws = VS::Render::GameFrameDrawList();
+  if (!draws.OpenField()) return 0;
   VS::Render::FrameScratch* frame = &VS::Render::FrameScratchpad();
   const VS::Render::FrameScratch saved_frame = *frame;
-  void* saved_primitives = VS::Render::legacyPrimitiveBuffers[0];
-  const int saved_frame_buffer = VS::Render::frameBuf;
   VS::Battle::TargetSphereSetupView* saved_sphere = VS::Battle::targetSphere;
   VS::Battle::TargetSphereRecord sphere = {};
   TargetVolume volume = {};
-  std::uint32_t ordering[0x822];
-  std::uint32_t packets[12];
-  memset(packets, 0xA5, sizeof packets);
-  // The Live wire line reserves its packets inside the frame's primitive
-  // buffer.
-  VS::Render::frameBuf = 0;
-  VS::Render::legacyPrimitiveBuffers[0] = packets + 1;
   SetScreenOffset(160, 120);
   SetProjectionDistance(256);
   *frame = VS::Render::FrameScratch{};
@@ -180,9 +174,6 @@ int Tests_TargetSphereWireframe(void) {
     frame->view_matrix.m[axis][axis] = kFixedPointOne;
   }
   frame->view_matrix.t[2] = 512;
-  ClearOTagR(ordering, 0x822);
-  frame->ordering_table = ordering;
-  frame->primitive_cursor = packets + 1;
   VS::Battle::targetSphere =
       reinterpret_cast<VS::Battle::TargetSphereSetupView*>(&sphere);
   sphere.depth = 128;
@@ -193,21 +184,24 @@ int Tests_TargetSphereWireframe(void) {
   volume.scale.extents[0] = volume.scale.extents[1] = volume.scale.extents[2] =
       4;
   VS::Battle::DrawLiveSphereVolumeWireframe(&volume, 0x010401);
-  int passed = frame->primitive_cursor == packets + 6 &&
-               (ordering[128] & 0xFFFFFF) == GpuHandle(packets + 1) &&
-               (packets[1] >> 24) == 4 && packets[3] == 0x42208020u &&
-               packets[5] == 0x007800A0u && packets[0] == 0xA5A5A5A5u &&
-               packets[6] == 0xA5A5A5A5u;
+  const auto first = render_tests::ListedItemAt(0);
+  bool passed =
+      draws.ItemCount() == 1 && first.slot == draws.Origin() + 128 &&
+      VS::Render::IsFieldLine(first.polygon) &&
+      first.polygon.material.semi_transparent &&
+      first.polygon.material.solid_blend == VS::Render::BlendMode::kAverage &&
+      first.polygon.corners[1] == VS::Render::DrawCorner{160, 120, 32, 128, 32};
   sphere.wire_vertices[1].segment = 2;
   VS::Battle::DrawLiveSphereVolumeWireframe(&volume, 0x010401);
-  passed = passed && frame->primitive_cursor == packets + 11 &&
-           packets[8] == 0x40208020u && packets[11] == 0xA5A5A5A5u;
+  auto opaque = first;
+  opaque.polygon.material.semi_transparent = false;
+  passed = passed && draws.ItemCount() == 2 &&
+           render_tests::ListedItemAt(1) == opaque;
   sphere.vertex_count = 0;
   VS::Battle::DrawLiveSphereVolumeWireframe(&volume, 0x010401);
-  passed = passed && frame->primitive_cursor == packets + 11;
+  passed = passed && draws.ItemCount() == 2 && draws.RefusedCount() == 0;
   VS::Battle::targetSphere = saved_sphere;
-  VS::Render::legacyPrimitiveBuffers[0] = saved_primitives;
-  VS::Render::frameBuf = saved_frame_buffer;
+  static_cast<void>(draws.Abandon());
   *frame = saved_frame;
   return passed;
 }
@@ -825,15 +819,17 @@ class ReferenceModelQueue final : public VS::Render::ModelPacketQueue {
  public:
   bool Emit(std::span<const std::uint32_t> words,
             std::uint32_t depth) override {
-    auto& frame = VS::Render::FrameScratchpad();
-    auto* destination = static_cast<std::uint32_t*>(frame.primitive_cursor);
+    auto* destination =
+        static_cast<std::uint32_t*>(VS::Render::packetScratch.primitive_cursor);
     if (depth >= 2048 || words.empty() || words.size() > remaining_)
       return false;
     std::ranges::copy(words, destination);
     VS::Legacy::setlen(destination, words.size() - 1);
     VS::Legacy::AddPrim(
-        static_cast<std::uint32_t*>(frame.ordering_table) + depth, destination);
-    frame.primitive_cursor = destination + words.size();
+        static_cast<std::uint32_t*>(VS::Render::packetScratch.ordering_table) +
+            depth,
+        destination);
+    VS::Render::packetScratch.primitive_cursor = destination + words.size();
     remaining_ -= words.size();
     return true;
   }
@@ -865,8 +861,8 @@ static int ModelPolygonPackets(int colored, int split, int limb,
   std::uint32_t ordering[2048];
   ClearOTagR(ordering, 2048);
   memset(frame, 0, sizeof *frame);
-  frame->primitive_cursor = memory + 8;
-  frame->ordering_table = ordering;
+  VS::Render::packetScratch.primitive_cursor = memory + 8;
+  VS::Render::packetScratch.ordering_table = ordering;
   VS::Render::frameBuf = 0;
   VS::Render::legacyPrimitiveBuffers[0] = memory + 8;
   VS::Render::ModelWorkspace()->palette = 0x1234;
@@ -901,7 +897,8 @@ static int ModelPolygonPackets(int colored, int split, int limb,
   ReferenceModelQueue queue;
   const auto draw = colored ? VS::Render::DrawModelGouraudPolygonsWithOverrides
                             : VS::Render::DrawModelFlatPolygonsWithOverrides;
-  const auto status = draw(source, 0x406080, {0x1234, 0x15}, overrides, queue);
+  const auto status =
+      draw(source, 0x406080, queue.Bind({0x1234, 0x15}), overrides, queue);
   const std::uint32_t* packet =
       reinterpret_cast<const std::uint32_t*>(memory + 8);
   const unsigned palette = 0x1234 + (static_cast<unsigned>(limb) < 8 &&
@@ -918,7 +915,8 @@ static int ModelPolygonPackets(int colored, int split, int limb,
                              : 0;
   const unsigned command_bit = blend != 0 ? 2 : 0;
   const unsigned page_uv = ((0x15 | blend) << 16) | 0x281E;
-  int passed = frame->primitive_cursor == memory + 8 + (colored ? 40 : 32) &&
+  int passed = VS::Render::packetScratch.primitive_cursor ==
+                   memory + 8 + (colored ? 40 : 32) &&
                (packet[1] >> 24) == ((colored ? 0x34u : 0x24u) | command_bit) &&
                packet[3] == first_uv && packet[colored ? 6 : 5] == page_uv &&
                packet[colored ? 9 : 7] == 0x3C32u &&
@@ -928,7 +926,7 @@ static int ModelPolygonPackets(int colored, int split, int limb,
     const std::uint32_t* second = packet + 8;
     const auto& projected = VS::Actors::modelRenderContext.projected_vertices;
     passed =
-        frame->primitive_cursor == memory + 72 &&
+        VS::Render::packetScratch.primitive_cursor == memory + 72 &&
         (packet[1] >> 24) == (0x24 | command_bit) &&
         (second[1] >> 24) == (0x24 | command_bit) && packet[3] == first_uv &&
         second[3] >> 16 == palette && packet[5] == page_uv &&

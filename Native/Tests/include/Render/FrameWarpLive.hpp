@@ -6,7 +6,7 @@
 
 #include "Render/FrameWarp.hpp"
 
-// Mixed scheduler only: the remaining UI layers and their comparison fixtures.
+// Original packet formats, used only for comparison.
 namespace VS::Render {
 class PrimitivePacketCursor {
  public:
@@ -25,4 +25,7 @@ class PrimitivePacketCursor {
 
 void WarpPacketPolygon(const ScreenPointWarp& warp,
                        PrimitivePacketCursor& packet);
+namespace comparison {
+void WarpFieldScene(const ScreenPointWarp& warp);
+}
 }  // namespace VS::Render

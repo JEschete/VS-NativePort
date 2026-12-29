@@ -273,7 +273,6 @@
 #include "Movie/Intro.hpp"
 #include "Render/Camera.hpp"
 #include "Render/Display.hpp"
-#include "Render/Frame.hpp"
 #include "Render/FramebufferEffects.hpp"
 #include "Render/Palette.hpp"
 #include "Render/Text/VariableFont.hpp"
@@ -713,9 +712,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      sizeof VS::Effects::effectBusyFlags, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x800F186Cu, 4u, &VS::Field::isFirstPersonViewEnabled,
      sizeof VS::Field::isFirstPersonViewEnabled, 0u, 0u},
-    {"BATTLE/BATTLE.PRG", 0x800F1870u, 4u,
-     static_cast<void*>(&VS::Render::legacyCurrentOrderingTable),
-     sizeof VS::Render::legacyCurrentOrderingTable, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800F1880u, 4u, &VS::Field::zoneContext,
      sizeof VS::Field::zoneContext, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800F18E8u, 2u, &VS::Field::snapshotDoorFlagSource,
@@ -745,11 +741,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      sizeof VS::Field::isInteractionPaused, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800F196Cu, 4u, &VS::Field::controlMode,
      sizeof VS::Field::controlMode, 1u, 1u},
-    {"BATTLE/BATTLE.PRG", 0x800F1970u, 24u,
-     &VS::Render::legacyMaskBitOffPackets,
-     sizeof VS::Render::legacyMaskBitOffPackets, 1u, 1u},
-    {"BATTLE/BATTLE.PRG", 0x800F1988u, 24u, &VS::Render::legacyMaskBitOnPackets,
-     sizeof VS::Render::legacyMaskBitOnPackets, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x800F19A0u, 4u, &VS::Field::isRoomVisitPending,
      sizeof VS::Field::isRoomVisitPending, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800F19C8u, 4u, &VS::Field::roomGeometryDrawMode,
@@ -1275,22 +1266,14 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      sizeof VS::Content::discRequestCounts, 0u, 0u},
     {"SLUS_010.40", 0x80050468u, 8u, &VS::State::sceneTimer,
      sizeof VS::State::sceneTimer, 0u, 0u},
-    {"SLUS_010.40", 0x80055C80u, 8u, &VS::Render::legacyOrderingTables,
-     sizeof VS::Render::legacyOrderingTables, 0u, 0u},
     {"SLUS_010.40", 0x80055D10u, 28u, &VS::Content::discDriveState,
      sizeof VS::Content::discDriveState, 0u, 0u},
     {"SLUS_010.40", 0x80055D2Cu, 11u, &VS::Content::discControlResponseBytes,
      sizeof VS::Content::discControlResponseBytes, 1u, 1u},
     {"SLUS_010.40", 0x8005E038u, 136u, &VS::Audio::soundState,
      sizeof VS::Audio::soundState, 0u, 0u},
-    {"SLUS_010.40", 0x8005E0C0u, 8u, &VS::Render::legacyPrimitiveBuffers,
-     sizeof VS::Render::legacyPrimitiveBuffers, 0u, 0u},
     {"SLUS_010.40", 0x8005E0C8u, 4u, &VS::Render::nearClip,
      sizeof VS::Render::nearClip, 1u, 1u},
-    {"SLUS_010.40", 0x8005E0D0u, 184u, &VS::Render::legacyDrawEnvironments,
-     sizeof VS::Render::legacyDrawEnvironments, 1u, 1u},
-    {"SLUS_010.40", 0x8005E188u, 40u, &VS::Render::legacyDisplayEnvironments,
-     sizeof VS::Render::legacyDisplayEnvironments, 1u, 1u},
     {"SLUS_010.40", 0x8005E210u, 4u, &VS::Render::frameBuf,
      sizeof VS::Render::frameBuf, 1u, 1u},
     {"SLUS_010.40", 0x8005E248u, 4u, &VS::Render::projectionDistance,

@@ -48,12 +48,14 @@
 #include "Field/Gimmicks.hpp"
 #include "Render/Display.hpp"
 #include "Render/DrawList.hpp"
+#include "Render/FieldTextLive.hpp"
 #include "Render/Frame.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/ModelDraw.hpp"
 #include "Render/ModelGeometry.hpp"
 #include "Render/ModelGeometryLive.hpp"
 #include "Render/ModelMesh.hpp"
+#include "Render/ModelReference.hpp"
 #include "Render/ModelWorkspace.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/PaletteAnimationLive.hpp"
@@ -63,6 +65,7 @@
 #include "State/Timers.hpp"
 #include "TestSupport/LiveProjection.hpp"
 #include "TestSupport/ModelFixtures.hpp"
+#include "TestSupport/NativeGpu.hpp"
 
 namespace {
 namespace Render = VS::Render;
@@ -280,10 +283,10 @@ TEST_CASE("Model flat polygons queue one packet at the averaged depth",
   const Projected projected = ProjectTriangle(model, 1, transformer);
   FakeQueue queue;
   const Render::ModelSurface surface{.palette = 0x1234, .texture_page = 0x56};
-  REQUIRE(
-      Render::DrawModelFlatPolygons({kTriangleCounts, model, projected.View()},
-                                    Render::kNeutralModelTint, surface,
-                                    queue) == Render::ModelDrawStatus::kDrawn);
+  REQUIRE(Render::DrawModelFlatPolygons(
+              {kTriangleCounts, model, projected.View()},
+              Render::kNeutralModelTint, queue.Bind(surface),
+              queue) == Render::ModelDrawStatus::kDrawn);
   REQUIRE(queue.packets.size() == 1);
   // (3 * 100 * 341) >> 12, less the normal group's one-step bias.
   CHECK(queue.depths[0] == 23);
@@ -293,7 +296,7 @@ TEST_CASE("Model flat polygons queue one packet at the averaged depth",
   full.accept = false;
   CHECK(Render::DrawModelFlatPolygons(
             {kTriangleCounts, model, projected.View()},
-            Render::kNeutralModelTint, surface,
+            Render::kNeutralModelTint, full.Bind(surface),
             full) == Render::ModelDrawStatus::kBufferFull);
 }
 
@@ -307,8 +310,9 @@ TEST_CASE("Model polygons refuse invalid data instead of reading past it",
   const auto draw = [&](const std::vector<std::byte>& data,
                         Render::ModelProjectionView view,
                         Render::ModelCounts counts = kTriangleCounts) {
-    return Render::DrawModelFlatPolygons(
-        {counts, data, view}, Render::kNeutralModelTint, surface, queue);
+    return Render::DrawModelFlatPolygons({counts, data, view},
+                                         Render::kNeutralModelTint,
+                                         queue.Bind(surface), queue);
   };
 
   CHECK(draw(model, {}) == Render::ModelDrawStatus::kNoVertices);
@@ -335,7 +339,8 @@ TEST_CASE("Model polygons refuse invalid data instead of reading past it",
   Put<std::uint16_t>(ranges, 0, 2);
   CHECK(Render::DrawModelFlatPolygonsWithOverrides(
             {kTriangleCounts, ranges, projected.View()},
-            Render::kNeutralModelTint, surface, {.pulse_mask = 0x80},
+            Render::kNeutralModelTint, queue.Bind(surface),
+            {.pulse_mask = 0x80},
             queue) == Render::ModelDrawStatus::kInvalidLimbRanges);
   // Only the truncated model's first, complete triangle was queued.
   CHECK(queue.packets.size() == 1);
@@ -383,12 +388,12 @@ void ComparePolygonPackets(const VS::Content::ShpModel& model,
   const auto draw = model.colored
                         ? Render::DrawModelGouraudPolygonsWithOverrides
                         : Render::DrawModelFlatPolygonsWithOverrides;
-  REQUIRE(draw(source, Render::kNeutralModelTint, surface, overrides, legacy) ==
-          Render::ModelDrawStatus::kDrawn);
+  REQUIRE(draw(source, Render::kNeutralModelTint, legacy.Bind(surface),
+               overrides, legacy) == Render::ModelDrawStatus::kDrawn);
   const auto mesh = CompileMesh(model);
   FakeQueue native;
   CHECK(Render::DrawModelMesh({mesh, projection}, Render::kNeutralModelTint,
-                              surface, overrides,
+                              native.Bind(surface), overrides,
                               native) == Render::ModelDrawStatus::kDrawn);
   CHECK(native.packets == legacy.packets);
   CHECK(native.depths == legacy.depths);
@@ -581,11 +586,10 @@ class LiveBodyGeometryWorld {
     camera.m[0][0] = camera.m[1][1] = camera.m[2][2] = 4096;
     VS::Actors::boneMatrixScratch = camera;
     Render::FrameScratchpad() = {};
-    Render::FrameScratchpad().primitive_cursor = primitives.data();
-    Render::FrameScratchpad().ordering_table = ordering.data();
+    Render::packetScratch.primitive_cursor = primitives.data();
+    Render::packetScratch.ordering_table = ordering.data();
     VS::Legacy::ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-    REQUIRE(Render::GameFrameDrawList().Open(
-        ordering, {.surface = &Render::GamePages()}));
+    REQUIRE(Render::GameFrameDrawList().OpenField(0, ordering.size()));
     Render::frameBuf = 0;
     Render::legacyPrimitiveBuffers[0] = primitives.data();
     *Render::ModelWorkspace() = {};
@@ -954,10 +958,8 @@ void CheckQueuedBodyDrawing(LiveBodyQueueWorld& world) {
   REQUIRE(VS::Actors::BuildLiveActorModelPose(actor, world.camera));
   REQUIRE(Render::ProjectLiveActorModel(actor, actor.bone_matrices));
   Render::DrawLiveActorPolygons(actor, {128, 128, 128, 0});
-  CHECK(
-      static_cast<std::uint32_t*>(Render::FrameScratchpad().primitive_cursor) -
-          world.primitives.data() ==
-      std::ptrdiff_t{257} * 8);
+  CHECK(Render::FieldDrawCount() == 257);
+  CHECK(Render::packetScratch.primitive_cursor == world.primitives.data());
 }
 }  // namespace
 
@@ -1960,6 +1962,16 @@ TEST_CASE("Native texture reload replaces only its exact actor image",
   CHECK(&borrower->Resource() == &retained->Resource());
 }
 
+namespace {
+std::uint16_t ActorColor(int slot, VS::Actors::ActorTexturePalette palette,
+                         std::size_t index) {
+  const auto row = VS::Actors::LiveActorPalette({slot, palette});
+  if (!row) FAIL(row.error());
+  if (index >= row->colors.size()) FAIL("color outside actor row");
+  return row->colors[index];
+}
+}  // namespace
+
 TEST_CASE("Companion textures retain palette entries supplied by their peer",
           "[native-body-queue][actor-texture-binding]") {
   LiveBodyQueueWorld world(1, 16);
@@ -1977,8 +1989,7 @@ TEST_CASE("Companion textures retain palette entries supplied by their peer",
   const auto texture = world.Texture(1);
   CHECK(texture->Texture().Image().palettes[0][100] == 0x83E0);
   CHECK(texture->Texture().Image().palettes[0][100] ==
-        Render::GamePages().At(Render::kClutVramX + 100,
-                               Render::kClutVramY + 23));
+        ActorColor(1, VS::Actors::ActorTexturePalette::kPulsed, 100));
   CHECK(texture->ValidatePalette(VS::Actors::ActorTexturePalette::kNormal));
 }
 
@@ -2015,7 +2026,7 @@ TEST_CASE("Malformed native image bindings refuse before actor publication",
   body->shp.texture->palette_words = 32;
   body->shp.texture->palettes.resize(64, 0x1234);
   const auto before =
-      Render::GamePages().At(Render::kClutVramX, Render::kClutVramY + 23);
+      ActorColor(1, VS::Actors::ActorTexturePalette::kPulsed, 0);
   const auto ticket = world.Submit(body, 16);
   for (int tick = 0; tick < 4; ++tick) {
     VS::Content::UpdateLiveActorAssetQueue();
@@ -2023,8 +2034,7 @@ TEST_CASE("Malformed native image bindings refuse before actor publication",
   CHECK(VS::Content::LiveActorAssetCompletion(ticket).outcome ==
         VS::Content::ActorAssetOutcome::kFailed);
   CHECK(VS::Actors::actorRecords[16] == nullptr);
-  CHECK(Render::GamePages().At(Render::kClutVramX, Render::kClutVramY + 23) ==
-        before);
+  CHECK(ActorColor(1, VS::Actors::ActorTexturePalette::kPulsed, 0) == before);
 }
 
 TEST_CASE("Actor texture bindings retire without invalidating retained images",
@@ -2079,8 +2089,7 @@ class LiveNativeScrollWorld : public LiveBodyQueueWorld {
     Render::legacyCurrentOrderingTable = table_.data();
     VS::State::tickSpeed = 2;
     VS::Legacy::ClearOTagR(table_.data(), static_cast<int>(table_.size()));
-    REQUIRE(
-        Render::GameFrameTextureCopies().Open(&table_.back(), table_.back()));
+    Render::GameFrameTextureCopies().Open();
     if (!body->shp.texture) throw std::logic_error("scroll fixture texture");
     for (std::size_t index = 0; index < kRowWidth; ++index) {
       body->shp.texture->pixels[index] = static_cast<std::uint8_t>(index + 1);
@@ -2109,13 +2118,12 @@ class LiveNativeScrollWorld : public LiveBodyQueueWorld {
   LiveNativeScrollWorld(LiveNativeScrollWorld&&) = delete;
   LiveNativeScrollWorld& operator=(LiveNativeScrollWorld&&) = delete;
 
-  void Present() { static_cast<void>(VS::Legacy::GpuWalkList(&table_.back())); }
+  void Present() { Render::GameFrameTextureCopies().Apply(); }
 
   void EnableDrawing() {
     static_cast<void>(Render::GameFrameDrawList().Abandon());
-    REQUIRE(Render::GameFrameDrawList().Open(
-        table_, {.surface = &Render::GamePages()}));
-    Render::FrameScratchpad().ordering_table = table_.data();
+    REQUIRE(Render::GameFrameDrawList().OpenField(0, table_.size()));
+    Render::packetScratch.ordering_table = table_.data();
   }
 
   std::vector<std::uint8_t> Pixels(std::size_t actor = 0) const {
@@ -2479,6 +2487,8 @@ TEST_CASE(
 TEST_CASE(
     "Live native model presentation sees queued facial pixels and owners",
     "[native-model-draw][native-set-textures][native-model-presentation]") {
+  VS::test_support::GpuFixture gpu;
+  Render::FieldText field(gpu.renderer);
   auto definition = LiveBodyQueueWorld::Model();
   for (auto& part : definition->shp.parts) {
     for (auto& face : part) face.uvs.fill(0);
@@ -2497,15 +2507,20 @@ TEST_CASE(
                                              0, 0,    0, 0, 0x7C00};
   REQUIRE(world.Texture()->UpdatePalette(
       VS::Actors::ActorTexturePalette::kNormal, 0, colors));
-  Render::GamePages().Fill({0, 0, 64, 64}, 0, 0, 0);
   VS::Actors::UploadLiveActorTextureFrame(&actor, 0, 1);
   Render::DrawLiveActorPolygons(actor, {128, 128, 128, 0});
-  CHECK(Render::GamePages().At(15, 15) == 0);
+  CHECK_FALSE(gpu.renderer.Presentation());
   const std::weak_ptr retained = world.Texture();
   VS::Content::ResetLiveActorAssetResources();
   CHECK_FALSE(retained.expired());
-  world.Present();
-  CHECK(Render::GamePages().At(15, 15) == 0x7C00);
+  Render::ComposeFieldText(0, Render::Dithering::kOff);
+  field.Begin();
+  Render::ComposeFieldText(1, [] {});
+  const auto shown = gpu.renderer.Presentation();
+  if (!shown) FAIL("missing actor frame");
+  const auto image =
+      VS::test_support::Required(gpu.renderer.Readback(shown->target));
+  CHECK(image.rgba.at(23 * image.size.width + 15) == 0xFFFF0000U);
   CHECK(Render::GameFrameDrawList().RefusedCount() == 0);
 }
 
@@ -2918,8 +2933,7 @@ TEST_CASE("Scene palette transforms reach only the selected owned actor",
   CHECK(world.Texture()->Texture().Image().palettes[0][0] == 0x7FF7);
   CHECK(world.Texture()->Texture().Image().palettes[1][0] == 0x7FFF);
   CHECK(world.Texture(1)->Texture().Image().palettes[0][0] == 0x7FFF);
-  CHECK(Render::GamePages().At(Render::kClutVramX, Render::kClutVramY + 4) ==
-        0x7FF7);
+  CHECK(ActorColor(0, VS::Actors::ActorTexturePalette::kNormal, 0) == 0x7FF7);
 }
 
 TEST_CASE("Locked actor palette loads cannot change or authorize colors",
@@ -3087,8 +3101,7 @@ TEST_CASE("Native texture reload retains supplied external palette bindings",
       VS::Actors::ActorTexturePalette::kNormal));
   CHECK(world.Texture()->Texture().Image().palettes[0][0] == 0x1234);
   CHECK(world.Texture()->Texture().Image().palettes[0][200] == 0x4567);
-  CHECK(Render::GamePages().At(Render::kClutVramX + 200,
-                               Render::kClutVramY + 4) == 0x4567);
+  CHECK(ActorColor(0, VS::Actors::ActorTexturePalette::kNormal, 200) == 0x4567);
   CHECK(previous->Texture().Image().palettes[0][0] == 0x7FFF);
 }
 
@@ -3137,16 +3150,16 @@ TEST_CASE(
   const auto previous = Render::GamePages().At(0, 0);
   const auto adjacent = Render::GamePages().At(0, 64);
   CHECK(world.Texture(0)->Texture().Image().indices.at(0) == 1);
-  CHECK(Render::GamePages().At(768, 246) == 0x7FFF);
+  CHECK(ActorColor(0, VS::Actors::ActorTexturePalette::kPulsed, 0) == 0x7FFF);
   world.Complete(world.Submit(LiveBodyQueueWorld::ReloadTexture(), 0, 6));
   CHECK(world.Texture(0)->Texture().Image().indices.at(0) == 2);
   CHECK(world.Texture(1)->Texture().Image().indices.at(0) == 1);
   CHECK(Render::GamePages().At(0, 64) == adjacent);
   CHECK(Render::GamePages().At(0, 0) == previous);
-  CHECK(Render::GamePages().At(768, 246) == 0x1234);
+  CHECK(ActorColor(0, VS::Actors::ActorTexturePalette::kPulsed, 0) == 0x1234);
   Render::CommitLiveClutRows();
-  CHECK(Render::GamePages().At(768, 228) == 0x1234);
-  CHECK(Render::GamePages().At(768, 231) == 0x7FFF);
+  CHECK(ActorColor(0, VS::Actors::ActorTexturePalette::kNormal, 0) == 0x1234);
+  CHECK(ActorColor(3, VS::Actors::ActorTexturePalette::kNormal, 0) == 0x7FFF);
 }
 
 TEST_CASE("Unchanged shared native texture reloads reuse their resource",
@@ -3317,10 +3330,7 @@ TEST_CASE(
   REQUIRE(VS::Actors::BuildLiveActorModelPose(actor, world.camera));
   REQUIRE(Render::ProjectLiveActorModel(actor, actor.bone_matrices));
   Render::DrawLiveActorPolygons(actor, {128, 128, 128, 0});
-  CHECK(
-      static_cast<std::uint32_t*>(Render::FrameScratchpad().primitive_cursor) -
-          world.primitives.data() ==
-      std::ptrdiff_t{257} * 8);
+  CHECK(Render::packetScratch.primitive_cursor == world.primitives.data());
   CHECK(VS::Actors::FindLiveActorBoneTag(actor.instance.slot, 0xF0, 0) == 1);
   CHECK(actor.bone_matrices[1].t[0] == -120);
   CHECK(Render::GameFrameDrawList().ItemCount() == 257);
@@ -3639,12 +3649,14 @@ TEST_CASE("Owned model materials preserve styles splitting depth and raster",
       .pulsed_palette_row = 3};
   FakeQueue reference;
   NativePolygonQueue native;
-  REQUIRE(Render::DrawModelMesh(
-              {mesh, {screens, depths}}, 0x908070,
+  REQUIRE(
+      Render::DrawModelMesh(
+          {mesh, {screens, depths}}, 0x908070,
+          reference.Bind(
               {.palette = 0xB0,
                .texture_page = 0x9A | (static_cast<std::uint32_t>(blend) << 5),
-               .texture_v = texture_v},
-              overrides, reference) == Render::ModelDrawStatus::kDrawn);
+               .texture_v = texture_v}),
+          overrides, reference) == Render::ModelDrawStatus::kDrawn);
   REQUIRE(Render::DrawNativeModelMesh({mesh, {screens, depths}}, 0x908070,
                                       surface, overrides, native) ==
           Render::ModelDrawStatus::kDrawn);
@@ -3743,10 +3755,10 @@ TEST_CASE("Typed Gouraud packets retain corner colours and UVs",
   const std::array screens{Pack(10, 10), Pack(50, 10), Pack(10, 50)};
   const std::array depths{100, 100, 100};
   FakeQueue queue;
-  REQUIRE(Render::DrawModelMesh({mesh, {screens, depths}},
-                                Render::kNeutralModelTint,
-                                {.palette = 0x1234, .texture_page = 0x56}, {},
-                                queue) == Render::ModelDrawStatus::kDrawn);
+  REQUIRE(Render::DrawModelMesh(
+              {mesh, {screens, depths}}, Render::kNeutralModelTint,
+              queue.Bind({.palette = 0x1234, .texture_page = 0x56}), {},
+              queue) == Render::ModelDrawStatus::kDrawn);
   REQUIRE(queue.packets.size() == 1);
   CHECK(queue.packets.front() ==
         std::vector<std::uint32_t>{0, 0x34102030, 0x000A000A, 0x12340101,
@@ -3817,9 +3829,10 @@ void CompareCorpusPackets(const VS::Content::ShpModel& model,
                           : Render::DrawModelFlatPolygonsWithOverrides;
     const auto expected =
         draw({counts, encoded.model, projection}, Render::kNeutralModelTint,
-             surface, overrides, legacy);
+             legacy.Bind(surface), overrides, legacy);
     CHECK(Render::DrawModelMesh({mesh, projection}, Render::kNeutralModelTint,
-                                surface, overrides, native) == expected);
+                                native.Bind(surface), overrides,
+                                native) == expected);
     CHECK(native.packets == legacy.packets);
     CHECK(native.depths == legacy.depths);
   }

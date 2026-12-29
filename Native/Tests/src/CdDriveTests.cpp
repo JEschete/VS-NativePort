@@ -13,7 +13,10 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Actors/ActorSpawningLive.hpp"
 #include "Actors/Movement.hpp"
+#include "Battle/Actor.hpp"
+#include "Battle/Damage.hpp"
 #include "Battle/Feedback.hpp"
 #include "Battle/Hud.hpp"
 #include "Battle/TargetingState.hpp"
@@ -47,6 +50,7 @@
 #include "Platform/GameFiber.hpp"
 #include "Render/GameFontLive.hpp"
 #include "State/PlayTime.hpp"
+#include "TestSupport/ChannelWarnings.hpp"
 
 namespace {
 namespace Content = VS::Content;
@@ -1448,6 +1452,42 @@ TEST_CASE("Live BATTLE.PRG reload restores its zero weather state",
   CompleteModuleImage(*initialization);
   CHECK_FALSE(fiber.Resume());
   CHECK(fiber.Finished());
+}
+
+TEST_CASE("A battle reload cancels actor ownership before replacing slot data",
+          "[session][module-images][battle-image][actor-reload]") {
+  const LiveDiscQueueFixture fixture;
+  struct Restore {
+    bool gameplay = VS::Boot::LiveSessionState().gameplay_active;
+    decltype(VS::Battle::actors) actors = VS::Battle::actors;
+    ~Restore() {
+      VS::Actors::ResetLiveActorHandles();
+      VS::Battle::actors = actors;
+      VS::Boot::LiveSessionState().gameplay_active = gameplay;
+    }
+  };
+  VS::Battle::Actor actor{};
+  const Restore restore;
+  VS::Actors::ResetLiveActorHandles();
+  VS::Battle::actors[2] = nullptr;
+  REQUIRE(Content::CaptureModuleImageState() > 0);
+  VS::Boot::LiveSessionState().gameplay_active = true;
+  actor.id = 2;
+  const auto id = VS::Actors::InstallLiveActorInstance(
+      2, &actor, VS::Actors::ActorShape::kEquipped);
+  REQUIRE(id != VS::Actors::SpawnedActor::kNone);
+  VS::Platform::GameFiber fiber(VS::Boot::LoadBattleOverlaysLive);
+  auto* battle = BeginModuleImage(fiber, false);
+  CHECK(VS::Actors::ResolveLiveActorAllocation(id) == &actor);
+  const VS::test_support::ChannelWarnings warnings("actors");
+  CompleteModuleImage(*battle);
+  REQUIRE(fiber.Resume());
+  CHECK(VS::Actors::ResolveLiveActorAllocation(id) == nullptr);
+  CHECK(VS::Battle::actors[2] == nullptr);
+  CHECK(warnings.messages.empty());
+  CompleteModuleImage(
+      *CurrentModuleImage(Content::disc::Locate("BATTLE/INITBTL.PRG")));
+  CHECK_FALSE(fiber.Resume());
 }
 
 TEST_CASE("Live BATTLE.PRG load restores the captured image state",

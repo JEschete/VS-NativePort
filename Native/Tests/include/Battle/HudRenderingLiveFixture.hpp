@@ -56,10 +56,11 @@ struct InterfaceScene {
     static_cast<void>(VS::Render::GameFrameDrawList().Abandon());
   }
 
-  void Open(std::span<std::uint32_t> ordering) {
+  void Open(std::span<std::uint32_t> ordering,
+            std::size_t origin = kHudSceneHead) {
     auto& list = VS::Render::GameFrameDrawList();
     if (list.IsOpen()) static_cast<void>(list.Abandon());
-    if (!list.OpenField(ordering)) {
+    if (!list.OpenField(origin, ordering.size())) {
       throw std::runtime_error("HUD fixture needs a field scene");
     }
   }
@@ -89,10 +90,9 @@ class LiveFrame {
     VS::Render::frameBuf = 0;
     VS::Render::legacyOrderingTables[0] = ordering.data();
     VS::Render::legacyPrimitiveBuffers[0] = primitives.data();
-    VS::Render::FrameScratchpad().primitive_cursor = primitives.data();
-    VS::Render::FrameScratchpad().ordering_table =
-        ordering.data() + kHudSceneHead;
-    VS::Render::FrameScratchpad().overlay_ordering_table =
+    VS::Render::packetScratch.primitive_cursor = primitives.data();
+    VS::Render::packetScratch.ordering_table = ordering.data() + kHudSceneHead;
+    VS::Render::packetScratch.overlay_ordering_table =
         ordering.data() + kHudOverlayHead;
     VS::Battle::hudSlideOffset = 0;
     SeedLayout();
@@ -112,16 +112,16 @@ class LiveFrame {
 
   [[nodiscard]] std::size_t UsedWords() const {
     return static_cast<std::uint32_t*>(
-               VS::Render::FrameScratchpad().primitive_cursor) -
+               VS::Render::packetScratch.primitive_cursor) -
            primitives.data();
   }
   void Disconnect() {
     static_cast<void>(VS::Render::GameFrameDrawList().Abandon());
-    VS::Render::FrameScratchpad().ordering_table = nullptr;
-    VS::Render::FrameScratchpad().overlay_ordering_table = nullptr;
+    VS::Render::packetScratch.ordering_table = nullptr;
+    VS::Render::packetScratch.overlay_ordering_table = nullptr;
   }
   void FillBuffer() {
-    VS::Render::FrameScratchpad().primitive_cursor =
+    VS::Render::packetScratch.primitive_cursor =
         primitives.data() + primitives.size();
   }
 

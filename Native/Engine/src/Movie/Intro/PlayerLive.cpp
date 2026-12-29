@@ -6,35 +6,15 @@
 #include "Core/Log.hpp"
 #include "Input/Actions.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Legacy/Psx.hpp"
 #include "Movie/Intro/Playback.hpp"
 #include "Movie/IntroPlayer.hpp"
 #include "Movie/IntroPlayerLive.hpp"
 #include "Movie/MoviePlayer.hpp"
 #include "Platform/LogicalTicks.hpp"
-
-using VS::Legacy::ClearImage;
-using VS::Legacy::DISPENV;
-using VS::Legacy::PutDispEnv;
-using VS::Legacy::RECT;
-using VS::Legacy::SetDefDispEnv;
-using VS::Legacy::SetDispMask;
-using VS::Legacy::setRECT;
+#include "Render/DisplayControlLive.hpp"
 
 namespace VS::Movie::Intro {
 namespace {
-
-constexpr int kPictureWidth = 320;
-constexpr int kPictureHeight = 224;
-constexpr int kScreenHeight = 240;
-constexpr int kRgbChannels = 3;
-constexpr int kPageUnitBytes = 2;
-// 24-bit pixels in 16-bit page units.
-constexpr int kPageWidth = kPictureWidth * kRgbChannels / kPageUnitBytes;
-
-int PageY(PicturePage page) {
-  return page == PicturePage::kUpper ? 0 : kPictureHeight;
-}
 
 class LiveHost final : public Host {
  public:
@@ -48,11 +28,7 @@ class LiveHost final : public Host {
         {VS::Input::Action::kCircle, VS::Input::Action::kStart});
   }
 
-  void ClearPicturePages() override {
-    RECT rect;
-    setRECT(&rect, 0, 0, kPageWidth, 2 * kPictureHeight);
-    ClearImage(&rect, 0, 0, 0);
-  }
+  void ClearPicturePages() override { Render::ClearLiveDisplay(); }
   void OpenMovie() override {
     auto opened = VS::Movie::PlaybackSession::Open("MOV/TITLE.STR");
     if (!opened) {
@@ -88,17 +64,11 @@ class LiveHost final : public Host {
       session_.reset();
     }
   }
-  void ShowPage(PicturePage page) override {
-    DISPENV disp;
-    SetDefDispEnv(&disp, 0, static_cast<std::int16_t>(PageY(page)), kPageWidth,
-                  kPictureHeight);
-    disp.screen.h = kPictureHeight;
-    disp.screen.y = (kScreenHeight - kPictureHeight) / 2;
-    disp.isrgb24 = 1;
-    disp.disp.w = static_cast<std::int16_t>((disp.disp.w * 2) / kRgbChannels);
-    PutDispEnv(&disp);
+  void ShowPage(PicturePage) override {
+    // The host presents the frame returned by the decoder, not an MDEC page.
+    Render::ClearLiveDisplay();
   }
-  void EnableDisplay() override { SetDispMask(1); }
+  void EnableDisplay() override { Render::EnableLiveDisplay(); }
 
   [[nodiscard]] bool IsPlaying() const override {
     return VS::Movie::Intro::isPlaying != 0;

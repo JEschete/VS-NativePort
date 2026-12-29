@@ -149,16 +149,14 @@ struct ActorShadowFixture {
   void ResetPackets() {
     std::fill(ordering.begin(), ordering.end(), 0x00FFFFFF);
     std::fill(storage.begin(), storage.end(), 0xDEADBEEF);
-    VS::Render::FrameScratchpad().ordering_table = ordering.data();
-    VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
+    VS::Render::packetScratch.ordering_table = ordering.data();
+    VS::Render::packetScratch.primitive_cursor = storage.data() + 1;
     auto& list = VS::Render::GameFrameDrawList();
     static_cast<void>(list.Abandon());
-    REQUIRE(list.Open(ordering, {.surface = &VS::Render::GamePages()}));
+    REQUIRE(list.OpenField(0, ordering.size()));
   }
 
-  std::size_t PacketCount() const {
-    return VS::Render::GameFrameDrawList().LiveCount();
-  }
+  std::size_t PacketCount() const { return VS::Render::FieldDrawCount(); }
 
   VS::Render::DrawPolygon Face(unsigned index) const {
     return render_tests::ListedItemAt(index).polygon;
@@ -370,11 +368,10 @@ TEST_CASE(
 TEST_CASE("Actor shadow buffer exhaustion cannot overwrite adjacent storage",
           "[render][actor-shadow]") {
   ActorShadowFixture fixture;
-  VS::Render::FrameScratchpad().primitive_cursor =
-      fixture.storage.data() + 1 + 32768 - 8;
+  render_tests::LeaveDrawCapacity(1);
   fixture.Draw();
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        fixture.storage.data() + 1 + 32768);
+  CHECK(VS::Render::RemainingFieldDraws() == 0);
+  CHECK(VS::Render::GameFrameDrawList().RefusedCount() > 0);
   CHECK(fixture.storage.back() == 0xDEADBEEF);
   CHECK(fixture.storage.front() == 0xDEADBEEF);
 }

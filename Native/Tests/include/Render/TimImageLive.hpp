@@ -3,7 +3,7 @@
 
 #include <cstdint>
 
-#include "Legacy/Psx.hpp"
+#include "Legacy/Render/LibGpu.hpp"
 #include "Render/TimImage.hpp"
 
 // Live binding for the TIM parse (TimImage.cpp) behind the original

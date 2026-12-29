@@ -64,9 +64,8 @@ class LiveGrid {
     VS::Render::nearClip = 0;
     VS::Render::legacyPrimitiveBuffers[0] = primitives.data();
     VS::Render::legacyOrderingTables[0] = ordering.data();
-    VS::Render::FrameScratchpad().primitive_cursor = primitives.data();
-    VS::Render::FrameScratchpad().ordering_table =
-        ordering.data() + kSceneOffset;
+    VS::Render::packetScratch.primitive_cursor = primitives.data();
+    VS::Render::packetScratch.ordering_table = ordering.data() + kSceneOffset;
     VS::Render::FrameScratchpad().view_matrix = MATRIX{};
     for (std::size_t axis = 0; axis < 3; ++axis) {
       VS::Render::FrameScratchpad().view_matrix.m[axis][axis] = 4096;
@@ -110,7 +109,7 @@ class LiveGrid {
   void BeginDraw() {
     auto& queue = VS::Render::GameFrameDrawList();
     static_cast<void>(queue.Abandon());
-    REQUIRE(queue.Open(ordering, {.surface = &VS::Render::GamePages()}));
+    REQUIRE(queue.OpenField(kSceneOffset, ordering.size()));
   }
 
   effects::AnalyzeGridState& State() {
@@ -251,8 +250,7 @@ void CheckLiveUnknownCommands(std::string_view entry) {
   const auto before = live.State();
   CHECK_FALSE(RunBehavior(entry, live.slot, command, 0));
   CHECK(live.State() == before);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        live.primitives.data());
+  CHECK(VS::Render::packetScratch.primitive_cursor == live.primitives.data());
 }
 
 void CheckLiveRefusals(std::string_view entry) {
@@ -275,8 +273,7 @@ void CheckLiveRefusals(std::string_view entry) {
   CHECK_FALSE(RunBehavior(entry, live.slot, 2, 0));
   independent.Check();
   CHECK(live.State() == before);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        live.primitives.data());
+  CHECK(VS::Render::packetScratch.primitive_cursor == live.primitives.data());
 }
 
 void CheckLiveCreateRefusals(std::string_view entry) {
@@ -314,18 +311,17 @@ void CheckLiveDrawCapacity(std::string_view entry) {
   LiveGrid live;
   REQUIRE(RunBehavior(entry, live.slot, 1, 0));
   if (capacity == 1) {
-    VS::Render::FrameScratchpad().primitive_cursor =
-        live.primitives.data() + live.primitives.size() - 1;
+    render_tests::LeaveDrawCapacity(0);
   } else if (capacity == 2) {
     static_cast<void>(VS::Render::GameFrameDrawList().Abandon());
   }
-  void* before = VS::Render::FrameScratchpad().primitive_cursor;
+  const auto before = VS::Render::FieldDrawCount();
   const VS::test_support::FrameProjectionProbe independent;
   REQUIRE(RunBehavior(entry, live.slot, 2, 0));
   independent.Check();
   CHECK(live.State().age == 1);
   if (capacity != 0) {
-    CHECK(VS::Render::FrameScratchpad().primitive_cursor == before);
+    CHECK(VS::Render::FieldDrawCount() == before);
     CHECK(live.ordering[kSceneOffset + 100] == kInitialLink);
   } else {
     CHECK(VS::Render::FieldDrawCount() == 64);
@@ -358,7 +354,7 @@ TEST_CASE("Analyze grids preserve packets and independent projection state",
   for (const int translation : {0, 400, 9000}) {
     camera.t[2] = translation;
     attached.t[2] = translation + 64;
-    VS::Render::FrameScratchpad().primitive_cursor = live.primitives.data();
+    VS::Render::packetScratch.primitive_cursor = live.primitives.data();
     live.ordering.fill(kInitialLink);
     live.BeginDraw();
     const auto expected = ReferenceGridPoints(effect_view ? attached : camera);

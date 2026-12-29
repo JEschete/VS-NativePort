@@ -89,10 +89,10 @@ struct EquipmentFixture {
     details.subtype = 0;
     VS::Render::frameBuf = 0;
     VS::Render::legacyPrimitiveBuffers[0] = storage.data() + 1;
-    VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
+    VS::Render::packetScratch.primitive_cursor = storage.data() + 1;
     VS::Render::legacyOrderingTables[0] = ordering.data();
-    VS::Render::FrameScratchpad().overlay_ordering_table = ordering.data() + 2;
-    VS::Render::FrameScratchpad().ordering_table = ordering.data() + 18;
+    VS::Render::packetScratch.overlay_ordering_table = ordering.data() + 2;
+    VS::Render::packetScratch.ordering_table = ordering.data() + 18;
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
   }
 
@@ -108,8 +108,8 @@ struct EquipmentFixture {
   bool Owns(const void* packet) const {
     const auto address = reinterpret_cast<uintptr_t>(packet);
     const auto first_packet = reinterpret_cast<uintptr_t>(storage.data() + 1);
-    const auto last_packet = reinterpret_cast<uintptr_t>(
-        VS::Render::FrameScratchpad().primitive_cursor);
+    const auto last_packet =
+        reinterpret_cast<uintptr_t>(VS::Render::packetScratch.primitive_cursor);
     const auto first_entry = reinterpret_cast<uintptr_t>(ordering.data());
     const auto last_entry = first_entry + sizeof ordering;
     return (address >= first_packet && address < last_packet) ||
@@ -213,7 +213,7 @@ TEST_CASE("Equipment stat pages preserve every lower UI ordering entry",
   EquipmentFixture fixture(GENERATE(0, 1, 2));
   VS::Menu::Framework::DrawLiveEquipmentStatPage(0);
   CHECK(fixture.ReachesLastEntry());
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+  CHECK(VS::Render::packetScratch.primitive_cursor ==
         fixture.storage.data() + 1);
   CHECK(fixture.storage.front() == 0xDEADBEEF);
   CHECK(fixture.storage.back() == 0xDEADBEEF);
@@ -250,7 +250,7 @@ void CheckKeyboardLayers(const RenameFrameFixture& fixture, int offset) {
           return item.polygon.material.gouraud &&
                  item.polygon.corner_count == 4;
         }) == (offset == 0 ? 5 : 4));
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+  CHECK(VS::Render::packetScratch.primitive_cursor ==
         fixture.frame.storage.data() + 1);
 }
 }  // namespace

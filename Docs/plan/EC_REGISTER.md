@@ -65,14 +65,14 @@ format; deliberate gameplay limits must be distinguished from format limits.
 
 | ID | Area | Current classification | Owning systems | Plan packages |
 |---|---|---|---|---|
-| EC-01 | GPU packets, ordering tables and page image | Active: native draw families; shared scheduler and hosts remain (#637) | Engine/Render | M3, M4, M7, M10 |
+| EC-01 | GPU packets, ordering tables and page image | Native frames and hosts; original renderer isolated in tests (#637) | Engine/Render | M3, M4, M7, M10 |
 | EC-02 | SPU registers, sample memory and transfers | Retired (#253): typed voice operations, decoded banks, typed driver arguments and a device-loss contract; parity limits in M5 | Engine/Audio | M5, M10 |
 | EC-03 | Stateful GTE-style math interface | Retired (#495): explicit transforms, projections and results; the register bridge is deleted | Engine/Core, Render, Game/Actors | M4, M7, M10 |
 | EC-04 | Sector requests and module-address relocation | Storage adapter plus original data-layout coupling | Content, Game/Boot | M1, M4-M9, M10 |
 | EC-05 | Scratchpad and overlapping overlay storage | Memory-layout compatibility | Engine/Core, Game/Boot and resource owners | M1, M3, M7, M9, M10 |
 | EC-06 | VSync, callbacks and root-counter behavior | Retired (#44): logical-tick waits, sound timer, fiber cancellation, error transport and explicit session modes | Engine/Core, Platform, Game/Boot | M2, M3, M5, M10 |
 | EC-07 | Controller protocol and legacy gameplay view | Retired (#52, #489): owned controller state, native input/settings APIs and explicit saved-layout codecs | Engine/Input, Game | M3, M9, M10 |
-| EC-08 | Movie backend and MDEC-shaped presentation | Native AV1/FLAC decoding connected; page-space presentation and lifecycle retirement remain | Engine/Movie, Content | M6, M10 |
+| EC-08 | Movie backend and MDEC-shaped presentation | Native AV1/FLAC presentation; original intro timing and lifecycle remain | Engine/Movie, Content | M6, M10 |
 | EC-09 | Memory-card API and native persistence | Initial schema3 save/load milestone delivered; clear saves written natively (#62); imports, campaign and final adapter retirement remain | Engine/Save, Game/State | M9, M10 |
 
 EC-01–EC-03 follow; [EC-04](EC_REGISTER_2.md#ec-04-original-resource-addresses-and-module-relocation) is in
@@ -80,18 +80,15 @@ EC_REGISTER_2.md and [EC-05–EC-09](EC_REGISTER_3.md) in EC_REGISTER_3.md.
 
 #### EC-01: GPU packet interpreter and page-image renderer
 
-**Evidence:** `Native/Engine/Legacy/Render/LibGpu.cpp` (`SubmitPacket`, `VS::Legacy::GpuWalkList`),
-`Native/Engine/include/Render/PageSpace.hpp`, `Native/Engine/src/Render/PageSpace.cpp`, and
-`Native/Engine/src/Render/Device.cpp` (`PresentImage`).
-
-The gameplay scheduler still follows ordering-table links and mask commands,
-and the hosts still support a 1024x512 software page image. Native draw families
-alone do not retire those dependencies.
+**Shared frame and hosts ([#637](https://github.com/JEschete/VS-NativePort/issues/637)):**
+Desktop and Combat Lab use the [native frame contract](SYSTEMS.md#62-graphics-enginerender).
+Field geometry, captions and capture boundaries are ordered by numeric layer. Both hosts
+present the selected target or clear to black. Intro video uses decoder-owned pixels.
+The boot image is shared across both buffers, independent of heap replacement.
 
 **Rooms and sky ([#635](https://github.com/JEschete/VS-NativePort/issues/635)):** the typed polygons from
 #50, solid and tiled backgrounds, trigger markers and rain splashes use native field targets, owned zone
-or FAR images and explicit scene depth. The remaining frame and ordering-table
-links are generation-checked until #637.
+or FAR images and explicit scene depth. Capacity is measured in draws, not packet bytes.
 
 **Native foundation (#604):** `NativeRenderer` and `Device::PresentNative` implement the independent GPU path
 described in [§6.2](SYSTEMS.md#62-graphics-enginerender). `TitleLogos` owns the complete publisher/developer
@@ -101,11 +98,10 @@ and never draws into PageSpace. Its comparison renderer lives only in test fixtu
 **Title and ending ([#556](https://github.com/JEschete/VS-NativePort/issues/556)):** `MenuScene` and
 `EndingScene` own native targets, image-local materials and ordered draws through the title fade,
 credits and clear results. `TitleMenuLive` and `EndingLive` no longer consume the EC-01 bridges.
-The shared file picker uses #636's native layers; the gameplay display handoff belongs to #637.
+The shared file picker uses #636's native layers.
 
 **Field item text ([#648](https://github.com/JEschete/VS-NativePort/issues/648)):** catalog rows, inline
-item names and information layouts use ordered GPU text in both hosts. `FieldText` still uses
-the shared frame scheduler for draw boundaries until #637.
+item names and information layouts use ordered GPU text in both hosts.
 
 **Models ([#638](https://github.com/JEschete/VS-NativePort/issues/638)):** room actors, attached and
 secondary bodies, per-hand equipment, gimmicks, shadows and menu previews use native field draws.
@@ -135,20 +131,11 @@ interface sheets and animated palettes no longer mirror to shared pages. The fie
 scheduler resolves the menu row layer. Packet encoders for sprites, text, gauges,
 polygons and image transfers are comparison fixtures in `VS.Tests` only.
 
-**Remaining production ownership:**
-
-| Family | Remaining boundary | Owner |
-|---|---|---|
-| Shared frame/display and host presentation; incidental legacy-header dependencies | `DrawList`, `Frame`, `Display`, `LegacyPackets`, `GameplayLoopLive`, Desktop and CombatLab | [#637](https://github.com/JEschete/VS-NativePort/issues/637) |
-
-The existing `gates.py` EC-01 report is the complete direct/transitive file inventory. It includes test oracles
-and broad legacy-header dependencies, so file counts are not producer counts. #637 must classify and detach
-incidental non-rendering dependencies rather than exclude them to make the gate pass. Evidence belongs on
-the linked issues; the register records ownership/status, not a frozen report.
-
-**Retain:** draw order, palette animation, blending, clipping, required readbacks and selectable original visual rules.
-**Replace:** packet construction/traversal with typed draw items and explicit sort keys; use texture/material handles
-and a defined render-target capture API. Preserve an isolated comparison path until replacement outputs are verified.
+**Comparison only:** `Native/Tests` owns `LibGpu`, `PageSpace`, historical frame links
+and the page allocator. All four files remain registered in `EC_BRIDGES.csv` at their
+test locations. The broad SDK header no longer imports graphics into audio, save or
+other non-rendering callers. Keep the `gates.py` direct/transitive report and both
+shipping link graphs free of these dependencies.
 
 **Retirement gate:** migrated callers emit no GP0 packets or ordering-table links. Captures cover title/UI, room and
 actor geometry, all blend modes in use, palette updates, clipping and framebuffer-dependent effects. The EC-01

@@ -14,6 +14,7 @@
 #include "Actors/ActorRecord.hpp"
 #include "Actors/ActorRosterLive.hpp"
 #include "Actors/ActorSpawningLive.hpp"
+#include "Actors/ActorTexture.hpp"
 #include "Actors/AppearanceLive.hpp"
 #include "Actors/AppearanceTransition.hpp"
 #include "Actors/AppearanceTransitionLive.hpp"
@@ -36,13 +37,8 @@
 #include "Battle/Feedback.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Legacy/Psx.hpp"
 #include "State/Timers.hpp"
 #include "TestSupport/RoomInstances.hpp"
-
-using VS::Legacy::LoadImage;
-using VS::Legacy::RECT;
-using VS::Legacy::StoreImage;
 
 namespace {
 struct CleanupFixture {
@@ -566,13 +562,9 @@ struct AppearanceFixture {
   decltype(VS::Actors::actorRecords) saved_models = VS::Actors::actorRecords;
   decltype(VS::Field::gimmickInstances) saved_objects =
       VS::Field::gimmickInstances;
-  RECT palette_region{768, 224, 256, 32};
-  alignas(std::uint32_t) std::array<std::uint8_t, 16384> saved_cluts{};
   VS::Actors::ActorRecord actor{};
 
   AppearanceFixture() {
-    StoreImage(&palette_region,
-               reinterpret_cast<std::uint32_t*>(saved_cluts.data()));
     std::fill_n(VS::Actors::weaponModels, saved_weapons.size(), nullptr);
     std::fill_n(VS::Actors::actorRecords.begin(), saved_models.size(), nullptr);
     std::fill_n(VS::Field::gimmickInstances.begin(), saved_objects.size(),
@@ -591,8 +583,6 @@ struct AppearanceFixture {
               VS::Actors::actorRecords.begin());
     std::copy(saved_objects.begin(), saved_objects.end(),
               VS::Field::gimmickInstances.begin());
-    LoadImage(&palette_region,
-              reinterpret_cast<std::uint32_t*>(saved_cluts.data()));
     VS::State::tickSpeed = saved_speed;
   }
 };
@@ -613,13 +603,17 @@ std::uint16_t PulseColor(std::uint16_t color, int level) {
                                     (b << 10));
 }
 
+// Gimmick strips share original row 31, the ninth offset from pulse row 22.
+constexpr int kGimmickPulseSlot = 9;
+
 template <std::size_t Count>
-std::array<std::uint16_t, Count> PulseClut(int row, int offset) {
-  alignas(std::uint32_t) std::array<std::uint16_t, Count> colors{};
-  RECT area{static_cast<std::int16_t>(768 + offset),
-            static_cast<std::int16_t>(224 + row),
-            static_cast<std::int16_t>(Count), 1};
-  StoreImage(&area, reinterpret_cast<std::uint32_t*>(colors.data()));
+std::array<std::uint16_t, Count> PulseColors(int slot, std::size_t offset) {
+  const auto row = VS::Actors::LiveActorPalette(
+      {slot, VS::Actors::ActorTexturePalette::kPulsed});
+  if (!row) FAIL(row.error());
+  REQUIRE(offset + Count <= row->colors.size());
+  std::array<std::uint16_t, Count> colors{};
+  std::ranges::copy(row->colors.subspan(offset, Count), colors.begin());
   return colors;
 }
 
@@ -636,14 +630,14 @@ void CheckPulseCycle(VS::Field::GimmickInstance& object,
   REQUIRE(VS::Actors::EnableLiveModelPalettePulse(slot, 0, 0) == 0);
   CHECK(object.palette_pulse.kind == 128);
   CHECK(object.palette_pulse.level == 0);
-  CHECK(PulseClut<16>(31, slot * 16) == kPulseColors);
+  CHECK(PulseColors<16>(kGimmickPulseSlot, slot * 16) == kPulseColors);
   VS::Actors::UpdateLiveGimmickPalettePulse(object);
   const auto offset = static_cast<std::size_t>(slot) * kPulseColors.size();
   for (std::size_t color = 0; color < kPulseColors.size(); ++color) {
     expected_row[offset + color] =
         kPulseColors[color] == 0 ? 0 : PulseColor(kPulseColors[color], 2);
   }
-  CHECK(PulseClut<256>(31, 0) == expected_row);
+  CHECK(PulseColors<256>(kGimmickPulseSlot, 0) == expected_row);
   REQUIRE(VS::Actors::DisableLiveModelPalettePulse(slot, 0) == 0);
   CHECK(object.palette_pulse.kind == 0);
   CHECK(std::equal(kPulseColors.begin(), kPulseColors.end(),
@@ -775,7 +769,7 @@ TEST_CASE("Gimmick targeting pulses preserve native ownership and CLUT indices",
   CHECK(ObjectBytes(object) == ObjectBytes(expected));
   CHECK(std::equal(kPulseColors.begin(), kPulseColors.end(),
                    object.base_palette.begin()));
-  const auto uploaded = PulseClut<16>(31, object.slot * 16);
+  const auto uploaded = PulseColors<16>(kGimmickPulseSlot, object.slot * 16);
   CHECK(std::equal(uploaded.begin(), uploaded.end(),
                    expected.pulsed_palette.begin()));
 }
@@ -804,11 +798,11 @@ TEST_CASE(
       expected.current_palette[i] = PulseColor(actor.base_palette[i], 2);
     }
   }
-  auto expected_row = PulseClut<256>(24, 0);
+  auto expected_row = PulseColors<256>(actor.instance.slot, 0);
   std::copy_n(expected.current_palette, count, expected_row.begin());
   VS::Actors::UpdateLiveActorPalettePulse(actor);
   CHECK(ObjectBytes(actor) == ObjectBytes(expected));
-  CHECK(PulseClut<256>(24, 0) == expected_row);
+  CHECK(PulseColors<256>(actor.instance.slot, 0) == expected_row);
 }
 
 TEST_CASE(
@@ -821,7 +815,7 @@ TEST_CASE(
   std::copy(kPulseColors.begin(), kPulseColors.end(),
             object.base_palette.begin());
   VS::Field::gimmickInstances[slot] = &object;
-  auto expected_row = PulseClut<256>(31, 0);
+  auto expected_row = PulseColors<256>(kGimmickPulseSlot, 0);
   for (int entry = 0; entry < 3; ++entry) {
     CheckPulseCycle(object, expected_row);
   }

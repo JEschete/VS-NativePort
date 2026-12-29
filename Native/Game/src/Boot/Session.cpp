@@ -244,7 +244,6 @@ void InitializeGameplayOverlay(GameplayOverlayHost& host) {
   const GameplayOverlayDefaults defaults{};
   host.ResetAudioSlots();
   host.ResetGameHeap();
-  host.InitializeOrderingTables(defaults);
   host.InitializePaletteAnimation();
   host.InitializeRoomTransitionPrimitives();
   host.InitializeFramebufferEffect();
@@ -252,7 +251,7 @@ void InitializeGameplayOverlay(GameplayOverlayHost& host) {
   host.InitializeEffectRuntime();
   host.InitializeRoomRuntimeState();
   host.InitializeActorModelResources();
-  host.InitializeTexturePages();
+  host.ResetEventArtwork();
   host.ResetOverlayWorkspaceOwner();
   host.LoadSystemResources();
   host.InitializeActorAiHook();

@@ -122,8 +122,8 @@ struct ClockFixture {
     VS::Render::legacyPrimitiveBuffers[0] = storage.data() + 1;
     // The live chain lookups only accept the frame's own ordering table.
     VS::Render::legacyOrderingTables[0] = ordering.data();
-    VS::Render::FrameScratchpad().ordering_table = ordering.data() + 18;
-    VS::Render::FrameScratchpad().overlay_ordering_table = ordering.data() + 2;
+    VS::Render::packetScratch.ordering_table = ordering.data() + 18;
+    VS::Render::packetScratch.overlay_ordering_table = ordering.data() + 2;
     VS::Core::interfaceRandomState = 0;
     ResetPackets();
   }
@@ -140,7 +140,7 @@ struct ClockFixture {
   void ResetPackets() {
     scene.Open(ordering);
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-    VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
+    VS::Render::packetScratch.primitive_cursor = storage.data() + 1;
   }
 
   std::string Clock(int y = 200) const {
@@ -384,7 +384,7 @@ TEST_CASE("Score scroll fades preserve twelve lines, underlay and arrow layers",
   CheckScorePanel(render_tests::ListedItems(), row.is_scrollable == 1,
                   row.state == RowState::kIdle);
   CHECK(row.gradient_state == (gradient == 0 ? 0 : 7));
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+  CHECK(VS::Render::packetScratch.primitive_cursor ==
         fixture.storage.data() + 1);
   CHECK(fixture.ordering == before);
   CHECK(std::ranges::all_of(fixture.storage,

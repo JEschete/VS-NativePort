@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <stdexcept>
 #include <vector>
 
 #include "Render/DrawList.hpp"
@@ -26,6 +27,17 @@ struct ListedItem {
         items.push_back({polygon, slot});
       });
   return items;
+}
+
+inline void LeaveDrawCapacity(std::size_t available) {
+  auto& list = VS::Render::GameFrameDrawList();
+  if (!list.IsOpen() || available > VS::Render::RemainingFieldDraws()) {
+    throw std::logic_error("invalid test frame draw capacity");
+  }
+  while (VS::Render::RemainingFieldDraws() > available) {
+    if (!list.SubmitField({}, 0))
+      throw std::logic_error("cannot fill test scene");
+  }
 }
 
 // The item submitted at `index` and its scene slot; a polygon with no corners

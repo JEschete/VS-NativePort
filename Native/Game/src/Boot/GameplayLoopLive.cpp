@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <iterator>
 #include <span>
+#include <stdexcept>
 
 #include "Actors/ActorCommandsLive.hpp"
 #include "Actors/ActorMovementLive.hpp"
@@ -83,33 +84,18 @@
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxUpdateLive.hpp"
 #include "Render/CameraViewLive.hpp"
-#include "Render/Display.hpp"
 #include "Render/DisplayControlLive.hpp"
 #include "Render/DrawList.hpp"
-#include "Render/Frame.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/GimImagesLive.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/ScreenOverlayLive.hpp"
-#include "Render/TexturePagesLive.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "State/Timers.hpp"
 
-using VS::Legacy::AddPrim;
-using VS::Legacy::ClearOTagR;
-using VS::Legacy::DR_STP;
-using VS::Legacy::SetDrawStp;
-
 namespace VS::Boot {
 namespace {
-// Ordering-table layout set up by InitializeGameplayOverlay (146C.c:7558).
-constexpr int kOrderingTableLength = 0x822;
-constexpr std::ptrdiff_t kOverlayOrderingTableOffset = 2;
-constexpr std::ptrdiff_t kFieldOrderingTableOffset = 18;
-constexpr std::size_t kFieldOrderingTableEntries = 0x800;
-constexpr std::ptrdiff_t kMaskBitSlot = 0x820;
-constexpr std::ptrdiff_t kPresentSlot = 0x821;
 constexpr std::int32_t kGeometryOffsetX = 160;
 constexpr std::int32_t kGeometryOffsetY = 112;
 constexpr int kControllerSkippedFrame = -1;
@@ -200,27 +186,10 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
   }
   void PollEncounterStop() override { EncounterPollStop(); }
   void BeginFrame() override {
-    ordering_table_ = static_cast<std::uint32_t*>(
-        VS::Render::legacyOrderingTables[VS::Render::frameBuf]);
-    VS::Render::legacyCurrentOrderingTable = ordering_table_;
-    VS::Render::FrameScratchpad().overlay_ordering_table =
-        ordering_table_ + kOverlayOrderingTableOffset;
-    VS::Render::FrameScratchpad().ordering_table =
-        ordering_table_ + kFieldOrderingTableOffset;
-    VS::Render::BeginLegacyFrame(
-        static_cast<std::size_t>(VS::Render::frameBuf));
-    ClearOTagR(ordering_table_, kOrderingTableLength);
-    static_cast<void>(VS::Render::GameFrameTextureCopies().Open(
-        ordering_table_ + kPresentSlot,
-        VS::Legacy::GpuHandle(ordering_table_ + kPresentSlot - 1)));
-    // Keep the foreground prefix addressable by negative scene depths.
-    static_cast<void>(VS::Render::GameFrameDrawList().OpenField(
-        std::span(ordering_table_,
-                  kFieldOrderingTableOffset + kFieldOrderingTableEntries)));
-    VS::Render::FrameScratchpad().primitive_cursor =
-        VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf];
-    AddPrim(ordering_table_,
-            &VS::Render::legacyMaskBitOffPackets[VS::Render::frameBuf]);
+    if (!VS::Render::GameFrameDrawList().OpenField()) {
+      throw std::logic_error("cannot open gameplay frame");
+    }
+    VS::Render::GameFrameTextureCopies().Open();
   }
   void UpdateMovingPlatforms() override {
     static_cast<void>(VS::Field::UpdateLiveMovingPlatforms());
@@ -536,15 +505,10 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
     VS::Battle::Ai::UpdateLiveActorNavigationOverrides();
   }
   void PresentFrame() override {
-    DR_STP* mask_bit =
-        &VS::Render::legacyMaskBitOnPackets[VS::Render::frameBuf];
-    SetDrawStp(mask_bit, VS::Render::IsLiveFramebufferEffectShowing() ? 1 : 0);
-    AddPrim(ordering_table_ + kMaskBitSlot, mask_bit);
     static_cast<void>(VS::Core::ElapsedFrameCounterTicks());
-    VS::Render::PresentLiveFieldFrame(ordering_table_ + kPresentSlot);
+    VS::Render::PresentLiveFieldFrame();
     static_cast<void>(VS::Render::GameFrameDrawList().Close());
     static_cast<void>(VS::Render::GameFrameTextureCopies().Close());
-    VS::Render::AdvanceLiveTexturePageRetirements();
   }
 
  private:
@@ -556,7 +520,6 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
     return VS::Battle::actors[slot];
   }
 
-  std::uint32_t* ordering_table_ = nullptr;
   VS::Actors::ActorLocationQuery ashley_placement_{};
   std::optional<VS::Field::RoomObjectTarget> facing_room_object_;
   std::optional<VS::Field::ChestTarget> facing_chest_;

@@ -813,8 +813,7 @@ bool FinishRoomLoad(RoomLoadHost& host, int room_id) {
   const bool read =
       (host.ReadPending(LoadedFile::kRoom) || QueueRoomLoad(host, room_id)) &&
       AwaitFileRead(host, LoadedFile::kRoom);
-  // Taken even when the read is refused, so the unload frees what it took.
-  host.AllocatePrimitiveBuffers();
+  host.InitializeRoomPalettes();
   if (!read) {
     return false;
   }
@@ -855,6 +854,5 @@ void UnloadCurrentRoom(RoomUnloadHost& host) {
   host.FreeScriptedActorAi();
   RemoveRoomActors(host);
   host.ResetRoomActorState();
-  host.FreePrimitiveBuffers();
 }
 }  // namespace VS::Field

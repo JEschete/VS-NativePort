@@ -9,8 +9,6 @@
 #include "Render/BlendMode.hpp"
 
 namespace VS::Render {
-[[nodiscard]] std::uint32_t* ReserveLivePrimitiveWords(std::size_t words);
-
 // decomp: vs_dithering (src/include/gpu.h:15)
 enum class Dithering : std::uint8_t { kOff = 0, kOn = 1 };
 
@@ -37,12 +35,8 @@ struct Camera {
 };
 
 // decomp: vs_Scratch (src/include/scratch.h:13-21; was vs_scratch_t). The
-// original's pointers were 4 bytes; natively they widen the record.
+// camera and first-person state remain after frame packet storage retired.
 struct FrameScratch {
-  void* primitive_cursor;
-  void* ordering_table;
-  void* overlay_ordering_table;
-  void* reserved0c;
   std::uint32_t first_person_view_facing;
   VS::Core::Math::MATRIX view_matrix;
   Camera camera;

@@ -353,12 +353,10 @@ struct PlatformShadowLiveFixture : PlatformPlacementFixture {
     VS::Render::legacyPrimitiveBuffers[0] = storage.data();
     VS::Render::legacyOrderingTables[0] = ordering.data();
     VS::Render::legacyCurrentOrderingTable = ordering.data();
-    VS::Render::FrameScratchpad().primitive_cursor = storage.data();
-    VS::Render::FrameScratchpad().ordering_table = ordering.data() + 18;
+    VS::Render::packetScratch.primitive_cursor = storage.data();
+    VS::Render::packetScratch.ordering_table = ordering.data() + 18;
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-    REQUIRE(VS::Render::GameFrameDrawList().Open(
-        std::span(ordering).subspan(18, 2048),
-        {.surface = &VS::Render::GamePages()}));
+    REQUIRE(VS::Render::GameFrameDrawList().OpenField(0, 2048));
     VS::Render::FrameScratchpad().view_matrix = {};
     const SVECTOR angles{512, 0, 0, 0};
     VS::Core::Math::BuildLiveRotationXyz(
@@ -411,8 +409,7 @@ void CheckShadowPackets(const PlatformShadowLiveFixture& fixture,
                         const ShadowProjection& expected,
                         const std::vector<std::uint32_t>& ordering) {
   if (expected.depth > 4 && expected.depth < 2048) {
-    CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-          fixture.storage.data() + 8);
+    CHECK(VS::Render::FieldDrawCount() == 1);
     const auto items = render_tests::ListedItems();
     REQUIRE(items.size() == 1);
     CHECK(items.front().slot == static_cast<std::size_t>(expected.depth));
@@ -424,8 +421,7 @@ void CheckShadowPackets(const PlatformShadowLiveFixture& fixture,
     }
     CHECK(fixture.ordering == ordering);
   } else {
-    CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-          fixture.storage.data());
+    CHECK(VS::Render::FieldDrawCount() == 0);
     CHECK(fixture.ordering == ordering);
   }
 }
@@ -1037,8 +1033,7 @@ TEST_CASE("Native platform shadows emit translucent quad then subtractive mode",
   const auto saved = fixture.platforms;
   const GroupStates groups = fixture.room.Instance().group_states;
   VS::Field::DrawMovingPlatformShadowsEntry();
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        fixture.storage.data() + 8);
+  CHECK(VS::Render::FieldDrawCount() == 1);
   const auto draw = render_tests::ListedItemAt(0).polygon;
   CHECK(draw.corner_count == 4);
   CHECK(draw.material == VS::Render::DrawMaterial{
@@ -1055,8 +1050,7 @@ TEST_CASE("Native platform shadows skip hidden records without packet writes",
   PlatformShadowLiveFixture fixture;
   fixture.platforms[0].path.hidden = true;
   VS::Field::DrawMovingPlatformShadowsEntry();
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        fixture.storage.data());
+  CHECK(VS::Render::FieldDrawCount() == 0);
 }
 
 TEST_CASE("Native platform shadows project a nondegenerate shaded footprint",
@@ -1085,7 +1079,9 @@ TEST_CASE("Native platform shadows preserve independent frame projections",
     VS::test_support::SetScreenOffset(160 + translation / 1000, 120);
     const auto expected = ReferenceShadowProjection(view, *shadow);
     const VS::test_support::FrameViewProbe independent;
-    VS::Render::FrameScratchpad().primitive_cursor = fixture.storage.data();
+    auto& list = VS::Render::GameFrameDrawList();
+    static_cast<void>(list.Abandon());
+    REQUIRE(list.OpenField(0, 2048));
     std::ranges::fill(fixture.storage, 0);
     ClearOTagR(fixture.ordering.data(),
                static_cast<int>(fixture.ordering.size()));
@@ -1105,47 +1101,43 @@ TEST_CASE("Native platform shadow refusals preserve independent transforms",
   if (refusal == Refusal::kHidden) fixture.platforms[0].path.hidden = true;
   if (refusal == Refusal::kEmpty) fixture.platforms.clear();
   if (refusal == Refusal::kFull) {
-    VS::Render::FrameScratchpad().primitive_cursor =
-        fixture.storage.data() + fixture.storage.size();
+    render_tests::LeaveDrawCapacity(0);
   }
   const VS::test_support::FrameViewProbe independent;
-  const auto cursor = VS::Render::FrameScratchpad().primitive_cursor;
+  const auto count = VS::Render::FieldDrawCount();
   const auto storage = fixture.storage;
   const auto ordering = fixture.ordering;
   VS::Field::DrawMovingPlatformShadowsEntry();
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == cursor);
+  CHECK(VS::Render::FieldDrawCount() == count);
   CHECK(fixture.storage == storage);
   CHECK(fixture.ordering == ordering);
   independent.Check();
 }
 
-TEST_CASE("Native platform shadows refuse a full primitive buffer",
+TEST_CASE("Native platform shadows refuse a full field scene",
           "[platform-shadow-live][field]") {
   PlatformShadowLiveFixture fixture;
-  VS::Render::FrameScratchpad().primitive_cursor =
-      fixture.storage.data() + fixture.storage.size();
+  render_tests::LeaveDrawCapacity(0);
   const VS::test_support::ChannelWarnings warnings("field");
   VS::Field::DrawMovingPlatformShadowsEntry();
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        fixture.storage.data() + fixture.storage.size());
+  CHECK(VS::Render::RemainingFieldDraws() == 0);
   REQUIRE(warnings.messages.size() == 1);
   CHECK(warnings.messages.front().starts_with("Platform shadow refused"));
-  CHECK(render_tests::ListedItems().empty());
+  CHECK(VS::Render::GameFrameDrawList().RefusedCount() == 1);
 }
 
-TEST_CASE("Native platform shadows refuse when their draw mode cannot fit",
+TEST_CASE("Native platform shadows need only one remaining field draw",
           "[platform-shadow-capacity][platform-shadow-live][field]") {
   PlatformShadowLiveFixture fixture;
-  auto* cursor = fixture.storage.data() + fixture.storage.size() - 6;
-  VS::Render::FrameScratchpad().primitive_cursor = cursor;
+  render_tests::LeaveDrawCapacity(1);
   const auto saved_storage = fixture.storage;
   const auto saved_ordering = fixture.ordering;
   const VS::test_support::ChannelWarnings warnings("field");
   VS::Field::DrawMovingPlatformShadowsEntry();
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == cursor);
-  REQUIRE(warnings.messages.size() == 1);
-  CHECK(warnings.messages.front().starts_with("Platform shadow refused"));
-  CHECK(render_tests::ListedItems().empty());
+  CHECK(VS::Render::RemainingFieldDraws() == 0);
+  CHECK(warnings.messages.empty());
+  CHECK(render_tests::ListedItems().back().polygon.material.solid_blend ==
+        VS::Render::BlendMode::kSubtract);
   CHECK(std::ranges::equal(fixture.storage, saved_storage));
   CHECK(std::ranges::equal(fixture.ordering, saved_ordering));
 }

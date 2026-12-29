@@ -11,23 +11,13 @@
 
 #include "Core/Types.hpp"
 #include "Render/DrawPolygon.hpp"
+#include "Render/EffectPathTrace.hpp"
 
 namespace VS::Render {
 
-struct EffectPathTraceRange {
-  u64 first;
-  u64 last;
-  static std::expected<EffectPathTraceRange, std::string> Parse(
-      std::string_view text);
-};
-
-// The PS1 game addresses every image, palette and frame by coordinates in one
-// 1024x512 space of 16-bit pixels (owner decision 2026-10-17: one page image,
-// plan §6.2). Uploads, readbacks, copies and drawing all act on it with the
-// original semantics, so the copied game code runs unchanged; the host shows
-// the display rectangle. Drawing commands are the GPU packet words the game
-// builds (GP0 command set).
-class PageSpace {
+// Test-only reference for original uploads, drawing and display in one
+// 1024x512 image. Shipping frames use owned textures and native targets.
+class PageSpace : public EffectPathTrace {
  public:
   static constexpr i32 Width = 1024;
   static constexpr i32 Height = 512;
@@ -101,10 +91,6 @@ class PageSpace {
   // written); the texture page still becomes current when nothing is drawn.
   bool Draw(const DrawPolygon& polygon, const Rect& target);
 
-  void ConfigureEffectPathTrace(std::optional<EffectPathTraceRange> range);
-  void SetEffectPathTraceTick(u64 tick);
-  bool IsEffectPathTraceEnabled() const { return m_effectTrace; }
-
   // ---- display
   Display& DisplayState() { return m_display; }
   const Display& DisplayState() const { return m_display; }
@@ -153,8 +139,6 @@ class PageSpace {
   bool m_maskSet = false, m_maskCheck = false;
   u32 m_winMaskX = 0, m_winMaskY = 0, m_winOffX = 0, m_winOffY = 0;
   Display m_display;
-  std::optional<EffectPathTraceRange> m_effectTraceRange;
-  bool m_effectTrace = false;
   // Observers belong to the live destination, never to a saved page snapshot.
   struct Observation {
     FragmentObserver* target = nullptr;

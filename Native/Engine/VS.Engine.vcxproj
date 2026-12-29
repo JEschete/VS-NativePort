@@ -267,6 +267,7 @@
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="src\Render\DrawList.cpp" />
+    <ClCompile Include="src\Render\EffectPathTrace.cpp" />
     <ClCompile Include="src\Render\EncodedText.cpp" />
     <ClCompile Include="src\Render\EncodedTextLive.cpp" />
     <ClCompile Include="src\Render\FieldGeometry.cpp" />
@@ -279,9 +280,7 @@
     </ClCompile>
     <ClCompile Include="src\Render\FrameProjection.cpp" />
     <ClCompile Include="src\Render\FrameWarp.cpp" />
-    <ClCompile Include="src\Render\FrameWarpLive.cpp">
-      <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
+    <ClCompile Include="src\Render\FrameWarpLive.cpp" />
     <ClCompile Include="src\Render\GameFont.cpp" />
     <ClCompile Include="src\Render\GameFontLive.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -299,7 +298,6 @@
     <ClCompile Include="src\Render\NativeTextDraw.cpp" />
     <ClCompile Include="src\Render\NativeTextLayout.cpp" />
     <ClCompile Include="src\Render\NativeTextQueue.cpp" />
-    <ClCompile Include="src\Render\PageSpace.cpp" />
     <ClCompile Include="src\Render\PaletteAnimation.cpp" />
     <ClCompile Include="src\Render\RoomDraw.cpp" />
     <ClCompile Include="src\Render\RoomDrawLive.cpp">
@@ -323,10 +321,6 @@
     </ClCompile>
     <ClCompile Include="src\Render\TextBoxText.cpp" />
     <ClCompile Include="src\Render\TextureInstance.cpp" />
-    <ClCompile Include="src\Render\TexturePages.cpp" />
-    <ClCompile Include="src\Render\TexturePagesLive.cpp">
-      <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
     <ClCompile Include="src\Render\TextureRegionDraw.cpp" />
     <ClCompile Include="src\Render\TextureRegionDrawLive.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -335,9 +329,6 @@
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="src\Render\TimImage.cpp" />
-    <ClCompile Include="src\Render\TimImageLive.cpp">
-      <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
     <ClCompile Include="src\Render\UiLayout.cpp" />
     <ClCompile Include="src\Render\UiPrimitives.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -345,9 +336,6 @@
     <ClCompile Include="src\Save\MemoryCard\GameFiles.cpp" />
     <ClCompile Include="src\Save\SaveStore.cpp" />
     <ClCompile Include="src\Save\Snapshot.cpp" />
-    <ClCompile Include="Legacy\Render\LibGpu.cpp">
-      <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
     <ClCompile Include="Legacy\Save\LibCard.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -378,9 +366,7 @@
     <ClInclude Include="src\Render\Display.hpp" />
     <ClInclude Include="src\Render\FieldGeometry.hpp" />
     <ClInclude Include="src\Render\FieldTextLive.hpp" />
-    <ClInclude Include="src\Render\Frame.hpp" />
     <ClInclude Include="src\Render\FramebufferEffects.hpp" />
-    <ClInclude Include="src\Render\LegacyPackets.hpp" />
     <ClInclude Include="src\Render\ModelDraw.hpp" />
     <ClInclude Include="src\Render\NativeRendererShaders.hpp" />
     <ClInclude Include="src\Render\Primitives.hpp" />
@@ -516,6 +502,7 @@
     <ClInclude Include="include\Render\DisplayControlLive.hpp" />
     <ClInclude Include="include\Render\DrawList.hpp" />
     <ClInclude Include="include\Render\DrawPolygon.hpp" />
+    <ClInclude Include="include\Render\EffectPathTrace.hpp" />
     <ClInclude Include="include\Render\EncodedText.hpp" />
     <ClInclude Include="include\Render\EncodedTextLive.hpp" />
     <ClInclude Include="include\Render\FieldDraws.hpp" />
@@ -524,7 +511,6 @@
     <ClInclude Include="include\Render\FrameCaptureLive.hpp" />
     <ClInclude Include="include\Render\FrameProjection.hpp" />
     <ClInclude Include="include\Render\FrameWarp.hpp" />
-    <ClInclude Include="include\Render\FrameWarpLive.hpp" />
     <ClInclude Include="include\Render\GameFont.hpp" />
     <ClInclude Include="include\Render\GameFontLive.hpp" />
     <ClInclude Include="include\Render\GimImages.hpp" />
@@ -540,7 +526,6 @@
     <ClInclude Include="include\Render\NativeScene.hpp" />
     <ClInclude Include="include\Render\NativeTextDraw.hpp" />
     <ClInclude Include="include\Render\NativeTextLayout.hpp" />
-    <ClInclude Include="include\Render\PageSpace.hpp" />
     <ClInclude Include="include\Render\Palette.hpp" />
     <ClInclude Include="include\Render\PaletteAnimation.hpp" />
     <ClInclude Include="include\Render\PaletteAnimationLive.hpp" />
@@ -554,12 +539,9 @@
     <ClInclude Include="include\Render\ScreenOverlayLive.hpp" />
     <ClInclude Include="include\Render\TextBoxText.hpp" />
     <ClInclude Include="include\Render\TextureInstance.hpp" />
-    <ClInclude Include="include\Render\TexturePages.hpp" />
-    <ClInclude Include="include\Render\TexturePagesLive.hpp" />
     <ClInclude Include="include\Render\TextureRegionDraw.hpp" />
     <ClInclude Include="include\Render\TextureRegionDrawLive.hpp" />
     <ClInclude Include="include\Render\TimImage.hpp" />
-    <ClInclude Include="include\Render\TimImageLive.hpp" />
     <ClInclude Include="include\Render\UiLayout.hpp" />
     <ClInclude Include="include\Render\UiTexturedQuads.hpp" />
     <ClInclude Include="include\Save\MemoryCard\GameFiles.hpp" />
@@ -567,7 +549,6 @@
     <ClInclude Include="include\Save\Snapshot.hpp" />
     <ClInclude Include="Legacy\Core\PsxTypes.hpp" />
     <ClInclude Include="Legacy\Psx.hpp" />
-    <ClInclude Include="Legacy\Render\LibGpu.hpp" />
     <ClInclude Include="Legacy\Save\LibCard.hpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

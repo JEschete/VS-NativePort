@@ -31,6 +31,7 @@
 #include "Menu/TextBoxUpdateLive.hpp"
 #include "Menu/TextBoxUpdateLiveRestore.hpp"
 #include "Render/EncodedTextLive.hpp"
+#include "Render/Frame.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "State/Timers.hpp"
 
@@ -196,7 +197,7 @@ struct DialogLiveFixture : equipment::LiveFixture {
     const auto primitive =
         reinterpret_cast<std::uintptr_t>(primitives.data() + 1);
     const auto cursor = reinterpret_cast<std::uintptr_t>(
-        VS::Render::FrameScratchpad().primitive_cursor);
+        VS::Render::packetScratch.primitive_cursor);
     const auto table = reinterpret_cast<std::uintptr_t>(ordering.data());
     const auto bytes = words * sizeof(std::uint32_t);
     if (first >= primitive && first <= cursor && bytes <= cursor - first) {

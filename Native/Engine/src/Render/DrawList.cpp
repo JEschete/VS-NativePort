@@ -4,62 +4,49 @@
 #include <format>
 #include <functional>
 #include <memory>
+#include <numeric>
+#include <stdexcept>
 #include <string>
-#include <unordered_set>
 #include <utility>
 
 #include "Core/Log.hpp"
+#include "Render/EffectPathTrace.hpp"
 #include "Render/FieldDraws.hpp"
 #include "Render/FieldGeometry.hpp"
-#include "Render/FieldText.hpp"
-#include "Render/Render.hpp"
-#include "Render/RoomDraw.hpp"
-
+#include "Render/FieldTextLive.hpp"
 namespace VS::Render {
 
 void FrameDrawList::Reset() {
-  table_ = {};
-  target_ = {};
   items_.clear();
-  newest_by_anchor_.clear();
-  live_ = 0;
+  order_.clear();
   refused_ = 0;
   open_ = false;
+  drawn_ = false;
 }
 
-bool FrameDrawList::OpenField(std::span<std::uint32_t> scene_table) {
-  if (auto* field = LiveFieldText()) field->Begin();
-  return Open(scene_table,
-              {.surface = &GamePages(), .geometry = VisitFieldPolygon});
-}
-
-bool FrameDrawList::Open(std::span<std::uint32_t> scene_table,
-                         const DrawTarget& target) {
+bool FrameDrawList::OpenField(std::size_t origin, std::size_t layers) {
   if (open_) {
-    VS::Core::LogWarn("render",
-                      "draw list reopened with {} items of an unclosed frame",
-                      live_);
+    Core::LogWarn("render", "unclosed field frame discarded ({} items)",
+                  items_.size());
   }
   Reset();
-  if (scene_table.empty() || target.surface == nullptr) {
-    VS::Core::LogError(
-        "render", "draw list refused: {}",
-        scene_table.empty() ? "no scene table" : "no target surface");
+  if (origin >= layers) {
+    Core::LogError("render", "field origin {} outside {} layers", origin,
+                   layers);
     return false;
   }
-  table_ = scene_table;
-  target_ = target;
+  if (auto* field = LiveFieldText()) field->Begin();
+  origin_ = origin;
+  layers_ = layers;
   trace_base_ += kCapacity;
   items_.reserve(kCapacity);
+  order_.reserve(kCapacity);
   open_ = true;
   return true;
 }
 
 std::size_t FrameDrawList::Close() {
-  std::size_t undrawn = 0;
-  for (const Item& item : items_) {
-    if (item.live && !item.drawn) ++undrawn;
-  }
+  const auto undrawn = drawn_ ? 0U : items_.size();
   if (refused_ != 0) {
     VS::Core::LogWarn("render", "draw list refused {} submissions this frame",
                       refused_);
@@ -73,7 +60,7 @@ std::size_t FrameDrawList::Close() {
 }
 
 std::size_t FrameDrawList::Abandon() {
-  const std::size_t discarded = live_;
+  const std::size_t discarded = items_.size();
   if (discarded != 0) {
     VS::Core::LogDebug("render", "draw list abandoned {} items", discarded);
   }
@@ -89,22 +76,6 @@ void FrameDrawList::Refuse(const char* reason, std::size_t slot) {
   }
 }
 
-std::optional<std::size_t> FrameDrawList::SlotOf(
-    const std::uint32_t* entry) const {
-  if (!open_ || entry == nullptr) return std::nullopt;
-  const std::less<const std::uint32_t*> before;
-  const std::uint32_t* first = table_.data();
-  if (before(entry, first) || !before(entry, first + table_.size())) {
-    return std::nullopt;
-  }
-  return static_cast<std::size_t>(entry - first);
-}
-
-std::optional<std::size_t> FrameDrawList::Submit(const DrawPolygon& polygon,
-                                                 std::size_t slot) {
-  return Append(polygon, slot, false);
-}
-
 namespace {
 bool ValidPicture(const DrawMaterial& style) {
   return style.textured && style.gouraud && !style.native_texture &&
@@ -112,28 +83,26 @@ bool ValidPicture(const DrawMaterial& style) {
 }
 }  // namespace
 
-std::optional<std::size_t> FrameDrawList::Append(const DrawPolygon& polygon,
-                                                 std::size_t slot, bool field) {
-  if (!open_) {
-    Refuse("no frame is open", slot);
+std::optional<std::size_t> FrameDrawList::SubmitField(
+    const DrawPolygon& polygon, std::size_t slot) {
+  if (!open_ || drawn_) {
+    Refuse("no writable frame", slot);
     return std::nullopt;
   }
-  if (slot >= table_.size()) {
-    Refuse("slot outside the scene table", slot);
+  if (slot >= layers_) {
+    Refuse("layer outside the field", slot);
     return std::nullopt;
   }
-  if (!polygon.HasValidCornerCount() && !(field && IsFieldLine(polygon))) {
+  if (!polygon.HasValidCornerCount() && !IsFieldLine(polygon)) {
     Refuse("invalid corner count", slot);
     return std::nullopt;
   }
   const auto& style = polygon.material;
-  if (!ValidFieldBlend(style) ||
-      (!field && style.native_texture &&
-       style.native_texture->blend == BlendMode::kCrossfade)) {
+  if (!ValidFieldBlend(style)) {
     Refuse("unsupported blend for this draw", slot);
     return std::nullopt;
   }
-  if (style.picture && (!field || !ValidPicture(style))) {
+  if (style.picture && !ValidPicture(style)) {
     Refuse("invalid picture material", slot);
     return std::nullopt;
   }
@@ -148,45 +117,29 @@ std::optional<std::size_t> FrameDrawList::Append(const DrawPolygon& polygon,
     Refuse("list full", slot);
     return std::nullopt;
   }
-  const std::uint32_t* entry = &table_[slot];
-  // The link the entry holds now; later packets go in front of its node.
-  const std::uint32_t anchor = *entry & kLinkMask;
-  const auto index = static_cast<std::uint32_t>(items_.size());
-  auto [head, added] = newest_by_anchor_.try_emplace(anchor, index);
-  items_.push_back(Item{.polygon = polygon,
-                        .entry = entry,
-                        .slot = slot,
-                        .older = added ? kNoItem : head->second,
-                        .field = field});
-  head->second = index;
-  ++live_;
+  const auto index = items_.size();
+  items_.push_back({polygon, slot});
   return index;
 }
 
-std::optional<std::size_t> FrameDrawList::SubmitField(
-    const DrawPolygon& polygon, std::size_t slot) {
-  return Append(polygon, slot, true);
-}
-
-PageSpace::Rect FieldDrawArea(const DrawPolygon& polygon,
-                              const PageSpace& view) {
-  const auto area = view.DrawArea();
-  if (!polygon.clip) return area;
-  const auto& clip = *polygon.clip;
-  const int x = view.DrawOffsetX() + clip.x;
-  const int y = view.DrawOffsetY() + clip.y;
-  const int left = std::max(x, area.x);
-  const int top = std::max(y, area.y);
-  return {left, top,
-          std::max(0, std::min(x + clip.width, area.x + area.w) - left),
-          std::max(0, std::min(y + clip.height, area.y + area.h) - top)};
+ScreenRect FieldDrawArea(const DrawPolygon& polygon) {
+  constexpr ScreenRect kViewport{0, 0, 320, 224};
+  if (!polygon.clip) return kViewport;
+  const auto& rect = *polygon.clip;
+  const auto left = std::clamp<std::int16_t>(rect.x, 0, kViewport.width);
+  const auto top = std::clamp<std::int16_t>(rect.y, 0, kViewport.height);
+  const auto right =
+      std::clamp<int>(rect.x + rect.width, left, kViewport.width);
+  const auto bottom =
+      std::clamp<int>(rect.y + rect.height, top, kViewport.height);
+  return {left, top, static_cast<std::int16_t>(right - left),
+          static_cast<std::int16_t>(bottom - top)};
 }
 
 namespace {
-void TraceFieldPrimitive(const DrawPolygon& draw, std::uint64_t id,
-                         const PageSpace& view) {
+void TraceFieldPrimitive(const DrawPolygon& draw, std::uint64_t id) {
   const auto& style = draw.material;
-  if (!style.semi_transparent || !view.IsEffectPathTraceEnabled() ||
+  if (!style.semi_transparent || !FieldTraceEnabled() ||
       !Core::IsLogEnabled(Core::LogLevel::Trace, "effect-path")) {
     return;
   }
@@ -199,14 +152,13 @@ void TraceFieldPrimitive(const DrawPolygon& draw, std::uint64_t id,
     points += std::format(
         "{{\"screen\":[{},{}],\"raster\":[{},{}],\"uv\":[{},{}],\"rgb\":[{},{},"
         "{}]}}",
-        x, y, x + view.DrawOffsetX(), y + view.DrawOffsetY(), corner.u,
-        corner.v, tint.red, tint.green, tint.blue);
+        x, y, x, y, corner.u, corner.v, tint.red, tint.green, tint.blue);
   }
-  const auto area = FieldDrawArea(draw, view);
+  const auto area = FieldDrawArea(draw);
   const auto& image = style.native_texture;
   const auto blend =
       image ? image->blend : style.solid_blend.value_or(BlendMode::kAverage);
-  const bool dither = FieldDither(style, view.DitherEnabled());
+  const bool dither = FieldDither(style, true);
   std::string texture;
   if (image && image->texture) {
     const auto& pixels = image->texture->Image();
@@ -222,42 +174,30 @@ void TraceFieldPrimitive(const DrawPolygon& draw, std::uint64_t id,
       "\"textured\":{},\"raw\":{},\"blend\":{},\"dither\":{},"
       "\"draw_offset\":[{},{}],\"draw_area\":[{},{},{},{}],"
       "{}\"vertices\":[{}]}}",
-      id, style.textured, style.raw_texture, static_cast<int>(blend), dither,
-      view.DrawOffsetX(), view.DrawOffsetY(), area.x, area.y,
-      area.x + area.w - 1, area.y + area.h - 1, texture, points);
+      id, style.textured, style.raw_texture, static_cast<int>(blend), dither, 0,
+      0, area.x, area.y, area.x + area.width - 1, area.y + area.height - 1,
+      texture, points);
 }
 }  // namespace
 
-void FrameDrawList::DrawBefore(std::uint32_t link,
-                               const std::unordered_set<const void*>& walked) {
-  VisitBefore(link, walked, [this](Item& item) {
-    if (item.field && target_.geometry) {
-      TraceFieldPrimitive(
-          item.polygon,
-          TraceId(static_cast<std::size_t>(&item - items_.data())),
-          *target_.surface);
-      target_.geometry(item.polygon);
-    } else {
-      static_cast<void>(target_.surface->Draw(item.polygon, target_.area));
-    }
-    item.drawn = true;
+void FrameDrawList::Draw(const std::function<void(const DrawPolygon&)>& emit) {
+  if (!open_ || drawn_ || !emit)
+    throw std::logic_error("invalid field submission");
+  order_.resize(items_.size());
+  std::iota(order_.begin(), order_.end(), std::size_t{0});
+  std::ranges::sort(order_, [this](std::size_t a, std::size_t b) {
+    const auto left = items_[a].slot;
+    const auto right = items_[b].slot;
+    return left == right ? a > b : left > right;
   });
-}
-
-std::size_t FrameDrawList::DiscardEntries(const std::uint32_t* first,
-                                          std::size_t count) {
-  if (live_ == 0 || first == nullptr || count == 0) return 0;
-  const std::less<const std::uint32_t*> before;
-  const std::uint32_t* end = first + count;
-  std::size_t discarded = 0;
-  for (Item& item : items_) {
-    if (item.live && !before(item.entry, first) && before(item.entry, end)) {
-      item.live = false;
-      ++discarded;
-    }
+  for (const auto index : order_) {
+    const auto& item = items_[index];
+    VisitFieldLayersAbove(item.slot);
+    TraceFieldPrimitive(item.polygon, TraceId(index));
+    emit(item.polygon);
   }
-  live_ -= discarded;
-  return discarded;
+  VisitFieldLayersAbove(std::nullopt);
+  drawn_ = true;
 }
 
 FrameDrawList& GameFrameDrawList() {
@@ -266,29 +206,22 @@ FrameDrawList& GameFrameDrawList() {
 }
 
 namespace {
-// Only the mixed scheduler knows where a native draw meets an unmigrated
-// layer. Account for its former capacity until every producer has moved.
-std::optional<std::size_t> SceneOrigin() {
-  return GameFrameDrawList().SlotOf(
-      static_cast<const std::uint32_t*>(FrameScratchpad().ordering_table));
-}
 std::optional<std::size_t> FieldSlot(std::int64_t depth) {
-  const auto origin = SceneOrigin();
-  if (!origin) return std::nullopt;
-  if (!std::in_range<std::int32_t>(depth) ||
-      depth < -static_cast<std::int64_t>(*origin)) {
-    VS::Core::LogWarn("render", "field draw refused at depth {}", depth);
+  const auto& list = GameFrameDrawList();
+  if (!list.IsOpen() || !std::in_range<std::int32_t>(depth))
     return std::nullopt;
-  }
-  return static_cast<std::size_t>(static_cast<std::int64_t>(*origin) + depth);
+  const auto slot = static_cast<std::int64_t>(list.Origin()) + depth;
+  if (slot < 0 || !list.Contains(static_cast<std::size_t>(slot)))
+    return std::nullopt;
+  return static_cast<std::size_t>(slot);
 }
 }  // namespace
 
-bool FieldDrawsReady() {
-  return SceneOrigin().has_value() && ReserveLivePrimitiveWords(0) != nullptr;
-}
+bool FieldDrawsReady() { return GameFrameDrawList().IsOpen(); }
 
-bool FieldTraceEnabled() { return GamePages().IsEffectPathTraceEnabled(); }
+bool FieldTraceEnabled() {
+  return FieldEffectTrace().IsEffectPathTraceEnabled();
+}
 
 std::uint64_t FieldTraceId(std::size_t index) {
   return GameFrameDrawList().TraceId(index);
@@ -308,22 +241,7 @@ bool SubmitFieldTextureCopy(const TextureCopy& copy) {
 bool SubmitFieldDraw(const DrawPolygon& polygon, std::int64_t depth) {
   const auto slot = FieldSlot(depth);
   if (!slot) return false;
-  const auto& style = polygon.material;
-  std::size_t mode_words = 0;
-  if (style.solid_blend) {
-    mode_words = style.gouraud ? 1U : 2U;
-  } else if ((style.native_texture || style.picture) && style.dither == false) {
-    // The two template state changes, plus three unused words on flat grids.
-    constexpr std::size_t kGridPadding = 3;
-    mode_words = 2 + (style.gouraud ? 0 : kGridPadding);
-  }
-  const auto words = RoomPacketEquivalentWords(polygon) + mode_words;
-  auto* storage = ReserveLivePrimitiveWords(words);
-  if (!storage || !GameFrameDrawList().SubmitField(polygon, *slot)) {
-    return false;
-  }
-  FrameScratchpad().primitive_cursor = storage + words;
-  return true;
+  return GameFrameDrawList().SubmitField(polygon, *slot).has_value();
 }
 
 bool SubmitFieldSprites(std::span<const DrawPolygon> sprites,
@@ -333,10 +251,6 @@ bool SubmitFieldSprites(std::span<const DrawPolygon> sprites,
   if (!slot || sprites.size() > FrameDrawList::kCapacity - list.ItemCount()) {
     return false;
   }
-  // Until the last mixed producer retires, charge the two state changes once
-  // for the whole run, and reserve all its space before adding a single draw.
-  constexpr std::size_t kRunOverhead = 6;
-  std::size_t words = kRunOverhead;
   for (const auto& sprite : sprites) {
     const auto& material = sprite.material;
     if (sprite.corner_count != kDrawQuadCorners || !material.textured ||
@@ -344,14 +258,10 @@ bool SubmitFieldSprites(std::span<const DrawPolygon> sprites,
         !ValidFieldBlend(material)) {
       return false;
     }
-    words += RoomPacketEquivalentWords(sprite);
   }
-  auto* storage = ReserveLivePrimitiveWords(words);
-  if (!storage) return false;
   for (const auto& sprite : sprites) {
     if (!list.SubmitField(sprite, *slot)) return false;
   }
-  FrameScratchpad().primitive_cursor = storage + words;
   return true;
 }
 
@@ -427,8 +337,7 @@ std::expected<TexturePatch, std::string> ResolveCopy(const TextureCopy& copy) {
 }  // namespace
 
 void FrameTextureCopies::Reset() {
-  entry_ = nullptr;
-  exit_link_ = 0;
+  open_ = false;
   items_.clear();
   refused_ = 0;
 }
@@ -439,24 +348,17 @@ void FrameTextureCopies::Refuse(const std::string& reason) {
   }
 }
 
-bool FrameTextureCopies::Open(const std::uint32_t* entry,
-                              std::uint32_t exit_link) {
-  if (entry_ != nullptr && !items_.empty()) {
-    VS::Core::LogWarn("render", "texture copies reopened with {} queued items",
-                      items_.size());
+void FrameTextureCopies::Open() {
+  if (open_ && !items_.empty()) {
+    Core::LogWarn("render", "texture copies reopened with {} queued items",
+                  items_.size());
   }
   Reset();
-  if (entry == nullptr) {
-    Refuse("no ordering-table entry");
-    return false;
-  }
-  entry_ = entry;
-  exit_link_ = exit_link & kLinkMask;
-  return true;
+  open_ = true;
 }
 
 bool FrameTextureCopies::Submit(const TextureCopy& copy) {
-  if (entry_ == nullptr) {
+  if (!open_) {
     Refuse("no frame is open");
     return false;
   }
@@ -477,12 +379,7 @@ bool FrameTextureCopies::Submit(const TextureCopy& copy) {
   return true;
 }
 
-void FrameTextureCopies::CopyBefore(
-    std::uint32_t link, const std::unordered_set<const void*>& walked) {
-  if (entry_ == nullptr || (link & kLinkMask) != exit_link_ ||
-      !walked.contains(entry_)) {
-    return;
-  }
+void FrameTextureCopies::Apply() {
   for (Item& item : items_) {
     const auto patch = ResolveCopy(item.copy);
     if (!patch) {
@@ -515,23 +412,6 @@ std::size_t FrameTextureCopies::Abandon() {
   const auto discarded = items_.size();
   Reset();
   return discarded;
-}
-
-std::size_t FrameTextureCopies::DiscardEntries(const std::uint32_t* first,
-                                               std::size_t count) {
-  if (first == nullptr) return 0;
-  return DiscardMemory(std::as_bytes(std::span(first, count)));
-}
-
-std::size_t FrameTextureCopies::DiscardMemory(
-    std::span<const std::byte> memory) {
-  if (entry_ == nullptr || memory.empty()) return 0;
-  const std::less<const void*> before;
-  if (before(entry_, memory.data()) ||
-      !before(entry_, memory.data() + memory.size())) {
-    return 0;
-  }
-  return Abandon();
 }
 
 FrameTextureCopies& GameFrameTextureCopies() {

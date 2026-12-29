@@ -548,11 +548,10 @@ struct LiveFrameFixture {
 
   void Reset() {
     std::ranges::fill(storage, kFill);
-    scene.Open(ordering);
+    scene.Open(ordering, kSceneEntry);
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-    VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
-    VS::Render::FrameScratchpad().ordering_table =
-        ordering.data() + kSceneEntry;
+    VS::Render::packetScratch.primitive_cursor = storage.data() + 1;
+    VS::Render::packetScratch.ordering_table = ordering.data() + kSceneEntry;
     VS::Render::FrameScratchpad().camera = VS::Render::Camera{};
   }
 
@@ -673,7 +672,7 @@ struct LiveFrameFixture {
       entry = Located(entry);
     }
     frame.cursor = static_cast<const std::uint32_t*>(
-                       VS::Render::FrameScratchpad().primitive_cursor) -
+                       VS::Render::packetScratch.primitive_cursor) -
                    storage.data();
     if (frame.cursor != 1) {
       throw std::runtime_error("Score wrote primitive storage");
@@ -770,14 +769,13 @@ TEST_CASE("Live panels refuse bad colours, tall banners and missing entries",
   score::DrawLiveEnemyBanner(0, 0, 8, 8, 4);
   score::DrawLiveEnemyBanner(0, 0, 8, 600, 0);
   score::DrawLiveGradientPanel(0, 0, 8, 8, -1);
-  // An ordering table outside the frame's: every entry is refused.
-  VS::Render::FrameScratchpad().ordering_table = fixture.storage.data();
+  static_cast<void>(VS::Render::GameFrameDrawList().Abandon());
   score::DrawLiveGradientPanel(0, 0, 8, 8, 0);
   score::DrawLiveFooterBackground(0);
   score::DrawLiveViewerEdgeFade();
   CHECK(score::LiveGazetteCameraRefusals() == refused + 6);
   CHECK(render_tests::ListedItems().empty());
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+  CHECK(VS::Render::packetScratch.primitive_cursor ==
         fixture.storage.data() + 1);
   CHECK(std::ranges::all_of(fixture.storage, [](std::uint32_t word) {
     return word == LiveFrameFixture::kFill;
@@ -797,7 +795,7 @@ TEST_CASE("Live panels refuse a gradient and shadow without room for both",
   score::DrawLiveGradientPanel(0, 0, 8, 8, 0);
   CHECK(score::LiveGazetteCameraRefusals() == refused + 1);
   CHECK(r::RemainingFieldDraws() == 1);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+  CHECK(VS::Render::packetScratch.primitive_cursor ==
         fixture.storage.data() + 1);
 }
 

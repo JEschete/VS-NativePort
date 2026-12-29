@@ -119,7 +119,7 @@ struct LiveWireFrame {
     VS::Render::frameBuf = 0;
     VS::Render::legacyPrimitiveBuffers[0] = storage.data() + 1;
     VS::Render::FrameScratchpad() = {};
-    VS::Render::FrameScratchpad().ordering_table = ordering.data() + 16;
+    VS::Render::packetScratch.ordering_table = ordering.data() + 16;
     battle::targetSphere =
         reinterpret_cast<battle::TargetSphereSetupView*>(&sphere);
   }
@@ -138,7 +138,7 @@ struct LiveWireFrame {
   void BeginDraw(int draw, int depth, bool exhausted) {
     VS::test_support::BeginPacketDraw(storage, ordering, draw, depth,
                                       exhausted);
-    scene.Open(ordering);
+    scene.Open(ordering, 16);
   }
 
   void CheckLines(const std::vector<DrawnLine>& lines, bool exhausted) {
@@ -154,7 +154,7 @@ struct LiveWireFrame {
       ++index;
     }
     CHECK(index == draws.size());
-    CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+    CHECK(VS::Render::packetScratch.primitive_cursor ==
           storage.data() + 1 + (exhausted ? 0x8000 : 0));
     CHECK(std::ranges::all_of(storage,
                               [](auto word) { return word == 0xDEADBEEF; }));

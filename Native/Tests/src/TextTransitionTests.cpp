@@ -98,16 +98,13 @@ struct TextTransitionFixture {
     INFO(std::string("Encoded transition bytes: ") + std::to_string(Size));
     box.text = reinterpret_cast<char*>(text.data());
     field.Begin();
-    r::ComposeFieldText(
-        0, {0, 0, 320, 224},
-        [](std::uint32_t*) {
-          r::VisitFieldPolygon(
-              r::SolidRectangle({32, 32, kWidth, kHeight}, 0x2088A0));
-        },
-        nullptr);
+    r::ComposeFieldText(0, [] {
+      r::VisitFieldPolygon(
+          r::SolidRectangle({32, 32, kWidth, kHeight}, 0x2088A0));
+    });
     field.Begin();
     VS::Menu::BlendLiveTextBoxIntoFramebuffer(&box, alpha);
-    r::ComposeFieldText(1, {320, 0, 320, 224}, [](std::uint32_t*) {}, nullptr);
+    r::ComposeFieldText(1, [] {});
     const auto presentation = gpu.renderer.Presentation();
     if (!presentation) FAIL("text target was not displayed");
     const auto image = gpu.renderer.Readback(presentation->target);

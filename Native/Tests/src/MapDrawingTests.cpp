@@ -972,15 +972,15 @@ class LiveMap {
   // entry ending the chain.
   void Reset() {
     std::ranges::fill(primitives, 0);
-    scene.Open(ordering);
-    VS::Render::FrameScratchpad().primitive_cursor = primitives.data();
-    VS::Render::FrameScratchpad().ordering_table = ordering.data() + kSceneHead;
-    VS::Render::FrameScratchpad().overlay_ordering_table = ordering.data();
+    scene.Open(ordering, kSceneHead);
+    VS::Render::packetScratch.primitive_cursor = primitives.data();
+    VS::Render::packetScratch.ordering_table = ordering.data() + kSceneHead;
+    VS::Render::packetScratch.overlay_ordering_table = ordering.data();
   }
 
   [[nodiscard]] std::size_t DrawCount() const {
-    CHECK(r::FrameScratchpad().primitive_cursor == primitives.data());
-    return r::GameFrameDrawList().LiveCount();
+    CHECK(r::packetScratch.primitive_cursor == primitives.data());
+    return r::FieldDrawCount();
   }
 
   [[nodiscard]] std::vector<ChainedPacket> Chain() const {

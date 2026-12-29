@@ -220,7 +220,7 @@ struct LiveLabelFrame {
     VS::Render::legacyPrimitiveBuffers[0] = storage.data() + 1;
     VS::Render::legacyOrderingTables[0] = ordering.data();
     VS::Render::FrameScratchpad() = {};
-    VS::Render::FrameScratchpad().overlay_ordering_table = ordering.data();
+    VS::Render::packetScratch.overlay_ordering_table = ordering.data();
     battle::targetColumnTopOffset = 21;
     BeginDraw();
   }
@@ -238,8 +238,8 @@ struct LiveLabelFrame {
 
   void BeginDraw() {
     ordering.fill(0xFFFFFF);
-    scene.Open(ordering);
-    VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
+    scene.Open(ordering, 16);
+    VS::Render::packetScratch.primitive_cursor = storage.data() + 1;
   }
 
   [[nodiscard]] std::vector<TargetLabelLinkLine> Lines() const {
@@ -308,13 +308,13 @@ void CheckLiveLabel(LiveLabelFrame& frame, SphereTargetLabel label, bool batch,
   auto live = LiveLabel(label);
   battle::DrawSphereTargetLabel(label, battle::targetColumnTopOffset, expected);
   const VS::test_support::FrameProjectionProbe independent;
-  auto* const cursor = VS::Render::FrameScratchpad().primitive_cursor;
+  auto* const cursor = VS::Render::packetScratch.primitive_cursor;
   DrawLiveLabel(live, batch);
   independent.Check();
   CHECK(static_cast<std::uint8_t>(live.gradient) == label.gradient);
   CHECK(live.screen_x == label.screen_x);
   CHECK(static_cast<std::uint8_t>(live.state) == label.state);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == cursor);
+  CHECK(VS::Render::packetScratch.primitive_cursor == cursor);
   if (exhausted) {
     CHECK(std::ranges::all_of(
         frame.storage, [](std::uint32_t word) { return word == 0xDEADBEEF; }));
@@ -345,7 +345,7 @@ TEST_CASE("Live target label anchors preserve an independent projection",
     frame.BeginDraw();
     VS::test_support::LoadAlternatingDrawView(draw, depth);
     if (exhausted) {
-      VS::Render::FrameScratchpad().primitive_cursor =
+      VS::Render::packetScratch.primitive_cursor =
           frame.storage.data() + 0x8001;
     }
     CheckLiveLabel(frame, label, batch, exhausted);

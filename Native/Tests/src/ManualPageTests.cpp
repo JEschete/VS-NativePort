@@ -19,6 +19,7 @@
 #include "Menu/ManualPageLive.hpp"
 #include "Menu/MenuSessionRestore.hpp"
 #include "Render/Display.hpp"
+#include "Render/DisplayReference.hpp"
 #include "Render/FieldDraws.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
@@ -416,9 +417,8 @@ struct PageFrame {
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
     VS::Render::legacyOrderingTables[0] = ordering.data();
     VS::Render::legacyPrimitiveBuffers[0] = storage.data();
-    VS::Render::FrameScratchpad().ordering_table =
-        ordering.data() + kFrameSlotBase;
-    VS::Render::FrameScratchpad().primitive_cursor = storage.data();
+    VS::Render::packetScratch.ordering_table = ordering.data() + kFrameSlotBase;
+    VS::Render::packetScratch.primitive_cursor = storage.data();
     VS::Render::frameBuf = 0;
     VS::Input::LiveControllerState().buttons.previous = 0;
     manual::pageArrowAnimState = 0;
@@ -430,7 +430,7 @@ struct PageFrame {
   [[nodiscard]] std::size_t Used() const {
     return static_cast<std::size_t>(
         static_cast<const std::uint32_t*>(
-            VS::Render::FrameScratchpad().primitive_cursor) -
+            VS::Render::packetScratch.primitive_cursor) -
         storage.data());
   }
 };
@@ -529,8 +529,7 @@ TEST_CASE("Live page arrows refuse unknown types and full buffers",
   CHECK(manual::LivePageRefusalCount() == refusals + 1);
   CheckIncompleteFade();
 
-  VS::Render::FrameScratchpad().primitive_cursor = frame.Word(0);
-  VS::Render::FrameScratchpad().ordering_table = frame.ordering.data() + 3;
+  frame.scene.Open(frame.ordering, 3);
   manual::LiveDrawPageArrow(manual::PageArrow::kUp);
   CHECK(manual::LivePageRefusalCount() == refusals + 3);
   CHECK(frame.Used() == 0);

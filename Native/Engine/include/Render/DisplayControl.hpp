@@ -112,7 +112,7 @@ class FieldFrameHost {
   virtual std::uint32_t PollSecondControllerPressed() = 0;
   virtual void PresentFrameBuffer(int index) = 0;
   virtual void CommitPalettes() = 0;
-  virtual void DrawOrderingTable() = 0;
+  virtual void ComposeFrame() = 0;
 };
 
 // Second-controller Start toggles the debug frame-step pause; Select steps

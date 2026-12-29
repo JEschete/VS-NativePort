@@ -443,8 +443,8 @@ struct LiveFrameFixture {
     VS::Render::legacyPrimitiveBuffers[0] = storage.data();
     VS::Render::legacyOrderingTables[0] = ordering.data();
     VS::Render::legacyCurrentOrderingTable = ordering.data();
-    VS::Render::FrameScratchpad().primitive_cursor = storage.data();
-    VS::Render::FrameScratchpad().ordering_table = ordering.data() + 18;
+    VS::Render::packetScratch.primitive_cursor = storage.data();
+    VS::Render::packetScratch.ordering_table = ordering.data() + 18;
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
   }
   LiveFrameFixture(const LiveFrameFixture&) = delete;
@@ -466,8 +466,7 @@ TEST_CASE("Live texture moves are spliced last into the overlay bucket",
   std::uint32_t* const head = &frame.ordering[0x821];
 
   Render::QueueLiveTextureRectangleMove(&rect, 264, 84);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        frame.storage.data() + 6);
+  CHECK(VS::Render::packetScratch.primitive_cursor == frame.storage.data() + 6);
   CHECK(nextPrim(head) == frame.storage.data());
   CHECK(nextPrim(frame.storage.data()) == head - 1);
   CHECK(frame.storage[2] == 0x80000000);
@@ -482,13 +481,13 @@ TEST_CASE("Live texture moves without room or a source are dropped",
   setRECT(&rect, 16, 20, 8, 2);
   std::uint32_t* const near_end =
       frame.storage.data() + frame.storage.size() - 5;
-  VS::Render::FrameScratchpad().primitive_cursor = near_end;
+  VS::Render::packetScratch.primitive_cursor = near_end;
   const std::uint64_t dropped = Render::DroppedLiveUiPacketCount();
 
   Render::QueueLiveTextureRectangleMove(&rect, 264, 84);
   Render::QueueLiveTextureRectangleMove(nullptr, 264, 84);
   CHECK(Render::DroppedLiveUiPacketCount() == dropped + 2);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == near_end);
+  CHECK(VS::Render::packetScratch.primitive_cursor == near_end);
   CHECK(*near_end == 0xDEADBEEF);
   CHECK(nextPrim(&frame.ordering[0x821]) == &frame.ordering[0x820]);
 }
@@ -524,7 +523,7 @@ TEST_CASE("Live texture pages link into the frame's ordering-table slot",
 
   void* next = Render::AppendLiveTexturePage(0x2E, 3);
   CHECK(next == frame.storage.data() + 2);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == next);
+  CHECK(VS::Render::packetScratch.primitive_cursor == next);
   CHECK(nextPrim(slot) == frame.storage.data());
   CHECK(frame.storage[1] == 0xE100022EU);
   CHECK(Render::AppendLiveTexturePage(0x2E, 0x7FF) == frame.storage.data() + 4);

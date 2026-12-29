@@ -112,15 +112,15 @@ struct SliceFixture {
     ordering.fill(0xFFFFFF);
     ordering.front() = ordering.back() = kGuard;
     std::fill(packets.begin(), packets.end(), kGuard);
-    VS::Render::FrameScratchpad().ordering_table = ordering.data() + 1;
-    VS::Render::FrameScratchpad().primitive_cursor = packets.data() + 1;
-    scene.Open(ordering);
+    VS::Render::packetScratch.ordering_table = ordering.data() + 1;
+    VS::Render::packetScratch.primitive_cursor = packets.data() + 1;
+    scene.Open(ordering, 1);
     VS::Battle::DrawLiveSphereTerrainIntersection(center, shape, scale);
     REQUIRE(ordering.front() == kGuard);
     REQUIRE(ordering.back() == kGuard);
     REQUIRE(packets.front() == kGuard);
     REQUIRE(packets.back() == kGuard);
-    REQUIRE(r::FrameScratchpad().primitive_cursor == packets.data() + 1);
+    REQUIRE(r::packetScratch.primitive_cursor == packets.data() + 1);
     std::vector<std::uint32_t> geometry;
     for (const auto& item : render_tests::ListedItems()) {
       CheckScanline(item);
@@ -165,10 +165,10 @@ struct SphereLabelFixture {
       VS::Render::FrameScratchpad().view_matrix.m[axis][axis] = 4096;
     }
     VS::Render::FrameScratchpad().view_matrix.t[2] = 2048;
-    VS::Render::FrameScratchpad().ordering_table = ordering.data() + 64;
-    VS::Render::FrameScratchpad().overlay_ordering_table = ordering.data() + 32;
-    VS::Render::FrameScratchpad().primitive_cursor = slice.packets.data() + 1;
-    slice.scene.Open(ordering);
+    VS::Render::packetScratch.ordering_table = ordering.data() + 64;
+    VS::Render::packetScratch.overlay_ordering_table = ordering.data() + 32;
+    VS::Render::packetScratch.primitive_cursor = slice.packets.data() + 1;
+    slice.scene.Open(ordering, 64);
   }
 
   ~SphereLabelFixture() {
@@ -275,7 +275,7 @@ void CheckSliceLines(const SliceFixture& fixture,
     CHECK(item.polygon.corners[1].x == line.end);
     CHECK(item.polygon.corners[0].y == line.y);
   }
-  CHECK(r::FrameScratchpad().primitive_cursor == fixture.packets.data() + 1);
+  CHECK(r::packetScratch.primitive_cursor == fixture.packets.data() + 1);
   CHECK(fixture.ordering == expected_ordering);
 }
 
@@ -388,17 +388,17 @@ std::uint8_t CheckLiveCursor(SphereLabelFixture& fixture,
     FAIL("the typed cursor refused the pitch lock");
     return blink;
   }
-  fixture.slice.scene.Open(fixture.ordering);
+  fixture.slice.scene.Open(fixture.ordering, 64);
   std::fill(fixture.slice.packets.begin(), fixture.slice.packets.end(), kGuard);
   std::uint32_t* const start = fixture.slice.packets.data() + 1;
-  VS::Render::FrameScratchpad().primitive_cursor = start;
+  VS::Render::packetScratch.primitive_cursor = start;
   VS::Battle::positionCursorBlinkFrame = blink;
   const VS::test_support::FrameProjectionProbe independent;
   VS::Battle::LiveDrawSpherePositionCursor(&position, lock_pitch);
   independent.Check();
   CheckCursorDraws(*frame, fixture.slice.scene.field.Art());
   CHECK(*start == kGuard);
-  CHECK(r::FrameScratchpad().primitive_cursor == start);
+  CHECK(r::packetScratch.primitive_cursor == start);
   CHECK(fixture.ordering[63] == 0);
   CHECK(VS::Battle::positionCursorBlinkFrame == frame->blink);
   return frame->blink;
@@ -414,9 +414,8 @@ void CheckLiveCenterDepth(SphereLabelFixture& fixture,
   std::copy(second.begin(), second.end(), sphere.volumes[1].position.begin());
   const SVECTOR last{second[0], second[1], second[2], 0};
   const std::int32_t depth = ReferenceProject(last).QuarterDepth();
-  fixture.slice.scene.Open(fixture.ordering);
-  VS::Render::FrameScratchpad().primitive_cursor =
-      fixture.slice.packets.data() + 1;
+  fixture.slice.scene.Open(fixture.ordering, 64);
+  VS::Render::packetScratch.primitive_cursor = fixture.slice.packets.data() + 1;
   const VS::test_support::FrameProjectionProbe independent;
   VS::Battle::LiveDrawSphere();
   // The second volume's store is the last.
@@ -582,14 +581,14 @@ TEST_CASE("Target page hints change inline at the link layer",
   VS::test_support::CompactFontFixture font;
   font.metrics.glyphs.fill({0, 76, 6, 10, 6, true});
   font.metrics.glyphs.at('2' - ' ').x = 12;
-  fixture.scene.Open(fixture.ordering);
+  fixture.scene.Open(fixture.ordering, 64);
   VS::Battle::DrawTargetPageHint();
   const auto first = render_tests::ListedItems();
   REQUIRE_FALSE(first.empty());
   CHECK(first.front().slot == 2);
   CHECK(first.back().polygon.corners[0].x == 112);
   REQUIRE(VS::Battle::AdvanceTargetPage(1) == 1);
-  fixture.scene.Open(fixture.ordering);
+  fixture.scene.Open(fixture.ordering, 64);
   VS::Battle::DrawTargetPageHint();
   const auto second = render_tests::ListedItems();
   REQUIRE(second.size() == first.size());
@@ -610,8 +609,8 @@ TEST_CASE("Sphere labels and wireframes preserve the native frame cursor",
   volume.scale.extents[1] = 24;
   volume.scale.extents[3] = 32;
   VS::Battle::LiveDrawSphere();
-  auto* cursor = static_cast<std::uint32_t*>(
-      VS::Render::FrameScratchpad().primitive_cursor);
+  auto* cursor =
+      static_cast<std::uint32_t*>(VS::Render::packetScratch.primitive_cursor);
   REQUIRE(cursor == fixture.slice.packets.data() + 1);
   const auto items = render_tests::ListedItems();
   const auto boxes = std::ranges::count_if(items, [](const auto& item) {
@@ -622,9 +621,9 @@ TEST_CASE("Sphere labels and wireframes preserve the native frame cursor",
     return item.slot == 3 && item.polygon.material.textured;
   });
   CHECK(glyphs == static_cast<std::ptrdiff_t>(labels) * 6);
-  CHECK(VS::Render::FrameScratchpad().ordering_table ==
+  CHECK(VS::Render::packetScratch.ordering_table ==
         fixture.ordering.data() + 64);
-  CHECK(VS::Render::FrameScratchpad().overlay_ordering_table ==
+  CHECK(VS::Render::packetScratch.overlay_ordering_table ==
         fixture.ordering.data() + 32);
   CHECK(fixture.slice.packets.front() == kGuard);
   CHECK(fixture.slice.packets.back() == kGuard);
@@ -713,14 +712,14 @@ TEST_CASE("Live sphere cursor update leaves the registers alone",
   volume.scale.extents[0] = volume.scale.extents[2] = 16;
   volume.scale.extents[1] = 24;
   volume.scale.extents[3] = 32;
-  const void* const start = VS::Render::FrameScratchpad().primitive_cursor;
+  const void* const start = VS::Render::packetScratch.primitive_cursor;
   SVECTOR position = fixture.slice.center;
   const VS::Core::Math::Transform3 view =
       VS::Core::Math::TransformOf(VS::Render::FrameScratchpad().view_matrix);
   const VS::test_support::FrameProjectionProbe independent;
   CHECK(VS::Battle::LiveUpdateSphereTargetPosition(&position) == 0);
   // The cursor quads are drawn after the volume transform.
-  CHECK(r::FrameScratchpad().primitive_cursor == start);
+  CHECK(r::packetScratch.primitive_cursor == start);
   CHECK(r::FieldDrawCount() >= 3);
   CHECK(VS::Core::Math::TransformOf(
             VS::Render::FrameScratchpad().view_matrix) == view);
@@ -736,7 +735,7 @@ TEST_CASE("Spell elevation scanlines stop at native field capacity",
   fixture.ordering.fill(0xFFFFFF);
   fixture.ordering.front() = fixture.ordering.back() = kGuard;
   const auto original_ordering = fixture.ordering;
-  fixture.scene.Open(fixture.ordering);
+  fixture.scene.Open(fixture.ordering, 64);
   const auto capacity = r::FrameDrawList::kCapacity;
   const auto quad = r::SolidRectangle({0, 0, 1, 1}, 0);
   REQUIRE(r::SubmitSceneOverlay(

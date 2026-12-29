@@ -54,8 +54,8 @@ SDK shim sites still recording `VS::Core::RecordUnported`: 18.
 | Shim source | Sites | Calls |
 | --- | ---: | --- |
 | `Native/Content/Legacy/LibDs.cpp` | 2 | `libds:DsGetSector`, `libds:DsInit` |
-| `Native/Engine/Legacy/Render/LibGpu.cpp` | 1 | `libgpu: more than 2^23 packet addresses linked` |
 | `Native/Engine/Legacy/Save/LibCard.cpp` | 15 | `libapi:cd`, `libapi:close`, `libapi:erase`, `libapi:firstfile`, `libapi:nextfile`, `libapi:open`, `libapi:read`, `libapi:rename`, `libapi:write`, `libcard:InitCARD`, `libcard:StartCARD`, `libcard:_card_clear`, `libcard:_card_format`, `libcard:_card_info`, `libcard:_card_load` |
+| `Native/Tests/src/Legacy/Render/LibGpu.cpp` | 1 | `libgpu: more than 2^23 packet addresses linked` |
 
 <!-- modernization:end -->
 

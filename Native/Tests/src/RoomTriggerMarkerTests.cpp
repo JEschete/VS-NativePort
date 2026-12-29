@@ -194,19 +194,15 @@ struct TriggerMarkerFixture {
   }
 
   void ResetPackets() {
-    VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
-    VS::Render::FrameScratchpad().ordering_table = ordering.data();
+    VS::Render::packetScratch.primitive_cursor = storage.data() + 1;
+    VS::Render::packetScratch.ordering_table = ordering.data();
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
     static_cast<void>(VS::Render::GameFrameDrawList().Abandon());
-    REQUIRE(VS::Render::GameFrameDrawList().Open(
-        ordering, VS::Render::DrawTarget{.surface = &VS::Render::GamePages()}));
+    REQUIRE(VS::Render::GameFrameDrawList().OpenField(0, ordering.size()));
   }
 
-  // Each marker still reserves its packet's space in the frame buffer, but
-  // the buffer itself is never written.
   void CheckPackets(unsigned count) const {
-    CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-          storage.data() + 1 + std::size_t{count} * kMarkerPacketWords);
+    CHECK(VS::Render::packetScratch.primitive_cursor == storage.data() + 1);
     CHECK(VS::Render::GameFrameDrawList().ItemCount() == count);
     CHECK(std::ranges::all_of(
         storage, [](std::uint32_t word) { return word == 0xDEADBEEF; }));
@@ -243,9 +239,6 @@ struct TriggerMarkerFixture {
       CHECK(marker.corners[corner].v == kUv[corner].second);
     }
   }
-
-  static constexpr std::size_t kMarkerPacketWords =
-      VS::Render::kRoomQuadPacketWords;
 };
 
 std::uint16_t MarkerWord(std::uint16_t image, std::size_t row) {

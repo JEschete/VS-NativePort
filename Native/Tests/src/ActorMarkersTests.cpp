@@ -451,9 +451,8 @@ struct LiveMarkerFixture {
       VS::Render::FrameScratchpad().view_matrix.m[axis][axis] = 4096;
     }
     VS::Render::FrameScratchpad().view_matrix.t[2] = 1024;
-    VS::Render::FrameScratchpad().primitive_cursor = storage.data();
-    VS::Render::FrameScratchpad().ordering_table =
-        ordering.data() + kLiveSceneHead;
+    VS::Render::packetScratch.primitive_cursor = storage.data();
+    VS::Render::packetScratch.ordering_table = ordering.data() + kLiveSceneHead;
     SetScreenOffset(160, 120);
     SetProjectionDistance(256);
     VS::Battle::actorMarkerSides = 0;
@@ -482,7 +481,7 @@ struct LiveMarkerFixture {
   LiveMarkerFixture& operator=(LiveMarkerFixture&&) = delete;
 
   [[nodiscard]] std::vector<render_tests::ListedItem> Draws() const {
-    CHECK(r::FrameScratchpad().primitive_cursor == storage.data());
+    CHECK(r::packetScratch.primitive_cursor == storage.data());
     return render_tests::ListedItems();
   }
 };
@@ -506,7 +505,7 @@ void CheckMarkerDraw(LiveMarkerFixture& fixture, int kind, bool absent,
                      std::uint32_t expected) {
   fixture.ordering.fill(kLiveEnd);
   fixture.scene.Open(fixture.ordering);
-  VS::Render::FrameScratchpad().primitive_cursor = fixture.storage.data();
+  VS::Render::packetScratch.primitive_cursor = fixture.storage.data();
   VS::Battle::actorMarkers[2] = static_cast<char>(kind);
   VS::Battle::LiveDrawActorMarker(2, kind);
   const auto items = fixture.Draws();

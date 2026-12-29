@@ -21,8 +21,6 @@ namespace {
 namespace Math = VS::Core::Math;
 
 constexpr const char* kChannel = "render";
-constexpr std::size_t kSkyBatchBytes = 0x20000;
-constexpr std::size_t kRoomBatchBytes = 0x10000;
 static_assert(sizeof(VS::Core::Math::Word) == sizeof(std::int32_t));
 
 [[nodiscard]] MATRIX MatrixFrom(const RoomView& view) {
@@ -49,16 +47,12 @@ static_assert(sizeof(VS::Core::Math::Word) == sizeof(std::int32_t));
 
 class LiveRoomDrawQueue final : public RoomDrawQueue {
  public:
-  explicit LiveRoomDrawQueue(std::size_t budget,
-                             const RoomTextures* textures = nullptr)
-      : textures_(textures), remaining_(budget) {}
+  explicit LiveRoomDrawQueue(const RoomTextures* textures = nullptr)
+      : textures_(textures) {}
 
   [[nodiscard]] bool Ready() const { return FieldDrawsReady(); }
 
   bool Submit(const DrawPolygon& polygon, std::uint32_t depth) override {
-    const std::size_t bytes =
-        RoomPacketEquivalentWords(polygon) * sizeof(std::uint32_t);
-    if (bytes > remaining_) return false;
     DrawPolygon draw = polygon;
     if (textures_) {
       if (auto bound = textures_->Bind(draw); !bound) {
@@ -67,14 +61,11 @@ class LiveRoomDrawQueue final : public RoomDrawQueue {
         return false;
       }
     }
-    if (!SubmitFieldDraw(draw, depth)) return false;
-    remaining_ -= bytes;
-    return true;
+    return SubmitFieldDraw(draw, depth);
   }
 
  private:
   const RoomTextures* textures_;
-  std::size_t remaining_;
 };
 
 [[nodiscard]] std::span<const std::byte> BytesOf(const void* data,
@@ -116,7 +107,7 @@ RoomDrawStatus DrawLiveRoomGeometry(
     std::span<const Content::RoomGeometryGroup> groups,
     std::span<const RoomGroupState> states, int mode,
     const RoomTextures* textures) {
-  LiveRoomDrawQueue queue(kRoomBatchBytes, textures);
+  LiveRoomDrawQueue queue(textures);
   if (groups.empty()) {
     return RoomDrawStatus::kDrawn;
   }
@@ -142,7 +133,7 @@ RoomDrawStatus DrawLiveRoomGroup(const Content::RoomGeometryGroup& group,
                                  const RoomGroupState& state,
                                  const RoomView& view, int mode,
                                  const RoomTextures* textures) {
-  LiveRoomDrawQueue queue(kRoomBatchBytes, textures);
+  LiveRoomDrawQueue queue(textures);
   if (!queue.Ready()) {
     VS::Core::Debugf(kChannel,
                      "Room group skipped: no frame buffer or open scene "
@@ -169,7 +160,7 @@ void BuildLiveScaleCompensatedRoomView(const VECTOR& position,
 
 RoomDrawStatus DrawLiveSkyDome(const void* sky, std::size_t bytes,
                                const MATRIX& view) {
-  LiveRoomDrawQueue queue(kSkyBatchBytes);
+  LiveRoomDrawQueue queue;
   if (sky == nullptr) {
     return RoomDrawStatus::kDrawn;
   }

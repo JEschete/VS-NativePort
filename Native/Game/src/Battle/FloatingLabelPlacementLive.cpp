@@ -32,8 +32,6 @@
 using VS::Core::Math::DVECTOR;
 using VS::Core::Math::SVECTOR;
 
-using VS::Legacy::RECT;
-
 namespace VS::Battle {
 namespace {
 static_assert(sizeof(FloatingLabelRecord) == sizeof(VS::Battle::FloatingLabel));
@@ -51,11 +49,10 @@ void Refuse(std::string_view what) {
   }
 }
 
-std::optional<FloatingLabelAtlasRect> Atlas(std::span<const RECT> table,
-                                            std::size_t index) {
+std::optional<FloatingLabelAtlasRect> Atlas(
+    std::span<const FloatingLabelAtlasRect> table, std::size_t index) {
   if (index >= table.size()) return std::nullopt;
-  const auto& rect = table[index];
-  return FloatingLabelAtlasRect{rect.x, rect.y, rect.w, rect.h};
+  return table[index];
 }
 
 class LiveFeedbackWorld final : public FloatingLabelFeedbackWorld {

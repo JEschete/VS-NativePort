@@ -34,6 +34,12 @@
     <Filter Include="include\Items">
       <UniqueIdentifier>{5BC90C22-7B60-5405-B25A-BBFE4FA3B9C8}</UniqueIdentifier>
     </Filter>
+    <Filter Include="include\Legacy">
+      <UniqueIdentifier>{933037EB-5C55-50CB-BE42-1BAF81E22CDD}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="include\Legacy\Render">
+      <UniqueIdentifier>{95B68C79-7CDA-59B3-ABDA-ABFB6540A3D7}</UniqueIdentifier>
+    </Filter>
     <Filter Include="include\Menu">
       <UniqueIdentifier>{C699903A-8E56-55DE-A1A8-6EDC0041BE84}</UniqueIdentifier>
     </Filter>
@@ -45,6 +51,12 @@
     </Filter>
     <Filter Include="src">
       <UniqueIdentifier>{E2D8E2BE-A836-5D76-87F0-1B39A67C9A1B}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\Legacy">
+      <UniqueIdentifier>{9F72DCF6-4778-530B-A588-8A7C37CBFBC5}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="src\Legacy\Render">
+      <UniqueIdentifier>{8060F713-C4C0-590D-8931-8F0191F4B273}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
@@ -360,6 +372,9 @@
     <ClCompile Include="src\CompactFontTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\ComparisonList.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\ConditionSnapshotTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -493,6 +508,9 @@
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="src\DiscReaderTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\DisplayReference.cpp">
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="src\DoorMatchesSliceTests.cpp">
@@ -741,6 +759,9 @@
     <ClCompile Include="src\FrameCaptureTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\FrameReference.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\FrameTimingTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -945,6 +966,9 @@
     <ClCompile Include="src\LearningCatalogTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\Legacy\Render\LibGpu.cpp">
+      <Filter>src\Legacy\Render</Filter>
+    </ClCompile>
     <ClCompile Include="src\LegacyGpuTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1059,6 +1083,9 @@
     <ClCompile Include="src\ModelNamingTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\ModelReference.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\ModelRenderingTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1111,6 +1138,9 @@
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="src\OptionsTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\PageSpace.cpp">
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="src\ParticleEmitterTests.cpp">
@@ -1497,6 +1527,12 @@
     <ClCompile Include="src\TextureAnimationTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\TexturePages.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\TexturePagesLive.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\TexturePagesTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1525,6 +1561,9 @@
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="src\TimelineTracksTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\TimImageLive.cpp">
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="src\TitleArtTests.cpp">
@@ -1558,6 +1597,9 @@
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="src\VoiceOutputTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\WarpReference.cpp">
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="src\WeaponModeSliceTests.cpp">
@@ -1625,6 +1667,9 @@
     </ClInclude>
     <ClInclude Include="include\Items\ContainerTransfersWorld.hpp">
       <Filter>include\Items</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Legacy\Render\LibGpu.hpp">
+      <Filter>include\Legacy\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\Menu\AbilityFoundationWorld.hpp">
       <Filter>include\Menu</Filter>
@@ -1770,10 +1815,31 @@
     <ClInclude Include="include\Menu\WorkshopInventory.hpp">
       <Filter>include\Menu</Filter>
     </ClInclude>
+    <ClInclude Include="include\Render\ComparisonList.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Render\DisplayReference.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Render\Frame.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
     <ClInclude Include="include\Render\FrameDrawListProbe.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
+    <ClInclude Include="include\Render\FrameWarpLive.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
     <ClInclude Include="include\Render\GimReference.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Render\LegacyPackets.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Render\ModelReference.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Render\PageSpace.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\PolygonPackets.hpp">
@@ -1783,6 +1849,15 @@
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\SpritesLive.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Render\TexturePages.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Render\TexturePagesLive.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Render\TimImageLive.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\UiPackets.hpp">

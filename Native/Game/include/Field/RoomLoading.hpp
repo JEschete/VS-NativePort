@@ -536,8 +536,7 @@ class RoomLoadHost : public RoomFileReadHost,
   virtual void ResetGameplayInspection() = 0;
   [[nodiscard]] virtual Content::DiscFileExtent RoomFile(int room_id) const = 0;
   [[nodiscard]] virtual int RoomFileCount() const = 0;
-  // Takes the two primitive buffers and sets up the CLUT animation.
-  virtual void AllocatePrimitiveBuffers() = 0;
+  virtual void InitializeRoomPalettes() = 0;
 
   // The zone context's room and scene.
   [[nodiscard]] virtual CurrentRoom PendingDestination() const = 0;
@@ -611,9 +610,8 @@ void BeginSceneActorTransition(RoomLoadHost& host);
 bool QueueRoomLoad(RoomLoadHost& host, int room_id);
 // decomp: BATTLE.PRG func_80089DC0 (src/BATTLE/BATTLE.PRG/146C.c:15272)
 // A room id outside the table, a failed read or a read without converted
-// records is refused once the primitive buffers are taken (so the unload
-// stays balanced) and leaves the room unloaded. A room without an
-// environment section is refused and keeps the loaded scene. A refused event
+// records leaves the room unloaded after palette initialization. A room without
+// an environment section is refused and keeps the loaded scene. A refused event
 // load frees the room sections and records without advancing game-entry
 // state or starting play. False tells the gameplay loop to reset rather than
 // run an unloaded room.
@@ -651,7 +649,6 @@ class RoomUnloadHost : public RoomSectionHost, public RoomActorRemovalHost {
   // Frees the room AI, clears Ashley's marker, stops every actor's movement
   // and clears the room's loot.
   virtual void ResetRoomActorState() = 0;
-  virtual void FreePrimitiveBuffers() = 0;
 };
 
 // decomp: BATTLE.PRG func_8008A3A0 (src/BATTLE/BATTLE.PRG/146C.c:15359)

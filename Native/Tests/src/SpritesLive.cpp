@@ -42,7 +42,7 @@ class LiveSpriteQueue final : public SpriteQueue {
     }
     std::ranges::copy(packet, slot);
     *chain_ = GpuHandle(slot);
-    FrameScratchpad().primitive_cursor = slot + kSpritePacketWords;
+    packetScratch.primitive_cursor = slot + kSpritePacketWords;
     packet_ = slot;
   }
 
@@ -69,7 +69,7 @@ class LiveSpriteQueue final : public SpriteQueue {
 
 std::uint32_t* QueueLiveDefaultSprite(int wh, int xy) {
   LiveSpriteQueue queue(
-      static_cast<std::uint32_t*>(FrameScratchpad().overlay_ordering_table));
+      static_cast<std::uint32_t*>(packetScratch.overlay_ordering_table));
   QueueDefaultSprite(queue, wh, xy);
   return queue.Packet();
 }

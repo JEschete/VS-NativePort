@@ -111,8 +111,8 @@ continues pumping audio without decoding hidden video through the 4401-tick soun
 supported; closing releases the session, and a new session starts from the beginning.
 
 **Status:** #53 verifies the adopted title-movie slice, including synchronization bounds, skip, natural completion,
-audio-tail lifetime, device loss/re-entry and cleanup. The title's legacy timing globals and display-environment
-setup remain in its control path; broader EC-08 compatibility retirement is not claimed.
+audio-tail lifetime, device loss/re-entry and cleanup. [#637](https://github.com/JEschete/VS-NativePort/issues/637)
+removes GPU page setup. Title timing globals remain; broader EC-08 retirement is not claimed.
 
 The old MDEC-facing intro routines (TITLE 22C.c:3433-3577), their strip buffers, ring stream and `MovieData_t`
 state, the `libpress` shims and the `libds` ring-stream shims are retired (#276).

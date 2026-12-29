@@ -65,9 +65,9 @@ struct MapFixture {
     VS::Render::frameBuf = framebuffer;
     VS::Render::legacyPrimitiveBuffers[framebuffer] = storage.data() + 1;
     VS::Render::legacyOrderingTables[framebuffer] = ordering.data();
-    VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
-    VS::Render::FrameScratchpad().overlay_ordering_table = ordering.data() + 2;
-    VS::Render::FrameScratchpad().ordering_table = ordering.data() + 18;
+    VS::Render::packetScratch.primitive_cursor = storage.data() + 1;
+    VS::Render::packetScratch.overlay_ordering_table = ordering.data() + 2;
+    VS::Render::packetScratch.ordering_table = ordering.data() + 18;
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
     field.Open(ordering);
     VS::Menu::map::ResetMapDrawingLive();
@@ -103,8 +103,8 @@ struct MapFixture {
     const void* packet = &ordering.back();
     const void* last = nullptr;
     const auto begin = reinterpret_cast<uintptr_t>(storage.data() + 1);
-    const auto end = reinterpret_cast<uintptr_t>(
-        VS::Render::FrameScratchpad().primitive_cursor);
+    const auto end =
+        reinterpret_cast<uintptr_t>(VS::Render::packetScratch.primitive_cursor);
     const auto table = reinterpret_cast<uintptr_t>(ordering.data());
     for (size_t count = 0; packet != nullptr && count < 4096; ++count) {
       const auto address = reinterpret_cast<uintptr_t>(packet);
@@ -192,7 +192,7 @@ TEST_CASE("Map control backdrops keep the shadow behind the shaded rows",
           return VS::Render::IsFieldLine(item.polygon) &&
                  item.polygon.material.gouraud;
         }) == height - 1);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+  CHECK(VS::Render::packetScratch.primitive_cursor ==
         fixture.storage.data() + 1);
   CHECK(fixture.CompleteChain());
   CHECK(fixture.storage.front() == 0xDEADBEEF);
@@ -202,13 +202,7 @@ TEST_CASE("Map control backdrops keep the shadow behind the shaded rows",
 namespace {
 namespace r = VS::Render;
 void PresentMap(MapFixture& fixture, int index) {
-  constexpr std::array<r::ScreenRect, 2> kAreas{
-      {{0, 0, 320, 224}, {320, 0, 320, 224}}};
-  const auto area = kAreas.at(index);
-  r::GamePages().SetDrawOffset(area.x, 0);
-  r::GamePages().SetDrawArea(area.x, 0, area.x + 319, 223);
-  r::ComposeFieldText(index, area, VS::Legacy::DrawOTag,
-                      &fixture.ordering.back());
+  r::ComposeFieldText(index);
   CHECK(r::GameFrameDrawList().Close() == 0);
   fixture.field.Open(fixture.ordering);
 }

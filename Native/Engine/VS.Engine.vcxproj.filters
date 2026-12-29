@@ -7,9 +7,6 @@
     <Filter Include="Legacy\Core">
       <UniqueIdentifier>{8FCFF963-1336-5A31-8A18-21B56C09FCFD}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Legacy\Render">
-      <UniqueIdentifier>{CEC37E17-3F8E-5DE0-85DC-AD936EF98D2C}</UniqueIdentifier>
-    </Filter>
     <Filter Include="Legacy\Save">
       <UniqueIdentifier>{2E571E54-E82A-57E3-BF14-C0044A33B8BC}</UniqueIdentifier>
     </Filter>
@@ -567,6 +564,9 @@
     <ClCompile Include="src\Render\DrawList.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
+    <ClCompile Include="src\Render\EffectPathTrace.cpp">
+      <Filter>src\Render</Filter>
+    </ClCompile>
     <ClCompile Include="src\Render\EncodedText.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
@@ -588,9 +588,6 @@
     <ClCompile Include="src\Render\Frame.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
-    <ClInclude Include="src\Render\Frame.hpp">
-      <Filter>src\Render</Filter>
-    </ClInclude>
     <ClInclude Include="src\Render\FramebufferEffects.hpp">
       <Filter>src\Render</Filter>
     </ClInclude>
@@ -621,9 +618,6 @@
     <ClCompile Include="src\Render\InterfaceArt.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
-    <ClInclude Include="src\Render\LegacyPackets.hpp">
-      <Filter>src\Render</Filter>
-    </ClInclude>
     <ClInclude Include="src\Render\ModelDraw.hpp">
       <Filter>src\Render</Filter>
     </ClInclude>
@@ -652,9 +646,6 @@
       <Filter>src\Render</Filter>
     </ClCompile>
     <ClCompile Include="src\Render\NativeTextQueue.cpp">
-      <Filter>src\Render</Filter>
-    </ClCompile>
-    <ClCompile Include="src\Render\PageSpace.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
     <ClCompile Include="src\Render\PaletteAnimation.cpp">
@@ -708,12 +699,6 @@
     <ClCompile Include="src\Render\TextureInstance.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
-    <ClCompile Include="src\Render\TexturePages.cpp">
-      <Filter>src\Render</Filter>
-    </ClCompile>
-    <ClCompile Include="src\Render\TexturePagesLive.cpp">
-      <Filter>src\Render</Filter>
-    </ClCompile>
     <ClCompile Include="src\Render\TextureRegionDraw.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
@@ -727,9 +712,6 @@
       <Filter>src\Render</Filter>
     </ClInclude>
     <ClCompile Include="src\Render\TimImage.cpp">
-      <Filter>src\Render</Filter>
-    </ClCompile>
-    <ClCompile Include="src\Render\TimImageLive.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
     <ClCompile Include="src\Render\UiLayout.cpp">
@@ -1131,6 +1113,9 @@
     <ClInclude Include="include\Render\DrawPolygon.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
+    <ClInclude Include="include\Render\EffectPathTrace.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
     <ClInclude Include="include\Render\EncodedText.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
@@ -1153,9 +1138,6 @@
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\FrameWarp.hpp">
-      <Filter>include\Render</Filter>
-    </ClInclude>
-    <ClInclude Include="include\Render\FrameWarpLive.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\GameFont.hpp">
@@ -1203,9 +1185,6 @@
     <ClInclude Include="include\Render\NativeTextLayout.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
-    <ClInclude Include="include\Render\PageSpace.hpp">
-      <Filter>include\Render</Filter>
-    </ClInclude>
     <ClInclude Include="include\Render\Palette.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
@@ -1245,12 +1224,6 @@
     <ClInclude Include="include\Render\TextureInstance.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
-    <ClInclude Include="include\Render\TexturePages.hpp">
-      <Filter>include\Render</Filter>
-    </ClInclude>
-    <ClInclude Include="include\Render\TexturePagesLive.hpp">
-      <Filter>include\Render</Filter>
-    </ClInclude>
     <ClInclude Include="include\Render\TextureRegionDraw.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
@@ -1258,9 +1231,6 @@
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\TimImage.hpp">
-      <Filter>include\Render</Filter>
-    </ClInclude>
-    <ClInclude Include="include\Render\TimImageLive.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\UiLayout.hpp">
@@ -1283,12 +1253,6 @@
     </ClInclude>
     <ClInclude Include="Legacy\Psx.hpp">
       <Filter>Legacy</Filter>
-    </ClInclude>
-    <ClCompile Include="Legacy\Render\LibGpu.cpp">
-      <Filter>Legacy\Render</Filter>
-    </ClCompile>
-    <ClInclude Include="Legacy\Render\LibGpu.hpp">
-      <Filter>Legacy\Render</Filter>
     </ClInclude>
     <ClCompile Include="Legacy\Save\LibCard.cpp">
       <Filter>Legacy\Save</Filter>

@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -16,6 +17,7 @@
 
 #include "Content/NativeImage.hpp"
 #include "Legacy/Render/LibGpu.hpp"
+#include "Render/ComparisonList.hpp"
 #include "Render/DisplayControl.hpp"
 #include "Render/DrawList.hpp"
 #include "Render/DrawPolygon.hpp"
@@ -31,11 +33,11 @@ using VS::u16;
 using VS::u32;
 using VS::Render::DrawCorner;
 using VS::Render::DrawPolygon;
-using VS::Render::DrawTarget;
-using VS::Render::FrameDrawList;
-using VS::Render::GameFrameDrawList;
 using VS::Render::GamePages;
 using VS::Render::PageSpace;
+using VS::Render::comparison::DrawTarget;
+using VS::Render::comparison::FrameDrawList;
+using VS::Render::comparison::GameFrameDrawList;
 
 struct CornerSpec {
   std::int16_t x, y;
@@ -777,12 +779,36 @@ TEST_CASE("Invalid native texture materials publish and draw nothing",
   CHECK(list.Close() == 0);
 }
 
+TEST_CASE("Native field layers draw back to front with newest first on ties",
+          "[render][native-field-frame]") {
+  VS::Render::FrameDrawList list;
+  REQUIRE(list.OpenField(2, 8));
+  DrawPolygon draw;
+  for (auto layer : {2, 0, 2, 7, 1}) {
+    draw.corners[0].x = static_cast<std::int16_t>(list.ItemCount());
+    REQUIRE(list.SubmitField(draw, layer));
+  }
+  std::vector<int> sequence;
+  const auto observe = [&](const DrawPolygon& item) {
+    sequence.push_back(item.corners[0].x);
+  };
+  list.Draw(observe);
+  CHECK(sequence == std::vector<int>{3, 2, 0, 4, 1});
+  CHECK_FALSE(list.SubmitField(draw, 2));
+  CHECK_THROWS_AS(list.Draw(observe), std::logic_error);
+  CHECK(list.Close() == 0);
+  REQUIRE(list.OpenField());
+  CHECK(list.ItemCount() == 0);
+  CHECK(list.RefusedCount() == 0);
+}
+
 TEST_CASE("Field crossfades reject incompatible runs before the first draw",
           "[render][typed-draw][native-texture-draw]") {
-  DrawListGuard guard;
-  SceneTable scene(8);
-  auto& list = GameFrameDrawList();
-  REQUIRE(list.OpenField(scene.Entries(0)));
+  auto& list = VS::Render::GameFrameDrawList();
+  REQUIRE(list.OpenField());
+  struct Guard {
+    ~Guard() { static_cast<void>(VS::Render::GameFrameDrawList().Abandon()); }
+  } guard;
   auto valid = Typed(0x2E);
   valid.material.native_texture = NativeTextureMaterial{
       .texture = OwnedTexture(NativeDrawImage(ImageDepth::kIndexed4)),
@@ -836,8 +862,8 @@ TEST_CASE("Owned texture patches change only their bound draw",
 }
 
 namespace {
-using VS::Render::GameFrameTextureCopies;
 using VS::Render::TextureCopy;
+using VS::Render::comparison::GameFrameTextureCopies;
 
 struct TextureCopyFrame {
   DrawListGuard draw_guard;
@@ -1037,8 +1063,8 @@ TEST_CASE(
   const TextureCopy copy{.target = target,
                          .patch = {.source_x = 3, .width = 1, .height = 1},
                          .source_instance = target};
-  for (std::size_t index = 0; index < VS::Render::FrameTextureCopies::kCapacity;
-       ++index) {
+  for (std::size_t index = 0;
+       index < VS::Render::comparison::FrameTextureCopies::kCapacity; ++index) {
     REQUIRE(copies.Submit(copy));
   }
   CHECK_FALSE(copies.Submit(copy));

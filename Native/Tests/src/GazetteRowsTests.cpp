@@ -370,9 +370,9 @@ struct LiveRowFixture {
     VS::Render::frameBuf = 0;
     VS::Render::legacyPrimitiveBuffers[0] = storage.data() + 1;
     VS::Render::legacyOrderingTables[0] = ordering.data();
-    VS::Render::FrameScratchpad().overlay_ordering_table = ordering.data();
-    scene.Open(ordering);
-    VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
+    VS::Render::packetScratch.overlay_ordering_table = ordering.data();
+    scene.Open(ordering, 0);
+    VS::Render::packetScratch.primitive_cursor = storage.data() + 1;
   }
   ~LiveRowFixture() {
     VS::Render::FrameScratchpad() = saved_frame;
@@ -411,7 +411,7 @@ TEST_CASE("RenderLiveScrollableRow paints the arrow ahead of its shaded panel",
   CHECK(score::LiveScrollableRowAnimation() ==
         score::ScrollableRowAnimation{0, 0});
   CHECK(score::LiveGazetteRowsRefusals() == refused);
-  CHECK(r::FrameScratchpad().primitive_cursor == fixture.storage.data() + 1);
+  CHECK(r::packetScratch.primitive_cursor == fixture.storage.data() + 1);
 }
 
 TEST_CASE("RenderLiveScrollableRow refuses a null row or closed field",
@@ -425,7 +425,7 @@ TEST_CASE("RenderLiveScrollableRow refuses a null row or closed field",
   static_cast<void>(r::GameFrameDrawList().Abandon());
   score::RenderLiveScrollableRow(&row);
   CHECK(score::LiveGazetteRowsRefusals() == refused + 2);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+  CHECK(VS::Render::packetScratch.primitive_cursor ==
         fixture.storage.data() + 1);
 }
 

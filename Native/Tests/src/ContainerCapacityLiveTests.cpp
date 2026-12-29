@@ -23,6 +23,7 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/Program.hpp"
 #include "Platform/App.hpp"
+#include "Render/Frame.hpp"
 #include "Render/FrameDrawListProbe.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/Sprites.hpp"
@@ -72,7 +73,7 @@ TEST_CASE("F02971 live emits actual compact glyphs, colors and palette",
   CHECK((sprites.front().texture >> framework::kHalfwordShift) ==
         equipment::kCompactClut);
   CHECK(sprites.front().position == kPosition - 32U - GlyphWidth('3'));
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+  CHECK(VS::Render::packetScratch.primitive_cursor ==
         fixture.primitives.data() + 1);
 }
 

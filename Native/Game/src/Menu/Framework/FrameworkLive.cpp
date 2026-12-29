@@ -100,7 +100,6 @@
 #include "Render/EncodedTextLive.hpp"
 #include "Render/FieldDraws.hpp"
 #include "Render/FieldText.hpp"
-#include "Render/Frame.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/GimImagesLive.hpp"
 #include "Render/InterfaceArt.hpp"

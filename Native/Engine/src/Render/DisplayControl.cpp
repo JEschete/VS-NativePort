@@ -101,7 +101,7 @@ void PresentFieldFrame(FieldFrameHost& host) {
   }
   host.PresentFrameBuffer(buffer);
   host.CommitPalettes();
-  host.DrawOrderingTable();
+  host.ComposeFrame();
 }
 
 ScreenRect LoadingImageArea(const LoadingImage& image) noexcept {

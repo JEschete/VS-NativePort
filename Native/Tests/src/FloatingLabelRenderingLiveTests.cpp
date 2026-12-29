@@ -11,6 +11,7 @@
 #include "Battle/FloatingLabelQueueLive.hpp"
 #include "Battle/FloatingLabelRenderingLive.hpp"
 #include "Render/FieldTextLive.hpp"
+#include "Render/Frame.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/UiTexturedQuads.hpp"
@@ -85,10 +86,10 @@ TEST_CASE("F00724 fully culled graphics require no primitive or OT owner",
   constexpr int kFullyRight = 336;
   f::ProductionTables tables;
   f::LiveFrame frame;
-  VS::Render::FrameScratchpad().primitive_cursor = nullptr;
-  VS::Render::FrameScratchpad().ordering_table = nullptr;
+  VS::Render::packetScratch.primitive_cursor = nullptr;
+  VS::Render::packetScratch.ordering_table = nullptr;
   b::DrawLiveLockedFloatingLabel(kFullyRight, kY, &frame.labels.front());
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == nullptr);
+  CHECK(VS::Render::packetScratch.primitive_cursor == nullptr);
   CHECK(frame.ordering.at(f::kQuadBucket) == f::kEnd);
 }
 
@@ -181,12 +182,10 @@ TEST_CASE("Native timing cue retains its tint over a dithered scene",
   VS::Battle::abilityTimingCuePosition = {kX, kY, 0, 0};
   b::DrawLiveAbilityTimingCue();
   CHECK(render_tests::ListedItemAt(0).polygon.material.dither == false);
-  r::ComposeFieldText(0, {0, 0, 320, 224}, VS::Legacy::DrawOTag,
-                      &frame.ordering.back());
+  r::ComposeFieldText(0);
   CHECK(r::GameFrameDrawList().Close() == 0);
   frame.Field().Begin();
-  r::ComposeFieldText(
-      1, {320, 0, 320, 224}, [](std::uint32_t*) {}, &frame.ordering.front());
+  r::ComposeFieldText(1, [] {});
   const auto display = gpu.renderer.Presentation();
   if (!display) FAIL("missing label picture");
   auto pixels = gpu.renderer.Readback(display->target);

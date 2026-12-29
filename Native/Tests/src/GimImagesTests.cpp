@@ -853,18 +853,16 @@ struct NativeGimRenderer {
                             std::optional<std::size_t> only_layer) {
     VS::Legacy::ClearOTagR(slots.data(), static_cast<int>(slots.size()));
     auto& list = Render::GameFrameDrawList();
-    REQUIRE(list.OpenField(slots));
+    REQUIRE(list.OpenField(0, slots.size()));
     REQUIRE(list.SubmitField(Render::SolidRectangle({0, 0, 320, 224}, 0x705030),
                              16));
     for (std::size_t i = 0; i < set.layers.size(); ++i) {
       if (!only_layer || *only_layer == i) Queue(set, spec, i);
     }
-    Render::ComposeFieldText(framebuffer, {0, 0, 320, 224},
-                             VS::Legacy::DrawOTag, &slots.back());
+    Render::ComposeFieldText(framebuffer);
     REQUIRE(list.Close() == 0);
     field.Begin();
-    Render::ComposeFieldText(
-        1 - framebuffer, {0, 0, 320, 224}, [](std::uint32_t*) {}, nullptr);
+    Render::ComposeFieldText(1 - framebuffer, [] {});
     const auto shown = gpu.renderer.Presentation();
     if (!shown) FAIL("Missing native GIM frame");
     auto image = gpu.renderer.Readback(shown->target);

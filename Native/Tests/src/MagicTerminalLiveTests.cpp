@@ -30,6 +30,7 @@
 #include "Menu/MenuSessionRestore.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
 #include "Menu/TextBoxTextLive.hpp"
+#include "Render/Frame.hpp"
 #include "Render/FrameDrawListProbe.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
@@ -210,7 +211,7 @@ void CheckRankLayers(const MagicLiveFixture& fixture) {
   for (const auto& icon : std::span(items).first(6)) {
     CHECK(icon.slot == 17);
   }
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+  CHECK(VS::Render::packetScratch.primitive_cursor ==
         fixture.primitives.data() + 1);
 }
 

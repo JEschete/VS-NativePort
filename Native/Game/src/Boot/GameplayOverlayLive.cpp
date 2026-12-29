@@ -46,12 +46,10 @@
 #include "Render/CameraViewLive.hpp"
 #include "Render/DisplayControlLive.hpp"
 #include "Render/FieldText.hpp"
-#include "Render/Frame.hpp"
 #include "Render/GimImagesLive.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/ScreenOverlayLive.hpp"
-#include "Render/TexturePagesLive.hpp"
 #include "State/GameClockLive.hpp"
 #include "State/Location.hpp"
 #include "State/SceneTimerLive.hpp"
@@ -60,7 +58,6 @@
 using VS::Core::Math::VECTOR;
 
 using VS::Battle::ActionState;
-using VS::Legacy::SetDrawStp;
 
 namespace VS::Boot {
 namespace {
@@ -70,28 +67,6 @@ class LiveGameplayOverlayHost final : public GameplayOverlayHost {
  public:
   void ResetAudioSlots() override { VS::Audio::LiveResetSoundSlots(); }
   void ResetGameHeap() override { ResetLiveSessionHeap(); }
-  void InitializeOrderingTables(
-      const GameplayOverlayDefaults& defaults) override {
-    using VS::Render::FrameMemory;
-    VS::Render::SetLegacyFrameMemory(FrameMemory::kPrimitives, 1, nullptr, 0);
-    VS::Render::SetLegacyFrameMemory(FrameMemory::kPrimitives, 0, nullptr, 0);
-    for (std::size_t i = 0; i < 2; ++i) {
-      void* const table = VS::Core::Memory::AllocateLiveFromLowEnd(
-          defaults.ordering_table_bytes);
-      if (table == nullptr) {
-        VS::Core::Errorf("boot",
-                         "failed to allocate gameplay ordering table %u",
-                         static_cast<unsigned>(i));
-        std::abort();
-      }
-      VS::Render::SetLegacyFrameMemory(FrameMemory::kOrderingTable, i, table,
-                                       defaults.ordering_table_bytes);
-    }
-    SetDrawStp(&VS::Render::legacyMaskBitOffPackets[0], 0);
-    SetDrawStp(&VS::Render::legacyMaskBitOffPackets[1], 0);
-    SetDrawStp(&VS::Render::legacyMaskBitOnPackets[0], 1);
-    SetDrawStp(&VS::Render::legacyMaskBitOnPackets[1], 1);
-  }
   void InitializePaletteAnimation() override {
     VS::Render::InitializeLiveClutAnimation();
   }
@@ -116,10 +91,9 @@ class LiveGameplayOverlayHost final : public GameplayOverlayHost {
   void InitializeActorModelResources() override {
     VS::Actors::InitializeLiveActorModelResources();
   }
-  void InitializeTexturePages() override {
+  void ResetEventArtwork() override {
     // A Game Over reload can still own the previous scene's caption.
     VS::Render::ForgetLiveGimImages();
-    VS::Render::InitializeLiveTexturePages();
   }
   void ResetOverlayWorkspaceOwner() override {
     VS::Content::overlayWorkspaceOwner = 0;

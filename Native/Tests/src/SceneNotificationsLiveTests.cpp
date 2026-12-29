@@ -34,6 +34,7 @@
 #include "Menu/TextBoxUpdateLive.hpp"
 #include "Menu/TextBoxUpdateLiveRestore.hpp"
 #include "Render/EncodedTextLive.hpp"
+#include "Render/Frame.hpp"
 #include "Render/FrameDrawListProbe.hpp"
 #include "Render/NativeTextLayout.hpp"
 #include "State/Timers.hpp"
@@ -405,10 +406,10 @@ TEST_CASE("Live untimed notification polls text completion without ticking",
 
 namespace {
 void CheckClosingBackdrop(int prior_state) {
-  auto* cursor = VS::Render::FrameScratchpad().primitive_cursor;
+  auto* cursor = VS::Render::packetScratch.primitive_cursor;
   menu::UpdateLiveTextBoxes();
   CHECK(menu::ReadLiveTextBox(kFirstBox).state < prior_state);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == cursor);
+  CHECK(VS::Render::packetScratch.primitive_cursor == cursor);
   const auto draws = render_tests::ListedItems();
   CHECK(std::ranges::any_of(draws, [](const auto& item) {
     return item.slot == 12 &&

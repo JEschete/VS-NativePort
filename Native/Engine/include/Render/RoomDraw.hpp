@@ -20,11 +20,6 @@
 // explicitly, and polygons reach the frame only as typed draws
 // (Render/DrawPolygon.hpp) through a RoomDrawQueue; no GP0 packet is built.
 namespace VS::Render {
-// The GP0 packets the original wrote, tag included: Gouraud-textured triangles
-// and quads, and the sky's Gouraud triangles. The frame buffer budget still
-// counts them (RoomPacketEquivalentWords).
-inline constexpr std::size_t kRoomTrianglePacketWords = 10;
-inline constexpr std::size_t kRoomQuadPacketWords = 13;
 inline constexpr int kRoomMaximumSubdivisionLevels = 3;
 inline constexpr std::uint32_t kRoomFarDepth = 2047;
 inline constexpr std::size_t kSkyDomeVertexCount = 34;
@@ -34,7 +29,6 @@ inline constexpr std::size_t kSkyDomeFaceBytes = 4;
 inline constexpr std::size_t kSkyDomeBytes = 664;
 static_assert(kSkyDomeBytes == kSkyDomeVertexCount * kSkyDomeVertexBytes +
                                    kSkyDomeFaceCount * kSkyDomeFaceBytes);
-inline constexpr std::size_t kSkyDomePacketWords = 7;
 inline constexpr std::size_t kRoomAxes = 3;
 inline constexpr std::size_t kRoomTriangleCorners = 3;
 inline constexpr std::size_t kRoomQuadCorners = 4;
@@ -162,15 +156,6 @@ class PerspectiveRoomTransformer final : public RoomTransformer {
   Core::Math::Transform3 view_{Core::Math::IdentityRotation(), {}};
   Core::Math::PerspectiveProjection projection_;
 };
-
-// The words, tag included, of the GP0 packet the original wrote for
-// `polygon`: the measure the frame buffer budget still counts.
-[[nodiscard]] constexpr std::size_t RoomPacketEquivalentWords(
-    const DrawPolygon& polygon) noexcept {
-  const std::size_t corners = polygon.corner_count;
-  return 1 + corners * (polygon.material.textured ? 2 : 1) +
-         (polygon.material.gouraud ? corners : 1);
-}
 
 class RoomDrawQueue {
  public:

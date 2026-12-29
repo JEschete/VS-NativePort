@@ -9,11 +9,12 @@
 #include <cstdint>
 
 #include "Battle/FloatingLabelPlacement.hpp"
+#include "Battle/FloatingLabelRendering.hpp"
 #include "Battle/ValueLabels.hpp"
 #include "Core/Math/Records.hpp"
-#include "Legacy/Psx.hpp"
 
 namespace VS::Battle {
+static_assert(sizeof(FloatingLabelAtlasRect) == 4 * sizeof(std::int16_t));
 
 inline constexpr std::size_t kValueCaptionRectWords = 17;
 inline constexpr std::size_t kLockedLabelHalfHeightCount = 22;
@@ -35,6 +36,10 @@ using MarkerFrameTexCoords = std::array<std::uint16_t, kMarkerFrameCornerCount>;
 // NOLINTBEGIN
 using LockedLabelHalfHeightTable =
     std::array<std::int16_t, kLockedLabelHalfHeightCount>;
+using LockedPieceTable =
+    std::array<FloatingLabelAtlasRect, kLockedLabelPieceCount>;
+using LabelCaptionTable =
+    std::array<FloatingLabelAtlasRect, kLabelCaptionRectCount>;
 using MarkerFrameCornerTable =
     std::array<MarkerFrameCorners, kMarkerFrameCount>;
 using MarkerFrameTexCoordTable =
@@ -42,9 +47,9 @@ using MarkerFrameTexCoordTable =
 using StatusLabelLayoutTable =
     std::array<StatusLabelLayout, kStatusLabelLayoutCount>;
 using StatChangeFirstWordRectTable =
-    std::array<VS::Legacy::RECT, kStatChangeFirstWordCount>;
+    std::array<FloatingLabelAtlasRect, kStatChangeFirstWordCount>;
 using StatChangeSecondWordRectTable =
-    std::array<VS::Legacy::RECT, kStatChangeSecondWordCount>;
+    std::array<FloatingLabelAtlasRect, kStatChangeSecondWordCount>;
 // NOLINTEND
 
 // decomp: D_800E861C (src/BATTLE/BATTLE.PRG/2842C.c:230)
@@ -52,7 +57,7 @@ extern std::array<std::int32_t, kValueCaptionRectWords> valueCaptionRects;
 // decomp: D_800E8634 (src/BATTLE/BATTLE.PRG/2842C.c:231)
 extern LockedLabelHalfHeightTable lockedLabelHalfHeights;
 // decomp: D_800E8640 (src/BATTLE/BATTLE.PRG/2842C.c:232)
-extern std::array<VS::Legacy::RECT, kLockedLabelPieceCount> lockedLabelPieces;
+extern LockedPieceTable lockedLabelPieces;
 // decomp: D_800F1BAC (src/BATTLE/BATTLE.PRG/146C.h:61)
 extern FloatingLabelSlots* floatingLabels;
 // decomp: D_800F1CBC (src/BATTLE/BATTLE.PRG/146C.h:51)
@@ -83,8 +88,7 @@ extern const MarkerFrameTexCoordTable kMarkerFrameTexCoords;
 // decomp: D_80068F94 (src/BATTLE/BATTLE.PRG/2842C.c:1493)
 extern const std::array<std::int32_t, kMarkerFrameCount> kMarkerIconOffsets;
 // decomp: D_80068FAC (src/BATTLE/BATTLE.PRG/2842C.c:1496)
-extern const std::array<VS::Legacy::RECT, kLabelCaptionRectCount>
-    kLabelCaptionRects;  // NOLINT(whitespace/indent_namespace)
+extern const LabelCaptionTable kLabelCaptionRects;
 // decomp: D_800690B4 (src/BATTLE/BATTLE.PRG/2842C.c:1505-1518)
 extern const StatusLabelLayoutTable kStatusLabelLayouts;
 // decomp: D_80069134 (src/BATTLE/BATTLE.PRG/2842C.c:1520)

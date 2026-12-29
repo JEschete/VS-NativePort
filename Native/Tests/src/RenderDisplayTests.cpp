@@ -31,8 +31,6 @@
 #include "TestSupport/LiveProjection.hpp"
 
 using VS::Legacy::ClearOTagR;
-using VS::Legacy::DISPENV;
-using VS::Legacy::DRAWENV;
 using VS::Legacy::LoadImage;
 using VS::Legacy::nextPrim;
 using VS::Legacy::RECT;
@@ -103,7 +101,7 @@ TEST_CASE("Live draw-mode commands advance the frame cursor by two words",
       VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1];
   VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] =
       storage.data() + 1;
-  VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
+  VS::Render::packetScratch.primitive_cursor = storage.data() + 1;
   std::array<std::uint32_t, 2> ordering{};
   ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
   const std::uint32_t old_head = ordering[1];
@@ -111,7 +109,7 @@ TEST_CASE("Live draw-mode commands advance the frame cursor by two words",
   VS::Render::InsertLiveDrawModeCommand(static_cast<int>(0xE1000600u),
                                         &ordering[1]);
 
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == storage.data() + 3);
+  CHECK(VS::Render::packetScratch.primitive_cursor == storage.data() + 3);
   CHECK((storage[1] >> 24) == 1);
   CHECK((storage[1] & 0xFFFFFF) == (old_head & 0xFFFFFF));
   CHECK(storage[2] == 0xE1000600);
@@ -131,7 +129,7 @@ TEST_CASE("Live HUD packets outside the frame buffer are dropped and counted",
   // The cursor lies before the frame buffer's start.
   VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] =
       storage.data() + 4;
-  VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
+  VS::Render::packetScratch.primitive_cursor = storage.data() + 1;
   std::uint32_t chain = 0x00FFFFFF;
   const std::uint64_t dropped = VS::Render::DroppedLiveUiPacketCount();
 
@@ -140,7 +138,7 @@ TEST_CASE("Live HUD packets outside the frame buffer are dropped and counted",
 
   CHECK(VS::Render::DroppedLiveUiPacketCount() == dropped + 2);
   CHECK(chain == 0x00FFFFFF);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == storage.data() + 1);
+  CHECK(VS::Render::packetScratch.primitive_cursor == storage.data() + 1);
   CHECK(std::ranges::all_of(
       storage, [](std::uint32_t word) { return word == 0xDEADBEEF; }));
   VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] = saved_buffer;
@@ -244,12 +242,12 @@ TEST_CASE("Live numbers default to the chain before the ordering table",
   void* const saved_buffer =
       VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1];
   VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] = storage.data();
-  VS::Render::FrameScratchpad().primitive_cursor = storage.data();
-  VS::Render::FrameScratchpad().ordering_table = ordering.data() + 4;
+  VS::Render::packetScratch.primitive_cursor = storage.data();
+  VS::Render::packetScratch.ordering_table = ordering.data() + 4;
 
   CHECK(VS::Render::DrawLiveIntegerRightAligned(0, 50, 42, nullptr) == 40);
   // Two sprites, each six words, linked in front of ordering[0].
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == storage.data() + 12);
+  CHECK(VS::Render::packetScratch.primitive_cursor == storage.data() + 12);
   CHECK(nextPrim(ordering.data()) == storage.data() + 6);
   CHECK(nextPrim(storage.data() + 6) == storage.data());
   VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] = saved_buffer;
@@ -685,36 +683,9 @@ TEST_CASE("Display masks forward to the device", "[render-display]") {
                                                  "display on", "display off"});
 }
 
-void CheckLiveDrawEnvironment(int index) {
-  CAPTURE(index);
-  const DRAWENV& draw = VS::Render::legacyDrawEnvironments[index];
-  CHECK(draw.clip.x == (index == 0 ? 0 : 320));
-  CHECK(draw.clip.w == 320);
-  CHECK(draw.clip.h == 224);
-  CHECK(draw.dtd == 1);
-  CHECK(draw.dfe == 0);
-  CHECK(draw.isbg == 0);
-  CHECK(draw.r0 == 1);
-  CHECK(draw.g0 == 2);
-  CHECK(draw.b0 == 3);
-}
-
-void CheckLiveDisplayEnvironment(int index) {
-  CAPTURE(index);
-  const DISPENV& display = VS::Render::legacyDisplayEnvironments[index];
-  CHECK(display.disp.x == (index == 0 ? 320 : 0));
-  CHECK(display.disp.h == 224);
-  CHECK(display.screen.y == 8);
-  CHECK(display.screen.w == 256);
-  CHECK(display.screen.h == 224);
-}
-
 TEST_CASE("Live field display configures both environments",
           "[render-display]") {
-  std::array<DRAWENV, 2> saved_draw{};
-  std::array<DISPENV, 2> saved_display{};
-  std::copy_n(VS::Render::legacyDrawEnvironments, 2, saved_draw.begin());
-  std::copy_n(VS::Render::legacyDisplayEnvironments, 2, saved_display.begin());
+  const auto saved_layout = Render::fieldLayout;
   const auto saved_left = VS::Render::legacyViewportLeft;
   const auto saved_top = VS::Render::legacyViewportTop;
   const auto saved_width = VS::Render::viewportWidth;
@@ -726,17 +697,12 @@ TEST_CASE("Live field display configures both environments",
   expected.SetScreenOffset(160, 128);
   expected.SetDistance(512);
   CHECK(VS::Render::LiveFrameProjection() == expected);
-  for (int index = 0; index < 2; ++index) {
-    CheckLiveDrawEnvironment(index);
-    CheckLiveDisplayEnvironment(index);
-  }
+  CHECK(Render::fieldLayout ==
+        Render::FieldLayoutFor({320, 240, 512, {1, 2, 3}}));
   CHECK(VS::Render::viewportWidth == 320);
   CHECK(VS::Render::viewportHeight == 224);
 
-  std::copy(saved_draw.begin(), saved_draw.end(),
-            VS::Render::legacyDrawEnvironments);
-  std::copy(saved_display.begin(), saved_display.end(),
-            VS::Render::legacyDisplayEnvironments);
+  Render::fieldLayout = saved_layout;
   VS::Render::legacyViewportLeft = saved_left;
   VS::Render::legacyViewportTop = saved_top;
   VS::Render::viewportWidth = saved_width;
@@ -781,7 +747,7 @@ class FakeFrame final : public Render::FieldFrameHost {
     calls.push_back("present " + std::to_string(index));
   }
   void CommitPalettes() override { calls.emplace_back("cluts"); }
-  void DrawOrderingTable() override { calls.emplace_back("draw"); }
+  void ComposeFrame() override { calls.emplace_back("draw"); }
 };
 
 TEST_CASE("Field frames flip the buffer and submit the frame",

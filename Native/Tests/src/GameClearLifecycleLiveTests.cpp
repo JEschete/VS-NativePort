@@ -29,6 +29,7 @@
 #include "Menu/Results/TimeAttackTerminalLive.hpp"
 #include "Menu/Score/ScoreRank.hpp"
 #include "Menu/Score/ScoreRankLive.hpp"
+#include "Render/Frame.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
 
@@ -147,17 +148,16 @@ void CheckRealReelFrame(LiveFixture& fixture) {
 }
 
 struct SavedServiceViews {
-  decltype(VS::Render::FrameScratchpad()) frame = VS::Render::FrameScratchpad();
+  const VS::Render::PacketScratch frame = VS::Render::packetScratch;
   decltype(VS::Audio::soundState) audio = VS::Audio::soundState;
   VS::Battle::Actor* actor = VS::Battle::characterState;
   unsigned random = VS::Core::BiosRand().State();
 
   void CheckRestored() const {
     CHECK(VS::Core::BiosRand().State() == random);
-    CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-          frame.primitive_cursor);
-    CHECK(VS::Render::FrameScratchpad().ordering_table == frame.ordering_table);
-    CHECK(VS::Render::FrameScratchpad().overlay_ordering_table ==
+    CHECK(VS::Render::packetScratch.primitive_cursor == frame.primitive_cursor);
+    CHECK(VS::Render::packetScratch.ordering_table == frame.ordering_table);
+    CHECK(VS::Render::packetScratch.overlay_ordering_table ==
           frame.overlay_ordering_table);
     CHECK(VS::Battle::characterState == actor);
     CHECK(VS::Audio::soundState.current_music_data == audio.current_music_data);

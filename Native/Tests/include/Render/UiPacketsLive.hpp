@@ -6,6 +6,7 @@
 #include <span>
 
 #include "Legacy/Psx.hpp"
+#include "Legacy/Render/LibGpu.hpp"
 #include "Render/UiPackets.hpp"
 
 // The UI packets queued into the current frame's primitive buffer in front of
@@ -28,7 +29,7 @@ class LivePacketQueue final : public PacketQueue {
 };
 
 // The frame's ordering tables (Boot/GameLoop.cpp): the scene table
-// (VS::Render::FrameScratchpad().ordering_table) and the overlay table in front
+// (VS::Render::packetScratch.ordering_table) and the overlay table in front
 // of it.
 enum class LiveOrderingBase : std::uint8_t { kScene, kOverlay };
 // Entry `slot` from the base's pointer, or null when it lies outside the

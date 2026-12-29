@@ -43,7 +43,7 @@ struct LiveSpriteFixture {
   LiveSpriteFixture() {
     VS::Render::frameBuf = 0;
     VS::Render::legacyPrimitiveBuffers[0] = Base();
-    VS::Render::FrameScratchpad().primitive_cursor = Base();
+    VS::Render::packetScratch.primitive_cursor = Base();
   }
   ~LiveSpriteFixture() {
     VS::Render::FrameScratchpad() = saved_frame;
@@ -87,7 +87,7 @@ TEST_CASE("live sprites link into the chain and advance the cursor",
   CHECK(fixture.chain == GpuHandle(packet));
   CHECK(packet[0] == (0x05000000 | kChainHead));
   CHECK(packet[2] == 0x64808080);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+  CHECK(VS::Render::packetScratch.primitive_cursor ==
         fixture.Base() + VS::Render::kSpritePacketWords);
   CHECK(fixture.GuardsIntact());
 }
@@ -97,11 +97,11 @@ TEST_CASE("a live sprite that exactly fits the buffer end is queued",
   LiveSpriteFixture fixture;
   std::uint32_t* last =
       fixture.Base() + kBufferWords - VS::Render::kSpritePacketWords;
-  VS::Render::FrameScratchpad().primitive_cursor = last;
+  VS::Render::packetScratch.primitive_cursor = last;
   std::uint32_t* packet = VS::Render::QueueLiveSpriteWithTexturePage(
       0x80, 0, 0x00040004, &fixture.chain);
   CHECK(packet == last);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+  CHECK(VS::Render::packetScratch.primitive_cursor ==
         fixture.Base() + kBufferWords);
   CHECK(fixture.GuardsIntact());
 }
@@ -112,7 +112,7 @@ TEST_CASE("a live sprite past the buffer end gets discard storage",
   const std::uint64_t dropped = VS::Render::DroppedLiveSpriteCount();
   std::uint32_t* overflow =
       fixture.Base() + kBufferWords - VS::Render::kSpritePacketWords + 1;
-  VS::Render::FrameScratchpad().primitive_cursor = overflow;
+  VS::Render::packetScratch.primitive_cursor = overflow;
   std::uint32_t* packet =
       VS::Render::QueueLiveSprite(0x80, 0, 0x00040004, &fixture.chain);
   REQUIRE(packet != nullptr);
@@ -121,7 +121,7 @@ TEST_CASE("a live sprite past the buffer end gets discard storage",
   packet[1] = 1;
   packet[4] = 1;
   CHECK(fixture.chain == kChainHead);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == overflow);
+  CHECK(VS::Render::packetScratch.primitive_cursor == overflow);
   CHECK(fixture.GuardsIntact());
   CHECK(VS::Render::DroppedLiveSpriteCount() == dropped + 1);
 }
@@ -132,7 +132,7 @@ TEST_CASE("a live sprite with no buffer or chain is not linked", "[sprites]") {
   std::uint32_t* null_chain =
       VS::Render::QueueLiveSprite(0x80, 0, 0x00040004, nullptr);
   CHECK(null_chain != nullptr);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == fixture.Base());
+  CHECK(VS::Render::packetScratch.primitive_cursor == fixture.Base());
 
   VS::Render::legacyPrimitiveBuffers[0] = nullptr;
   std::uint32_t* no_buffer =
@@ -140,6 +140,6 @@ TEST_CASE("a live sprite with no buffer or chain is not linked", "[sprites]") {
   CHECK(no_buffer != nullptr);
   CHECK(no_buffer != fixture.Base());
   CHECK(fixture.chain == kChainHead);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == fixture.Base());
+  CHECK(VS::Render::packetScratch.primitive_cursor == fixture.Base());
   CHECK(VS::Render::DroppedLiveSpriteCount() == dropped + 2);
 }

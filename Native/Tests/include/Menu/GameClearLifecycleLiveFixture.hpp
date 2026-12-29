@@ -1,5 +1,4 @@
 #pragma once
-
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -48,6 +47,8 @@
 #include "Menu/Results/GameClearLifecycleLive.hpp"
 #include "Menu/Results/ResultsScreenLive.hpp"
 #include "Menu/Score/ScoreScreen.hpp"
+#include "Render/DisplayReference.hpp"
+#include "Render/Frame.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
 #include "TestSupport/TimeAttackDrawRecorder.hpp"
@@ -224,8 +225,7 @@ class Fixture {
   Fixture& operator=(const Fixture&) = delete;
 
   void BeginFrame() {
-    frame.Reset();
-    VS::Render::FrameScratchpad().ordering_table = frame.ordering.data() + 18;
+    frame.Reset(VS::Render::FrameDrawList::kSceneOrigin);
     VS::Legacy::ClearOTagR(frame.ordering.data(),
                            static_cast<int>(frame.ordering.size()));
     VS::Legacy::SetDefDrawEnv(&VS::Render::legacyDrawEnvironments[0], 0, 0, 320,

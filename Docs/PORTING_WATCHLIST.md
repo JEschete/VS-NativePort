@@ -93,16 +93,9 @@ sort keys (plan Step 6). The size-literal asserts are not generated yet.
 **Fixed before 1b (2026-10-17)**, by the copy tool from `tools\port\hazard_index.py` (libclang over the decomp:
 every pointer-to-4-byte-integer cast and where its value goes):
 
-- **Links:** ordering-table links are 24-bit handles (`VS::Legacy::GpuHandle`/`GpuPointer`,
-  `Legacy/Render/LibGpu.hpp`), so packets anywhere in 64-bit memory link correctly. `addPrim`, `setaddr` (pointer or
-  copied link word), `nextPrim`, `ClearOTag(R)`, `AddPrim(s)`, `DrawOTag`/`DrawPrim` (which walk the list and hand
-  each packet to the renderer) use them; 37 `(u_long)p & 0xFFFFFF` sites become `GpuHandle(p)`, and
-  `_insertTPage` and `Render::SplicePrimitiveList` were fixed by review. Unit-tested with packets 16 MiB apart.
-  Since #50, a link into bound frame memory (`Render::SetLegacyFrameMemory`: both primitive buffers and ordering
-  tables) is frame-relative: bit 23, a 6-bit generation, the region and a word offset. It stops resolving once that
-  buffer begins a later frame, and `GpuWalkList` refuses it rather than follow it. Game code allocates and frees
-  frame memory only through `SetLegacyFrameMemory`; test fixtures that assign the pointers directly, and all other
-  packets, keep run-lifetime handles.
+- **Links:** 24-bit packet handles and generation checks are confined to the test oracle
+  ([#637](https://github.com/JEschete/VS-NativePort/issues/637)). Shipping draws use stable frame indices
+  and explicit layer keys. Never encode a native pointer as a draw address.
 - **Pointer storage:** casts whose value lands in something made pointer-sized become `(uintptr_t)`: three runtime
   members (`Content::ActorAssetRequest.dataAddress`, `Audio::CommandParams.param1`, `Audio::MusicConfig.sequenceBase`),
   one global (`Event::subroutineReturnCursor`), 16 locals, plus round trips and comparisons.

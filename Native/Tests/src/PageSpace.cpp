@@ -1,9 +1,11 @@
 #include "Render/PageSpace.hpp"
 
 #include <algorithm>
-#include <charconv>
 #include <cstdlib>
 #include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "Core/Log.hpp"
 #include "Render/TextureInstance.hpp"
@@ -45,48 +47,10 @@ u16 NativeTexel(const NativeTextureMaterial& material, i32 u, i32 v) {
 
 PageSpace::PageSpace() : m_px(static_cast<usize>(Width) * Height, 0) {}
 
-std::expected<EffectPathTraceRange, std::string> EffectPathTraceRange::Parse(
-    std::string_view text) {
-  const auto colon = text.find(':');
-  EffectPathTraceRange range{};
-  const auto number = [](std::string_view value, u64& output) {
-    const auto parsed =
-        std::from_chars(value.data(), value.data() + value.size(), output);
-    return parsed.ec == std::errc{} &&
-           parsed.ptr == value.data() + value.size();
-  };
-  if (colon == std::string_view::npos ||
-      !number(text.substr(0, colon), range.first) ||
-      !number(text.substr(colon + 1), range.last) || range.first == 0 ||
-      range.last < range.first) {
-    return std::unexpected(
-        "--trace-effect-paths requires first:last positive logical ticks");
-  }
-  return range;
-}
-
-void PageSpace::ConfigureEffectPathTrace(
-    std::optional<EffectPathTraceRange> range) {
-  if (range && (range->first == 0 || range->last < range->first)) {
-    throw std::invalid_argument("Invalid effect-path trace range");
-  }
-  m_effectTraceRange = range;
-  m_effectTrace = false;
-}
-
-void PageSpace::SetEffectPathTraceTick(u64 tick) {
-  m_effectTrace = m_effectTraceRange && tick >= m_effectTraceRange->first &&
-                  tick <= m_effectTraceRange->last;
-  if (m_effectTrace) {
-    VS::Core::LogTrace("effect-path",
-                       "{{\"kind\":\"frame\",\"logical_tick\":{}}}", tick);
-  }
-}
-
 void PageSpace::TracePrimitive(std::uintptr_t command_address, u32 opcode,
                                std::span<const Vertex> vertices,
                                const Prim& primitive) const {
-  if (!m_effectTrace || !primitive.semi ||
+  if (!IsEffectPathTraceEnabled() || !primitive.semi ||
       !Core::IsLogEnabled(Core::LogLevel::Trace, "effect-path")) {
     return;
   }
@@ -308,7 +272,7 @@ usize PageSpace::Execute(std::span<const u32> w) {
         break;
       }
       Vertex next = vertexAt(w[i++], col);
-      if (m_effectTrace && p.semi) {
+      if (IsEffectPathTraceEnabled() && p.semi) {
         const std::array segment{prev, next};
         TracePrimitive(reinterpret_cast<std::uintptr_t>(w.data()), cmd, segment,
                        p);
@@ -358,7 +322,7 @@ usize PageSpace::Execute(std::span<const u32> w) {
         break;
     }
     const auto origin = vertexAt(xy, col);
-    if (m_effectTrace && p.semi) {
+    if (IsEffectPathTraceEnabled() && p.semi) {
       std::array<Vertex, 4> corners{origin, origin, origin, origin};
       corners[1].x += rw;
       corners[2].y += rh;

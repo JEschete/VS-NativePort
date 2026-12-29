@@ -44,16 +44,6 @@ constexpr std::size_t kGouraudQuadUvOffset = 24;
 constexpr std::size_t kGouraudColorOffset = 2 * sizeof(std::uint32_t);
 constexpr std::size_t kGouraudSpecialFlagsOffset = 19;
 constexpr std::size_t kFlatSpecialFlagsOffset = 2;
-constexpr std::size_t kFlatVertexWords = 2;
-constexpr std::size_t kGouraudVertexWords = 3;
-constexpr std::size_t kClutPacketWord = 3;
-constexpr std::size_t kFlatPagePacketWord = 5;
-constexpr std::size_t kGouraudPagePacketWord = 6;
-
-constexpr std::uint32_t kColorMask = 0xFFFFFF;
-constexpr int kCommandShift = 3 * CHAR_BIT;
-constexpr std::uint32_t kQuadCommandFlag = 8;
-constexpr std::uint32_t kSemiTransparentCommandFlag = 2;
 constexpr std::uint32_t kBlendModeMask = 0x60;
 constexpr std::uint32_t kSemiTransparencyFlag = 0x10;
 constexpr std::uint32_t kAppearanceMaterialMask = 0xF0;
@@ -78,7 +68,6 @@ constexpr int kQuadDepthShift = 4;
 constexpr std::uint32_t kModelOrderingLimit = 0x7C0;
 constexpr std::size_t kLimbPaletteGroups = 8;
 constexpr std::uint32_t kFirstLimbPaletteBit = 0x80;
-constexpr std::uint32_t kPulsedClutOffset = 0x480;
 
 constexpr std::size_t kShadowBandFaces = 8;
 constexpr int kShadowMinimumExtent = 20;
@@ -223,75 +212,16 @@ struct PolygonStyle {
   std::uint32_t material = 0;
 };
 
-struct QueuedPolygon : ModelPolygon {
-  bool colored = false;
-  int bias = 0;
-  std::uint32_t tint = 0;
-  std::uint32_t palette = 0;
-  bool uniform_color = false;
-};
-
-class PacketPolygonOutput {
- public:
-  PacketPolygonOutput(const ModelSurface& surface, ModelPacketQueue& queue)
-      : surface_(surface), queue_(queue) {}
-
-  [[nodiscard]] ModelDrawStatus Write(
-      const QueuedPolygon& polygon,
-      const std::array<std::int32_t, kQuadCorners>& screen,
-      std::uint32_t depth) {
-    const std::size_t vertex_words =
-        polygon.colored ? kGouraudVertexWords : kFlatVertexWords;
-    const std::size_t words =
-        (polygon.colored ? 1 : 2) +
-        static_cast<std::size_t>(polygon.corners) * vertex_words;
-    std::array<std::uint32_t, kModelPacketWords> packet{};
-    const std::uint32_t page =
-        surface_.texture_page | (polygon.flags & kBlendModeMask);
-    for (std::size_t corner = 0;
-         corner < static_cast<std::size_t>(polygon.corners); ++corner) {
-      const std::size_t xy_word = 2 + corner * vertex_words;
-      packet.at(xy_word) = static_cast<std::uint32_t>(screen.at(corner));
-      packet.at(xy_word + 1) = static_cast<std::uint16_t>(
-          polygon.uvs.at(corner) +
-          (std::uint32_t{surface_.texture_v} << CHAR_BIT));
-      if (polygon.colored) {
-        const std::uint32_t color =
-            polygon.uniform_color ? polygon.tint : polygon.colors.at(corner);
-        packet.at(xy_word - 1) = color & kColorMask;
-      }
-    }
-    const std::uint32_t command =
-        (polygon.colored ? kGouraudTriangleCommand : kFlatTriangleCommand) |
-        (polygon.corners == kQuadCorners ? kQuadCommandFlag : 0) |
-        ((polygon.flags & kSemiTransparencyFlag) != 0
-             ? kSemiTransparentCommandFlag
-             : 0);
-    if (!polygon.colored) packet[1] = polygon.tint & kColorMask;
-    packet[1] |= command << kCommandShift;
-    packet[kClutPacketWord] |= polygon.palette << kCoordinateBits;
-    packet.at(polygon.colored ? kGouraudPagePacketWord : kFlatPagePacketWord) |=
-        page << kCoordinateBits;
-    return queue_.Emit(std::span(packet).first(words), depth)
-               ? ModelDrawStatus::kDrawn
-               : ModelDrawStatus::kBufferFull;
-  }
-
- private:
-  ModelSurface surface_;
-  ModelPacketQueue& queue_;
-};
-
-class NativePolygonOutput {
+class NativePolygonOutput final : public ModelFaceSink {
  public:
   NativePolygonOutput(const NativeModelSurface& surface,
                       ModelPolygonQueue& queue)
       : surface_(surface), queue_(queue) {}
 
   [[nodiscard]] ModelDrawStatus Write(
-      const QueuedPolygon& polygon,
+      const ProjectedModelFace& polygon,
       const std::array<std::int32_t, kQuadCorners>& screen,
-      std::uint32_t depth) {
+      std::uint32_t depth) override {
     auto texture = surface_.texture;
     texture.palette_row = polygon.palette;
     constexpr unsigned kBlendShift = 5;
@@ -328,16 +258,15 @@ class NativePolygonOutput {
   ModelPolygonQueue& queue_;
 };
 
-template <class Output>
 class PolygonWriter {
  public:
-  PolygonWriter(const ModelProjectionView& projection, Output& output)
+  PolygonWriter(const ModelProjectionView& projection, ModelFaceSink& output)
       : projection_(projection),
         vertex_count_(
             std::min(projection.screens.size(), projection.depths.size())),
         output_(output) {}
 
-  [[nodiscard]] ModelDrawStatus Queue(const QueuedPolygon& polygon) {
+  [[nodiscard]] ModelDrawStatus Queue(const ProjectedModelFace& polygon) {
     const auto& indices = polygon.vertices;
     std::array<std::int32_t, kQuadCorners> screen{};
     std::uint32_t depths = 0;
@@ -387,7 +316,7 @@ class PolygonWriter {
   // 4B16C.s: a flat quad in adaptive-split mode becomes two triangles split
   // along the diagonal the projected volume's sign selects.
   [[nodiscard]] ModelDrawStatus QueueAdaptiveTriangles(
-      const QueuedPolygon& polygon,
+      const ProjectedModelFace& polygon,
       const std::array<std::uint32_t, kQuadCorners>& indices,
       const std::array<std::int32_t, kQuadCorners>& screen) {
     std::array<std::array<std::int64_t, kTriangleCorners>, kTriangleCorners>
@@ -418,7 +347,7 @@ class PolygonWriter {
             ? kNormal
             : kAlternate;
     for (const auto& corners : order) {
-      QueuedPolygon part = polygon;
+      ProjectedModelFace part = polygon;
       for (std::size_t corner = 0; corner < kTriangleCorners; ++corner) {
         const std::size_t vertex = corners.at(corner);
         part.vertices.at(corner) = indices.at(vertex);
@@ -437,7 +366,7 @@ class PolygonWriter {
 
   ModelProjectionView projection_;
   std::size_t vertex_count_;
-  Output& output_;
+  ModelFaceSink& output_;
 };
 
 std::size_t UvOffset(int corners, bool colored, std::size_t corner) {
@@ -475,12 +404,11 @@ bool DecodePolygon(const PolygonSpan& source, bool colored,
   return true;
 }
 
-template <class Output>
-ModelDrawStatus QueueStyledPolygon(PolygonWriter<Output>& writer,
+ModelDrawStatus QueueStyledPolygon(PolygonWriter& writer,
                                    const ModelPolygon& face, std::size_t part,
                                    const PolygonStyle& style,
                                    std::uint32_t palette) {
-  QueuedPolygon polygon;
+  ProjectedModelFace polygon;
   static_cast<ModelPolygon&>(polygon) = face;
   polygon.flags = part == kSpecialPolygonGroup ? face.flags : 0;
   if (style.material != 0) {
@@ -538,12 +466,12 @@ std::uint32_t MeshLimbPalette(const ModelMesh& mesh, std::size_t part,
   return base_palette;
 }
 
-template <class Output>
 ModelDrawStatus DrawMeshPolygons(const ModelMeshSource& source,
                                  std::uint32_t tint,
                                  const ModelOverrides& overrides,
                                  std::uint32_t base_palette,
-                                 std::uint32_t pulsed_palette, Output& output) {
+                                 std::uint32_t pulsed_palette,
+                                 ModelFaceSink& output) {
   if (source.projection.screens.empty() || source.projection.depths.empty()) {
     return ModelDrawStatus::kNoVertices;
   }
@@ -607,12 +535,11 @@ ModelDrawStatus DrawMeshPolygons(const ModelMeshSource& source,
   return true;
 }
 
-template <class Output>
 ModelDrawStatus DrawDecodedPolygons(const ModelPolygonSource& source,
                                     const PolygonStyle& style,
                                     std::uint32_t base_palette,
                                     std::uint32_t pulsed_palette,
-                                    Output& output) {
+                                    ModelFaceSink& output) {
   const std::span<const std::byte> model = source.model;
   if (source.projection.screens.empty() || source.projection.depths.empty()) {
     return ModelDrawStatus::kNoVertices;
@@ -658,12 +585,9 @@ ModelDrawStatus DrawDecodedPolygons(const ModelPolygonSource& source,
 }
 
 ModelDrawStatus DrawPolygons(const ModelPolygonSource& source,
-                             const PolygonStyle& style,
-                             const ModelSurface& surface,
-                             ModelPacketQueue& queue) {
-  PacketPolygonOutput output(surface, queue);
-  return DrawDecodedPolygons(source, style, surface.palette,
-                             surface.palette + kPulsedClutOffset, output);
+                             const PolygonStyle& style, ModelPaletteRows rows,
+                             ModelFaceSink& output) {
+  return DrawDecodedPolygons(source, style, rows.normal, rows.pulsed, output);
 }
 
 [[nodiscard]] int ShadowSlopeAngle(int first, int second,
@@ -876,12 +800,11 @@ std::expected<ModelProjectionResult, ModelProjectionError> ProjectModelMesh(
 }
 
 ModelDrawStatus DrawModelMesh(const ModelMeshSource& source, std::uint32_t tint,
-                              const ModelSurface& surface,
+                              ModelPaletteRows rows,
                               const ModelOverrides& overrides,
-                              ModelPacketQueue& queue) {
-  PacketPolygonOutput output(surface, queue);
-  return DrawMeshPolygons(source, tint, overrides, surface.palette,
-                          surface.palette + kPulsedClutOffset, output);
+                              ModelFaceSink& output) {
+  return DrawMeshPolygons(source, tint, overrides, rows.normal, rows.pulsed,
+                          output);
 }
 
 namespace {
@@ -912,13 +835,9 @@ ModelDrawStatus DrawNativeGimmickPolygons(const ModelPolygonSource& source,
     return ModelDrawStatus::kInvalidMaterial;
   }
   NativePolygonOutput output(surface, queue);
-  return DrawDecodedPolygons(
-      source,
-      {.colored = true,
-       .tint = tint,
-       .pulse_mask = overrides.pulse_mask,
-       .material = ModelAppearanceMaterial(overrides.appearance_state)},
-      surface.texture.palette_row, surface.pulsed_palette_row, output);
+  return DrawModelGouraudPolygonsWithOverrides(
+      source, tint, {surface.texture.palette_row, surface.pulsed_palette_row},
+      overrides, output);
 }
 
 ModelDrawStatus DrawNativeModelMesh(const ModelMeshSource& source,
@@ -930,8 +849,9 @@ ModelDrawStatus DrawNativeModelMesh(const ModelMeshSource& source,
     return ModelDrawStatus::kInvalidMaterial;
   }
   NativePolygonOutput output(surface, queue);
-  return DrawMeshPolygons(source, tint, overrides, surface.texture.palette_row,
-                          surface.pulsed_palette_row, output);
+  return DrawModelMesh(
+      source, tint, {surface.texture.palette_row, surface.pulsed_palette_row},
+      overrides, output);
 }
 
 // decomp: BATTLE.PRG func_800B3A68 (src/BATTLE/BATTLE.PRG/4B16C.s:63).
@@ -1055,46 +975,43 @@ std::uint32_t ModelAppearanceMaterial(std::uint32_t state) {
 
 // decomp: BATTLE.PRG func_800B3CF0 (src/BATTLE/BATTLE.PRG/4B16C.s:229).
 ModelDrawStatus DrawModelFlatPolygons(const ModelPolygonSource& source,
-                                      std::uint32_t tint,
-                                      const ModelSurface& surface,
-                                      ModelPacketQueue& queue) {
-  return DrawPolygons(source, {.colored = false, .tint = tint}, surface, queue);
+                                      std::uint32_t tint, ModelPaletteRows rows,
+                                      ModelFaceSink& output) {
+  return DrawPolygons(source, {.colored = false, .tint = tint}, rows, output);
 }
 
 // decomp: BATTLE.PRG func_800B4594 (src/BATTLE/BATTLE.PRG/4B16C.s:794).
 ModelDrawStatus DrawModelGouraudPolygons(const ModelPolygonSource& source,
                                          std::uint32_t tint,
-                                         const ModelSurface& surface,
-                                         ModelPacketQueue& queue) {
-  return DrawPolygons(source, {.colored = true, .tint = tint}, surface, queue);
+                                         ModelPaletteRows rows,
+                                         ModelFaceSink& output) {
+  return DrawPolygons(source, {.colored = true, .tint = tint}, rows, output);
 }
 
 // decomp: BATTLE.PRG func_800B516C (src/BATTLE/BATTLE.PRG/4B16C.s:1574).
 ModelDrawStatus DrawModelFlatPolygonsWithOverrides(
-    const ModelPolygonSource& source, std::uint32_t tint,
-    const ModelSurface& surface, const ModelOverrides& overrides,
-    ModelPacketQueue& queue) {
+    const ModelPolygonSource& source, std::uint32_t tint, ModelPaletteRows rows,
+    const ModelOverrides& overrides, ModelFaceSink& output) {
   return DrawPolygons(
       source,
       {.colored = false,
        .tint = tint,
        .pulse_mask = overrides.pulse_mask,
        .material = ModelAppearanceMaterial(overrides.appearance_state)},
-      surface, queue);
+      rows, output);
 }
 
 // decomp: BATTLE.PRG func_800B5C30 (src/BATTLE/BATTLE.PRG/4B16C.s:2299).
 ModelDrawStatus DrawModelGouraudPolygonsWithOverrides(
-    const ModelPolygonSource& source, std::uint32_t tint,
-    const ModelSurface& surface, const ModelOverrides& overrides,
-    ModelPacketQueue& queue) {
+    const ModelPolygonSource& source, std::uint32_t tint, ModelPaletteRows rows,
+    const ModelOverrides& overrides, ModelFaceSink& output) {
   return DrawPolygons(
       source,
       {.colored = true,
        .tint = tint,
        .pulse_mask = overrides.pulse_mask,
        .material = ModelAppearanceMaterial(overrides.appearance_state)},
-      surface, queue);
+      rows, output);
 }
 
 // decomp: BATTLE.PRG func_800B4B14 (src/BATTLE/BATTLE.PRG/4B16C.s:1153).

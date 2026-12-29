@@ -12,10 +12,8 @@
 #include "Core/Math/ScalarMath.hpp"
 #include "Render/DrawPolygon.hpp"
 
-// SHP model projection, polygon packets and the actor ground shadow. Every
-// read of model data stays inside the byte span the caller supplies, every
-// bone index is bounded by the matrices the caller holds, and packets reach
-// the frame only through a ModelPacketQueue (#269).
+// Model projection, face subdivision, material selection and actor shadows.
+// Both decoded source records and owned meshes emit the same projected faces.
 namespace VS::Render {
 // Vertices the model render context can hold.
 inline constexpr std::size_t kModelVertexCapacity = 768;
@@ -23,8 +21,6 @@ inline constexpr std::size_t kModelVertexCapacity = 768;
 inline constexpr std::size_t kModelBoneLimit = 63;
 // Bytes in the SHP header before the bone table.
 inline constexpr std::size_t kModelHeaderBytes = 0x40;
-// Words in the largest polygon packet (a Gouraud quad).
-inline constexpr std::size_t kModelPacketWords = 13;
 inline constexpr std::uint32_t kNeutralModelTint = 0x808080;
 
 // The eight-byte prefix shared by actor, weapon and gimmick instances.
@@ -172,22 +168,6 @@ struct ModelPolygonSource {
   ModelProjectionView projection;
 };
 
-// Compatibility texture page, palette and atlas placement for packet output.
-struct ModelSurface {
-  std::uint32_t palette = 0;
-  std::uint32_t texture_page = 0;
-  std::uint8_t texture_v = 0;
-};
-
-class ModelPacketQueue {
- public:
-  virtual ~ModelPacketQueue() = default;
-  // Links `packet` (word 0 is its tag) at ordering entry `depth`. False when
-  // the packet does not fit in the frame's primitive buffer.
-  virtual bool Emit(std::span<const std::uint32_t> packet,
-                    std::uint32_t depth) = 0;
-};
-
 enum class ModelDrawStatus : std::uint8_t {
   kDrawn,
   kNoVertices,
@@ -199,21 +179,42 @@ enum class ModelDrawStatus : std::uint8_t {
   kInvalidMaterial,
 };
 
-// The page flags an appearance state forces on every polygon (0 for none):
+struct ProjectedModelFace : ModelPolygon {
+  bool colored = false;
+  int bias = 0;
+  std::uint32_t tint = 0;
+  std::uint32_t palette = 0;
+  bool uniform_color = false;
+};
+
+struct ModelPaletteRows {
+  std::uint32_t normal = 0;
+  std::uint32_t pulsed = 0;
+};
+
+class ModelFaceSink {
+ public:
+  virtual ~ModelFaceSink() = default;
+  virtual ModelDrawStatus Write(
+      const ProjectedModelFace& polygon,
+      const std::array<std::int32_t, kModelPolygonCorners>& screen,
+      std::uint32_t depth) = 0;
+};
+
+// The blend flags an appearance state forces on every polygon (0 for none):
 // states below 7 subtract, the rest add.
 [[nodiscard]] std::uint32_t ModelAppearanceMaterial(std::uint32_t state);
 
-// BATTLE.PRG func_800B3CF0 (4B16C.s:254): untextured-colour packets with the
+// BATTLE.PRG func_800B3CF0 (4B16C.s:254): uniform-color faces with the
 // polygon group's own flags.
 ModelDrawStatus DrawModelFlatPolygons(const ModelPolygonSource& source,
-                                      std::uint32_t tint,
-                                      const ModelSurface& surface,
-                                      ModelPacketQueue& queue);
-// BATTLE.PRG func_800B4594 (4B16C.s:835): per-vertex colour packets.
+                                      std::uint32_t tint, ModelPaletteRows rows,
+                                      ModelFaceSink& output);
+// BATTLE.PRG func_800B4594 (4B16C.s:835): per-vertex colour faces.
 ModelDrawStatus DrawModelGouraudPolygons(const ModelPolygonSource& source,
                                          std::uint32_t tint,
-                                         const ModelSurface& surface,
-                                         ModelPacketQueue& queue);
+                                         ModelPaletteRows rows,
+                                         ModelFaceSink& output);
 
 // The appearance overrides a weapon or gimmick draw applies.
 struct ModelOverrides {
@@ -228,9 +229,9 @@ struct ModelMeshSource {
 };
 
 ModelDrawStatus DrawModelMesh(const ModelMeshSource& source, std::uint32_t tint,
-                              const ModelSurface& surface,
+                              ModelPaletteRows rows,
                               const ModelOverrides& overrides,
-                              ModelPacketQueue& queue);
+                              ModelFaceSink& output);
 
 struct NativeModelSurface {
   NativeTextureMaterial texture{};
@@ -244,8 +245,7 @@ class ModelPolygonQueue {
 };
 
 // Mesh UVs address the owned image, without an atlas-placement offset.
-// Shares culling, depth, adaptive splitting and appearance policy with the
-// packet compatibility path. Invalid materials log the specific refusal.
+// Invalid materials log the specific refusal.
 ModelDrawStatus DrawNativeModelMesh(const ModelMeshSource& source,
                                     std::uint32_t tint,
                                     const NativeModelSurface& surface,
@@ -257,18 +257,16 @@ ModelDrawStatus DrawNativeGimmickPolygons(const ModelPolygonSource& source,
                                           const ModelOverrides& overrides,
                                           ModelPolygonQueue& queue);
 
-// BATTLE.PRG func_800B516C (4B16C.s:1646): weapon packets with the pulsed
+// BATTLE.PRG func_800B516C (4B16C.s:1646): weapon faces with the pulsed
 // limb palettes and the owner's appearance material.
 ModelDrawStatus DrawModelFlatPolygonsWithOverrides(
-    const ModelPolygonSource& source, std::uint32_t tint,
-    const ModelSurface& surface, const ModelOverrides& overrides,
-    ModelPacketQueue& queue);
-// BATTLE.PRG func_800B5C30 (4B16C.s:2387): gimmick packets with the pulsed
+    const ModelPolygonSource& source, std::uint32_t tint, ModelPaletteRows rows,
+    const ModelOverrides& overrides, ModelFaceSink& output);
+// BATTLE.PRG func_800B5C30 (4B16C.s:2387): gimmick faces with the pulsed
 // limb palettes, the motion-state material and a uniform tint.
 ModelDrawStatus DrawModelGouraudPolygonsWithOverrides(
-    const ModelPolygonSource& source, std::uint32_t tint,
-    const ModelSurface& surface, const ModelOverrides& overrides,
-    ModelPacketQueue& queue);
+    const ModelPolygonSource& source, std::uint32_t tint, ModelPaletteRows rows,
+    const ModelOverrides& overrides, ModelFaceSink& output);
 
 inline constexpr std::size_t kShadowVertexCount = 18;
 inline constexpr std::size_t kShadowFaceCount = 24;

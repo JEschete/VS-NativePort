@@ -29,14 +29,16 @@ These are target designs, not an implemented-feature inventory. See §0.2 and §
     `SubmitText` submits a laid-out glyph run with an explicit sort key and atlas materials by palette.
     It retains no borrowed text and rejects invalid runs without keeping earlier glyphs. Glyphs can
     interpolate brightness vertically; clipping a feathered row preserves the original scanlines.
-  - **Mixed field frames ([#648](https://github.com/JEschete/VS-NativePort/issues/648),
+  - **Field frames ([#648](https://github.com/JEschete/VS-NativePort/issues/648),
     [#635](https://github.com/JEschete/VS-NativePort/issues/635),
     [#638](https://github.com/JEschete/VS-NativePort/issues/638),
     [#639](https://github.com/JEschete/VS-NativePort/issues/639),
-    [#636](https://github.com/JEschete/VS-NativePort/issues/636)):** Desktop and Combat Lab own
-    `FieldText` inside the renderer lifetime. The adapter submits the underlay, room and sky polygons,
-    actor and equipment meshes, gimmicks, shadows, HUD, minimap, targeting, catalog text
-    and foreground fragments in draw order. Only unmigrated layers supply software pixels.
+    [#636](https://github.com/JEschete/VS-NativePort/issues/636),
+    [#637](https://github.com/JEschete/VS-NativePort/issues/637)):** Desktop and Combat Lab own
+    `FieldText` inside the renderer lifetime. `FrameDrawList` keeps submission indices stable for
+    post-passes. Texture copies execute in order before material binding. Geometry draws in descending
+    depth, newest first on ties. The scene starts at layer 18, with lower layers for foreground UI.
+    Rows and capture boundaries follow geometry at the same layer in reverse submission order.
     An optional draw-local scissor intersects the active clip in either buffer without
     changing subsequent draws. Menu dimming samples the current native target;
     framebuffer strips sample the displayed target unless the unrolled previous-frame flag
@@ -49,7 +51,8 @@ These are target designs, not an implemented-feature inventory. See §0.2 and §
     At a closed frame, field target replacement preserves the displayed picture and pending
     logical draws, updating clips and sampled UVs together. Invalid replacement retains both
     targets. A display reset instead cancels pending runs; until a new picture is displayed,
-    only samples requiring that history are refused. The walk and fragment adapter are temporary (#636, #637).
+    only samples requiring that history are refused. Ordinary room entry restores the owned loading
+    picture; ready event art can continue across a matching layout without losing either buffer.
   - Materials select flat/Gouraud shading, point-sampled owned images, modulation/raw colour, dithering,
     blend mode and explicit blend coverage. The base path keeps affine mapping and five-bit colour rules.
     At unit scale, integral base polygons use integer triangle weights for half-up texel and tint rounding
@@ -59,8 +62,8 @@ These are target designs, not an implemented-feature inventory. See §0.2 and §
     toward zero, so adjacent ribbon segments shorten the second endpoint before submission.
   - **Images:** decoded native images, with an explicit palette row, or RGBA plus a coverage mask become
     texture handles. Handles are never recycled, including after reset or across renderer instances.
-    Texture updates replace GPU storage transactionally. Texture-page/CLUT lookup belongs only to the
-    remaining compatibility adapters, not the native destination.
+    Texture updates replace GPU storage transactionally. The historical page-image renderer is
+    isolated in the comparison suite.
   - **Targets/capture:** targets have independent physical and logical extents; viewport and clip are physical
     rectangles. `Capture(target, rect)` owns a GPU texture independent of subsequent target draws/reconfiguration;
     `Readback` returns owned pixels. Neither API addresses PageSpace.
@@ -74,14 +77,14 @@ These are target designs, not an implemented-feature inventory. See §0.2 and §
     must discard interpolation history and derive their next viewport from the new description. Owned captures
     remain independent. No restart or game reload is required.
   - **Presentation:** `Device::PresentNative` blits the selected native target to the swapchain with letterboxing.
-    Desktop captures read that target, not compatibility pages. CPU-image presentation remains for movies and
-    unmigrated consumers.
+    Both hosts capture the selected target. CPU-image presentation remains for decoded movies and
+    Combat Lab's own tools. There is no compatibility fallback.
 - **Adoption:** [#604](https://github.com/JEschete/VS-NativePort/issues/604) adopts the complete publisher/developer
   logo sequence through `TitleLogos`, including fades, skip timing, double buffering and cancellation cleanup.
   [#556](https://github.com/JEschete/VS-NativePort/issues/556) uses the same renderer for the title menu,
   staff roll and clear results. Both ending stages share the same pair of targets. The title releases its
   target before opening the shared file picker. These are base presentation paths, not enhancement toggles.
-  See [EC-01](EC_REGISTER.md#ec-01-gpu-packet-interpreter-and-page-image-renderer) for remaining families.
+  See [EC-01](EC_REGISTER.md#ec-01-gpu-packet-interpreter-and-page-image-renderer) for the retirement gate.
 - **Absorbs:** libgpu (78 symbols, 1,742 uses) via `Legacy\gpu_*.cpp` shims, then migrated; `Graphics` (121 rows).
 - **Phase 1:** native resolution 320×240 (and the 512/640 modes the game uses), point sampling, affine mapping, dithering optional. Parity first.
 - **Phase 2:** resolution scale, widescreen, perspective-correct mapping, sub-pixel vertices, 60 fps interpolation (the queue stores previous transforms).

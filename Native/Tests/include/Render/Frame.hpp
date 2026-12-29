@@ -7,8 +7,16 @@
 
 #include "Legacy/Render/LibGpu.hpp"
 #include "Render/DisplayControl.hpp"
+#include "Render/Render.hpp"
 
 namespace VS::Render {
+struct PacketScratch {
+  void* primitive_cursor{};
+  void* ordering_table{};
+  void* overlay_ordering_table{};
+};
+inline PacketScratch packetScratch;
+
 inline constexpr std::size_t kMaskBitOffPacketCount = 8;
 inline constexpr std::size_t kMaskBitOnPacketCount = 6;
 
@@ -39,4 +47,5 @@ void ClearLegacyFrameMemory();
 // Begins frame `buffer`'s next frame: the links earlier frames issued into
 // its memory become stale.
 void BeginLegacyFrame(std::size_t buffer);
+[[nodiscard]] std::uint32_t* ReserveLivePrimitiveWords(std::size_t words);
 }  // namespace VS::Render

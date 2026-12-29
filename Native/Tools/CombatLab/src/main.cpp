@@ -42,10 +42,10 @@
 #include "Platform/GameFiber.hpp"
 #include "Platform/Paths.hpp"
 #include "Render/Device.hpp"
+#include "Render/EffectPathTrace.hpp"
 #include "Render/FieldText.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/NativeRenderer.hpp"
-#include "Render/PageSpace.hpp"
 #include "Save/NativeMenu.hpp"
 
 namespace VS::combat_lab {
@@ -1250,7 +1250,7 @@ class LiveSession {
     ++ticks_;
     watchdog_.Pulse(ticks_);
     Core::SetLogTick(ticks_);
-    Render::GamePages().SetEffectPathTraceTick(ticks_);
+    Render::FieldEffectTrace().SetEffectPathTraceTick(ticks_);
     std::uint32_t injected = 0;
     const auto& presses = scripts_.empty() ? options_.presses
                                            : scripts_.at(script_index_).presses;
@@ -1357,30 +1357,24 @@ class LiveSession {
             native->target, Render::Device::kDefaultDisplayAspect);
         if (!shown) throw std::runtime_error(shown.error());
         last_native_ = native->target;
-      } else if (native && !native->enabled) {
-        const auto description = gpu.Native().Describe(native->target);
-        if (!description) throw std::runtime_error(description.error());
-        width_ = static_cast<int>(description->pixels.width);
-        height_ = static_cast<int>(description->pixels.height);
-        constexpr std::uint32_t kOpaqueBlack = 0xFF000000U;
-        pixels_.assign(static_cast<std::size_t>(width_) * height_,
-                       kOpaqueBlack);
-        gpu.PresentClear({0.0f, 0.0f, 0.0f, 1.0f});
-      } else if (native ||
-                 Render::GamePages().Present(pixels_, width_, height_)) {
-        if (inspecting_) {
-          if (native) ReadNative(gpu, native->target);
-          DrawCharacterInspector(canvas_, character_slot_, character_palette_,
-                                 ticks_, pixels_, width_, height_,
-                                 character_message_);
-          width_ = Canvas::kWidth;
-          height_ = Canvas::kHeight;
-          pixels_.assign(canvas_.Pixels(),
-                         canvas_.Pixels() +
-                             std::ptrdiff_t{Canvas::kWidth} * Canvas::kHeight);
-        }
+      } else if (native && native->enabled) {
+        ReadNative(gpu, native->target);
+        DrawCharacterInspector(canvas_, character_slot_, character_palette_,
+                               ticks_, pixels_, width_, height_,
+                               character_message_);
+        width_ = Canvas::kWidth;
+        height_ = Canvas::kHeight;
+        pixels_.assign(canvas_.Pixels(),
+                       canvas_.Pixels() +
+                           std::ptrdiff_t{Canvas::kWidth} * Canvas::kHeight);
         gpu.PresentImage(pixels_.data(), width_, height_);
       } else {
+        constexpr std::uint32_t kOpaqueBlack = 0xFF000000U;
+        constexpr int kBlackWidth = 320, kBlackHeight = 240;
+        width_ = kBlackWidth;
+        height_ = kBlackHeight;
+        pixels_.assign(static_cast<std::size_t>(width_) * height_,
+                       kOpaqueBlack);
         gpu.PresentClear({0.0f, 0.0f, 0.0f, 1.0f});
       }
     } else {
@@ -1464,7 +1458,7 @@ int Run(int argc, char** argv) {
           "effect-path tracing requires trace logging and the effect-path "
           "channel");
     }
-    Render::GamePages().ConfigureEffectPathTrace(options.effect_paths);
+    Render::FieldEffectTrace().ConfigureEffectPathTrace(options.effect_paths);
     auto scripts = options.sequence.empty()
                        ? std::vector<EncounterScript>{}
                        : ReadScriptSequence(options.sequence);

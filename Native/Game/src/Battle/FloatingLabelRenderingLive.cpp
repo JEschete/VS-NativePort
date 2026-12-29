@@ -18,8 +18,6 @@
 #include "Render/GameFontLive.hpp"
 #include "Render/InterfaceArt.hpp"
 
-using VS::Legacy::RECT;
-
 namespace VS::Battle {
 namespace {
 constexpr std::size_t kLabelBytes = 24;
@@ -73,10 +71,6 @@ FloatingLabelAppearance Appearance(const VS::Battle::FloatingLabel* label) {
   Refuse("Floating-label presentation is outside the current32-record owner");
 }
 
-FloatingLabelAtlasRect Atlas(const RECT& rectangle) {
-  return {rectangle.x, rectangle.y, rectangle.w, rectangle.h};
-}
-
 const Render::InterfaceArt& Artwork() {
   const auto* field = Render::LiveFieldText();
   if (!field) Refuse("Floating label requires an active field scene");
@@ -98,8 +92,7 @@ class LiveLabelRenderWorld final : public FloatingLabelRenderWorld {
       return std::nullopt;
     }
     RequireCaptionOwner();
-    return Atlas(
-        std::span(kLabelCaptionRects)[static_cast<std::size_t>(rectangle)]);
+    return kLabelCaptionRects.at(static_cast<std::size_t>(rectangle));
   }
   std::optional<std::int16_t> LockedHalfHeight(std::int32_t step) override {
     if (step < 0 || static_cast<std::size_t>(step) >= kLockedHeightSteps) {
@@ -115,8 +108,8 @@ class LiveLabelRenderWorld final : public FloatingLabelRenderWorld {
       std::size_t piece) override {
     if (piece >= kLockedPieceCount) return std::nullopt;
     RequireDataOwner(VS::Battle::lockedLabelPieces.data(),
-                     kLockedPieceCount * sizeof(RECT));
-    return Atlas(std::span(VS::Battle::lockedLabelPieces)[piece]);
+                     kLockedPieceCount * sizeof(FloatingLabelAtlasRect));
+    return lockedLabelPieces.at(piece);
   }
   bool DrawQuad(const FloatingLabelQuad& quad) override {
     return DrawLiveFloatingLabelQuad(quad,

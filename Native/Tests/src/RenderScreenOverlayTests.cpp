@@ -17,10 +17,12 @@
 #include "Field/RoomLoadingLiveState.hpp"
 #include "Field/TransitionsLiveState.hpp"
 #include "Legacy/Psx.hpp"
+#include "Legacy/Render/LibGpu.hpp"
 #include "Render/Display.hpp"
 #include "Render/FieldTextLive.hpp"
 #include "Render/FrameDrawListProbe.hpp"
 #include "Render/FramebufferEffects.hpp"
+#include "Render/InterfaceArt.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/ScreenOverlay.hpp"
 #include "Render/ScreenOverlayLive.hpp"
@@ -153,44 +155,27 @@ class LiveOverlayGuard {
 
 struct StripFrame {
   VS::test_support::GpuFixture gpu;
-  Render::PageSpace saved = std::move(Render::GamePages());
   Render::FieldText field{gpu.renderer};
-  std::array<std::uint32_t, 6> ordering{};
-  std::uint32_t boundary{};
-
-  StripFrame() {
-    Render::GamePages() = Render::PageSpace{};
-    Render::GamePages().DisplayState().enabled = true;
-  }
-  ~StripFrame() {
-    static_cast<void>(Render::GameFrameDrawList().Abandon());
-    field.Reset();
-    Render::GamePages() = std::move(saved);
-  }
+  ~StripFrame() { static_cast<void>(Render::GameFrameDrawList().Abandon()); }
 
   void Begin(int index) {
     field.Reset();
-    auto& pages = Render::GamePages();
-    pages.SetDither(false);
-    pages.Fill({0, 0, 320, 224}, 0, 0, 255);
     field.Begin();
-    Render::QueueFieldShade(&boundary, 128);
-    Render::ComposeFieldText(
-        1 - index, {0, 0, 320, 224},
-        [](std::uint32_t* next) { Render::VisitFieldTextBoundary(next); },
-        &boundary);
-    ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-    REQUIRE(Render::GameFrameDrawList().OpenField(ordering));
-    pages.Fill({320, 0, 320, 224}, 255, 0, 0);
+    Render::ComposeFieldText(1 - index, [] {
+      Render::VisitFieldPolygon(
+          Render::SolidRectangle({0, 0, 320, 224}, 0xff0000));
+    });
+    auto& list = Render::GameFrameDrawList();
+    REQUIRE(list.OpenField(0, 6));
+    REQUIRE(
+        list.SubmitField(Render::SolidRectangle({0, 0, 320, 224}, 0xff), 5));
   }
 
   Render::NativePixels Present(int index) {
-    Render::ComposeFieldText(index, {320, 0, 320, 224}, VS::Legacy::DrawOTag,
-                             &ordering.back());
+    Render::ComposeFieldText(index, Render::Dithering::kOff);
     CHECK(Render::GameFrameDrawList().Close() == 0);
     field.Begin();
-    Render::ComposeFieldText(
-        1 - index, {0, 0, 320, 224}, [](std::uint32_t*) {}, &boundary);
+    Render::ComposeFieldText(1 - index, [] {});
     const auto display = gpu.renderer.Presentation();
     if (!display) FAIL("framebuffer effect did not present");
     auto pixels = gpu.renderer.Readback(display->target);
@@ -203,8 +188,7 @@ struct TransitionFrame {
   std::array<std::uint32_t, 4> ordering{};
   TransitionFrame() {
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-    REQUIRE(Render::GameFrameDrawList().Open(
-        ordering, {.surface = &Render::GamePages()}));
+    REQUIRE(Render::GameFrameDrawList().OpenField(0, ordering.size()));
   }
   ~TransitionFrame() {
     static_cast<void>(Render::GameFrameDrawList().Abandon());
@@ -741,7 +725,7 @@ TEST_CASE("Live framebuffer effect draws flat strips and frees its block",
     CHECK(Render::IsLiveFramebufferEffectShowing());
     Render::DrawLiveFramebufferEffect();
     Render::DrawLiveFramebufferEffect();
-    CHECK(nextPrim(&frame.ordering[3]) == &frame.ordering[2]);
+    CHECK(Render::FieldDrawCount() == 1);
     CheckDisableFreesBlock();
     CheckFlatStrips(frame.Present(1));
   }
@@ -763,7 +747,8 @@ TEST_CASE("Live framebuffer effect places scaled strips through the GTE",
     frame.Begin(0);
     Render::SetLiveFramebufferPreviousFrame(current);
     Render::SetLiveFramebufferEffectEnabled(1);
-    Render::GamePages().Fill({400, 0, 80, 224}, 0, 255, 0);
+    REQUIRE(Render::GameFrameDrawList().SubmitField(
+        Render::SolidRectangle({80, 0, 80, 224}, 0xff00), 4));
     Render::DrawLiveFramebufferEffect();
     Render::DrawLiveFramebufferEffect();
     const auto image = frame.Present(0);

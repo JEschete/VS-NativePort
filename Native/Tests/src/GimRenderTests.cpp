@@ -40,6 +40,7 @@
 #include "Menu/TextBoxFramesLive.hpp"
 #include "Menu/TextBoxTextLive.hpp"
 #include "Render/Display.hpp"
+#include "Render/DisplayReference.hpp"
 #include "Render/EncodedTextLive.hpp"
 #include "Render/FieldDraws.hpp"
 #include "Render/Frame.hpp"
@@ -107,7 +108,7 @@ int Tests_CompactTextAndGaugeLinks(void) {
   void* const saved_buffer =
       VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1];
   VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] = storage;
-  VS::Render::FrameScratchpad().primitive_cursor = storage;
+  VS::Render::packetScratch.primitive_cursor = storage;
   VS::Render::LivePacketQueue queue(&ordering);
   const bool drawn = VS::Render::DrawCompactText(queue, font.metrics, "A", 0,
                                                  VS::Render::kCompactTextGray);
@@ -118,7 +119,7 @@ int Tests_CompactTextAndGaugeLinks(void) {
                (storage[0] & 0xFFFFFF) == 0xFFFFFF &&
                GpuWalkList(&ordering) == 3;
   ordering = 0xFFFFFF;
-  VS::Render::FrameScratchpad().primitive_cursor = storage;
+  VS::Render::packetScratch.primitive_cursor = storage;
   VS::Render::DrawLiveStatGauge(0, 32, &ordering, 0);
   VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] = saved_buffer;
   passed = passed && nextPrim(&ordering) == storage && (ordering >> 24) == 0 &&
@@ -162,7 +163,7 @@ int Tests_ScaledDialogueGlyphs(void) {
   auto& layers = VS::Menu::SessionTextBoxOrdering().Box(2);
   VS::Render::legacyPrimitiveBuffers[0] = memory + 8;
   VS::Render::frameBuf = 0;
-  VS::Render::FrameScratchpad().primitive_cursor = memory + 8;
+  VS::Render::packetScratch.primitive_cursor = memory + 8;
   VS::Render::LiveFontStyle() = {
       .table_select = 0, .palette_offset = 0, .color = 0x2C808080};
   widths.at(5) = 7;
@@ -185,11 +186,11 @@ int Tests_ScaledDialogueGlyphs(void) {
                      VS::Render::InterfaceSheet::kVariable,
                      static_cast<VS::Render::InterfacePalette>(8));
   }
-  void* end = VS::Render::FrameScratchpad().primitive_cursor;
+  void* end = VS::Render::packetScratch.primitive_cursor;
   passed = passed &&
            VS::Render::DrawScaledFontChar(0x8F, next_x, 0, 0, 0, 1 << 16, style,
                                           target) == 23 << 16 &&
-           VS::Render::FrameScratchpad().primitive_cursor == end &&
+           VS::Render::packetScratch.primitive_cursor == end &&
            layers.glyphs.size() == 1;
   // The text box drawers draw only the dialogue text boxes.
   VS::Menu::TextBoxState& box = VS::Menu::textBoxes[2];
@@ -203,23 +204,23 @@ int Tests_ScaledDialogueGlyphs(void) {
   box.brightness = 128;
   box.frame_x = 10;
   box.frame_y = 20;
-  VS::Render::FrameScratchpad().primitive_cursor = memory + 8;
+  VS::Render::packetScratch.primitive_cursor = memory + 8;
   VS::Menu::SessionTextBoxOrdering().Begin(0);
   VS::Menu::DrawLiveScaledTextBoxText(&box, 1 << 16);
-  passed =
-      passed && VS::Render::FrameScratchpad().primitive_cursor == memory + 8 &&
-      layers.glyphs.size() == 3 && layers.glyphs[1].corners.front().x == 23 &&
-      layers.glyphs[2].corners.front().x == 10 &&
-      layers.glyphs[2].corners.front().y == 33 && memory[0] == 0xA5 &&
-      memory[0x2000F] == 0xA5;
-  VS::Render::FrameScratchpad().primitive_cursor = memory + 8;
+  passed = passed && VS::Render::packetScratch.primitive_cursor == memory + 8 &&
+           layers.glyphs.size() == 3 &&
+           layers.glyphs[1].corners.front().x == 23 &&
+           layers.glyphs[2].corners.front().x == 10 &&
+           layers.glyphs[2].corners.front().y == 33 && memory[0] == 0xA5 &&
+           memory[0x2000F] == 0xA5;
+  VS::Render::packetScratch.primitive_cursor = memory + 8;
   VS::Menu::SessionTextBoxOrdering().Begin(0);
   box.speed = 100;
   box.speaker_pause = 1;
   VS::Menu::DrawLiveProgressiveTextBoxText(&box);
   passed = passed && box.flags.done && box.previous_chunks == 4 &&
            layers.glyphs.size() == 3 &&
-           VS::Render::FrameScratchpad().primitive_cursor == memory + 8;
+           VS::Render::packetScratch.primitive_cursor == memory + 8;
   unsigned shape[] = {0x01040004, 0x00FF0000, 0xFFFFFF00, 0x03020100};
   VS::Menu::textBoxes[2] = {};
   VS::Menu::textBoxes[2].frame_x = 10;
@@ -227,12 +228,12 @@ int Tests_ScaledDialogueGlyphs(void) {
   VS::Menu::textBoxes[2].frame_width = 64;
   VS::Menu::textBoxes[2].frame_height = 64;
   VS::Menu::textBoxes[2].brightness = 128;
-  VS::Render::FrameScratchpad().primitive_cursor = memory + 8;
+  VS::Render::packetScratch.primitive_cursor = memory + 8;
   VS::Menu::SessionTextBoxOrdering().Begin(0);
   passed = DrawTrackedFrameFixture(2, shape, sizeof shape) && passed;
   passed = passed && layers.backdrop.size() == 5 && layers.frame.size() == 5 &&
            layers.glyphs.empty() &&
-           VS::Render::FrameScratchpad().primitive_cursor == memory + 8;
+           VS::Render::packetScratch.primitive_cursor == memory + 8;
   VS::Menu::textBoxes[2] = saved_box;
   VS::Event::textBoxFrameStyles[0] = saved_shape;
   VS::Render::FrameScratchpad() = saved_frame;
@@ -306,8 +307,8 @@ int CheckFeedbackEffectDialogueLinks(int framebuffer, int feedback_layer) {
   for (int index = 0; index < kPacketWords + 2; ++index) {
     storage[index] = guard;
   }
-  VS::Render::FrameScratchpad().ordering_table = ordering + kSceneOrderingEntry;
-  VS::Render::FrameScratchpad().primitive_cursor = storage + 1;
+  VS::Render::packetScratch.ordering_table = ordering + kSceneOrderingEntry;
+  VS::Render::packetScratch.primitive_cursor = storage + 1;
   VS::Render::legacyPrimitiveBuffers[framebuffer & 1] = storage + 1;
   VS::Render::legacyOrderingTables[framebuffer & 1] = ordering;
 
@@ -328,7 +329,7 @@ int CheckFeedbackEffectDialogueLinks(int framebuffer, int feedback_layer) {
                nextPrim(feedback) == ordering + feedback_entry - 1 &&
                nextPrim(ordering + kSceneOrderingEntry) == restore &&
                nextPrim(restore) == feedback - kSpritePacketWords &&
-               VS::Render::FrameScratchpad().primitive_cursor ==
+               VS::Render::packetScratch.primitive_cursor ==
                    storage + 1 + kPacketWords &&
                storage[0] == guard && storage[kPacketWords + 1] == guard;
   for (int word = 0; word < 4; ++word) {

@@ -22,6 +22,7 @@
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxUpdateLive.hpp"
 #include "Menu/TextBoxUpdateLiveRestore.hpp"
+#include "Render/Frame.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "State/Timers.hpp"
 
@@ -127,12 +128,12 @@ struct PendingRowsLiveFixture : equipment::LiveFixture {
       return address >= begin && address <= end && bytes <= end - address;
     };
     return within(primitives.data() + 1,
-                  VS::Render::FrameScratchpad().primitive_cursor) ||
+                  VS::Render::packetScratch.primitive_cursor) ||
            within(ordering.data(), ordering.data() + ordering.size());
   }
   std::vector<std::vector<std::uint32_t>> Packets() const {
     const auto cursor = reinterpret_cast<std::uintptr_t>(
-        VS::Render::FrameScratchpad().primitive_cursor);
+        VS::Render::packetScratch.primitive_cursor);
     const auto first = reinterpret_cast<std::uintptr_t>(primitives.data() + 1);
     const auto last = reinterpret_cast<std::uintptr_t>(primitives.data() +
                                                        primitives.size() - 1);

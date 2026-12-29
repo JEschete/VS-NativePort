@@ -244,8 +244,8 @@ class LiveFrameFixture {
     ordering_.fill(0xFFFFFF);
     scene_.Open(ordering_);
     VS::Menu::SessionTextBoxOrdering().Begin(0);
-    VS::Render::FrameScratchpad().primitive_cursor = storage_.data();
-    VS::Render::FrameScratchpad().ordering_table = ordering_.data() + 18;
+    VS::Render::packetScratch.primitive_cursor = storage_.data();
+    VS::Render::packetScratch.ordering_table = ordering_.data() + 18;
   }
 
   std::vector<std::vector<std::uint32_t>> ReadDraws() {
@@ -273,7 +273,7 @@ class LiveFrameFixture {
     }
     REQUIRE(offset == box.backdrop.size());
     REQUIRE(observation.Finish());
-    REQUIRE(r::FrameScratchpad().primitive_cursor == storage_.data());
+    REQUIRE(r::packetScratch.primitive_cursor == storage_.data());
     for (auto& packet : packets) packet.front() &= 0xFF000000U;
     return packets;
   }

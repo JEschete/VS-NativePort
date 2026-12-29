@@ -22,6 +22,7 @@
 #include "Core/Math/ScalarMath.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Legacy/Psx.hpp"
+#include "Legacy/Render/LibGpu.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
 
 using VS::Core::Math::MATRIX;

@@ -44,14 +44,13 @@ struct VignetteFixture {
     packets.fill(kGuard);
     ordering[2] = GpuHandle(&tail);
     *frame = {};
-    frame->primitive_cursor = packets.data() + 1;
-    frame->overlay_ordering_table = ordering.data() + 2;
+    VS::Render::packetScratch.primitive_cursor = packets.data() + 1;
+    VS::Render::packetScratch.overlay_ordering_table = ordering.data() + 2;
     VS::Render::legacyOrderingTables[VS::Render::frameBuf & 1] =
         ordering.data();
     VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] =
         packets.data() + 1;
-    REQUIRE(VS::Render::GameFrameDrawList().Open(
-        ordering, {.surface = &VS::Render::GamePages()}));
+    REQUIRE(VS::Render::GameFrameDrawList().OpenField(0, ordering.size()));
   }
 
   ~VignetteFixture() {
@@ -75,7 +74,7 @@ struct VignetteFixture {
     CHECK(ordering[1] == static_cast<std::uint32_t>(kGuard));
     CHECK(packets.front() == kGuard);
     CHECK(packets.back() == kGuard);
-    CHECK(frame->primitive_cursor == packets.data() + 1);
+    CHECK(VS::Render::packetScratch.primitive_cursor == packets.data() + 1);
     CHECK(nextPrim(&ordering[2]) == &tail);
   }
 
@@ -95,7 +94,8 @@ struct VignetteFixture {
       }
       REQUIRE(VS::Render::QueuePolygon(queue, item.polygon, mode));
     }
-    REQUIRE(frame->primitive_cursor == packets.data() + 1 + kPacketWords);
+    REQUIRE(VS::Render::packetScratch.primitive_cursor ==
+            packets.data() + 1 + kPacketWords);
   }
 };
 
@@ -116,13 +116,10 @@ TEST_CASE(
   const auto items = render_tests::ListedItems();
   REQUIRE(items.size() == kRingCount + kTriangleCount);
   std::size_t remaining = items.size();
-  VS::Render::GameFrameDrawList().ForEachItemBefore(
-      fixture.ordering[2], {&fixture.ordering[2]},
-      [&](const VS::Render::DrawPolygon& polygon, std::size_t slot,
-          bool field) {
+  VS::Render::GameFrameDrawList().Draw(
+      [&](const VS::Render::DrawPolygon& polygon) {
         REQUIRE(remaining != 0);
-        CHECK(field);
-        CHECK(slot == 2);
+        CHECK(items.at(remaining - 1).slot == 2);
         --remaining;
         CHECK(polygon == items.at(remaining).polygon);
         CHECK(polygon.corner_count == (remaining < kTriangleCount ? 3 : 4));

@@ -12,6 +12,7 @@
 #include "Menu/ContainerDetailControllersLiveFixture.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Render/FieldDraws.hpp"
+#include "Render/Frame.hpp"
 #include "Render/FrameDrawListProbe.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/Sprites.hpp"
@@ -281,7 +282,7 @@ TEST_CASE("F02944 real queue traversal preserves container layer and palettes",
     return item.slot ==
            equipment_detail_tests::kSceneOrderingEntry - kIconLayer;
   }));
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+  CHECK(VS::Render::packetScratch.primitive_cursor ==
         fixture.primitives.data() + 1);
   CheckIcons(actual);
 }

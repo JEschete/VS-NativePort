@@ -152,7 +152,6 @@ struct ReloadFixture : tests::OwnedResultsFixture {
 struct CountdownScene {
   VS::test_support::GpuFixture gpu;
   render::FieldText field{gpu.renderer};
-  VS::Legacy::DR_STP mask{};
 
   ~CountdownScene() {
     static_cast<void>(render::GameFrameDrawList().Abandon());
@@ -169,18 +168,15 @@ struct CountdownScene {
     return std::make_shared<render::TextureInstance>(std::move(*target));
   }
 
-  void Queue(tests::Fixture& fixture) {
+  void Queue() {
     auto& list = render::GameFrameDrawList();
     REQUIRE(list.IsOpen());
     auto& copies = render::GameFrameTextureCopies();
-    auto& entry = fixture.frame.ordering.back();
-    REQUIRE(copies.Open(&entry, entry));
+    copies.Open();
     const auto texture = OverlayTexture();
     REQUIRE(copies.Submit({.target = texture,
                            .patch = {.width = 1, .height = 1},
                            .source_instance = texture}));
-    VS::Legacy::SetDrawStp(&mask, 0);
-    VS::Legacy::AddPrim(fixture.frame.ordering.data(), &mask);
     const auto refused = render::RefusedLiveScreenOverlayCount();
     render::DrawLiveFramebufferEffect();
     render::DrawLiveFramebufferEffect();
@@ -222,44 +218,19 @@ void BeginOwnedCountdown(tests::OwnedResultsFixture& run) {
                  [&run] { return run.Frame(); });
 }
 
-void CheckReleasedBindings() {
-  CHECK(VS::Render::legacyCurrentOrderingTable == nullptr);
-  CHECK(VS::Render::FrameScratchpad().ordering_table == nullptr);
-  CHECK(VS::Render::FrameScratchpad().overlay_ordering_table == nullptr);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == nullptr);
-  CHECK(
-      std::ranges::all_of(VS::Render::legacyOrderingTables,
-                          [](const void* table) { return table == nullptr; }));
-  CHECK(std::ranges::all_of(VS::Render::legacyPrimitiveBuffers,
-                            [](const void* data) { return data == nullptr; }));
-}
-
 void CheckAbandonedFrame() {
   CHECK_FALSE(render::GameFrameDrawList().IsOpen());
   CHECK(render::GameFrameTextureCopies().Count() == 0);
   CHECK_FALSE(render::HasLiveFramebufferEffectWorkspace());
   CHECK(render::LiveFramebufferEffect().phase ==
         render::FramebufferEffectPhase::kOff);
-  CheckReleasedBindings();
+  CHECK(render::RemainingFieldDraws() == 0);
 }
 
 void CheckForeignAllocation(void* foreign) {
   CHECK(memory::LivePayloadCapacity(foreign).has_value());
   memory::FreeLiveFromLowEnd(foreign);
   CHECK(memory::GameHeap().Empty());
-}
-
-void CheckFrameBindings(const VS::Render::FrameScratch& before,
-                        std::span<void* const> tables,
-                        std::span<void* const> buffers) {
-  CHECK(render::GameFrameTextureCopies().Count() == 1);
-  CHECK(VS::Render::FrameScratchpad().ordering_table == before.ordering_table);
-  CHECK(VS::Render::FrameScratchpad().overlay_ordering_table ==
-        before.overlay_ordering_table);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        before.primitive_cursor);
-  CHECK(std::ranges::equal(VS::Render::legacyOrderingTables, tables));
-  CHECK(std::ranges::equal(VS::Render::legacyPrimitiveBuffers, buffers));
 }
 
 void CheckRecordedTimeTrial(const results::ResultsScreen& owned) {
@@ -403,7 +374,7 @@ TEST_CASE("Heap replacement abandons a real countdown frame before reuse",
   tests::OwnedResultsFixture run(
       results::ResultsPresentation::kTimeAttackStart);
   BeginOwnedCountdown(run);
-  scene.Queue(run);
+  scene.Queue();
   const auto previous_heap = memory::GameHeap();
   const auto refusals = memory::RefusedLiveHeapRequestCount();
   VS::Boot::ResetLiveSessionHeap();
@@ -424,7 +395,7 @@ TEST_CASE(
   CountdownScene scene;
   tests::Fixture fixture;
   BeginCountdown(fixture);
-  scene.Queue(fixture);
+  scene.Queue();
   REQUIRE(results::CleanupLiveTimeAttackOwnedState(fixture.screen.resources));
   void* const foreign = memory::AllocateLiveFromLowEnd(64);
   REQUIRE(foreign != nullptr);
@@ -445,11 +416,9 @@ TEST_CASE("Frame abandonment refuses an unavailable heap without losing owners",
   CountdownScene scene;
   tests::Fixture fixture;
   BeginCountdown(fixture);
-  scene.Queue(fixture);
+  scene.Queue();
   const auto effect = render::LiveFramebufferEffect();
-  const auto frame = VS::Render::FrameScratchpad();
-  const auto tables = std::to_array(VS::Render::legacyOrderingTables);
-  const auto buffers = std::to_array(VS::Render::legacyPrimitiveBuffers);
+  const auto draws = render_tests::ListedItems();
   const auto refusals = render::RefusedLiveScreenOverlayCount();
   {
     const memory::ScopedLiveGameHeap unavailable(std::span<std::byte>{});
@@ -457,7 +426,8 @@ TEST_CASE("Frame abandonment refuses an unavailable heap without losing owners",
     CHECK(render::GameFrameDrawList().IsOpen());
     CHECK(render::HasLiveFramebufferEffectWorkspace());
     CHECK(render::LiveFramebufferEffect() == effect);
-    CheckFrameBindings(frame, tables, buffers);
+    CHECK(render::GameFrameTextureCopies().Count() == 1);
+    CHECK(render_tests::ListedItems() == draws);
   }
   CHECK(render::RefusedLiveScreenOverlayCount() == refusals + 1);
   REQUIRE(results::CleanupLiveTimeAttackOwnedState(fixture.screen.resources));

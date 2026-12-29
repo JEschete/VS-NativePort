@@ -42,14 +42,12 @@
 #include "Field/TransitionsLive.hpp"
 #include "Input/Controller.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Render/Display.hpp"
-#include "Render/Frame.hpp"
+#include "Render/DrawList.hpp"
 #include "Render/GimImagesLive.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomDrawLive.hpp"
 #include "Render/TexturePagesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "State/SceneTimerLive.hpp"
 #include "State/ScriptFlagsLive.hpp"
@@ -62,8 +60,6 @@
 #include "TestSupport/ScriptOpcodes.hpp"
 #include "TestSupport/ScriptSources.hpp"
 #include "nlohmann/json.hpp"
-
-using VS::Legacy::ClearOTagR;
 
 namespace {
 namespace event = VS::Event;
@@ -1307,34 +1303,9 @@ struct CutsceneEndScenario {
 };
 
 struct CutsceneFrameFixture {
-  VS::Render::FrameScratch saved = VS::Render::FrameScratchpad();
-  void* saved_ordering = VS::Render::legacyCurrentOrderingTable;
-  void* saved_primitives = VS::Render::legacyPrimitiveBuffers[0];
-  int saved_framebuffer = VS::Render::frameBuf;
-  std::array<std::uint32_t, 0x2088 / sizeof(std::uint32_t)> ordering{};
-  std::array<std::uint32_t, 18> storage{};
-  std::uint64_t dropped = VS::Render::DroppedLiveUiPacketCount();
-
-  CutsceneFrameFixture() {
-    storage.fill(0xDEADBEEF);
-    ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-    VS::Render::frameBuf = 0;
-    VS::Render::legacyCurrentOrderingTable = ordering.data();
-    VS::Render::legacyPrimitiveBuffers[0] = storage.data() + 1;
-    VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
-  }
+  CutsceneFrameFixture() { VS::Render::GameFrameTextureCopies().Open(); }
   ~CutsceneFrameFixture() {
-    VS::Render::FrameScratchpad() = saved;
-    VS::Render::legacyCurrentOrderingTable = saved_ordering;
-    VS::Render::legacyPrimitiveBuffers[0] = saved_primitives;
-    VS::Render::frameBuf = saved_framebuffer;
-  }
-  void CheckEmission(bool emitted) const {
-    CHECK(VS::Render::DroppedLiveUiPacketCount() == dropped);
-    CHECK((VS::Render::FrameScratchpad().primitive_cursor !=
-           storage.data() + 1) == emitted);
-    CHECK(storage.front() == 0xDEADBEEF);
-    CHECK(storage.back() == 0xDEADBEEF);
+    static_cast<void>(VS::Render::GameFrameTextureCopies().Abandon());
   }
 };
 
@@ -1373,7 +1344,8 @@ void CheckLiveCutsceneEnd(CutsceneEndScenario scenario) {
   CHECK(host.SkipState() == event::CutsceneSkip::kNone);
   CHECK(host.Flag(0xA8) == (skipping ? 0 : 1));
   CHECK(observations == (skipping ? 0 : 1));
-  frame.CheckEmission(skipping);
+  CHECK(VS::Render::GameFrameTextureCopies().Count() == 0);
+  CHECK(VS::Render::GameFrameTextureCopies().RefusedCount() == 0);
   if (skipping) {
     CHECK(host.ThreadCursor(0) ==
           event::ScriptLocation{start.region, kEnd + 1, start.generation});

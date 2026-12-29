@@ -51,9 +51,9 @@ struct MarkerFixture {
       VS::Render::FrameScratchpad().view_matrix.m[axis][axis] = 4096;
     }
     VS::Render::FrameScratchpad().view_matrix.t[2] = 1024;
-    VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
-    VS::Render::FrameScratchpad().ordering_table = ordering.data();
-    scene.Open(ordering);
+    VS::Render::packetScratch.primitive_cursor = storage.data() + 1;
+    VS::Render::packetScratch.ordering_table = ordering.data();
+    scene.Open(ordering, 0);
     SetScreenOffset(160, 120);
     SetProjectionDistance(256);
     VS::Battle::actorMarkerSides = 0;
@@ -80,7 +80,7 @@ struct MarkerFixture {
             scene.field.Art().Material(VS::Render::InterfaceSheet::kMenu,
                                        VS::Render::InterfacePalette::kMarker));
     }
-    CHECK(VS::Render::FrameScratchpad().primitive_cursor == storage.data() + 1);
+    CHECK(VS::Render::packetScratch.primitive_cursor == storage.data() + 1);
     CHECK(std::ranges::all_of(storage,
                               [](auto word) { return word == 0xDEADBEEF; }));
   }

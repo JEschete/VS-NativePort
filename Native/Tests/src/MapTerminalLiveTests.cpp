@@ -61,6 +61,7 @@
 #include "Menu/TextBoxStateLive.hpp"
 #include "Menu/TextBoxTextLive.hpp"
 #include "Render/DepthCueLive.hpp"
+#include "Render/Frame.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/NativeTextLayout.hpp"
 #include "Render/PageSpace.hpp"
@@ -221,10 +222,9 @@ struct LiveWorld {
 
   void ResetFrame() {
     scene.Open(ordering);
-    VS::Render::FrameScratchpad().primitive_cursor = primitives.data() + 1;
-    VS::Render::FrameScratchpad().ordering_table =
-        ordering.data() + kSceneEntry;
-    VS::Render::FrameScratchpad().overlay_ordering_table = ordering.data() + 2;
+    VS::Render::packetScratch.primitive_cursor = primitives.data() + 1;
+    VS::Render::packetScratch.ordering_table = ordering.data() + kSceneEntry;
+    VS::Render::packetScratch.overlay_ordering_table = ordering.data() + 2;
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
   }
 
@@ -693,7 +693,7 @@ TEST_CASE(
   CHECK(items.front().polygon.material.picture ==
         VS::Render::PictureSample{VS::Render::Picture::kDisplayed});
   CHECK(items.front().polygon.material.semi_transparent);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+  CHECK(VS::Render::packetScratch.primitive_cursor ==
         world.primitives.data() + 1);
   CHECK(world.ordering == initial);
   CHECK(std::ranges::all_of(world.primitives,
@@ -718,7 +718,7 @@ TEST_CASE("F02702 Live displaces whole rows and refuses an incomplete run",
       1, std::vector<VS::Render::DrawPolygon>(limit - items.size(), tile)));
   map::LiveDrawPalingDistortion();
   CHECK(VS::Render::FieldDrawCount() == limit);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+  CHECK(VS::Render::packetScratch.primitive_cursor ==
         world.primitives.data() + 1);
 }
 

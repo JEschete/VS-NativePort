@@ -10,6 +10,7 @@
 #include <span>
 
 #include "Core/Diagnostics.hpp"
+#include "Legacy/Render/LibGpu.hpp"
 
 using VS::Legacy::RECT;
 using VS::Legacy::TIM_IMAGE;

@@ -262,7 +262,6 @@ class TitleSessionInitHost {
 void InitializeTitleSession(TitleSessionInitHost& host);
 
 // The values func_800FA35C (INITBTL.PRG/18.c:502) starts gameplay with.
-inline constexpr std::size_t kGameplayOrderingTableBytes = 0x2088;
 inline constexpr std::size_t kGameplayActorSlots = 16;
 inline constexpr int kGameplayProjectionDistance = 0x200;
 inline constexpr int kGameplayNearClip = 0x40;
@@ -280,7 +279,6 @@ inline constexpr int kGameplayDisplayHeight = 240;
 inline constexpr std::int32_t kGameplayRoomActorScale = 0x71C;
 
 struct GameplayOverlayDefaults {
-  std::size_t ordering_table_bytes = kGameplayOrderingTableBytes;
   std::size_t actor_slot_count = kGameplayActorSlots;
   std::uint32_t field_control_mode = 0;
   int tick_speed = 2;
@@ -320,8 +318,6 @@ class GameplayOverlayHost {
   virtual ~GameplayOverlayHost() = default;
   virtual void ResetAudioSlots() = 0;
   virtual void ResetGameHeap() = 0;
-  virtual void InitializeOrderingTables(
-      const GameplayOverlayDefaults& defaults) = 0;
   virtual void InitializePaletteAnimation() = 0;
   virtual void InitializeRoomTransitionPrimitives() = 0;
   virtual void InitializeFramebufferEffect() = 0;
@@ -329,7 +325,7 @@ class GameplayOverlayHost {
   virtual void InitializeEffectRuntime() = 0;
   virtual void InitializeRoomRuntimeState() = 0;
   virtual void InitializeActorModelResources() = 0;
-  virtual void InitializeTexturePages() = 0;
+  virtual void ResetEventArtwork() = 0;
   virtual void ResetOverlayWorkspaceOwner() = 0;
   virtual void LoadSystemResources() = 0;
   virtual void InitializeActorAiHook() = 0;

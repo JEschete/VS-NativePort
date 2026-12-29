@@ -26,6 +26,7 @@
 #include "Menu/Results/ResultsScreenLive.hpp"
 #include "Menu/Results/TimeAttackTerminalLive.hpp"
 #include "Menu/TimeAttackTerminalLiveFixture.hpp"
+#include "Render/Frame.hpp"
 #include "Render/ScreenOverlayLive.hpp"
 #include "State/Progress.hpp"
 #include "State/SceneTimerLive.hpp"
@@ -550,7 +551,7 @@ TEST_CASE("Time-attack production fixture restores its caller resources",
   }
   CheckRestoredTerminalState(settings, outer.screen);
   CHECK(VS::Battle::characterState == &outer.actor);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+  CHECK(VS::Render::packetScratch.primitive_cursor ==
         outer.frame.storage.data());
   CHECK(memory::LivePayloadCapacity(allocation).has_value());
   CHECK(memory::RefusedLiveHeapRequestCount() == refusals);

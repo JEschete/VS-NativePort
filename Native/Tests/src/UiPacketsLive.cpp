@@ -151,7 +151,7 @@ class LiveOverlayQueue final : public OverlayPacketQueue {
       ReportUnspliced(result);
       return false;
     }
-    FrameScratchpad().primitive_cursor = slot + packet.size();
+    packetScratch.primitive_cursor = slot + packet.size();
     return true;
   }
 };
@@ -171,7 +171,7 @@ class LiveImmediateTarget final : public ImmediatePacketTarget {
 
 std::uint32_t* DefaultNumberChain() {
   const auto table =
-      reinterpret_cast<std::uintptr_t>(FrameScratchpad().ordering_table);
+      reinterpret_cast<std::uintptr_t>(packetScratch.ordering_table);
   if (table < kNumberChainOffset) {
     return nullptr;
   }
@@ -200,7 +200,7 @@ bool LivePacketQueue::Emit(std::span<const std::uint32_t> packet) {
   }
   std::ranges::copy(packet, slot);
   *chain_ = GpuHandle(slot);
-  FrameScratchpad().primitive_cursor = slot + packet.size();
+  packetScratch.primitive_cursor = slot + packet.size();
   return true;
 }
 
@@ -208,9 +208,8 @@ std::uint32_t* LiveFrameOrderingEntry(LiveOrderingBase base, int slot) {
   void* const frame_table = legacyOrderingTables[frameBuf & 1];
   const auto table = reinterpret_cast<std::uintptr_t>(frame_table);
   const auto head = reinterpret_cast<std::uintptr_t>(
-      base == LiveOrderingBase::kScene
-          ? FrameScratchpad().ordering_table
-          : FrameScratchpad().overlay_ordering_table);
+      base == LiveOrderingBase::kScene ? packetScratch.ordering_table
+                                       : packetScratch.overlay_ordering_table);
   if (table == 0 || head < table ||
       (head - table) % sizeof(std::uint32_t) != 0) {
     return nullptr;
@@ -335,11 +334,11 @@ void* AppendLiveTexturePage(int tpage, int ot_slot) {
                        static_cast<unsigned>(tpage), ot_slot,
                        refusedTexturePages);
     }
-    return FrameScratchpad().primitive_cursor;
+    return packetScratch.primitive_cursor;
   }
   LivePacketQueue queue(entry);
   InsertTexturePageCommand(queue, static_cast<std::uint32_t>(tpage));
-  return FrameScratchpad().primitive_cursor;
+  return packetScratch.primitive_cursor;
 }
 
 void DrawLiveImmediateSprite(int xy, int uv_clut, int wh, int tpage) {

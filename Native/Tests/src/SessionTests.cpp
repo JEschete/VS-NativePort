@@ -274,7 +274,6 @@ class RecordingGameplayOverlayHost final
     : public VS::Boot::GameplayOverlayHost {
  public:
   std::vector<std::string> calls;
-  VS::Boot::GameplayOverlayDefaults ordering_defaults;
   VS::Boot::GameplayOverlayDefaults gameplay_defaults;
   VS::Boot::GameplayOverlayDefaults display_defaults;
   VS::Core::Math::Vec3 room_actor_scale{};
@@ -283,11 +282,6 @@ class RecordingGameplayOverlayHost final
 
   void ResetAudioSlots() override { calls.emplace_back("audio"); }
   void ResetGameHeap() override { calls.emplace_back("heap"); }
-  void InitializeOrderingTables(
-      const VS::Boot::GameplayOverlayDefaults& defaults) override {
-    calls.emplace_back("ordering-tables");
-    ordering_defaults = defaults;
-  }
   void InitializePaletteAnimation() override {
     calls.emplace_back("palette-animation");
   }
@@ -309,9 +303,7 @@ class RecordingGameplayOverlayHost final
   void InitializeActorModelResources() override {
     calls.emplace_back("actor-model-resources");
   }
-  void InitializeTexturePages() override {
-    calls.emplace_back("texture-pages");
-  }
+  void ResetEventArtwork() override { calls.emplace_back("reset-event-art"); }
   void ResetOverlayWorkspaceOwner() override {
     calls.emplace_back("workspace-owner");
   }
@@ -671,7 +663,6 @@ TEST_CASE("gameplay overlay initialization preserves order and defaults",
 
   CHECK(host.calls == std::vector<std::string>{"audio",
                                                "heap",
-                                               "ordering-tables",
                                                "palette-animation",
                                                "transition-primitives",
                                                "framebuffer-effect",
@@ -679,7 +670,7 @@ TEST_CASE("gameplay overlay initialization preserves order and defaults",
                                                "effect-runtime",
                                                "room-runtime",
                                                "actor-model-resources",
-                                               "texture-pages",
+                                               "reset-event-art",
                                                "workspace-owner",
                                                "system-resources",
                                                "actor-ai",
@@ -692,7 +683,6 @@ TEST_CASE("gameplay overlay initialization preserves order and defaults",
                                                "action-state",
                                                "field-rendering",
                                                "display"});
-  CHECK(host.ordering_defaults == VS::Boot::GameplayOverlayDefaults{});
   CHECK(host.gameplay_defaults == VS::Boot::GameplayOverlayDefaults{});
   CHECK(host.display_defaults == VS::Boot::GameplayOverlayDefaults{});
   CHECK(host.room_actor_scale ==

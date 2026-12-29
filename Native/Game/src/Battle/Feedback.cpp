@@ -7,8 +7,6 @@ using VS::Core::Math::CVECTOR;
 using VS::Core::Math::DVECTOR;
 using VS::Core::Math::SVECTOR;
 
-using VS::Legacy::RECT;
-
 namespace VS::Battle {
 namespace {
 using Render::PackScreenWord;
@@ -29,7 +27,7 @@ std::array<std::int32_t, kValueCaptionRectWords> valueCaptionRects;
 LockedLabelHalfHeightTable lockedLabelHalfHeights;
 // decomp: D_800E8640 (D_800E8640@BATTLE/BATTLE.PRG); contents: module image
 // (ModuleData.cpp)
-std::array<RECT, kLockedLabelPieceCount> lockedLabelPieces;
+LockedPieceTable lockedLabelPieces;
 // decomp: D_800F1BAC (D_800F1BAC@BATTLE/BATTLE.PRG)
 FloatingLabelSlots* floatingLabels;
 // decomp: D_800F1CBC (D_800F1CBC@BATTLE/BATTLE.PRG)
@@ -90,7 +88,7 @@ const std::array<std::int32_t, kMarkerFrameCount> kMarkerIconOffsets{{
 }};
 
 // decomp: D_80068FAC (D_80068FAC@src/BATTLE/BATTLE.PRG/2842C.c)
-const std::array<RECT, kLabelCaptionRectCount> kLabelCaptionRects{{
+const LabelCaptionTable kLabelCaptionRects{{
     {0, 64, 36, 12},    {0, 64, 24, 12},   {24, 64, 20, 12},  {44, 64, 24, 12},
     {224, 64, 16, 12},  {212, 76, 32, 12}, {150, 64, 26, 12}, {68, 64, 40, 12},
     {108, 64, 30, 12},  {138, 64, 50, 12}, {188, 64, 36, 12}, {0, 76, 52, 12},

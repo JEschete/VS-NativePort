@@ -19,7 +19,7 @@ H0017,header,Native/Engine/Legacy/Input/LibPad.hpp,legacy,no,pragma-once,0,0,0,0
 H0018,header,Native/Engine/Legacy/OnDisc.h,legacy,no,pragma-once,0,0,0,0,0,2,0,0,0,retired,retired-by:nothing; no production reader of VS_ONDISC/VS_ONDISC_DOT remained (readers add the on-disc offset to the record address directly); the four SequenceTests.cpp uses read the SHP vertex section through a file-local FirstModelVertex helper (#441)
 H0019,header,Native/Engine/Legacy/Psx.hpp,legacy,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0020,header,Native/Engine/Legacy/Removed.h,legacy,no,pragma-once,0,0,0,0,0,0,32,0,5,retired,deleted: no stand-in kept a call site; the DrawSync calls were deleted (Menu Files host seam and test fixtures) and LiveCardHost::TestEvent folds TestEvent's constant 0 into false (#441)
-H0021,header,Native/Engine/Legacy/Render/LibGpu.hpp,legacy,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
+H0021,header,Native/Tests/include/Legacy/Render/LibGpu.hpp,legacy,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0022,header,Native/Engine/Legacy/Save/LibCard.hpp,legacy,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0023,header,Native/Engine/include/Audio/LfoWaveforms.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0024,header,Native/Engine/include/Audio/MusicState.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
@@ -77,10 +77,10 @@ H0075,header,Native/Engine/src/Movie/Intro.hpp,generated,no,pragma-once,0,0,0,0,
 H0076,header,Native/Engine/src/Movie/Intro/Playback.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0077,header,Native/Engine/src/Render/Camera.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0078,header,Native/Engine/src/Render/Display.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
-H0079,header,Native/Engine/src/Render/Frame.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
+H0079,header,Native/Tests/include/Render/Frame.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0080,header,Native/Engine/src/Render/FramebufferEffects.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0081,header,Native/Engine/include/Render/Images.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
-H0082,header,Native/Engine/src/Render/LegacyPackets.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
+H0082,header,Native/Tests/include/Render/LegacyPackets.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0083,header,Native/Engine/src/Render/Loading.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,Native loading artwork replaces the executable header and globals (#498)
 H0084,header,Native/Engine/src/Render/ModelDraw.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0085,header,Native/Engine/include/Render/Palette.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
@@ -449,7 +449,7 @@ S0012,source,Native/Content/src/SystemResourcesLive.cpp,owned,no,,0,,,,,,,,,done
 S0013,source,Native/Engine/Legacy/Audio/LibSpu.cpp,legacy,no,,0,,,,,,,,,retired,"deleted (#253): voices take typed attack, sustain and release operations through VoiceOutput, banks load decoded instruments and streams play converted assets, so no SPU register, transfer or sample-memory shim remains"
 S0014,source,Native/Engine/Legacy/Core/LibEtc.cpp,legacy,no,,0,,,,,,,,,retired,deleted with LibEtc.hpp: Platform/LogicalTicks.cpp and Audio/Driver/TickTimer.cpp replace it (#44)
 S0015,source,Native/Engine/Legacy/Input/LibPad.cpp,legacy,no,,0,,,,,,,,,retired,deleted with EC-07 (#52): the native pad link in Native/Engine/src/Input/ControllerLive.cpp replaced the libpad shim
-S0016,source,Native/Engine/Legacy/Render/LibGpu.cpp,legacy,no,,0,,,,,,,,,done,
+S0016,source,Native/Tests/src/Legacy/Render/LibGpu.cpp,legacy,no,,0,,,,,,,,,done,
 S0017,source,Native/Engine/Legacy/Save/LibCard.cpp,legacy,no,,0,,,,,,,,,done,
 S0018,source,Native/Engine/src/Audio/ActorSound.cpp,generated,yes,,0,,,,,,,,,done,
 S0019,source,Native/Game/src/Audio/ActorSoundLive.cpp,owned,no,,0,,,,,,,,,done,
@@ -530,10 +530,10 @@ S0093,source,Native/Engine/src/Render/ScreenTransition.cpp,generated,yes,,0,,,,,
 S0094,source,Native/Tests/src/SpritesLive.cpp,owned,no,,0,,,,,,,,,done,
 S0095,source,Native/Engine/src/Render/Text/CompactFont.cpp,generated,yes,,0,,,,,,,,,retired,Native compact metrics replace packed module tables (#498)
 S0096,source,Native/Engine/src/Render/Text/VariableFont.cpp,generated,yes,,0,,,,,,,,,done,
-S0097,source,Native/Engine/src/Render/TexturePagesLive.cpp,owned,no,,0,,,,,,,,,done,
+S0097,source,Native/Tests/src/TexturePagesLive.cpp,owned,no,,0,,,,,,,,,done,
 S0098,source,Native/Engine/src/Render/TextureRegionDrawLive.cpp,owned,no,,0,,,,,,,,,done,
 S0099,source,Native/Engine/src/Render/Textures.cpp,generated,yes,,0,,,,,,,,,done,
-S0100,source,Native/Engine/src/Render/TimImageLive.cpp,owned,no,,0,,,,,,,,,done,
+S0100,source,Native/Tests/src/TimImageLive.cpp,owned,no,,0,,,,,,,,,done,
 S0101,source,Native/Tests/src/UiPacketsLive.cpp,owned,no,,0,,,,,,,,,done,
 S0102,source,Native/Engine/src/Render/UiPrimitives.cpp,generated,yes,,0,,,,,,,,,done,
 S0103,source,Native/Engine/src/Save/MemoryCard/Resources.cpp,generated,yes,,0,,,,,,,,,retired,VS::Save::MemoryCard::uiResources was defined in Native/Game/src/Save/MenuAssetsLive.cpp (#441) and retired for Content::SaveScreenAssets (#62)

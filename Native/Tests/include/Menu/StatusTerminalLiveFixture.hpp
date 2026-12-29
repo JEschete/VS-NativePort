@@ -53,6 +53,7 @@
 #include "Menu/Status/LimbControllersLive.hpp"
 #include "Menu/Status/TerminalControllersLiveInternal.hpp"
 #include "Render/Camera.hpp"
+#include "Render/Frame.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/ModelDraw.hpp"
 #include "Render/ModelGeometryLive.hpp"
@@ -477,16 +478,16 @@ struct Fixture {
     VS::Render::legacyPrimitiveBuffers[0] = primitives.data();
     VS::Render::legacyOrderingTables[0] = ordering.data();
     VS::Render::legacyCurrentOrderingTable = ordering.data();
-    VS::Render::FrameScratchpad().ordering_table =
+    VS::Render::packetScratch.ordering_table =
         ordering.data() + equipment_detail_tests::kSceneOrderingEntry;
-    VS::Render::FrameScratchpad().overlay_ordering_table = ordering.data() + 2;
+    VS::Render::packetScratch.overlay_ordering_table = ordering.data() + 2;
     VS::Render::FrameScratchpad().view_matrix = {};
     VS::Render::FrameScratchpad().camera = {};
     BeginFrame();
   }
   void BeginFrame() {
     framework.scene.Open(ordering);
-    VS::Render::FrameScratchpad().primitive_cursor = primitives.data();
+    VS::Render::packetScratch.primitive_cursor = primitives.data();
     VS::Legacy::ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
   }
   void IdleRows() const {

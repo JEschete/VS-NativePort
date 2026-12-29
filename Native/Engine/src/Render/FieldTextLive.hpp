@@ -2,34 +2,38 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <vector>
 
 #include "Render/BlendMode.hpp"
 #include "Render/DisplayControl.hpp"
 #include "Render/FieldText.hpp"
+#include "Render/Render.hpp"
 
 namespace VS::Render {
+void ResetRoomPictures();
+void BindLoadingPicture(ScreenRect area, std::span<const std::uint16_t> pixels);
 struct FontStyle;
 struct FadingText;
 struct CaptureComposite;
 struct FramebufferEffectFrame;
 
-// Only this adapter knows where the remaining software layers interleave
-// with a native run. No command or link is inserted into the old frame.
-void QueueRowGlyphs(const void* boundary, const TextLayout& text, int x, int y,
+// A boundary runs after the geometry at its layer, before any lower layer.
+void QueueRowGlyphs(std::size_t boundary, const TextLayout& text, int x, int y,
                     RowFade fade);
 void ForEachPendingRow(
     const std::function<void(const TextLayout&, int, int)>& visit);
-void QueueInformationGlyphs(const void* boundary, const TextLayout& text, int x,
+void QueueInformationGlyphs(std::size_t boundary, const TextLayout& text, int x,
                             int y, const FontStyle& style);
-void VisitFieldTextBoundary(const void* next);
+void VisitFieldLayersAbove(std::optional<std::size_t> layer);
 void ReplaceFieldTextOverlay(std::vector<DrawPolygon> draws);
 [[nodiscard]] bool BlendWaitingText(FadingText text);
-void QueueFieldCapture(const void* start, const void* end,
+void QueueFieldCapture(std::size_t start, std::size_t end,
                        std::span<const CaptureComposite> composites);
-void QueueFieldHistory(const void* boundary,
+void QueueFieldHistory(std::size_t boundary,
                        const FramebufferEffectFrame& frame);
-void ComposeFieldText(int drawing, ScreenRect area,
-                      void (*draw)(std::uint32_t*), std::uint32_t* ordering);
+void ComposeFieldText(int drawing, const std::function<void()>& emit,
+                      Dithering dither = Dithering::kOn);
+void ComposeFieldText(int drawing, Dithering dither = Dithering::kOn);
 }  // namespace VS::Render

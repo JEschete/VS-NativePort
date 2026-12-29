@@ -1727,9 +1727,9 @@ struct LootPagingMenuFixture : EquipmentStagingFixture {
     VS::Render::frameBuf = 0;
     VS::Render::legacyPrimitiveBuffers[0] = storage.data() + 1;
     VS::Render::legacyOrderingTables[0] = ordering.data();
-    VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
-    VS::Render::FrameScratchpad().overlay_ordering_table = ordering.data() + 2;
-    VS::Render::FrameScratchpad().ordering_table = ordering.data() + 18;
+    VS::Render::packetScratch.primitive_cursor = storage.data() + 1;
+    VS::Render::packetScratch.overlay_ordering_table = ordering.data() + 2;
+    VS::Render::packetScratch.ordering_table = ordering.data() + 18;
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
     PagingTerminalHost host(workspace);
     static_cast<void>(loot_menu::UpdateLootSelection(selection, host, true));

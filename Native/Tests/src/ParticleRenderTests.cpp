@@ -85,11 +85,11 @@ using VS::test_support::SlotState;
 
 namespace {
 struct EffectTraceScope {
-  VS::Render::PageSpace& pages;
+  VS::Render::EffectPathTrace& pages;
   std::vector<std::pair<std::uint64_t, std::string>> records;
   VS::Core::LogObserver previous;
 
-  explicit EffectTraceScope(VS::Render::PageSpace& value)
+  explicit EffectTraceScope(VS::Render::EffectPathTrace& value)
       : pages(value),
         previous(
             VS::Core::SetLogObserver([this](const VS::Core::LogRecord& record) {
@@ -189,12 +189,10 @@ struct ParticleFixture {
     }
     instance.transforms[0].view = VS::Render::FrameScratchpad().view_matrix;
     instance.transforms[0].world = VS::Render::FrameScratchpad().view_matrix;
-    VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
-    VS::Render::FrameScratchpad().ordering_table = ordering.data() + 16;
+    VS::Render::packetScratch.primitive_cursor = storage.data() + 1;
+    VS::Render::packetScratch.ordering_table = ordering.data() + 16;
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-    REQUIRE(VS::Render::GameFrameDrawList().Open(
-        ordering, {.surface = &VS::Render::GamePages(),
-                   .geometry = [](const VS::Render::DrawPolygon&) {}}));
+    REQUIRE(VS::Render::GameFrameDrawList().OpenField(16, ordering.size()));
     VS::Render::nearClip = 0;
     VS::Render::projectionDistance = 256;
     SetScreenOffset(160, 120);
@@ -227,8 +225,7 @@ struct ParticleFixture {
   }
 
   void CheckQuad() const {
-    CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-          storage.data() + 17);
+    CHECK(VS::Render::FieldDrawCount() == 1);
     const auto quad = render_tests::ListedItemAt(0).polygon;
     REQUIRE(quad.corner_count == 4);
     CHECK_FALSE(quad.material.semi_transparent);
@@ -372,7 +369,7 @@ TEST_CASE("Particle views preserve projection and lead without register writes",
   transform.view.t[1] = 29;
   SetProjectionDistance(distance);
   VS::test_support::SetProjectionDepthCue(-113, 0x12345678);
-  auto& pages = VS::Render::GamePages();
+  auto& pages = VS::Render::FieldEffectTrace();
   EffectTraceScope trace(pages);
   pages.ConfigureEffectPathTrace(VS::Render::EffectPathTraceRange{10, 10});
   VS::Core::SetLogTick(10);
@@ -407,8 +404,7 @@ TEST_CASE("An empty particle draw preserves an independent projection",
   const ParticleProjectionProbe independent;
   VS::Effects::DrawLiveAnimatedSpriteParticles(nullptr);
   independent.Check();
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        fixture.storage.data() + 1);
+  CHECK(VS::Render::FieldDrawCount() == 0);
 }
 
 TEST_CASE("Effect path intervals reject missing reversed and unbounded ticks",
@@ -457,7 +453,7 @@ TEST_CASE("Effect primitive paths are opt-in bounded and observational",
 TEST_CASE("Particle paths join local world projection and emitted primitives",
           "[effects][particle-render][effect-path]") {
   ParticleFixture fixture;
-  auto& pages = VS::Render::GamePages();
+  auto& pages = VS::Render::FieldEffectTrace();
   EffectTraceScope scope(pages);
   pages.ConfigureEffectPathTrace(VS::Render::EffectPathTraceRange{10, 10});
   VS::Core::SetLogTick(10);
@@ -475,9 +471,7 @@ TEST_CASE("Particle paths join local world projection and emitted primitives",
   const auto particle = nlohmann::json::parse(scope.records.back().second);
   fixture.CheckPathPositions(particle);
   fixture.CheckPathIdentity(particle);
-  const auto* entry =
-      fixture.ordering.data() + render_tests::ListedItemAt(0).slot;
-  VS::Render::GameFrameDrawList().DrawBefore(*entry & 0xFFFFFFU, {entry});
+  VS::Render::GameFrameDrawList().Draw([](const VS::Render::DrawPolygon&) {});
   REQUIRE(scope.records.size() == 3);
   const auto primitive = nlohmann::json::parse(scope.records.back().second);
   CHECK(particle.at("command_addresses").at(0) ==
@@ -512,7 +506,7 @@ TEST_CASE("Effect paths do not mistake framebuffer flips for particle motion",
 
 TEST_CASE("Native particle identities survive the draw delay and list reuse",
           "[effects][particle-render][effect-path]") {
-  auto& pages = VS::Render::GamePages();
+  auto& pages = VS::Render::FieldEffectTrace();
   EffectTraceScope scope(pages);
   pages.ConfigureEffectPathTrace(VS::Render::EffectPathTraceRange{1, 8});
   std::uint64_t previous = 0;
@@ -530,9 +524,7 @@ TEST_CASE("Native particle identities survive the draw delay and list reuse",
     previous = id;
     VS::Core::SetLogTick(tick + 2);
     pages.SetEffectPathTraceTick(tick + 2);
-    const auto* entry =
-        fixture.ordering.data() + render_tests::ListedItemAt(0).slot;
-    VS::Render::GameFrameDrawList().DrawBefore(*entry & 0xFFFFFFU, {entry});
+    VS::Render::GameFrameDrawList().Draw([](const VS::Render::DrawPolygon&) {});
     REQUIRE(scope.records.size() == 4);
     const auto draw = nlohmann::json::parse(scope.records.back().second);
     CHECK(scope.records.back().first == tick + 2);
@@ -568,7 +560,7 @@ TEST_CASE("Effect sprite and line paths include final raster coordinates",
 TEST_CASE("Culled particle paths explain absent screen geometry",
           "[effects][particle-render][effect-path]") {
   ParticleFixture fixture;
-  auto& pages = VS::Render::GamePages();
+  auto& pages = VS::Render::FieldEffectTrace();
   EffectTraceScope scope(pages);
   pages.ConfigureEffectPathTrace(VS::Render::EffectPathTraceRange{10, 10});
   VS::Core::SetLogTick(10);
@@ -581,8 +573,7 @@ TEST_CASE("Culled particle paths explain absent screen geometry",
   CHECK(record.at("outcome") == "below-ground");
   CHECK(record.at("screen").is_null());
   CHECK(record.at("command_addresses").empty());
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        fixture.storage.data() + 1);
+  CHECK(VS::Render::FieldDrawCount() == 0);
 }
 
 TEST_CASE("Particle texture reset clears native pointer tails without overflow",
@@ -650,8 +641,7 @@ TEST_CASE("Particle culling preserves texture advancement without emitting",
   fixture.particle.motion.position.vy = 4096;
   VS::Effects::DrawLiveAnimatedSpriteParticles(&fixture.particle);
   CHECK(fixture.particle.texture_animation.cursor == 1);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        fixture.storage.data() + 1);
+  CHECK(VS::Render::FieldDrawCount() == 0);
 }
 
 TEST_CASE("Attached particles project through their own native effect matrix",
@@ -688,14 +678,10 @@ TEST_CASE("A particle sprite run cannot publish a partial frame",
   fixture.package.textures = textures;
   SECTION("missing second sheet") { textures[1].material.surface.sheet = 1; }
   SECTION("missing second palette") { textures[1].material.surface.row = 1; }
-  SECTION("one word short") {
-    VS::Render::FrameScratchpad().primitive_cursor =
-        fixture.storage.data() + 1 + 0x8000 - 25;
-  }
-  const auto cursor = VS::Render::FrameScratchpad().primitive_cursor;
+  SECTION("one draw short") { render_tests::LeaveDrawCapacity(1); }
+  const auto count = VS::Render::FieldDrawCount();
   VS::Effects::DrawLiveAnimatedSpriteParticles(&fixture.particle);
-  CHECK(VS::Render::FieldDrawCount() == 0);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == cursor);
+  CHECK(VS::Render::FieldDrawCount() == count);
   CHECK(fixture.particle.texture_animation.cursor == 1);
 }
 
@@ -706,18 +692,16 @@ TEST_CASE("Particle texture timers advance once per render without resetting",
   VS::Effects::DrawLiveAnimatedSpriteParticles(&fixture.particle);
   CHECK(fixture.particle.texture_animation.frame_timer == 6);
   CHECK(fixture.particle.texture_animation.cursor == 1);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        fixture.storage.data() + 33);
+  CHECK(VS::Render::FieldDrawCount() == 2);
 }
 
-TEST_CASE("Particle rendering fits exactly at the native frame buffer boundary",
+TEST_CASE("Particle rendering fits exactly at the native draw limit",
           "[effects][particle-render]") {
   ParticleFixture fixture;
-  VS::Render::FrameScratchpad().primitive_cursor =
-      fixture.storage.data() + 1 + 0x8000 - 16;
+  render_tests::LeaveDrawCapacity(1);
   VS::Effects::DrawLiveAnimatedSpriteParticles(&fixture.particle);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        fixture.storage.data() + 1 + 0x8000);
+  CHECK(VS::Render::RemainingFieldDraws() == 0);
+  CHECK(render_tests::ListedItems().back().polygon.corner_count == 4);
   CHECK(fixture.storage.front() == 0xDEADBEEF);
   CHECK(fixture.storage.back() == 0xDEADBEEF);
 }
@@ -1013,7 +997,7 @@ void CheckRibbonState(VS::Effects::LiveRendererSlot& renderer,
 TEST_CASE("Field line depths outside the frame do not consume draw capacity",
           "[field-lines][particle-dispatch]") {
   ParticleFixture fixture;
-  const auto cursor = VS::Render::FrameScratchpad().primitive_cursor;
+  const auto cursor = VS::Render::packetScratch.primitive_cursor;
   const VS::Render::DrawPolygon line{
       .material = {.semi_transparent = true,
                    .solid_blend = VS::Render::BlendMode::kAdd},
@@ -1021,7 +1005,7 @@ TEST_CASE("Field line depths outside the frame do not consume draw capacity",
   CHECK_FALSE(VS::Render::SubmitFieldDraw(line, -17));
   CHECK_FALSE(VS::Render::SubmitFieldDraw(line, 2048));
   CHECK_FALSE(VS::Render::SubmitFieldDraw(line, UINT32_MAX));
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == cursor);
+  CHECK(VS::Render::packetScratch.primitive_cursor == cursor);
   CHECK(VS::Render::FieldDrawCount() == 0);
   REQUIRE(VS::Render::SubmitFieldDraw(line, -16));
   REQUIRE(VS::Render::SubmitFieldDraw(line, 2047));
@@ -1598,31 +1582,30 @@ void InitializeTrailRenderHistory(std::array<Trail, 2>& trails,
 
 void CheckTrailReferenceRenderState(
     const VS::Effects::LiveParticleTextureAnimation& animation,
-    const ParticleFixture& fixture, const std::uint32_t* end,
-    int frame_timer = 8) {
+    const ParticleFixture& fixture, std::size_t end, int frame_timer = 8) {
   CHECK(animation.cursor == 1);
   CHECK(animation.frame_timer == frame_timer);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == end);
+  CHECK(VS::Render::FieldDrawCount() == end);
   CHECK(fixture.storage.front() == 0xDEADBEEF);
   CHECK(fixture.storage.back() == 0xDEADBEEF);
 }
 
 void CheckTrailRefusedRenderState(
     const VS::Effects::LiveParticleTextureAnimation& animation,
-    const std::uint32_t* begin) {
+    std::size_t begin) {
   CHECK(animation.cursor == 0);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == begin);
+  CHECK(VS::Render::FieldDrawCount() == begin);
 }
 
 template <class Trail>
 void CheckTrailReferenceDraws(std::size_t trail_count, std::size_t count,
-                              int origin_x) {
+                              int origin_x, std::size_t begin) {
   const auto draws = render_tests::ListedItems();
-  REQUIRE(draws.size() == trail_count * (count - 1));
+  REQUIRE(draws.size() == begin + trail_count * (count - 1));
   constexpr auto kSamples = std::size(Trail{}.spline_samples);
   for (std::size_t actor = 0; actor < trail_count; ++actor) {
     for (std::size_t segment = 0; segment < count - 1; ++segment) {
-      const auto& item = draws.at(actor * (count - 1) + segment);
+      const auto& item = draws.at(begin + actor * (count - 1) + segment);
       const auto x = origin_x + static_cast<int>(segment * 8);
       const auto y = 120 + static_cast<int>(actor * 16);
       CHECK(item.slot == 16 + 256);
@@ -1663,11 +1646,9 @@ void CheckTrailReferenceRendering(
       VS::Render::FrameScratchpad().view_matrix;
   fixture.instance.transforms[1].view.t[0] = 128;
   VS::Render::nearClip = clipped ? 256 : 255;
-  constexpr std::size_t kPacketWords = 15;
   const auto packets = trails.size() * (count - 1);
-  auto* begin = fixture.storage.data() + 1;
-  if (at_boundary) begin += 0x8000 - packets * kPacketWords;
-  VS::Render::FrameScratchpad().primitive_cursor = begin;
+  if (at_boundary) render_tests::LeaveDrawCapacity(packets);
+  const auto begin = VS::Render::FieldDrawCount();
   const ParticleProjectionProbe independent;
   render(&definition, &scratch, &fixture.instance, &state);
   independent.Check();
@@ -1675,26 +1656,28 @@ void CheckTrailReferenceRendering(
     CheckTrailRefusedRenderState(animation, begin);
     return;
   }
-  CheckTrailReferenceRenderState(
-      animation, fixture, begin + (clipped ? 0 : packets * kPacketWords));
+  CheckTrailReferenceRenderState(animation, fixture,
+                                 begin + (clipped ? 0 : packets));
   if (clipped || count == 1) return;
 
   // trails5.h:449 / trails9.h:456: horizontal samples at Z1024 project at
   // one quarter scale; width8 gives +/-4 pixels and SZ3/4 gives depth256.
-  CheckTrailReferenceDraws<Trail>(trails.size(), count, attached ? 192 : 144);
+  CheckTrailReferenceDraws<Trail>(trails.size(), count, attached ? 192 : 144,
+                                  begin);
   CHECK(std::ranges::all_of(fixture.storage,
                             [](auto word) { return word == 0xDEADBEEF; }));
   VS::Render::FrameScratchpad().view_matrix.t[0] = -128;
   fixture.instance.transforms[1].view.t[0] = 256;
-  VS::Render::FrameScratchpad().primitive_cursor = begin;
-  ClearOTagR(fixture.ordering.data(),
-             static_cast<int>(fixture.ordering.size()));
+  auto& list = VS::Render::GameFrameDrawList();
+  static_cast<void>(list.Abandon());
+  REQUIRE(list.OpenField(16, fixture.ordering.size()));
+  if (at_boundary) render_tests::LeaveDrawCapacity(packets);
   const ParticleProjectionProbe repeated;
   render(&definition, &scratch, &fixture.instance, &state);
   repeated.Check();
-  CheckTrailReferenceRenderState(animation, fixture,
-                                 begin + packets * kPacketWords, 6);
-  CheckTrailReferenceDraws<Trail>(trails.size(), count, attached ? 224 : 128);
+  CheckTrailReferenceRenderState(animation, fixture, begin + packets, 6);
+  CheckTrailReferenceDraws<Trail>(trails.size(), count, attached ? 224 : 128,
+                                  begin);
 }
 }  // namespace
 
@@ -1784,9 +1767,12 @@ struct Plg074Fixture : EmissionFixture {
   }
 
   void ResetPackets() {
-    VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
+    VS::Render::packetScratch.primitive_cursor = storage.data() + 1;
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-    CHECK(VS::Render::GameFrameDrawList().LiveCount() == 0);
+    auto& list = VS::Render::GameFrameDrawList();
+    static_cast<void>(list.Abandon());
+    REQUIRE(list.OpenField(16, ordering.size()));
+    CHECK(VS::Render::FieldDrawCount() == 0);
   }
 
   void CheckGuards() const {
@@ -2600,11 +2586,11 @@ TEST_CASE("Trail emitters stop on a missing instance or transform",
   } else {
     fixture.Definition().transform_index = 16;
   }
-  const void* before = VS::Render::FrameScratchpad().primitive_cursor;
+  const void* before = VS::Render::packetScratch.primitive_cursor;
   CHECK_FALSE(RunBehavior("PLG074.Trail", slot, 2, 0));
   CHECK(state->trails == nullptr);
   CHECK(state->initialized == 0);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == before);
+  CHECK(VS::Render::packetScratch.primitive_cursor == before);
   CHECK(log.Contains(missing_instance ? "no current effect instance"
                                       : "names transform 16 of 16"));
   slot.state.Release();
@@ -2668,9 +2654,9 @@ TEST_CASE("Live surfaces stop on a missing instance or transform",
   } else {
     fixture.Definition().transform_index = 16;
   }
-  const void* before = VS::Render::FrameScratchpad().primitive_cursor;
+  const void* before = VS::Render::packetScratch.primitive_cursor;
   CHECK_FALSE(RunBehavior(kEntry, slot, 2, 0));
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == before);
+  CHECK(VS::Render::packetScratch.primitive_cursor == before);
   CHECK(log.Contains(missing_instance ? "no current effect instance"
                                       : "names transform 16 of 16"));
   slot.state.Release();

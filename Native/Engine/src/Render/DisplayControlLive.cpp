@@ -9,7 +9,6 @@
 #include "Core/RandomLive.hpp"
 #include "Input/Actions.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Legacy/Psx.hpp"
 #include "Platform/LogicalTicks.hpp"
 #include "Render/Display.hpp"
 #include "Render/FieldTextLive.hpp"
@@ -20,36 +19,10 @@
 #include "State/PlayTime.hpp"
 #include "State/Timers.hpp"
 
-using VS::Legacy::ClearImage2;
-using VS::Legacy::DISPENV;
-using VS::Legacy::DRAWENV;
-using VS::Legacy::DrawOTag;
-using VS::Legacy::LoadImage;
-using VS::Legacy::PutDispEnv;
-using VS::Legacy::PutDrawEnv;
-using VS::Legacy::RECT;
-using VS::Legacy::SetDefDispEnv;
-using VS::Legacy::SetDefDrawEnv;
-using VS::Legacy::SetDispMask;
-using VS::Legacy::setRECT;
-using VS::Legacy::setRGB0;
-
 namespace VS::Render {
 namespace {
 constexpr int kSecondPortShift = 16;
-
-RECT ToRect(const ScreenRect& area) {
-  RECT rect{};
-  setRECT(&rect, area.x, area.y, area.width, area.height);
-  return rect;
-}
-
-std::size_t CurrentBuffer() { return static_cast<std::size_t>(frameBuf & 1); }
-
-void PresentEnvironments(std::size_t index) {
-  PutDispEnv(&legacyDisplayEnvironments[index]);
-  PutDrawEnv(&legacyDrawEnvironments[index]);
-}
+constexpr int kLoadingWidth = 320;
 
 class LiveDisplayDevice final : public DisplayDevice {
  public:
@@ -63,66 +36,36 @@ class LiveDisplayDevice final : public DisplayDevice {
     // A continuing event carries its artwork across an unchanged layout.
     // Ordinary room entry reveals the loading strip until the first swap.
     const auto* art = LiveGimImages();
-    for (std::size_t i = 0; i < kFrameBufferCount; ++i) {
-      const auto& clip = legacyDrawEnvironments[i].clip;
-      if (!art || !art->usable || art->phase != GimLoadPhase::kReady ||
-          layout.draw_areas[i] != ScreenRect{clip.x, clip.y, clip.w, clip.h}) {
-        if (auto* text = LiveFieldText()) text->Reset();
-        break;
-      }
+    if (!art || !art->usable || art->phase != GimLoadPhase::kReady ||
+        fieldLayout.draw_areas != layout.draw_areas) {
+      ResetRoomPictures();
     }
-    for (std::size_t index = 0; index < kFrameBufferCount; ++index) {
-      const ScreenRect& draw = layout.draw_areas[index];
-      DRAWENV& draw_env = legacyDrawEnvironments[index];
-      SetDefDrawEnv(&draw_env, draw.x, draw.y, draw.width, draw.height);
-      draw_env.dtd = 1;
-      draw_env.dfe = 0;
-      draw_env.isbg = 0;
-      setRGB0(&draw_env, layout.clear.red, layout.clear.green,
-              layout.clear.blue);
-      const ScreenRect& shown = layout.display_areas[index];
-      DISPENV& display_env = legacyDisplayEnvironments[index];
-      SetDefDispEnv(&display_env, shown.x, shown.y, shown.width, shown.height);
-      display_env.screen = ToRect(layout.screen);
-    }
+    fieldLayout = layout;
     legacyViewportLeft = layout.viewport.x;
     legacyViewportTop = layout.viewport.y;
     viewportWidth = layout.viewport.width;
     viewportHeight = static_cast<std::uint16_t>(layout.viewport.height);
-    PresentEnvironments(CurrentBuffer());
   }
   void ShowDisplayArea(const ScreenRect& area,
                        const ScreenRect& screen) override {
-    if (auto* text = LiveFieldText()) text->Reset();
-    DISPENV& display_env = legacyDisplayEnvironments[0];
-    SetDefDispEnv(&display_env, area.x, area.y, area.width, area.height);
-    display_env.screen = ToRect(screen);
-    PutDispEnv(&display_env);
+    fieldLayout = {.screen = screen, .viewport = area};
   }
-  void ClearToBlack(const ScreenRect& area) override {
-    RECT rect = ToRect(area);
-    ClearImage2(&rect, 0, 0, 0);
-  }
+  void ClearToBlack(const ScreenRect&) override { ClearLiveDisplay(); }
   void WaitTicks(std::int32_t count) override {
     VS::Platform::WaitTicks(count);
   }
   void UploadImage(const ScreenRect& area,
                    std::span<const std::uint16_t> pixels) override {
-    RECT rect = ToRect(area);
-    // LoadImage only reads the pixels; the policy sized the span to the area.
-    LoadImage(&rect, reinterpret_cast<std::uint32_t*>(
-                         const_cast<std::uint16_t*>(pixels.data())));
+    // Both logical buffers share the immutable loading picture.
+    if (area.x < kLoadingWidth) BindLoadingPicture(area, pixels);
   }
   void SetDisplayEnabled(bool enabled) override {
-    SetDispMask(enabled ? 1 : 0);
+    if (auto* field = LiveFieldText()) field->SetVisible(enabled);
   }
 };
 
 class LiveFieldFrame final : public FieldFrameHost {
  public:
-  explicit LiveFieldFrame(std::uint32_t* ordering_table)
-      : ordering_table_(ordering_table) {}
-
   [[nodiscard]] int FrameBuffer() const override { return frameBuf; }
   void SelectFrameBuffer(int index) override { frameBuf = index; }
   void AdvanceRandom() override { VS::Core::NextLiveRandomBounded(0); }
@@ -158,46 +101,25 @@ class LiveFieldFrame final : public FieldFrameHost {
     buttons.previous = buttons.held;
     return pressed >> kSecondPortShift;
   }
-  void PresentFrameBuffer(int index) override {
-    PresentEnvironments(static_cast<std::size_t>(index & 1));
-  }
+  void PresentFrameBuffer(int index) override { frameBuf = index; }
   void CommitPalettes() override { CommitLiveClutRows(); }
-  void DrawOrderingTable() override {
-    const auto& area = legacyDrawEnvironments[frameBuf & 1].clip;
-    ComposeFieldText(
-        frameBuf, {area.x, area.y, area.w, area.h},
-        [](std::uint32_t* table) { DrawOTag(table); }, ordering_table_);
-  }
-
- private:
-  std::uint32_t* ordering_table_;
+  void ComposeFrame() override { ComposeFieldText(frameBuf); }
 };
 
 }  // namespace
 
 void PrepareLiveGameBuffers(const FieldDisplayLayout& layout) {
-  if (auto* text = LiveFieldText()) text->Reset();
-  for (std::size_t i = 0; i < kFrameBufferCount; ++i) {
-    const auto& area = layout.draw_areas.at(i);
-    auto& draw = legacyDrawEnvironments[i];
-    SetDefDrawEnv(&draw, area.x, area.y, area.width, area.height);
-    draw.dtd = 0;
-    draw.isbg = 1;
-    setRGB0(&draw, layout.clear.red, layout.clear.green, layout.clear.blue);
-    const auto& shown = layout.display_areas.at(i);
-    auto& display = legacyDisplayEnvironments[i];
-    SetDefDispEnv(&display, shown.x, shown.y, shown.width, shown.height);
-    display.screen = ToRect(layout.screen);
-  }
-  LiveDisplayDevice device;
-  device.ClearToBlack({0, 0, 1024, 512});
+  ClearLiveDisplay();
+  fieldLayout = layout;
+}
+
+void ClearLiveDisplay() {
+  if (auto* field = LiveFieldText()) field->Reset();
 }
 
 int LiveFrameIndex() noexcept { return frameBuf; }
 void SetLiveFrameIndex(int index) noexcept { frameBuf = index; }
-void ShowLiveGameBuffer(int index) {
-  PresentEnvironments(static_cast<std::size_t>(index & 1));
-}
+void ShowLiveGameBuffer(int index) { SetLiveFrameIndex(index); }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): original call shape.
 void ConfigureLiveFieldDisplay(int frame_width, int frame_height,
@@ -214,8 +136,8 @@ void ConfigureLiveFieldDisplay(int frame_width, int frame_height,
                                      static_cast<std::uint8_t>(clear_blue)}});
 }
 
-void PresentLiveFieldFrame(std::uint32_t* ordering_table) {
-  LiveFieldFrame host(ordering_table);
+void PresentLiveFieldFrame() {
+  LiveFieldFrame host;
   PresentFieldFrame(host);
 }
 
