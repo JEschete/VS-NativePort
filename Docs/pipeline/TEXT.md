@@ -243,6 +243,6 @@ each entry must fit one 13-pixel row starting at x=13. Use separate entries for 
 and palette changes continue across rows within the visible page. Replacing text, leaving the topic or
 resetting the session drops the displayed layout. Only the offline HF0 reconstruction encodes glyph bytes.
 
-The native font and ordered text layers are shared. Gazette glyph layouts are copied into a frame-owned overlay and
-submitted **after** the menu ordering table so queued backgrounds cannot cover them; reset drops that overlay. This
-reuses the explicit page/packet backend debt; it is not variable-font palette/pixel parity or full font retirement.
+The native font and ordered text layers are shared. The [field frame](../plan/SYSTEMS.md#62-graphics-enginerender)
+retains Gazette glyph layouts until it draws them over the menu backgrounds or resets the overlay.
+This does not establish variable-font palette or pixel parity.

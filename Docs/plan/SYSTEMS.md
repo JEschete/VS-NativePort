@@ -84,8 +84,8 @@ These are target designs, not an implemented-feature inventory. See §0.2 and §
   [#556](https://github.com/JEschete/VS-NativePort/issues/556) uses the same renderer for the title menu,
   staff roll and clear results. Both ending stages share the same pair of targets. The title releases its
   target before opening the shared file picker. These are base presentation paths, not enhancement toggles.
-  See [EC-01](EC_REGISTER.md#ec-01-gpu-packet-interpreter-and-page-image-renderer) for the retirement gate.
-- **Absorbs:** libgpu (78 symbols, 1,742 uses) via `Legacy\gpu_*.cpp` shims, then migrated; `Graphics` (121 rows).
+  See [EC-01](EC_REGISTER.md#ec-01-gpu-packet-interpreter-and-page-image-renderer) for the regression gate.
+- **Comparison boundary:** `LibGpu` and the page renderer belong only to `VS.Tests` (#637).
 - **Phase 1:** native resolution 320×240 (and the 512/640 modes the game uses), point sampling, affine mapping, dithering optional. Parity first.
 - **Phase 2:** resolution scale, widescreen, perspective-correct mapping, sub-pixel vertices, 60 fps interpolation (the queue stores previous transforms).
 - **Tests:** native GPU output and lifetime fixtures, isolated compatibility comparisons, and matched native

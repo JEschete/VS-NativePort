@@ -1,28 +1,27 @@
 # Current Handoff
 
-## Current work
+## Current state
 
-`main` revision `0d028ab69`: [native UI acceptance](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8177901039).
-The current [EC-01 integration](https://github.com/JEschete/VS-NativePort/issues/637)
-replaces mixed traversal with explicit field layers and native display ownership.
-The four registered comparison files moved to the test target after the original
-consumer check reached zero shipping dependencies.
+`main` native revision `dc2db6254bc2345e94c689e2fffabc24ea1fde87`:
+[EC-01 acceptance](https://github.com/JEschete/VS-NativePort/issues/637#issuecomment-8180514193).
+Desktop and Combat Lab use [native frames and targets](plan/SYSTEMS.md#62-graphics-enginerender).
+The page renderer and packet interpreter are test-only. Keep all four comparison
+files registered and both shipping dependency graphs clear of them.
+[Continue releases outgoing owners](https://github.com/JEschete/VS-NativePort/issues/712#issuecomment-8179455658)
+before restoring BATTLE globals.
 
 ## Next step
 
-Complete paired host verification and check [Game Over reload ownership](https://github.com/JEschete/VS-NativePort/issues/712#issuecomment-8178475898)
-before retiring [EC-01](plan/EC_REGISTER.md#ec-01-gpu-packet-interpreter-and-page-image-renderer).
+No EC-01 migration remains. The separate [ending animation investigation](https://github.com/JEschete/VS-NativePort/issues/725#issuecomment-8179967553)
+needs a story-aligned comparison of the event request and model binding.
+Keep the bounds check; the assisted clear-save route is not full-story evidence.
 
 ## Open limits
 
-- Preserve immediate draws through the opposite buffer swap,
-  [history on target replacement](https://github.com/JEschete/VS-NativePort/issues/691#issuecomment-8156617948),
-  the [loading and event handoff](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8176533136)
-  and the distinction between empty capture pixels and drawn black.
-- MAP073 still has uncovered source material references. Do not sample stale
-  zone or package images. [Transitive tidy findings](https://github.com/JEschete/VS-NativePort/issues/689)
-  are separate from renderer acceptance.
-- No Phase 2 presentation changes.
+- [MAP073](https://github.com/JEschete/VS-NativePort/issues/635#issuecomment-8147441992)
+  has uncovered source material references. Never sample stale zone or package images.
+- [Transitive tidy findings](https://github.com/JEschete/VS-NativePort/issues/689)
+  remain separate. No Phase 2 presentation options are enabled.
 - Existing roots need the [interface artwork upgrade](pipeline/TITLE_ART.md#upgrading-interface-artwork).
   The [module inventory](ledgers/MODULE_DATA.csv) and other [EC-04](plan/EC_REGISTER_2.md)
   dependencies are separate from renderer retirement.

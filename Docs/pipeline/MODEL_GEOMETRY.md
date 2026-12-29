@@ -184,10 +184,9 @@ Actor 9's normal/pulsed sources retain their scene-effect/gimmick sharing.
 `FrameTextureCopies` retains each destination and either an immutable image or
 a live texture source. Copies use image-local pixel rectangles, execute FIFO,
 and preserve untouched pixels and palette bindings. A self-copy snapshots its
-source at execution, after earlier queued writes. The frame bridge executes at
-the pre-scene bucket's exit only when the walk visited that bucket; repeated
-walks replay the operations. Clearing/rebinding the bucket, starting its next
-frame, closing or abandoning the list discards queued ownership.
+source at execution, after earlier queued writes. The field applies the queue
+before binding scene materials. Opening a new frame, closing or abandoning
+the list releases the queued owners.
 
 Keyed frames, scripted overlays and scrolling share image-local copy
 calculations. Frame origins and widths retain independent horizontal
@@ -200,11 +199,9 @@ do not depend on a compatibility texture slot. Same-model actors each advance
 their own texture instance. Without a bound texture, scrolling timers still
 advance and pending copies are refused instead of targeting another image.
 
-The initial asset loader still reaches palette sources through the existing
-compatibility adapter. Both keyed facial channels, scripted overlays and
-frame-zero resets now queue copies from retained, explicitly bound native
-regions. The native branch does not require a compatibility row/page, and queued
-copies retain the source and destination across retirement. Initial native
+Both keyed facial channels, scripted overlays and frame-zero resets queue
+copies from explicitly bound native regions. Queued copies retain the
+source and destination across retirement. Initial native
 targets bind after palette/record preparation but before motion-reset callbacks
 can request the first facial frames
 ([#610](https://github.com/JEschete/VS-NativePort/issues/610)).
@@ -214,7 +211,7 @@ exact-record texture and normal/pulsed palette bindings. Each room or preview
 pass owns its depth adjustment; no shared table pointer moves. Deferred texture
 updates precede scene polygons and the submitted materials retain their images
 after actor retirement. Missing materials are refused, not replaced by packets.
-The mixed scheduler still interleaves other families pending
+All families share the native field scheduler
 [#637](https://github.com/JEschete/VS-NativePort/issues/637).
 
 `Render::AnimatedPalette` owns individual palette transition state without a
@@ -223,9 +220,8 @@ delta-table tick and reset implementation, including locked writes, STP and puls
 legs. The Game binding publishes its changed colors to native actor textures;
 actor loads publish initial palettes by actor slot and role, not CLUT rows
 ([#207](https://github.com/JEschete/VS-NativePort/issues/207)).
-The scene animator owns these same palette objects. Its compatibility commit
-assembles the packed row block only at the output boundary; native producers
-can update an individual owned palette without a second transition state.
+The scene animator owns these same palette objects. Its row commit refreshes
+room textures and actor palette bindings without a shared page upload.
 Game owns the live scene binding and its room/actor policy; Engine retains
 the reusable palette animation kernel.
 

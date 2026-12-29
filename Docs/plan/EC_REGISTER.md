@@ -56,7 +56,7 @@ format; deliberate gameplay limits must be distinguished from format limits.
   sequences and logical rates is intentional fidelity, not a reason to replace their algorithms.
 - `Native/Engine/src/Render/NativeRenderer.cpp` and `Device.cpp`: owned SDL3 GPU targets, textures/materials,
   ordered triangle/quad rendering, capture, reconfiguration and direct GPU presentation; adopted by the complete
-  publisher/developer-logo sequence in #604. Other families still use compatibility.
+  publisher/developer-logo sequence in #604 and all remaining families through #637.
 - `Native/Engine/src/Audio/AudioDevice.cpp`: SDL output and source-stream infrastructure. Output availability and
   actual sequenced music/SFX playback are separate gates.
 - `Native/Content/src/DataStore.cpp`: native filesystem access. Its callers still depend on legacy resource addressing.
@@ -65,7 +65,7 @@ format; deliberate gameplay limits must be distinguished from format limits.
 
 | ID | Area | Current classification | Owning systems | Plan packages |
 |---|---|---|---|---|
-| EC-01 | GPU packets, ordering tables and page image | Native frames and hosts; original renderer isolated in tests (#637) | Engine/Render | M3, M4, M7, M10 |
+| EC-01 | GPU packets, ordering tables and page image | Retired ([#637](https://github.com/JEschete/VS-NativePort/issues/637)): both hosts use native frames; the original renderer is test-only | Engine/Render | M3, M4, M7, M10 |
 | EC-02 | SPU registers, sample memory and transfers | Retired (#253): typed voice operations, decoded banks, typed driver arguments and a device-loss contract; parity limits in M5 | Engine/Audio | M5, M10 |
 | EC-03 | Stateful GTE-style math interface | Retired (#495): explicit transforms, projections and results; the register bridge is deleted | Engine/Core, Render, Game/Actors | M4, M7, M10 |
 | EC-04 | Sector requests and module-address relocation | Storage adapter plus original data-layout coupling | Content, Game/Boot | M1, M4-M9, M10 |
@@ -137,10 +137,10 @@ test locations. The broad SDK header no longer imports graphics into audio, save
 other non-rendering callers. Keep the `gates.py` direct/transitive report and both
 shipping link graphs free of these dependencies.
 
-**Retirement gate:** migrated callers emit no GP0 packets or ordering-table links. Captures cover title/UI, room and
-actor geometry, all blend modes in use, palette updates, clipping and framebuffer-dependent effects. The EC-01
-consumer report must show no shipping-path dependency before bridge removal; comparison code stays isolated
-from shipping linkage. A later optional-backend decision must not make the native base path depend on it.
+**Regression gate:** keep GP0 packets and ordering-table links out of shipping code.
+Preserve base presentation, capture boundaries, resource cleanup and rollback on a
+failed live reconfiguration. A later optional backend must not become a dependency
+of the native base path.
 
 #### EC-02: SPU register and sample-memory model
 

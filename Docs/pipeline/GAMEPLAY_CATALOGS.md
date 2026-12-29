@@ -43,8 +43,8 @@ catalog (§5.2). The layered SQLite compiler owns validation and immutable runti
   `bestiary --force` reimports only this family, not save prompts or neighboring tables. Missing definitions, bad
   references, invalid ranges or layouts refuse entry rather than falling back to a legacy read.
 
-The [shared catalog](TEXT.md) owns the wording. Model preview, actor assets, progress storage and the
-GPU page/packet backend are independent of [text adoption](https://github.com/JEschete/VS-NativePort/issues/500).
+The [shared catalog](TEXT.md) owns the wording. [Native presentation](../plan/SYSTEMS.md#62-graphics-enginerender),
+actor assets and progress storage are independent of [text adoption](https://github.com/JEschete/VS-NativePort/issues/500).
 
 ### 4.4 Native learning requirements (#499)
 
