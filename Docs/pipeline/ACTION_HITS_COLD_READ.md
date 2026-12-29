@@ -50,3 +50,19 @@ Each category is a stable reference target for `actions.csv`; `display_name` is 
 
 Category fields and their consumers are described in [GAMEPLAY_CATALOGS](GAMEPLAY_CATALOGS.md#46-native-action-categories-499);
 action behavior and volume semantics are in [ACTION_HITS](ACTION_HITS.md#472-action-behavior-flags-520).
+
+### Reversible edit exercise
+
+The `[action-cold-read]` fixture in [ActionCatalogTests.cpp](../../Native/Tests/src/ActionCatalogTests.cpp)
+loads the three tables and the original effect identities in isolation. In the row order above:
+
+- Change the five hit effects to `drain-mp`, `apply-curse`, `random-max-mp-increase`, `drain-weapon-pp`
+  and `random-agility-increase`. This tests effect selection, not a rebalance: prerequisites and every
+  unselected hit, including Raven Eye's first hit, must be unchanged.
+- Set camera modes to `follow`, `zoom-out`, `hold`, `follow` and `zoom-in` without changing the other
+  action fields or presentation packages.
+- Set recipient masks to `leader`, `leader|hostile`, `hostile`, `leader|neutral` and `neutral`.
+  This exercises even the unused row without assigning a new collector or exposing it as a playable action.
+
+Compare the full live catalogs before and after a cache reload, including a named CSV round trip.
+Removing the layer must restore the original rules.

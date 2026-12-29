@@ -1068,3 +1068,133 @@ TEST_CASE("Action ids match the break art slugs of the learning catalog",
     }
   }
 }
+
+namespace {
+// Use the real effect identities without loading any package or touching the
+// installed catalogs. The three tables below are the only editable inputs.
+void PublishActionSample(const support::ScratchDataRoot& root) {
+  const std::filesystem::path data{"Native\\data"};
+  auto input = content::LoadConversionManifest(data);
+  if (!input) FAIL(input.error());
+  if (!*input) SKIP("Extracted action catalogs unavailable");
+  content::ConversionManifest sample;
+  for (const auto& output : (*input)->outputs) {
+    const bool table = output.id == content::kActionOutputId ||
+                       output.id == content::kActionCategoryOutputId;
+    if (!table && output.converter != content::kEffectPackageConverter.name) {
+      continue;
+    }
+    sample.converters.emplace(output.converter,
+                              (*input)->converters.at(output.converter));
+    sample.outputs.push_back(output);
+    if (table) {
+      for (const auto& file : output.files) {
+        root.Write(file, support::ReadTestFile(data / file));
+      }
+    }
+  }
+  root.Write(content::DataStore::ManifestName, "lba\tsize\tform\tpath\n");
+  const auto written = extract::WriteConversionManifest(root.Root(), sample);
+  if (!written) FAIL(written.error());
+  root.Open();
+}
+
+// Selection and field meanings: ACTION_HITS_COLD_READ.md, seed 520:<family>:2.
+void WriteActionSampleEdits(const support::ScratchDataRoot& root) {
+  root.Write(
+      "catalog-layers.json",
+      R"({"schema":"vs.catalog-layers","schema_version":1,"layers":["mod"]})");
+  root.Write("mod/catalogs/battle/actions.csv",
+             "id,camera_zoom\n"
+             "action.acid-flow,follow\n"
+             "action.acrid-ooze,zoom-out\n"
+             "action.enlighten,hold\n"
+             "action.herakles,follow\n"
+             "action.explosion-4,zoom-in\n");
+  root.Write("mod/catalogs/battle/action-hits.csv",
+             "action,slot,effect\n"
+             "action.gravity,first,drain-mp\n"
+             "action.raven-eye,second,apply-curse\n"
+             "action.hp-up,first,random-max-mp-increase\n"
+             "action.blasphemous-howl,first,drain-weapon-pp\n"
+             "action.int-up,first,random-agility-increase\n");
+  root.Write("mod/catalogs/battle/action-categories.csv",
+             "id,target_kinds\n"
+             "action-category.environment,leader\n"
+             "action-category.source-area-limb-including-user,leader|hostile\n"
+             "action-category.ground-area-limb,hostile\n"
+             "action-category.direct-actor-including-user,leader|neutral\n"
+             "action-category.unused,neutral\n");
+}
+
+void ApplyExpectedActionEdits(content::ActionCatalog& actions,
+                              content::ActionCategoryCatalog& categories) {
+  const auto rule = [&](std::string_view id) -> content::ActionRule& {
+    const auto slot = actions.LegacyId(id);
+    if (!slot) FAIL(id);
+    return actions.actions.at(*slot);
+  };
+  rule("action.acid-flow").camera_zoom = 0;
+  rule("action.acrid-ooze").camera_zoom = 2;
+  rule("action.enlighten").camera_zoom = 3;
+  rule("action.herakles").camera_zoom = 0;
+  rule("action.explosion-4").camera_zoom = 1;
+  const auto hit = [&](std::string_view id, std::size_t slot,
+                       content::HitEffect effect) {
+    auto& selected = rule(id).hits.at(slot);
+    if (!selected) FAIL(id);
+    selected->effect = effect;
+  };
+  using enum content::HitEffect;
+  hit("action.gravity", 0, kDrainMp);
+  hit("action.raven-eye", 1, kApplyCurse);
+  hit("action.hp-up", 0, kRandomMaxMpIncrease);
+  hit("action.blasphemous-howl", 0, kDrainWeaponPp);
+  hit("action.int-up", 0, kRandomAgilityIncrease);
+  const auto mask = [&](content::ActionCategoryPolicy policy, unsigned kinds) {
+    categories.rules.at(static_cast<std::size_t>(policy)).target_kinds = kinds;
+  };
+  using enum content::ActionCategoryPolicy;
+  mask(kEnvironment, 1);
+  mask(kSourceAreaLimbIncludingUser, 5);
+  mask(kGroundAreaLimb, 4);
+  mask(kDirectActorIncludingUser, 3);
+  mask(kUnused, 2);
+}
+
+void CheckActionSample(const content::ActionCatalog& actions,
+                       const content::ActionCategoryCatalog& categories) {
+  const auto* live = battle::LiveActionCatalog();
+  REQUIRE(live != nullptr);
+  CHECK(*live == actions);
+  CHECK(battle::RequireLiveActionCategoryCatalog() == categories);
+  CHECK(content::ParseActionCategoryCatalog(
+            content::FormatActionCategories(categories)) == categories);
+  CHECK(content::ParseActionCatalog(content::FormatActions(*live),
+                                    content::FormatActionHits(*live),
+                                    categories) == actions);
+}
+}  // namespace
+
+TEST_CASE(
+    "Seeded actions hits and categories survive layered publication and "
+    "removal",
+    "[action-cold-read][action-catalog][extract]") {
+  const support::ScratchDataRoot root("action-cold-read");
+  PublishActionSample(root);
+  const auto* original = battle::LiveActionCatalog();
+  REQUIRE(original != nullptr);
+  const auto actions = *original;
+  const auto categories = battle::RequireLiveActionCategoryCatalog();
+  auto edited = actions;
+  auto edited_categories = categories;
+  ApplyExpectedActionEdits(edited, edited_categories);
+  WriteActionSampleEdits(root);
+  root.Open();
+  CheckActionSample(edited, edited_categories);
+  root.Open();
+  CheckActionSample(edited, edited_categories);
+  REQUIRE(std::filesystem::remove(root.Root() / "catalog-layers.json"));
+  root.Open();
+  CheckActionSample(actions, categories);
+}
