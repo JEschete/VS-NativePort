@@ -22,6 +22,7 @@
 #include "Content/JsonText.hpp"
 #include "Content/SeqEventForms.hpp"
 #include "Content/ShpModelFiles.hpp"
+#include "Extract/AnimationSetNaming.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/EsqConversion.hpp"
@@ -828,6 +829,9 @@ std::expected<AnimationAuthoringReport, std::string> UpgradeAnimationAuthoring(
   auto textures_named = UpgradeActorTextureIds(root);
   if (!textures_named) return std::unexpected(textures_named.error());
   report.written += textures_named->written;
+  auto scenes = UpgradeSceneSetIds(root);
+  if (!scenes) return std::unexpected(scenes.error());
+  report.written += *scenes;
   return report;
 }
 

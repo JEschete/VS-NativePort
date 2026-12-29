@@ -63,6 +63,32 @@ TEST_CASE("Script scans find set loads and event chains",
         "script: 10 instruction lengths, not 256");
 }
 
+TEST_CASE("Direct script loads name sets without a titled area",
+          "[content-models][esq][animation-set-naming]") {
+  const std::array<std::string, 3> sets{"OBJ/E006.ESQ", "OBJ/E047.ESQ",
+                                        "OBJ/E048.ESQ"};
+  const std::map<std::uint32_t, std::string> files{
+      {6, sets[0]}, {71, sets[1]}, {72, sets[2]}};
+  const std::array rooms{
+      extract::RoomScripts{.room = "MAP/MAP138.MPD",
+                           .requests = {.sets = {71}, .events = {}},
+                           .events = {}}};
+  const extract::RoomIdentities identities{
+      {"MAP/MAP138.MPD", {.id = "room.untitled-138", .display_name = ""}}};
+  const std::map<std::uint32_t, extract::ScriptSetRequests> events{
+      {4, {.sets = {6}, .events = {}}}, {511, {.sets = {72}, .events = {}}}};
+  const auto named = Required(
+      extract::NameAnimationSets(sets, files, rooms, events, identities));
+  CHECK(named.at(sets[0]).id == "animation-set.scene-manor-standoff");
+  CHECK(named.at(sets[1]).id ==
+        "animation-set.scene-secondary-residence-one-week-later");
+  CHECK(named.at(sets[2]).id == "animation-set.untitled-072");
+  CHECK(Required(extract::SceneSetAliases(sets[1], named.at(sets[1]).id,
+                                          "animation-set.obj.e047")) ==
+        std::vector<std::string>{"animation-set.obj.e047",
+                                 "animation-set.untitled-071"});
+}
+
 TEST_CASE("Shared sets take the first named room that loads them",
           "[content-models][esq][animation-set-naming]") {
   const std::vector<std::string> sets{

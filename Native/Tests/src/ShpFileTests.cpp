@@ -51,6 +51,7 @@
 #include "Content/SpeciesCatalog.hpp"
 #include "Content/ZndFile.hpp"
 #include "Content/ZudFile.hpp"
+#include "Extract/AnimationSetNaming.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/EnemyDefinitionSource.hpp"
 #include "Extract/EnemyGraphSource.hpp"
@@ -3058,6 +3059,60 @@ TEST_CASE(
   CHECK(root.Convert().actor_textures.unchanged == 1);
   CheckEditedSheetLoads(root);
   CheckRefusedSheetLoads(root);
+}
+
+constexpr std::string_view kSceneEvent = "EVENT/0004.EVT";
+
+std::vector<extract::SourceFile> SceneSources(std::size_t event_bytes) {
+  auto program = SheetProgram();
+  program.resize(extract::kScriptLengthsAt + extract::kScriptOpcodeCount);
+  program.at(extract::kScriptLengthsAt + 0x3A) = std::byte{4};
+  program.at(extract::kScriptLengthsAt + 0xFF) = std::byte{1};
+  auto sources =
+      SheetSources(EncodedSheet(SampleSheet()), SheetSet(), std::move(program));
+  sources.push_back(
+      {.path = std::string(kSceneEvent), .bytes = Bytes(event_bytes)});
+  return sources;
+}
+
+void CheckOccupiedSet(const ModelRoot& root, const fs::path& target) {
+  WriteFile(target, Bytes{std::byte{1}});
+  const auto before = ConvertedFiles(root.Root());
+  CHECK(ErrorOf(extract::UpgradeSceneSetIds(root.Root()))
+            .contains("refusing to replace"));
+  CHECK(ConvertedFiles(root.Root()) == before);
+  REQUIRE(fs::remove(target));
+}
+
+TEST_CASE("A direct scene load moves the edited sheet and set together",
+          "[content-models][animation-set-naming][etm][esq]") {
+  using VS::test_support::Required;
+  constexpr std::array kCode{std::byte{0x3A}, std::byte{kSampleSet},
+                             std::byte{0}, std::byte{0}, std::byte{0xFF}};
+  content::EventScript script;
+  script.instructions =
+      Required(content::DecodeEventCode(kCode, kSceneEvent)).instructions;
+  const auto bytes =
+      Required(content::EncodeEventScriptBytes(script, nullptr, kSceneEvent));
+  const auto sources = SceneSources(bytes.size());
+  const ModelRoot root(sources, kSheetFirstSector);
+  REQUIRE(root.Convert().animation_sets.converted == 1);
+  EditRegion(root, kLenderStem, [](content::ImageDocument& document) {
+    document.image.indices.front() = 1;
+  });
+  WriteFile(root.Root() / "disc" / kSceneEvent, bytes);
+  const auto target = root.Root() / content::kAnimationSetDirectory /
+                      "scene-manor-standoff.json";
+  CheckOccupiedSet(root, target);
+  const auto before = ReadModel(target.parent_path() / kSetFile);
+  REQUIRE(Required(extract::UpgradeSceneSetIds(root.Root())) > 0);
+  CHECK(ReadModel(target) == before);
+  const auto region = Required(content::LoadImageFiles(
+      SheetDirectory(root).parent_path() / "scene-manor-standoff",
+      kLenderStem));
+  CHECK(region.id == "image.actor-texture.scene-manor-standoff.untitled-079");
+  CHECK(region.image.indices.front() == 1);
+  CHECK(Required(extract::UpgradeSceneSetIds(root.Root())) == 0);
 }
 
 // A sample region as etm-png 1 named it: its file stem in the sheet's

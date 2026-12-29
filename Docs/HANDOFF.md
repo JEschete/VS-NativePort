@@ -2,26 +2,28 @@
 
 ## Current state
 
-`main` native revision `dc2db6254bc2345e94c689e2fffabc24ea1fde87`:
-[EC-01 acceptance](https://github.com/JEschete/VS-NativePort/issues/637#issuecomment-8180514193).
-Desktop and Combat Lab use [native frames and targets](plan/SYSTEMS.md#62-graphics-enginerender).
-The page renderer and packet interpreter are test-only. Keep all four comparison
-files registered and both shipping dependency graphs clear of them.
-[Continue releases outgoing owners](https://github.com/JEschete/VS-NativePort/issues/712#issuecomment-8179455658)
-before restoring BATTLE globals.
+`main` through `a4d315ab8`: [quality diagnostics](https://github.com/JEschete/VS-NativePort/issues/689#issuecomment-8189784560)
+and the [ending animation binding](https://github.com/JEschete/VS-NativePort/issues/725#issuecomment-8190396049)
+are closed. [Semantic authoring](https://github.com/JEschete/VS-NativePort/issues/520)
+is in progress. The [action edits](https://github.com/JEschete/VS-NativePort/issues/520#issuecomment-8191326902),
+[event identities](https://github.com/JEschete/VS-NativePort/issues/520#issuecomment-8192353180)
+and [typed room conditions](https://github.com/JEschete/VS-NativePort/issues/520#issuecomment-8193430921)
+precede the [shared scene set upgrade](pipeline/SHARED_ANIMATION_SETS.md#semantic-set-ids).
 
 ## Next step
 
-No EC-01 migration remains. The separate [ending animation investigation](https://github.com/JEschete/VS-NativePort/issues/725#issuecomment-8179967553)
-needs a story-aligned comparison of the event request and model binding.
-Keep the bounds check; the assisted clear-save route is not full-story evidence.
+Continue [#520](https://github.com/JEschete/VS-NativePort/issues/520) before
+the [roadmap audit](https://github.com/JEschete/VS-NativePort/issues/217).
+Resolve remaining model, bank, enemy, effect, room and zone identities with
+their consumers, old-ID mappings and seeded edits. Distinguish unused records
+from active variants. Check [the readability gate](pipeline/VALIDATION.md#72-authoring-readability-gate-d26-owner-chose-4)
+and the EC-04 adoption evidence before closure.
 
 ## Open limits
 
 - [MAP073](https://github.com/JEschete/VS-NativePort/issues/635#issuecomment-8147441992)
   has uncovered source material references. Never sample stale zone or package images.
-- [Transitive tidy findings](https://github.com/JEschete/VS-NativePort/issues/689)
-  remain separate. No Phase 2 presentation options are enabled.
-- Existing roots need the [interface artwork upgrade](pipeline/TITLE_ART.md#upgrading-interface-artwork).
-  The [module inventory](ledgers/MODULE_DATA.csv) and other [EC-04](plan/EC_REGISTER_2.md)
-  dependencies are separate from renderer retirement.
+- [MAP136 room image ownership](https://github.com/JEschete/VS-NativePort/issues/726)
+  is separate from MAP138 playback. The assisted ending route is not a full story run.
+- [EC-01](https://github.com/JEschete/VS-NativePort/issues/637#issuecomment-8180603780)
+  is closed; the comparison renderer stays test-only. Phase 2 is out of scope.

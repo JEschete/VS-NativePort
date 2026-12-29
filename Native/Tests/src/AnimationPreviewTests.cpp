@@ -224,8 +224,9 @@ TEST_CASE("The ending preview exposes both requests on one authored clip",
   content::DataStore::ScopedOverride restore;
   const auto& store = VS::test_support::ExtractedSharedStore(*models);
   const auto preview = Required(game::SampleAnimationPreview(
-      store, {.model = "model.character.untitled-113",
-              .animation = "animation-set.untitled-071"}));
+      store,
+      {.model = "model.character.untitled-113",
+       .animation = "animation-set.scene-secondary-residence-one-week-later"}));
   REQUIRE(preview.clips.size() == 1);
   CHECK(preview.clips.front().animations == std::vector<std::size_t>{0, 1});
   CHECK(preview.clips.front().frames.size() == 151);
@@ -246,7 +247,7 @@ TEST_CASE("Animation previews pose as production and catch edited exports",
                std::nullopt);
   CheckPreview(*store,
                {.model = "model.character.sydney",
-                .animation = "animation-set.untitled-073"},
+                .animation = "animation-set.scene-picnic-vision-3"},
                4);
   // An archetype's battle bank on its own body (#200); never another body.
   CheckPreview(*store,

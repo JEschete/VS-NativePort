@@ -19,11 +19,12 @@
 // animation-set.entrance-to-darkness for OBJ/E010.ESQ. A room loads a set when
 // its entry or door scripts, or an EVENT\*.EVT script one of its triggers runs
 // or such a script chains to (opcode 0xF7), load it with opcode 0x3A
-// (ScriptLoadObjectModel) in a set-loading mode. A set no named room loads is
-// animation-set.untitled-<nnn>, its stem's hexadecimal number in decimal (the
-// number the game requests it by: OBJ/E05A.ESQ -> untitled-090). A repeated id
-// takes the next free -2, -3 suffix in set path order. The id the disc file
-// suggests (animation-set.obj.e001) stays a compatibility alias in
+// (ScriptLoadObjectModel) in a set-loading mode. Without a named room, a
+// direct event or scene-only room load supplies a scene role. A set without
+// a known producer uses untitled-<nnn>, its stem's hexadecimal number in
+// decimal (the number the game requests it by: OBJ/E05A.ESQ -> untitled-090). A
+// repeated id takes the next free -2, -3 suffix in set path order. The id the
+// disc file suggests (animation-set.obj.e001) stays a compatibility alias in
 // manifest.json. The ids follow from the extracted disc files alone, so every
 // converter that names sets (esq-json, the request table) agrees on them.
 namespace VS::Extract {
@@ -82,6 +83,15 @@ NameAnimationSets(std::span<const std::string> sets,
 [[nodiscard]] std::expected<AnimationSetIdentities, std::string>
 ReadAnimationSetIdentities(const std::filesystem::path& root,
                            std::span<const Content::DataStore::Entry> entries);
+
+// Move earlier untitled sets, paired regions and their references together.
+[[nodiscard]] std::expected<std::size_t, std::string> UpgradeSceneSetIds(
+    const std::filesystem::path& root);
+
+// Keep both previous identities on fresh and repeated set/sheet conversions.
+[[nodiscard]] std::expected<std::vector<std::string>, std::string>
+SceneSetAliases(std::string_view set_path, std::string_view id,
+                std::string legacy);
 
 // The file a set with id `id` converts to, under models/animation-sets/
 // (animation-set.entrance-to-darkness -> entrance-to-darkness.json).

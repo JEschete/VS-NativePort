@@ -4,9 +4,9 @@
     {
       "family": "region",
       "kind": "cell",
-      "image": "image.actor-texture.untitled-003.untitled-130",
+      "image": "image.actor-texture.scene-manor-occupation.untitled-130",
       "record": "/channels/0/frames/3",
-      "set": "animation-set.untitled-003",
+      "set": "animation-set.scene-manor-occupation",
       "entry": 4,
       "actor_model": 0,
       "channel": 0,
@@ -52,9 +52,9 @@
     {
       "family": "region",
       "kind": "cell",
-      "image": "image.actor-texture.untitled-031.untitled-007",
+      "image": "image.actor-texture.scene-picnic-vision.untitled-007",
       "record": "/channels/0/frames/2",
-      "set": "animation-set.untitled-031",
+      "set": "animation-set.scene-picnic-vision",
       "entry": 1,
       "actor_model": 0,
       "channel": 0,
@@ -130,7 +130,7 @@
     {
       "family": "binding",
       "kind": "texture_region",
-      "set": "animation-set.untitled-078",
+      "set": "animation-set.scene-picnic-aftermath",
       "entry": 4,
       "actor_model": 0,
       "record": "/entries/4/actor_models/0/texture_region",
@@ -164,7 +164,7 @@
     {
       "family": "binding",
       "kind": "texture_region",
-      "set": "animation-set.untitled-084",
+      "set": "animation-set.scene-family-farewell-entry",
       "entry": 5,
       "actor_model": 0,
       "record": "/entries/5/actor_models/0/texture_region",

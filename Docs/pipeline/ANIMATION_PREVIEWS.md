@@ -11,7 +11,7 @@ stays in its [shared set](SHARED_ANIMATION_SETS.md). The game never reads a prev
 
 ```powershell
 build\Release\VS.CombatLab.exe --scripted --export-animation-preview build\gltf-preview\sydney-sword.glb --preview-model model.character.sydney --preview-animation animation.sydney.sword
-build\Release\VS.CombatLab.exe --scripted --check-animation-preview edited.glb --preview-model model.character.sydney --preview-animation animation-set.untitled-073
+build\Release\VS.CombatLab.exe --scripted --check-animation-preview edited.glb --preview-model model.character.sydney --preview-animation animation-set.scene-picnic-vision-3
 ```
 
 - `--preview-model` is a model asset ID, and `--preview-animation` is one of that model's own SEQ banks

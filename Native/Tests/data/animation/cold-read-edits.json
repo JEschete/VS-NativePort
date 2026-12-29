@@ -43,7 +43,7 @@
     {
       "family": "binding",
       "kind": "actor_model",
-      "set": "animation-set.untitled-073",
+      "set": "animation-set.scene-picnic-vision-3",
       "entry": 4,
       "record": "/entries/4/actor_models/0",
       "edits": [
@@ -53,7 +53,7 @@
     {
       "family": "binding",
       "kind": "mapping",
-      "set": "animation-set.untitled-032",
+      "set": "animation-set.scene-battle-mode-transition",
       "entry": 2,
       "record": "/entries/2/bank/map/1",
       "animation": 1,
@@ -64,7 +64,7 @@
     {
       "family": "motion",
       "kind": "track",
-      "set": "animation-set.untitled-018",
+      "set": "animation-set.scene-demo-escape",
       "entry": 1,
       "record": "/entries/1/bank/motion/31",
       "clip": 1,
@@ -75,7 +75,7 @@
     {
       "family": "motion",
       "kind": "clip",
-      "set": "animation-set.untitled-089",
+      "set": "animation-set.scene-blood-sin-theft-entry",
       "entry": 0,
       "record": "/entries/0/bank/clips/2",
       "clip": 2,

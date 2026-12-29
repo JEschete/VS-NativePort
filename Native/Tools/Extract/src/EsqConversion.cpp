@@ -595,6 +595,7 @@ Result<bool> UpgradeBindingDocument(Content::JsonDocument& json,
 // The version that wrote explicit actor models under ids the disc files
 // suggest (animation-set.obj.e001); UpgradeAnimationSetIds names them next.
 constexpr std::uint32_t kBindingVersion = 7;
+}  // namespace
 
 // The request table `text` with every id `renamed` maps replaced in its
 // `column`; nothing when no row names one.
@@ -624,8 +625,6 @@ Result<std::optional<std::string>> RenameRequestIds(
   }
   return Content::FormatCsv(fields);
 }
-
-}  // namespace
 
 std::expected<bool, std::string> RenameAnimationSetRequestIds(
     const fs::path& root, std::string_view column,
@@ -708,9 +707,12 @@ Result<std::size_t> NameSetOutput(
   }
   auto legacy = LegacyAnimationSetId(output.source);
   if (!legacy) return std::unexpected(legacy.error());
-  renamed.emplace(*legacy, id);
-  if (*legacy != id) {
-    aliases.push_back(AliasOutputOf(output, *std::move(legacy)));
+  auto ids = SceneSetAliases(output.source, id, *std::move(legacy));
+  if (!ids) return std::unexpected(ids.error());
+  for (auto& alias : *ids) {
+    if (alias == id) continue;
+    renamed.emplace(alias, id);
+    aliases.push_back(AliasOutputOf(output, std::move(alias)));
   }
   return moved;
 }
@@ -946,12 +948,15 @@ std::expected<ModelConversionReport, std::string> ConvertDiscAnimationSets(
       }
       auto legacy = LegacyAnimationSetId(set.path);
       if (!legacy) return std::unexpected(legacy.error());
+      auto aliases =
+          SceneSetAliases(set.path, identity->second.id, *std::move(legacy));
+      if (!aliases) return std::unexpected(aliases.error());
       auto conversion =
           PlanConversion(set, identity->second.id, program, *sources, *events);
       if (!conversion) return std::unexpected(conversion.error());
       jobs.push_back({.expected = SetOutputOf(*conversion),
                       .companions = {},
-                      .aliases = {*std::move(legacy)},
+                      .aliases = *std::move(aliases),
                       .companion_aliases = {},
                       // NOLINTNEXTLINE(bugprone-exception-escape): map move.
                       .convert = [conversion = std::move(*conversion)] {

@@ -821,7 +821,10 @@ std::expected<AnimationSetDocument, std::string> ReadAnimationSet(
 // Both selected clip 0 in the imported bank (#725). Never read motion as a
 // map entry or replace an explicit mapping, including a deliberate null.
 void BindEndingAnimation(std::string_view id, AnimationSetDocument& set) {
-  if (id != "animation-set.untitled-071") return;
+  if (id != "animation-set.scene-secondary-residence-one-week-later" &&
+      id != "animation-set.untitled-071") {
+    return;
+  }
   for (auto& entry : set.entries) {
     if (entry.actor_models.size() != 1 ||
         entry.actor_models.front().model_id != "model.character.untitled-113") {

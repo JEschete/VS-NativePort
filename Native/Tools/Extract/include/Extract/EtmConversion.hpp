@@ -46,6 +46,9 @@ namespace VS::Extract {
 [[nodiscard]] std::expected<std::string, std::string> ActorTextureId(
     std::string_view set_id);
 
+[[nodiscard]] std::expected<std::string_view, std::string> SheetSetOf(
+    const Content::ConversionOutput& output);
+
 // The id of the region of sheet `texture_id` that the model `model_id` draws
 // (actor-texture.entrance-to-darkness, model.character.ashley-riot ->
 // image.actor-texture.entrance-to-darkness.ashley-riot).

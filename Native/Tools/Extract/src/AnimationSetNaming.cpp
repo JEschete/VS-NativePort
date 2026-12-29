@@ -2,6 +2,7 @@
 #include "Extract/AnimationSetNaming.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
@@ -20,18 +21,27 @@
 #include <utility>
 #include <vector>
 
+#include "Content/AnimationSet.hpp"
+#include "Content/AnimationSetRequests.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EsqFile.hpp"
+#include "Content/EtmFile.hpp"
 #include "Content/EventScript.hpp"
+#include "Content/ImageFiles.hpp"
+#include "Content/JsonText.hpp"
 #include "Content/MpdFile.hpp"
+#include "Content/RoomDefinition.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Content/RoomGameplayFormat.hpp"
+#include "Content/TextFile.hpp"
 #include "Content/ZoneTables.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/EsqConversion.hpp"
+#include "Extract/EtmConversion.hpp"
 #include "Extract/RoomNaming.hpp"
 #include "Extract/ShpModelConversion.hpp"
 #include "Extract/WorkshopAuthoring.hpp"
+#include "Platform/Paths.hpp"
 
 namespace VS::Extract {
 namespace {
@@ -62,6 +72,39 @@ constexpr unsigned kObjectModeShift = 2;
 constexpr unsigned kObjectModeMask = 3;
 constexpr unsigned kLoadModel = 0;
 constexpr unsigned kLoadModelWithTextures = 1;
+
+// Scene-only rooms have no area-map title. Name their shared sets by the
+// artwork, actors or transition in the importing script, not the ESQ number.
+struct SceneRoom {
+  std::string_view room;
+  std::string_view role;
+};
+constexpr auto kSceneRooms = std::to_array<SceneRoom>({
+    {"MAP/MAP004.MPD", "Scene Character Models Credit"},
+    {"MAP/MAP007.MPD", "Scene Producer Director Credit"},
+    {"MAP/MAP023.MPD", "Scene Cellar Briefing"},
+    {"MAP/MAP062.MPD", "Scene Secondary Residence Dawn"},
+    {"MAP/MAP102.MPD", "Scene Battle Mode Entry"},
+    {"MAP/MAP103.MPD", "Scene Hardin Past Entry"},
+    {"MAP/MAP104.MPD", "Scene Dark Coast Transition"},
+    {"MAP/MAP131.MPD", "Scene Joshua Transition"},
+    {"MAP/MAP132.MPD", "Scene Three Sliding Actors"},
+    {"MAP/MAP133.MPD", "Scene Neesa And Tieger"},
+    {"MAP/MAP134.MPD", "Scene Camera Shake Pair"},
+    {"MAP/MAP135.MPD", "Scene Dragon And Dullahan"},
+    {"MAP/MAP136.MPD", "Scene Low Sun Transition"},
+    {"MAP/MAP137.MPD", "Scene City Low Sun"},
+    {"MAP/MAP138.MPD", "Scene Secondary Residence One Week Later"},
+    {"MAP/MAP172.MPD", "Scene Cathedral Report"},
+    {"MAP/MAP178.MPD", "Scene Wanderer Caption"},
+    {"MAP/MAP211.MPD", "Scene Cathedral Report"},
+    {"MAP/MAP213.MPD", "Scene Headquarters Night"},
+    {"MAP/MAP214.MPD", "Scene Player Companion Dialog"},
+    {"MAP/MAP218.MPD", "Scene Pursuit"},
+    {"MAP/MAP413.MPD", "Scene Blood Sin Theft Entry"},
+    {"MAP/MAP414.MPD", "Scene Heart Seer Entry"},
+    {"MAP/MAP415.MPD", "Scene Family Farewell Entry"},
+});
 // CommandLoadNextEvent: the signed event id halfword (ScriptControl.cpp).
 constexpr std::uint8_t kLoadNextEvent = 0xF7;
 constexpr std::size_t kLoadNextEventBytes = 3;
@@ -360,6 +403,33 @@ Result<AnimationSetIdentities> NameAnimationSets(
       }
     }
   }
+  std::map<std::string_view, std::string> scenes;
+  for (const auto& event : Content::EventIdentities()) {
+    const auto script = events.find(event.number);
+    if (script == events.end() || event.id.starts_with("event.debug-")) {
+      continue;
+    }
+    for (const auto number : script->second.sets) {
+      const auto file = set_files.find(number);
+      if (file == set_files.end()) continue;
+      auto name =
+          std::string(event.id.substr(std::string_view("event.").size()));
+      std::ranges::replace(name, '-', ' ');
+      scenes.try_emplace(file->second, "Scene " + name);
+    }
+  }
+  for (const auto& [path, name] : scenes) named.try_emplace(path, name);
+  for (const RoomScripts* room : ordered) {
+    // A missing room registration is not an inspected, untitled scene.
+    if (!room_names.contains(room->room)) continue;
+    const auto scene =
+        std::ranges::find(kSceneRooms, room->room, &SceneRoom::room);
+    if (scene == kSceneRooms.end()) continue;
+    for (const auto number : room->requests.sets) {
+      const auto file = set_files.find(number);
+      if (file != set_files.end()) named.try_emplace(file->second, scene->role);
+    }
+  }
   return NamePaths(sets, named, kAnimationSetIdPrefix, UntitledSlug);
 }
 
@@ -417,6 +487,312 @@ std::string AnimationSetFileName(std::string_view id) {
     id.remove_prefix(kAnimationSetIdPrefix.size());
   }
   return std::format("{}{}", id, kJsonSuffix);
+}
+
+namespace {
+using Output = Content::ConversionOutput;
+using Changes = std::map<std::string, std::string, std::less<>>;
+using Json = Content::JsonDocument;
+using Bytes = std::vector<std::byte>;
+using Pending = std::map<std::string, Bytes>;
+constexpr std::string_view kOldSet = "animation-set.untitled-";
+constexpr std::string_view kOldTexture = "actor-texture.untitled-";
+
+bool NeedsSceneName(const Output& output) {
+  if (!output.alias_of.empty()) return false;
+  return (output.converter == Content::kEsqAnimationSetConverterName &&
+          output.id.starts_with(kOldSet)) ||
+         (output.converter == Content::kEtmTextureConverterName &&
+          output.id.starts_with(kOldTexture));
+}
+
+Result<void> PlanSceneNames(const Content::ConversionManifest& manifest,
+                            const AnimationSetIdentities& names,
+                            Changes& changes) {
+  for (const auto& output : manifest.outputs) {
+    if (!NeedsSceneName(output)) continue;
+    const bool sheet = output.id.starts_with(kOldTexture);
+    std::string_view source = output.source;
+    if (sheet) {
+      const auto set = SheetSetOf(output);
+      if (!set) return std::unexpected(set.error());
+      source = *set;
+    }
+    const auto found = names.find(source);
+    if (found == names.end() ||
+        !found->second.id.starts_with("animation-set.scene-")) {
+      continue;
+    }
+    const auto previous = UntitledSlug(source);
+    if (!previous || !output.id.ends_with("." + *previous)) {
+      return std::unexpected(output.id + ": set source does not match its ID");
+    }
+    auto id = found->second.id;
+    if (sheet) {
+      auto texture = ActorTextureId(id);
+      if (!texture) return std::unexpected(texture.error());
+      id = std::move(*texture);
+    }
+    if (manifest.Find(id)) {
+      return std::unexpected(id + ": identity already registered");
+    }
+    changes.emplace(output.id, std::move(id));
+  }
+  return {};
+}
+
+Bytes AsBytes(const std::string& text) {
+  const auto bytes = std::as_bytes(std::span(text));
+  return {bytes.begin(), bytes.end()};
+}
+
+Result<void> MoveSceneResource(const fs::path& root, Output& output,
+                               const std::string& id, Pending& pending) {
+  const bool sheet = output.id.starts_with(kOldTexture);
+  const auto prefix = [&](const std::string& key) {
+    if (!sheet) {
+      return std::format("{}/{}", Content::kAnimationSetDirectory,
+                         AnimationSetFileName(key));
+    }
+    return std::format("{}/{}/", Content::kActorTextureDirectory,
+                       key.substr(key.find('.') + 1));
+  };
+  const auto before = prefix(output.id);
+  const auto after = prefix(id);
+  for (auto& file : output.files) {
+    if (sheet ? !file.starts_with(before) : file != before) {
+      return std::unexpected(output.id + ": unexpected file " + file);
+    }
+    auto bytes = ReadFileBytes(root / Platform::Utf8Path(file));
+    if (!bytes) return std::unexpected(bytes.error());
+    const auto target = after + file.substr(before.size());
+    if (fs::exists(root / Platform::Utf8Path(target)) ||
+        pending.contains(target)) {
+      return std::unexpected(target +
+                             ": refusing to replace existing artwork or set");
+    }
+    if (sheet && file.ends_with(Content::kImageSidecarSuffix)) {
+      auto doc = Content::ParseJsonText(*bytes, file);
+      if (!doc) return std::unexpected(doc.error());
+      const auto previous = Content::JsonMembers(*doc, file).String("id");
+      auto model = std::string_view(file).substr(before.size());
+      model.remove_suffix(Content::kImageSidecarSuffix.size());
+      if (!previous || *previous != ActorTextureRegionId(output.id, model)) {
+        return std::unexpected(file + ": mismatched region identity");
+      }
+      doc->at("id") = ActorTextureRegionId(id, model);
+      *bytes = AsBytes(Content::FormatJsonText(*doc) + "\n");
+    }
+    pending.emplace(target, std::move(*bytes));
+    file = target;
+  }
+  output.id = id;
+  return {};
+}
+
+Result<void> StageSceneRequests(const fs::path& root, const Changes& changes,
+                                Pending& pending) {
+  const auto path = Content::kAnimationSetRequestsPath;
+  auto text = Content::ReadTextFile(root / Platform::Utf8Path(path));
+  if (!text) return std::unexpected(text.error());
+  bool changed = false;
+  for (const auto column : {"animation_set", "effect_texture"}) {
+    auto renamed = RenameRequestIds(*text, column, changes);
+    if (!renamed) return std::unexpected(renamed.error());
+    if (*renamed) {
+      *text = std::move(**renamed);
+      changed = true;
+    }
+  }
+  if (auto read = Content::ParseAnimationSetRequests(*text); !read) {
+    return std::unexpected(read.error());
+  }
+  if (changed) pending.emplace(path, AsBytes(*text));
+  return {};
+}
+
+void NameScriptSets(Json& script, const Changes& changes) {
+  if (script.is_null() || !script.contains("instructions")) return;
+  for (auto& op : script.at("instructions")) {
+    if (!op.contains("op") || op.at("op") != "load_object_model") continue;
+    auto model = op.find("model");
+    if (model == op.end() || !model->is_string()) continue;
+    const auto found = changes.find(model->get<std::string>());
+    if (found != changes.end()) *model = found->second;
+  }
+}
+
+Result<void> StageScenePrograms(const fs::path& root, const Output& output,
+                                const Changes& changes, Pending& pending) {
+  const bool room = output.converter == Content::kRoomConverterName;
+  std::string path;
+  if (room) {
+    const auto directory = Content::RoomDirectoryOf(output.id);
+    if (!directory) return std::unexpected(directory.error());
+    path = std::format("{}/{}", *directory, Content::kRoomFile);
+  } else {
+    if (!output.id.starts_with("events.")) {
+      return std::unexpected(output.id + ": invalid event registration");
+    }
+    path = Content::EventPath(
+        output.id.substr(Content::kEventScriptDirectory.size() + 1));
+  }
+  if (!std::ranges::contains(output.files, path)) {
+    return std::unexpected(output.id + ": missing script ownership for " +
+                           path);
+  }
+  auto bytes = ReadFileBytes(root / Platform::Utf8Path(path));
+  if (!bytes) return std::unexpected(bytes.error());
+  auto json = Content::ParseJsonText(*bytes, path);
+  if (!json) return std::unexpected(json.error());
+  auto id = Content::JsonMembers(*json, path).String("id");
+  if (!id || (room ? *id : Content::EventOutputId(*id)) != output.id) {
+    return std::unexpected(path + ": mismatched script identity");
+  }
+  const auto before = *json;
+  if (room) {
+    if (!json->contains("gameplay") ||
+        !json->at("gameplay").contains("entry_script") ||
+        !json->at("gameplay").contains("door_scripts") ||
+        !json->at("gameplay").at("door_scripts").is_array()) {
+      return std::unexpected(path + ": missing room programs");
+    }
+    auto& gameplay = json->at("gameplay");
+    NameScriptSets(gameplay.at("entry_script"), changes);
+    for (auto& script : gameplay.at("door_scripts")) {
+      NameScriptSets(script, changes);
+    }
+  } else {
+    if (!json->contains("script")) {
+      return std::unexpected(path + ": missing script");
+    }
+    NameScriptSets(json->at("script"), changes);
+  }
+  if (*json != before) {
+    pending.emplace(path, AsBytes(Content::FormatJsonText(*json) + "\n"));
+  }
+  return {};
+}
+
+Result<void> StageSceneOutput(const fs::path& root, const Output& previous,
+                              const Changes& changes, ConverterBatch& batch,
+                              Pending& pending) {
+  auto output = previous;
+  if (!output.alias_of.empty()) {
+    if (auto target = changes.find(output.alias_of); target != changes.end()) {
+      output.alias_of = target->second;
+      output.note = "Compatibility alias of " + target->second;
+    }
+  } else if (auto name = changes.find(output.id); name != changes.end()) {
+    if (auto moved = MoveSceneResource(root, output, name->second, pending);
+        !moved) {
+      return moved;
+    }
+    batch.outputs.push_back(AliasOutputOf(output, previous.id));
+  } else if (output.id == Content::kAnimationSetRequestsOutputId) {
+    if (!std::ranges::contains(output.files,
+                               Content::kAnimationSetRequestsPath)) {
+      return std::unexpected(output.id + ": missing request table ownership");
+    }
+    if (auto table = StageSceneRequests(root, changes, pending); !table) {
+      return table;
+    }
+  } else if (output.converter == Content::kEventScriptConverter.name ||
+             output.converter == Content::kRoomConverterName) {
+    if (auto scripts = StageScenePrograms(root, output, changes, pending);
+        !scripts) {
+      return scripts;
+    }
+  }
+  batch.outputs.push_back(std::move(output));
+  return {};
+}
+
+Result<void> StageSceneBatch(const fs::path& root,
+                             const Content::ConversionManifest& manifest,
+                             const Changes& changes, ConverterBatch& batch,
+                             Pending& pending) {
+  for (const auto& output : manifest.outputs) {
+    if (output.converter != batch.name) continue;
+    const auto size = pending.size();
+    if (auto staged = StageSceneOutput(root, output, changes, batch, pending);
+        !staged) {
+      return staged;
+    }
+    if (pending.size() == size) continue;
+    auto owned = output;
+    if (changes.contains(output.id)) {
+      const auto& target = batch.outputs.back();
+      if (auto valid = CheckAuthoringOwnership(manifest, root, target, false);
+          !valid) {
+        return valid;
+      }
+    } else {
+      std::erase_if(owned.files,
+                    [&](const auto& file) { return !pending.contains(file); });
+    }
+    if (auto valid = CheckAuthoringOwnership(manifest, root, owned, false);
+        !valid) {
+      return valid;
+    }
+  }
+  return {};
+}
+}  // namespace
+
+Result<std::vector<std::string>> SceneSetAliases(std::string_view set_path,
+                                                 std::string_view id,
+                                                 std::string legacy) {
+  std::vector<std::string> aliases;
+  aliases.push_back(std::move(legacy));
+  const auto dot = id.find('.');
+  if (dot != std::string_view::npos &&
+      id.substr(dot + 1).starts_with("scene-")) {
+    const auto old = UntitledSlug(set_path);
+    if (!old) return std::unexpected(old.error());
+    aliases.push_back(std::string(id.substr(0, dot + 1)) + *old);
+  }
+  return aliases;
+}
+
+Result<std::size_t> UpgradeSceneSetIds(const fs::path& root) {
+  const auto previous = Content::LoadConversionManifest(root);
+  if (!previous) return std::unexpected(previous.error());
+  if (!*previous ||
+      !std::ranges::any_of((**previous).outputs, NeedsSceneName)) {
+    return 0;
+  }
+  const auto& manifest = **previous;
+  const auto entries = DataStore::LoadManifest(root);
+  if (!entries) return std::unexpected(entries.error());
+  const auto names = ReadAnimationSetIdentities(root, *entries);
+  if (!names) return std::unexpected(names.error());
+  Changes changes;
+  if (auto plan = PlanSceneNames(manifest, *names, changes); !plan) {
+    return std::unexpected(plan.error());
+  }
+  if (changes.empty()) return 0;
+  Pending pending;
+  std::vector<ConverterBatch> batches;
+  for (const auto converter :
+       {Content::kEsqAnimationSetConverterName,
+        Content::kEtmTextureConverterName,
+        Content::kAnimationSetRequestsConverter.name,
+        Content::kEventScriptConverter.name, Content::kRoomConverterName}) {
+    const auto version = manifest.converters.find(converter);
+    if (version == manifest.converters.end()) continue;
+    auto& batch = batches.emplace_back(
+        StartBatch(manifest, converter, version->second, false));
+    if (auto staged = StageSceneBatch(root, manifest, changes, batch, pending);
+        !staged) {
+      return std::unexpected(staged.error());
+    }
+  }
+  std::vector<OutputBytes> files;
+  for (const auto& [file, bytes] : pending) files.push_back({file, bytes});
+  auto published = PublishPreparedBatches(root, manifest, batches, files);
+  if (!published) return std::unexpected(published.error());
+  return files.size() + 1;
 }
 
 }  // namespace VS::Extract

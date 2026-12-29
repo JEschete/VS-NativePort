@@ -183,7 +183,8 @@ TEST_CASE("The MAP138 shared animation plays the same clip as its frame seek",
   if (!models) SKIP("Extracted Native/data is unavailable");
   content::DataStore::ScopedOverride restore;
   const auto& store = VS::test_support::ExtractedSharedStore(*models);
-  const std::string id = "animation-set.untitled-071";
+  const std::string id =
+      "animation-set.scene-secondary-residence-one-week-later";
   const auto original =
       Required(content::LoadAnimationSetDefinition(store, id));
   const auto* entry = content::FindAnimationSetEntry(*original, 113);

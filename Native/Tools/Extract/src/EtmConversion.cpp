@@ -645,6 +645,9 @@ std::expected<ModelConversionReport, std::string> ConvertDiscActorTextures(
     if (auto upgraded = UpgradeActorTextureIds(root); !upgraded) {
       return std::unexpected(upgraded.error());
     }
+    if (auto scenes = UpgradeSceneSetIds(root); !scenes) {
+      return std::unexpected(scenes.error());
+    }
   }
   auto start = StartRun(root);
   if (!start) return std::unexpected(start.error());
@@ -678,11 +681,13 @@ std::expected<ModelConversionReport, std::string> ConvertDiscActorTextures(
       if (!id) return std::unexpected(id.error());
       auto legacy = LegacyActorTextureId(sheet.path);
       if (!legacy) return std::unexpected(legacy.error());
+      auto aliases = SceneSetAliases(set->second, *id, *std::move(legacy));
+      if (!aliases) return std::unexpected(aliases.error());
       auto conversion = planner.Plan(sheet, *std::move(id), set->second);
       if (!conversion) return std::unexpected(conversion.error());
       jobs.push_back({.expected = SheetOutputOf(*conversion),
                       .companions = {},
-                      .aliases = {*std::move(legacy)},
+                      .aliases = *std::move(aliases),
                       .companion_aliases = {},
                       .convert = [plan = std::move(*conversion)] {
                         return ConvertSheet(plan);
@@ -942,9 +947,10 @@ struct SheetNaming {
   const PathIdentities* sets;
   const PathIdentities* characters;
 };
+}  // namespace
 
-// The set a version 1 sheet output records as its one ESQ dependency.
-Result<std::string_view> SheetSetOf(const ConversionOutput& output) {
+std::expected<std::string_view, std::string> SheetSetOf(
+    const Content::ConversionOutput& output) {
   std::optional<std::string_view> set;
   for (const SourceDependency& dependency : output.dependencies) {
     if (!dependency.source.ends_with(Content::kEsqExtension)) continue;
@@ -958,6 +964,7 @@ Result<std::string_view> SheetSetOf(const ConversionOutput& output) {
   return *set;
 }
 
+namespace {
 // Moves one version 1 region file of `output` (<sheet>/<model number>.*)
 // into `directory` as <model>.*, renaming its image id in a sidecar; the file's
 // new name, and whether anything was written.
@@ -1039,11 +1046,14 @@ Result<std::size_t> NameSheetOutput(const fs::path& root,
   auto legacy = LegacyActorTextureId(output.source);
   if (!legacy) return std::unexpected(legacy.error());
   renamed.emplace(output.id, *id);
-  renamed.emplace(*legacy, *id);
   output.files = std::move(files);
   output.id = *std::move(id);
-  if (*legacy != output.id) {
-    aliases.push_back(AliasOutputOf(output, *std::move(legacy)));
+  auto ids = SceneSetAliases(*set, output.id, *std::move(legacy));
+  if (!ids) return std::unexpected(ids.error());
+  for (auto& alias : *ids) {
+    if (alias == output.id) continue;
+    renamed.emplace(alias, output.id);
+    aliases.push_back(AliasOutputOf(output, std::move(alias)));
   }
   return written;
 }

@@ -21,13 +21,22 @@ A set is `animation-set.<slug>` after the first room, in room file path order,
 that has an area-map name and loads it: its entry or door scripts, an event file
 its triggers run, or an event those scripts chain to (opcode 0xF7), load the set
 with opcode 0x3A in a set-loading mode. `OBJ\E010.ESQ` is
-`animation-set.entrance-to-darkness`. A set that no named room loads is
-`animation-set.untitled-<nnn>`, the number the game requests it by
-(`OBJ\E05A.ESQ` is `untitled-090`). A repeated slug takes `-2`, `-3` in set path
-order. The IDs follow from the extracted files alone, so the set and request
-converters agree. The source-derived ID (`animation-set.obj.e010`) stays in
-`manifest.json` as a compatibility alias; native loading and the request table
-refuse aliases.
+`animation-set.entrance-to-darkness`. Otherwise a direct load by a non-debug
+event, then a direct load by a registered scene-only room, supplies the scene
+role (`animation-set.scene-manor-standoff`). Only an incomplete import without
+a known producer falls back to `untitled-<nnn>`. A repeated slug takes `-2`,
+`-3` in set path order. The IDs follow from the extracted files, not edited
+labels. Source-derived IDs (`animation-set.obj.e010`) and previous untitled
+IDs remain direct aliases in `manifest.json`, not valid native request IDs.
+
+On existing named roots, `scene-set-authoring <datadir>` moves the remaining
+sets and paired sheets and updates image IDs, request rows and registered
+room/event `load_object_model` references in one rollback batch. It preserves
+edited banks, pixels and labels and refuses occupied destinations. Use the
+manifest's `alias_of` targets for references in separate mods or unregistered
+scripts; this command does not write those files. `authoring` and non-forced
+`models` include this step. The seeded cold reads use the previous filenames
+for sampling order, not as runtime keys.
 
 `authoring` and non-forced `models` runs upgrade version 7 roots: each set file
 moves to its new name, its manifest output takes the new ID with the old one as
@@ -100,7 +109,7 @@ invalid bank references fail explicitly. Earlier owners survive edits and
 store teardown. `ValidateAnimationSetDefinition` never invokes an encoder.
 
 Gameplay and previews use `LoadPlayableAnimationSet`. In the MAP138 ending,
-`animation-set.untitled-071` binds `model.character.untitled-113` to one clip.
+`animation-set.scene-secondary-residence-one-week-later` binds `model.character.untitled-113` to one clip.
 Its original play request at index 1 and later seek at index 0 both select
 that clip ([#725](https://github.com/JEschete/VS-NativePort/issues/725)).
 Only this single-model, single-clip binding with map `[0]` gets a second

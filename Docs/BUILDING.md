@@ -334,7 +334,7 @@ rem Diagnostic: list the disc's files.
 build\Debug\VS.Extract.exe list    disks\SLUS-01040.cue
 build\Debug\VS.Extract.exe banks   Native\data
 build\Debug\VS.Extract.exe streams disks\SLUS-01040.cue Native\data
-rem Rewrite catalogs\ for an existing data directory without re-extracting.
+rem Rewrite catalogs\ without re-extracting.
 build\Debug\VS.Extract.exe catalogs Native\data
 rem Convert paired background images first, then their typed FAR layouts.
 build\Debug\VS.Extract.exe images Native\data
@@ -343,9 +343,10 @@ rem Convert rooms (MPD) after the zones.
 build\Debug\VS.Extract.exe rooms Native\data
 rem Add readable names without reconverting or replacing gameplay edits.
 build\Debug\VS.Extract.exe labels Native\data
-rem Upgrade all authoring data, or just event IDs and room references.
+rem Upgrade everything, events only, or scene sets only.
 build\Debug\VS.Extract.exe authoring Native\data
 build\Debug\VS.Extract.exe event-authoring Native\data
+build\Debug\VS.Extract.exe scene-set-authoring Native\data
 rem Import only encyclopedia definitions and their shared native text.
 build\Debug\VS.Extract.exe bestiary Native\data
 ```

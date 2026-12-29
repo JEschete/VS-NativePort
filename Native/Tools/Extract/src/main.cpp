@@ -29,6 +29,7 @@
 #include "Extract/ActionCategoryConversion.hpp"
 #include "Extract/ActionConversion.hpp"
 #include "Extract/AnimationAuthoring.hpp"
+#include "Extract/AnimationSetNaming.hpp"
 #include "Extract/AreaMapConversion.hpp"
 #include "Extract/AssetLabels.hpp"
 #include "Extract/AudioBankConversion.hpp"
@@ -142,6 +143,7 @@ int Usage() {
       "  VS.Extract authoring <datadir>\n"
       "  VS.Extract ui-authoring <datadir>\n"
       "  VS.Extract event-authoring <datadir>\n"
+      "  VS.Extract scene-set-authoring <datadir>\n"
       "  VS.Extract workshop-authoring <datadir>\n"
       "      Form 1 files are copied as they are; movies (*.STR) are converted "
       "to Matroska (AV1 + FLAC)\n"
@@ -1343,6 +1345,17 @@ int Run(int argc, char** argv) {
             : Extract::ConvertBestiary(Platform::Utf8Path(argv[2]), *force);
     if (!result) VS::Core::LogError("extract", "{}", result.error());
     return result ? 0 : 1;
+  }
+  if (cmd == "scene-set-authoring") {
+    if (argc != kCatalogArguments) return Usage();
+    const auto result =
+        Extract::UpgradeSceneSetIds(Platform::Utf8Path(argv[2]));
+    if (!result) {
+      VS::Core::LogError("extract", "scene sets: {}", result.error());
+      return 1;
+    }
+    VS::Core::LogInfo("extract", "scene sets: {} files updated", *result);
+    return 0;
   }
   if (cmd == "event-authoring") {
     if (argc != kCatalogArguments) return Usage();

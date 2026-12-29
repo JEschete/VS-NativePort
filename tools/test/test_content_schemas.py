@@ -1695,6 +1695,22 @@ EXTRACTED_SETS = ROOT / "Native" / "data" / "models" / "animation-sets"
 SET_COLD_READ_FAMILIES = ("binding", "motion")
 
 
+def sampled_set_paths(sets: Path) -> list[Path]:
+    """Sort by the IDs at sampling time, before scene roles replaced untitled IDs."""
+    outputs = load(sets.parents[1] / "manifest.json")["outputs"]
+    previous = {
+        output["alias_of"]: output["id"]
+        for output in outputs
+        if output["id"].startswith("animation-set.untitled-") and output.get("alias_of")
+    }
+
+    def key(path: Path) -> str:
+        identity = f"animation-set.{path.stem}"
+        return previous.get(identity, identity) + path.suffix
+
+    return sorted(sets.glob("*.json"), key=key)
+
+
 def set_cold_read_pools(sets: Path) -> dict[str, dict[str, list[tuple[str, str]]]]:
     """Each family's records by kind, as (set id, JSON pointer).
 
@@ -1708,7 +1724,7 @@ def set_cold_read_pools(sets: Path) -> dict[str, dict[str, list[tuple[str, str]]
     def add(family: str, kind: str, set_id: str, pointer: str) -> None:
         pools[family].setdefault(kind, []).append((set_id, pointer))
 
-    for path in sorted(sets.glob("*.json")):
+    for path in sampled_set_paths(sets):
         set_id = f"animation-set.{path.stem}"
         for index, entry in enumerate(load(path)["entries"]):
             at = f"/entries/{index}"
@@ -2797,7 +2813,7 @@ def etm_cold_read_pools(
         add("region", "image", sidecar["id"], "")
     with EXTRACTED_SET_REQUESTS.open(encoding="utf-8", newline="") as rows:
         textures_of = {row["animation_set"]: row["effect_texture"] for row in csv.DictReader(rows)}
-    for path in sorted(sets.glob("*.json")):
+    for path in sampled_set_paths(sets):
         set_id = f"animation-set.{path.stem}"
         for index, entry in enumerate(load(path)["entries"]):
             for model, actor in enumerate(entry["actor_models"]):
