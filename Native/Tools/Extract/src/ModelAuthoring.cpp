@@ -1209,6 +1209,9 @@ std::expected<ModelAuthoringReport, std::string> UpgradeModelAuthoring(
   const auto shapes = UpgradeWeaponShapeIds(root);
   if (!shapes) return std::unexpected(shapes.error());
   report.written += *shapes;
+  const auto roles = UpgradeActorRoles(root);
+  if (!roles) return std::unexpected(roles.error());
+  report.written += *roles;
   return report;
 }
 

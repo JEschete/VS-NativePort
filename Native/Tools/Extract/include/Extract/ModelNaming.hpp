@@ -27,9 +27,9 @@
 // ZUD weapon is that model. Otherwise a unique match to a named weapon's
 // geometry and rotations supplies a shape role, never a shared texture owner.
 // Names read as the game's text (DecodeAssetName).
-// A model no name reaches is untitled-<nnn>, its stem's hexadecimal number in
-// decimal (the number the game loads it by: OBJ/1B.SHP -> untitled-027). A
-// repeated id takes the next free -2, -3 suffix in path order. A model's
+// Stock characters without a usable template name have reviewed actor roles.
+// Unrecognized imports retain untitled-<nnn>, the hexadecimal stem in decimal.
+// Repeated names take the next free -2, -3 suffix in path order. A model's
 // texture image is image.<kind>.<slug>, and its files are
 // models\<kind>s\<slug>.*.
 //
@@ -170,6 +170,9 @@ struct ModelIdUpgradeReport {
 // blade and shield by the item catalog's ids as it moves. Resumes after an
 // interruption; does nothing once the versions are current.
 [[nodiscard]] std::expected<ModelIdUpgradeReport, std::string> UpgradeModelIds(
+    const std::filesystem::path& root);
+
+[[nodiscard]] std::expected<std::size_t, std::string> UpgradeActorRoles(
     const std::filesystem::path& root);
 
 }  // namespace VS::Extract

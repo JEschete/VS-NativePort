@@ -21,9 +21,17 @@
 #include <vector>
 
 #include "Content/ActorArchetype.hpp"
+#include "Content/AnimationSet.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EmbeddedAudio.hpp"
+#include "Content/EnemyCatalog.hpp"
+#include "Content/EnemyCatalogLoading.hpp"
+#include "Content/EtmFile.hpp"
+#include "Content/ImageFiles.hpp"
 #include "Content/ItemCatalog.hpp"
+#include "Content/JsonText.hpp"
+#include "Content/ShpFile.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Content/WepFile.hpp"
 #include "Content/WepModelFiles.hpp"
@@ -36,8 +44,10 @@
 #include "Extract/AssetLabels.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
+#include "Extract/EtmConversion.hpp"
 #include "Extract/ItemConversion.hpp"
 #include "Extract/RoomNaming.hpp"
+#include "Extract/SceneAuthoring.hpp"
 #include "Extract/ShpModelConversion.hpp"
 #include "Extract/WorkshopAuthoring.hpp"
 #include "Extract/WorkshopRecipeConversion.hpp"
@@ -771,6 +781,139 @@ Result<ModelIdentities> NameModels(
 namespace {
 using Shapes = std::map<std::string, Content::WepFile>;
 
+// Roles of stock models with no ASCII template name. A scene identifies a
+// binding, not the character portrayed. The rig check excludes other imports
+// using the same slot, including small conversion fixtures.
+struct ActorRole {
+  std::int32_t model;
+  std::size_t bones;
+  std::string_view name;
+};
+constexpr auto kActorRoles = std::to_array<ActorRole>({
+    {5, 32, "Family farewell picnic actor"},
+    {6, 24, "Camera shake pair actor"},
+    {7, 23, "Family farewell garden actor"},
+    {8, 28, "Unbound multiweapon common rig"},
+    {11, 28, "Unbound multiweapon dagger rig"},
+    {27, 14, "Ghost secondary body"},
+    {69, 5, "Dream of the Holy Land short rig"},
+    {72, 14, "Wraith secondary body"},
+    {73, 27, "Harpy shape"},
+    {74, 27, "Harpy shape 2"},
+    {80, 29, "Guildenstern secondary body"},
+    {109, 30, "Chamber of Reason Sydney texture actor"},
+    {110, 18, "Chamber of Reason short rig"},
+    {111, 30, "Atrium camera shake actor"},
+    {112, 24, "Secondary residence dawn and epilogue actor"},
+    {113, 25, "Secondary residence epilogue actor"},
+    {114, 25, "Secondary residence dawn actor"},
+    {115, 2, "Cathedral report two joint rig"},
+    {116, 2, "Cathedral report two joint rig 2"},
+    {117, 2, "Cellar briefing two joint rig"},
+    {118, 2, "Cellar briefing two joint rig 2"},
+    {120, 24, "Garden memory picnic actor"},
+    {121, 29, "Headquarters night actor"},
+    {122, 31, "Headquarters night shared actor"},
+    {123, 38, "Headquarters night long rig"},
+    {124, 27, "Chamber of Reason texture owner"},
+    {125, 25, "Chamber of Reason texture borrower"},
+    {128, 26, "Hostage report actor"},
+    {130, 23, "Dinas Walk demo actor"},
+    {132, 4, "Manor standoff short rig"},
+    {133, 25, "Mullenkamp Soldier"},
+    {134, 25, "Hostage report credit actor"},
+    {135, 25, "Mullenkamp Soldier 2"},
+    {136, 25, "Hostage report credit actor 2"},
+    {137, 25, "Hostage report credit actor 3"},
+    {138, 25, "Hostage report actor 2"},
+    {139, 3, "Grimoire dispute short rig"},
+    {140, 2, "Dragon summons two joint rig"},
+    {141, 2, "Manor raiders two joint rig"},
+    {142, 3, "Manor revival short rig"},
+    {143, 3, "Demo standoff short rig"},
+    {144, 25, "Picnic vision texture owner"},
+    {145, 25, "Picnic vision texture borrower"},
+    {150, 25, "Neesa and Tieger stair actor"},
+    {151, 5, "Low sun transition short rig"},
+    {152, 36, "Secondary residence epilogue long rig"},
+    {153, 32, "Wanderer caption actor"},
+    {154, 25, "Dark coast atrium actor"},
+    {155, 36, "Wanderer caption long rig"},
+    {157, 26, "Wanderer caption actor 2"},
+    {158, 32, "Family farewell aftermath actor"},
+    {159, 23, "Blood sin theft actor"},
+    {160, 23, "Rene Coastroad actor"},
+    {161, 26, "Rue Mal Fallde coastroad actor"},
+    {162, 26, "Rue Mal Fallde coastroad actor 2"},
+    {163, 9, "Rue Mal Fallde texture owner"},
+    {164, 4, "Rue Mal Fallde texture borrower"},
+    {165, 5, "Rue Mal Fallde texture borrower 2"},
+    {166, 34, "Dark coast transition actor"},
+    {167, 25, "Faerie Circle Tircolas Flow actor"},
+    {168, 25, "Dinas Walk Tircolas Flow actor"},
+    {169, 30, "Plateia Lumitar Rue Crimnade actor"},
+    {170, 29, "Chamber of Fear Plateia Lumitar actor"},
+    {171, 2, "Garden memory texture borrower"},
+    {172, 3, "Chamber of Reason three joint rig"},
+    {173, 23, "Picnic vision actor"},
+    {174, 3, "Secondary residence epilogue short rig"},
+    {176, 40, "Nothing secondary body"},
+    {177, 19, "Low sun transition actor"},
+    {178, 2, "Dragon and Dullahan two joint rig"},
+    {179, 2, "Unbound slender two joint rig"},
+    {180, 2, "Unbound broad two joint rig"},
+    {181, 2, "Unbound slender two joint rig 2"},
+    {182, 2, "Unbound offset two joint rig"},
+    {183, 2, "Sliding actor"},
+    {184, 2, "Sliding actor 2"},
+    {185, 2, "Sliding actor 3"},
+    {186, 2, "Unbound broad two joint rig 2"},
+    {187, 2, "Unbound wide two joint rig"},
+    {188, 2, "Neesa and Tieger two joint rig"},
+    {189, 2, "Unbound slender two joint rig 3"},
+    {190, 2, "Unbound wide two joint rig 2"},
+    {191, 2, "Camera shake pair two joint rig"},
+    {192, 2, "Camera shake pair two joint rig 2"},
+    {193, 2, "Unbound broad two joint rig 3"},
+    {194, 2, "Unbound broad two joint rig 4"},
+    {195, 2, "Dragon and Dullahan two joint rig 2"},
+    {196, 25, "Greengrocers Stair actor"},
+    {197, 3, "Picnic aftermath short rig"},
+    {198, 32, "Family farewell texture borrower"},
+    {199, 2, "Family farewell transition two joint rig"},
+    {200, 3, "Family farewell three joint rig"},
+    {201, 24, "Family farewell actor"},
+    {202, 24, "Family farewell actor 2"},
+});
+
+Check NameActorRoles(const fs::path& root, ModelIdentities& models) {
+  std::set<std::string> taken;
+  for (const auto& [path, name] : models.characters) taken.insert(name.id);
+  for (const auto& role : kActorRoles) {
+    const auto path = ShpLenderPath(role.model);
+    const auto found = models.characters.find(path);
+    if (found == models.characters.end() ||
+        !found->second.display_name.empty()) {
+      continue;
+    }
+    auto source = ReadSource(root, path);
+    if (!source) return std::unexpected(source.error());
+    auto counts = Content::DecodeShpCounts(source->bytes);
+    if (!counts) return std::unexpected(path + ": " + counts.error());
+    if (counts->bones != role.bones) continue;
+    auto slug = SemanticSlug(role.name);
+    if (!slug) return std::unexpected(slug.error());
+    auto id = std::string(kCharacterModelIdPrefix) + *slug;
+    if (!taken.insert(id).second) {
+      return std::unexpected(path + ": duplicate actor role " + id);
+    }
+    models.previous_ids.emplace(id, found->second.id);
+    found->second = {.id = std::move(id),
+                     .display_name = std::string(role.name)};
+  }
+  return {};
+}
+
 // Palettes and pixels can differ even when the complete articulated shape
 // matches. Two different named owners would not establish a unique role.
 const PathIdentity* MatchingShape(const Content::WepFile& weapon,
@@ -859,6 +1002,9 @@ Result<ModelIdentities> ReadModelIdentities(
   if (!workshop) return std::unexpected(workshop.error());
   auto models = NameModels(characters, weapons, templates, *workshop);
   if (!models) return std::unexpected(models.error());
+  if (auto named = NameActorRoles(root, *models); !named) {
+    return std::unexpected(named.error());
+  }
   if (auto named = NameWeaponShapes(root, *models); !named) {
     return std::unexpected(named.error());
   }
@@ -989,4 +1135,288 @@ Result<ModelIdUpgradeReport> UpgradeModelIds(const fs::path& root) {
   return report;
 }
 
+namespace {
+using Json = Content::JsonDocument;
+using Bytes = std::vector<std::byte>;
+constexpr std::array kRoleConverters{
+    Content::kShpModelConverterName,
+    Content::kSeqAnimationConverterName,
+    Content::kEsqAnimationSetConverterName,
+    Content::kEtmTextureConverterName,
+    Content::kZudArchetypeConverterName,
+    Content::kEnemyCatalogConverter.name,
+};
+
+bool UnnamedActor(const ConversionOutput& output) {
+  return output.alias_of.empty() &&
+         output.converter == Content::kShpModelConverterName &&
+         output.id.starts_with("model.character.untitled-");
+}
+
+Check PlanActorMoves(const ConversionManifest& manifest,
+                     const ModelIdentities& names, IdRenames& renames) {
+  for (const auto& output : manifest.outputs) {
+    if (!UnnamedActor(output)) continue;
+    const auto actor = names.characters.find(output.source);
+    if (actor == names.characters.end()) continue;
+    const auto& id = actor->second.id;
+    const auto old = names.previous_ids.find(id);
+    if (old == names.previous_ids.end()) continue;
+    if (old->second != output.id || manifest.Find(id)) {
+      return std::unexpected(output.id + ": conflicting actor registration");
+    }
+    RenameModel(output, id, ModelFileStem(output.id), renames);
+    const auto sound = Content::ShpSoundId(output.id);
+    const auto target = Content::ShpSoundId(id);
+    renames.ids.emplace(sound, target);
+    for (const auto path :
+         {Content::EmbeddedAudioPath, Content::EmbeddedAudioImportPath}) {
+      if (std::ranges::contains(output.files, path(sound))) {
+        renames.files.emplace(path(sound), path(target));
+      }
+    }
+    for (const auto& file : output.files) {
+      if (!renames.files.contains(file)) {
+        return std::unexpected(output.id + ": unrecognized actor file " + file);
+      }
+    }
+  }
+  return {};
+}
+
+// SEQ registrations share the owner's glTF and buffer, but never write them.
+Check PlanBankMove(const ConversionManifest& manifest,
+                   const ConversionOutput& bank, IdRenames& renames) {
+  const auto owner =
+      std::ranges::find_if(bank.dependencies, [](const auto& dep) {
+        return dep.source.ends_with(Content::kShpExtension);
+      });
+  if (owner == bank.dependencies.end()) {
+    return std::unexpected(bank.id + ": missing model dependency");
+  }
+  const auto* model =
+      manifest.FindSource(Content::kShpModelConverterName, owner->source);
+  if (!model || owner->source_sha256 != model->source_sha256 ||
+      bank.files.empty()) {
+    return std::unexpected(bank.id + ": invalid bank owner");
+  }
+  for (const auto& path : bank.files) {
+    if (!std::ranges::contains(model->files, path) ||
+        (!path.ends_with(Content::kGltfSuffix) && !path.ends_with(".bin"))) {
+      return std::unexpected(bank.id + ": foreign companion file " + path);
+    }
+  }
+  const auto actor = renames.ids.find(model->id);
+  if (actor == renames.ids.end()) return {};
+  const auto prefix = SequenceBankId(model->id, "");
+  if (!bank.id.starts_with(prefix)) {
+    return std::unexpected(bank.id + ": wrong animation owner");
+  }
+  const auto id = SequenceBankId(actor->second, bank.id.substr(prefix.size()));
+  if (manifest.Find(id)) {
+    return std::unexpected(id + ": duplicate animation bank");
+  }
+  renames.ids.emplace(bank.id, id);
+  return {};
+}
+
+void PlanRegionMoves(const ConversionOutput& sheet, IdRenames& renames) {
+  for (const auto& path : sheet.files) {
+    const auto name = BaseName(path);
+    const auto dot = name.find('.');
+    if (dot == std::string_view::npos) continue;
+    const auto model =
+        std::string(kCharacterModelIdPrefix) + std::string(name.substr(0, dot));
+    const auto renamed = renames.ids.find(model);
+    if (renamed == renames.ids.end()) continue;
+    renames.ids.emplace(ActorTextureRegionId(sheet.id, model),
+                        ActorTextureRegionId(sheet.id, renamed->second));
+    renames.files.emplace(
+        path, std::format("{}/{}{}", DirectoryOf(path),
+                          ModelFileStem(renamed->second), name.substr(dot)));
+  }
+}
+
+bool RenameActorReferences(Json& json, std::string_view path,
+                           const IdRenames& renames) {
+  bool changed = false;
+  for (auto& [key, value] : json.items()) {
+    if (value.is_structured()) {
+      if (RenameActorReferences(value, path, renames)) changed = true;
+      continue;
+    }
+    if (!value.is_string()) continue;
+    const auto text = value.get<std::string>();
+    if (key == "uri" || key == "name") {
+      if (auto name = RenamedLiteral(text, path, renames)) {
+        value = *std::move(name);
+        changed = true;
+      }
+    } else if (key == "id" || key == "image" || key == "bank" ||
+               key == "lender" || key == "model" || key == "animation" ||
+               key == "sound") {
+      if (const auto it = renames.ids.find(text); it != renames.ids.end()) {
+        value = it->second;
+        changed = true;
+      }
+    }
+  }
+  return changed;
+}
+
+Check CheckActorIdentity(const Json& doc, const std::string& path) {
+  const bool gltf = path.ends_with(Content::kGltfSuffix);
+  const Json::json_pointer identity(gltf ? "/asset/extras/vs/id" : "/id");
+  if (!doc.contains(identity) || !doc.at(identity).is_string()) {
+    return std::unexpected(path + ": missing actor resource identity");
+  }
+  const auto id = doc.at(identity).get<std::string>();
+  if (path.starts_with("audio/")) {
+    if (path == Content::EmbeddedAudioPath(id) ||
+        path == Content::EmbeddedAudioImportPath(id)) {
+      return {};
+    }
+  } else {
+    const auto file = BaseName(path);
+    const auto stem = file.substr(0, file.find('.'));
+    if (path.starts_with(Content::kActorTextureDirectory)) {
+      const auto sheet = BaseName(DirectoryOf(path));
+      if (id == std::format("image.actor-texture.{}.{}", sheet, stem)) {
+        return {};
+      }
+    } else if (id == std::format("{}.{}",
+                                 gltf ? "model.character" : "image.character",
+                                 stem)) {
+      return {};
+    }
+  }
+  return std::unexpected(path + ": mismatched actor resource identity");
+}
+
+Result<std::optional<Bytes>> RoleFile(const fs::path& root,
+                                      const std::string& path,
+                                      const std::string& target,
+                                      const IdRenames& renames) {
+  const bool csv = path == Content::kEnemyActorBindingsPath;
+  const bool document =
+      path.ends_with(Content::kGltfSuffix) || path.ends_with(".json");
+  if (!csv && !document && target == path) return std::nullopt;
+  auto bytes = ReadFileBytes(root / Platform::Utf8Path(path));
+  if (!bytes) return std::unexpected(bytes.error());
+  if (!csv && !document) return *std::move(bytes);
+  const std::string_view text(reinterpret_cast<const char*>(bytes->data()),
+                              bytes->size());
+  if (target == path && !text.contains("untitled-")) return std::nullopt;
+  std::string result;
+  if (csv) {
+    auto named = RenameColumnIds(text, path, "secondary_body", renames.ids);
+    if (!named) return std::unexpected(named.error());
+    if (!*named) return std::nullopt;
+    result = std::move(**named);
+  } else {
+    auto json = Content::ParseJsonText(*bytes, path);
+    if (!json) return std::unexpected(json.error());
+    if (target != path) {
+      if (auto valid = CheckActorIdentity(*json, path); !valid) {
+        return std::unexpected(valid.error());
+      }
+    }
+    if (!RenameActorReferences(*json, target, renames)) {
+      if (target == path) return std::nullopt;
+      return std::unexpected(path + ": missing previous identity");
+    }
+    result = Content::FormatJsonText(*json) + "\n";
+  }
+  const auto view = std::as_bytes(std::span(result));
+  return Bytes(view.begin(), view.end());
+}
+
+using ActorFiles = std::map<std::string, Bytes>;
+
+Check StageActorFiles(const fs::path& root, const ConversionManifest& manifest,
+                      const IdRenames& renames, ActorFiles& pending) {
+  std::set<std::string_view> owners;
+  for (const auto& output : manifest.outputs) {
+    if (output.converter == Content::kSeqAnimationConverterName) continue;
+    for (const auto& file : output.files) {
+      if (!owners.insert(file).second && renames.files.contains(file)) {
+        return std::unexpected(file + ": conflicting model owners");
+      }
+    }
+  }
+  for (const auto& output : manifest.outputs) {
+    if (!std::ranges::contains(kRoleConverters, output.converter) ||
+        output.converter == Content::kSeqAnimationConverterName) {
+      continue;
+    }
+    for (const auto& file : output.files) {
+      const auto it = renames.files.find(file);
+      const auto& target = it == renames.files.end() ? file : it->second;
+      if (file != target && (owners.contains(target) ||
+                             fs::exists(root / Platform::Utf8Path(target)))) {
+        return std::unexpected(target +
+                               ": refusing to replace existing actor file");
+      }
+      auto staged = RoleFile(root, file, target, renames);
+      if (!staged) return std::unexpected(staged.error());
+      if (*staged && !pending.try_emplace(target, std::move(**staged)).second) {
+        return std::unexpected(target + ": repeated actor destination");
+      }
+    }
+  }
+  return {};
+}
+}  // namespace
+
+Result<std::size_t> UpgradeActorRoles(const fs::path& root) {
+  auto loaded = Content::LoadConversionManifest(root);
+  if (!loaded) return std::unexpected(loaded.error());
+  if (!*loaded || std::ranges::none_of((**loaded).outputs, UnnamedActor)) {
+    return 0;
+  }
+  const auto& manifest = **loaded;
+  auto entries = DataStore::LoadManifest(root);
+  if (!entries) return std::unexpected(entries.error());
+  auto names = ReadModelIdentities(root, *entries);
+  if (!names) return std::unexpected(names.error());
+  IdRenames renames;
+  if (auto plan = PlanActorMoves(manifest, *names, renames); !plan) {
+    return std::unexpected(plan.error());
+  }
+  if (renames.files.empty()) return 0;
+  for (const auto& output : manifest.outputs) {
+    if (!output.alias_of.empty()) continue;
+    if (output.converter == Content::kSeqAnimationConverterName) {
+      if (auto bank = PlanBankMove(manifest, output, renames); !bank) {
+        return std::unexpected(bank.error());
+      }
+    } else if (output.converter == Content::kEtmTextureConverterName) {
+      PlanRegionMoves(output, renames);
+    }
+  }
+  ActorFiles pending;
+  if (auto staged = StageActorFiles(root, manifest, renames, pending);
+      !staged) {
+    return std::unexpected(staged.error());
+  }
+  std::size_t renamed = 0;
+  auto result = RenamedManifest(manifest, renames, renamed);
+  std::vector<ConverterBatch> batches;
+  for (const auto converter : kRoleConverters) {
+    const auto version = manifest.converters.find(converter);
+    if (version == manifest.converters.end()) continue;
+    auto& batch = batches.emplace_back(
+        StartBatch(manifest, converter, version->second, false));
+    for (auto& output : result.outputs) {
+      if (output.converter == converter) {
+        batch.outputs.push_back(std::move(output));
+      }
+    }
+  }
+  std::vector<OutputBytes> files;
+  for (const auto& [path, bytes] : pending) files.push_back({path, bytes});
+  auto published = PublishPreparedBatches(root, manifest, batches, files);
+  if (!published) return std::unexpected(published.error());
+  return files.size() + 1;
+}
 }  // namespace VS::Extract

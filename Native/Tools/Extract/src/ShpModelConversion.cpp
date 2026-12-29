@@ -1605,16 +1605,30 @@ std::expected<ModelConversionReport, std::string> ConvertDiscModels(
     // The ids the disc files suggest stay compatibility aliases.
     auto legacy = ShpModelIdForDiscPath(path);
     if (!legacy) return std::unexpected(legacy.error());
+    std::vector<std::string> aliases{*std::move(legacy)};
+    const auto previous = identities->previous_ids.find(expected->id);
+    if (previous != identities->previous_ids.end()) {
+      aliases.push_back(previous->second);
+    }
     std::map<std::string, std::vector<std::string>, std::less<>>
         companion_aliases;
     for (const ConversionOutput& companion : *companions) {
       auto bank = SeqAnimationIdForDiscPath(companion.source);
       if (!bank) return std::unexpected(bank.error());
       companion_aliases[companion.id].push_back(*std::move(bank));
+      if (previous != identities->previous_ids.end()) {
+        const auto prefix = SequenceBankId(expected->id, "");
+        if (!companion.id.starts_with(prefix)) {
+          return std::unexpected(companion.id + ": mismatched bank owner");
+        }
+        companion_aliases[companion.id].push_back(SequenceBankId(
+            previous->second,
+            std::string_view(companion.id).substr(prefix.size())));
+      }
     }
     jobs.push_back({.expected = std::move(*expected),
                     .companions = std::move(*companions),
-                    .aliases = {*std::move(legacy)},
+                    .aliases = std::move(aliases),
                     .companion_aliases = std::move(companion_aliases),
                     .convert = [conversion = std::move(*conversion)] {
                       return ConvertShpModel(conversion);

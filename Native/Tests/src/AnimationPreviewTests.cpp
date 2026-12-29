@@ -225,7 +225,7 @@ TEST_CASE("The ending preview exposes both requests on one authored clip",
   const auto& store = VS::test_support::ExtractedSharedStore(*models);
   const auto preview = Required(game::SampleAnimationPreview(
       store,
-      {.model = "model.character.untitled-113",
+      {.model = "model.character.secondary-residence-epilogue-actor",
        .animation = "animation-set.scene-secondary-residence-one-week-later"}));
   REQUIRE(preview.clips.size() == 1);
   CHECK(preview.clips.front().animations == std::vector<std::size_t>{0, 1});

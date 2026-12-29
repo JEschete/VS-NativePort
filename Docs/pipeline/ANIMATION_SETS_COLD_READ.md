@@ -40,9 +40,9 @@ The meanings come from the schemas, [SHARED_ANIMATION_SETS](SHARED_ANIMATION_SET
 
 | Record | Values | Meaning and edit intent |
 |---|---|---|
-| `animation-set.scene-demo-escape` (`E012`, request 18) `/entries/1/bank/motion/31` | `vector` [5496, 14, 1858]; 22 commands for 91 frames, `terminated` false | The rotation track of bone 9 in clip 1 (animation 1, 91 frames) of `model.character.untitled-130`, labelled only "Actor model OBJ/82.SHP". The bone starts at that key (4096 units a turn) and the commands turn it frame by frame. Start it a quarter turn further about z: `vector[2]` 2882. |
+| `animation-set.scene-demo-escape` (`E012`, request 18) `/entries/1/bank/motion/31` | `vector` [5496, 14, 1858]; 22 commands for 91 frames, `terminated` false | The rotation track of bone 9 in clip 1 (animation 1, 91 frames) of `model.character.dinas-walk-demo-actor`, labelled only "Actor model OBJ/82.SHP". The bone starts at that key (4096 units a turn) and the commands turn it frame by frame. Start it a quarter turn further about z: `vector[2]` 2882. |
 | `animation-set.scene-blood-sin-theft-entry` (`E059`, request 89) `/entries/0/bank/clips/2` | `length` 1, `base` 0; the root reads track 0 and every rotation track 1, from command 0; neither track has commands | Joshua's (`model.character.joshua`) one-frame pose for animation 3. It starts from clip 0's initial keys and adds no motion. Clips 0 and 1 are one-frame poses with their own keys. Hold clip 1's pose instead: `base` 1. |
-| `animation-set.chamber-of-reason-2` (`E030`, request 48) `/entries/4/bank/motion/120/events/3` | `frame` 171, `play-effect-sound`, `sound` 23 | The event script of clip 4 (animation 4, 267 frames) of `model.character.untitled-124` plays effect sound 23 at the actor's pan and volume at frames 20, 68, 119, 171, 203 and 254. Play the fourth sound earlier: `frame` 160, still after 119. |
+| `animation-set.chamber-of-reason-2` (`E030`, request 48) `/entries/4/bank/motion/120/events/3` | `frame` 171, `play-effect-sound`, `sound` 23 | The event script of clip 4 (animation 4, 267 frames) of `model.character.chamber-of-reason-texture-owner` plays effect sound 23 at the actor's pan and volume at frames 20, 68, 119, 171, 203 and 254. Play the fourth sound earlier: `frame` 160, still after 119. |
 | `animation-set.the-withered-spring` (`E03F`, request 63) `/entries/1/bank/motion/28` | `vector` [7462, 7882, 240]; 26 commands for 90 frames; command 0: 8 frames of delta [0, 7, 0] | The rotation track of bone 27 in Sydney's clip 0 (animation 0, 90 frames). For its first 8 frames the bone turns 7 units a frame about y. Turn it faster: command 0 `delta_per_frame.y` 10. |
 | `animation-set.hewn-from-nature` (`E048`, request 72) `/entries/2/bank/clips/1` | `length` 61, `events` 36 (frame 0: `move-vertex-y` vertex 62 by 5), own root and rotation tracks | Ashley's clip for animation 2. When it starts, it moves vertex 62 of her model 5 units along y, and unwinding reverses the move. Clip 11 uses the same script. Play clip 1 without the move: `events` null. |
 
@@ -84,7 +84,7 @@ change that moves the sampled records fails it, and the records are read again.
   reconstruction. Native validation refuses a reference to one and a clip that would play into one, so authored
   playback cannot reach them.
 - Four of the ten records use scene roles because no named room loads those sets. Models
-  `model.character.untitled-130` and `model.character.untitled-124` carry only their file labels ("Actor model
+  `model.character.dinas-walk-demo-actor` and `model.character.chamber-of-reason-texture-owner` carry only their file labels ("Actor model
   OBJ/82.SHP"). The readings identify them by what they play, not by name.
 - No controller run has used these cold-read edits; the production native-edit demonstration on #206 played an edited
   set in game. The owner covers runtime behaviour by playtesting.

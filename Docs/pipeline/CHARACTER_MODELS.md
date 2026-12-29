@@ -20,12 +20,9 @@ that fallback's failure is checked too.
 | material | baseline: `KHR_materials_unlit`, `alphaMode: BLEND`, `metallicFactor: 0`, `roughnessFactor: 0.9`; split primitives/materials where source blend or lighting state differs |
 | texture | the shared image files of §6.4 (PNG + `.image.json`), referenced by the material; sampler `magFilter/minFilter = 9728` (NEAREST), wrap `10497` (REPEAT) |
 
-Additions the reference does not have, required by P4 (lossless). The initial contract uses `extras`; standard tools can display the baseline without interpreting VS behavior:
-- `asset.extras.vs.schemaVersion`: version of the VS payload across the file's `extras.vs` objects (§6.2.1).
-- `extras.vs.shp`: SHP header values the game uses (collision/size, shadow, overlay/attachment points for weapons and effects, magic points, bone groups, body-part mapping used by targeting).
-- `extras.vs.seq` on each animation: the SEQ key data the game reads at runtime (frame count, per-key flags, sound/effect triggers, root-motion flags).
-- `asset.extras.vs.textureAnimation`: actor-local atlas bindings, overlay regions, frame definitions and palette data; animation-local texture/event tracks live with `extras.vs.seq` (§6.2.2).
-- Vertex colors and per-polygon flags (semi-transparency, double-sided, lighting mode) go in `COLOR_0` plus a per-primitive `extras.vs.polyFlags`. Group polygons by compatible flags rather than collapsing different states into one primitive.
+P4 lossless metadata lives in `asset.extras.vs` (`schema_version`, [model fields](SHP_FIELDS.md),
+body parts, texture overlays, motion and sequence slots) and per-primitive `extras.vs` (polygon
+records and drawing flags). Viewers can ignore it; native readers cannot.
 - **Which SEQ/ESQ clips and ETM regions belong to which SHP** comes from the native loaders, event commands and imported ZUD associations, not file-name guessing. A matching prefix/stem is a candidate association, not proof.
 - **Scale:** positions are the SHP's integer units at scale 1 (there is no scale field), so the loader gets exact integer values back.
 
@@ -39,12 +36,17 @@ loads bind only the converted SHP, WEP and SEQ definitions (#203-#205); rebuildi
 converter `shp-gltf` version 9 (`Extract/ShpModelConversion.hpp`, `Content/ShpModelFiles.hpp`,
 `Content/ShpFile.hpp`), and carries every `OBJ\*.SEQ` bank in its owner model's glTF (§6.2.1):
 
-- Each model writes `models\characters\<name>.gltf` + `.bin`; id `model.character.<name>`, named by the first enemy
-  template, then Workshop entry, that shows it (`-2`, `-3` repeat; `untitled-<decimal number>` when none does;
-  `Extract/ModelNaming.hpp`). `model.obj.<nn>` stays an alias. A model with its own texture also writes `<name>.png`,
+- Each model writes `models\characters\<name>.gltf` + `.bin`; ID `model.character.<name>`, named by the first enemy
+  template or its verified actor role (`Extract/ModelNaming.hpp`). Scene roles describe set membership or a spawn,
+  not an inferred character name. Secondary bodies name their owner. `unbound` indicates no identified scene or
+  template association; the role describes the available banks or the rig's proportions, not a claim of non-use.
+  Repeated roles remain distinct. `model.obj.<nn>` and previous untitled IDs stay aliases. A model with its own texture also writes `<name>.png`,
   `.image.json` and `.palettes.png` (§6.4), image id `image.character.<name>`. A model that borrows another model's
   texture references the lender's PNG and its manifest entry lists the lender's SHP
   as a dependency.
+- `VS.Extract actor-role-authoring <datadir>` updates registered actor models, companion banks, scene bindings,
+  region images, lender references, audio and enemy catalogs together. The separate model and bank registrations
+  continue to share a single glTF and buffer. Use the manifest alias targets for separate mod layers.
 - The glTF has one skinned mesh, a `root` node turned 180° about X and one `bone<N>` node per SHP bone. Positions
   are the SHP's integer units (scale 1) with each bone's rest origin added. Primitives are grouped by how the game
   draws each polygon (flags 0x71 of a styled-part polygon: double-sided, semi-transparent, blend mode; triangle- and

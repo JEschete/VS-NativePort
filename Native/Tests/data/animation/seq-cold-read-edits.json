@@ -26,8 +26,8 @@
     {
       "family": "selection",
       "kind": "clip",
-      "model": "model.character.untitled-145",
-      "bank": "animation.untitled-145.sword",
+      "model": "model.character.picnic-vision-texture-borrower",
+      "bank": "animation.picnic-vision-texture-borrower.sword",
       "record": "/asset/extras/vs/sequences/0/animation/bank/clips/17",
       "clip": 17,
       "edits": [
@@ -37,8 +37,8 @@
     {
       "family": "selection",
       "kind": "mapping",
-      "model": "model.character.untitled-132",
-      "bank": "animation.untitled-132.heavy-mace",
+      "model": "model.character.manor-standoff-short-rig",
+      "bank": "animation.manor-standoff-short-rig.heavy-mace",
       "record": "/asset/extras/vs/sequences/6/animation/bank/map/3",
       "animation": 3,
       "edits": [
@@ -70,8 +70,8 @@
     {
       "family": "motion",
       "kind": "event",
-      "model": "model.character.untitled-120",
-      "bank": "animation.untitled-120.common",
+      "model": "model.character.garden-memory-picnic-actor",
+      "bank": "animation.garden-memory-picnic-actor.common",
       "record": "/asset/extras/vs/sequences/10/animation/bank/motion/532/events/1",
       "clip": 26,
       "edits": [
@@ -92,8 +92,8 @@
     {
       "family": "motion",
       "kind": "scale_track",
-      "model": "model.character.untitled-169",
-      "bank": "animation.untitled-169.sword",
+      "model": "model.character.plateia-lumitar-rue-crimnade-actor",
+      "bank": "animation.plateia-lumitar-rue-crimnade-actor.sword",
       "record": "/asset/extras/vs/sequences/5/animation/bank/motion/720",
       "clip": 25,
       "edits": [

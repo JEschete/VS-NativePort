@@ -4,7 +4,7 @@
     {
       "family": "region",
       "kind": "cell",
-      "image": "image.actor-texture.scene-manor-occupation.untitled-130",
+      "image": "image.actor-texture.scene-manor-occupation.dinas-walk-demo-actor",
       "record": "/channels/0/frames/3",
       "set": "animation-set.scene-manor-occupation",
       "entry": 4,
@@ -47,12 +47,12 @@
       ],
       "from_sha256": "5cfa58eb301a4a2baffdcc82fb7fff8f3bdb6806bbf4e05fd3b7a4f02a77afdd",
       "to_sha256": "dbb2f8db39a2678a7fe4b8e03a628dcf7cac9e5769dae5ef8b87639aeb1b8735",
-      "refused": "image.actor-texture.chamber-of-reason-2.untitled-109 starts at byte 0x2004; the regions before it end at 0x2504"
+      "refused": "image.actor-texture.chamber-of-reason-2.chamber-of-reason-sydney-texture-actor starts at byte 0x2004; the regions before it end at 0x2504"
     },
     {
       "family": "region",
       "kind": "cell",
-      "image": "image.actor-texture.scene-picnic-vision.untitled-007",
+      "image": "image.actor-texture.scene-picnic-vision.family-farewell-garden-actor",
       "record": "/channels/0/frames/2",
       "set": "animation-set.scene-picnic-vision",
       "entry": 1,
@@ -100,7 +100,7 @@
     {
       "family": "region",
       "kind": "cell",
-      "image": "image.actor-texture.chamber-of-reason-2.untitled-124",
+      "image": "image.actor-texture.chamber-of-reason-2.chamber-of-reason-texture-owner",
       "record": "/channels/0/frames/1",
       "set": "animation-set.chamber-of-reason-2",
       "entry": 4,
@@ -139,7 +139,7 @@
       "edits": [
         {
           "pointer": "/entries/4/actor_models/0/texture_region/model",
-          "from": "model.character.untitled-120",
+          "from": "model.character.garden-memory-picnic-actor",
           "to": "model.character.ashley-riot"
         }
       ]
@@ -173,8 +173,8 @@
       "edits": [
         {
           "pointer": "/entries/5/actor_models/0/texture_region/model",
-          "from": "model.character.untitled-005",
-          "to": "model.character.untitled-007"
+          "from": "model.character.family-farewell-picnic-actor",
+          "to": "model.character.family-farewell-garden-actor"
         }
       ]
     },

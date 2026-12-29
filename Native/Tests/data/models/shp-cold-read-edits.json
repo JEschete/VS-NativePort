@@ -4,7 +4,7 @@
     {
       "family": "layout",
       "kind": "cell_origin",
-      "model": "model.character.untitled-153",
+      "model": "model.character.wanderer-caption-actor",
       "record": "/asset/extras/vs/layout/texture_cell_origins/0",
       "edits": [
         {"pointer": "/asset/extras/vs/layout/texture_cell_origins/0/columns", "from": 3, "to": 2}
@@ -26,7 +26,7 @@
     {
       "family": "layout",
       "kind": "overlay",
-      "model": "model.character.untitled-005",
+      "model": "model.character.family-farewell-picnic-actor",
       "record": "/asset/extras/vs/layout/texture_overlays/6",
       "edits": [
         {"pointer": "/asset/extras/vs/layout/texture_overlays/6/height", "from": 12, "to": 10}
@@ -99,7 +99,7 @@
     {
       "family": "model",
       "kind": "polygon",
-      "model": "model.character.untitled-005",
+      "model": "model.character.family-farewell-picnic-actor",
       "record": "/meshes/0/primitives/1/extras/vs/polygons/28",
       "edits": [
         {"pointer": "/meshes/0/primitives/1/extras/vs/polygons/28/style/depth_offset", "from": -1, "to": 3}

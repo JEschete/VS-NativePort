@@ -826,8 +826,10 @@ void BindEndingAnimation(std::string_view id, AnimationSetDocument& set) {
     return;
   }
   for (auto& entry : set.entries) {
-    if (entry.actor_models.size() != 1 ||
-        entry.actor_models.front().model_id != "model.character.untitled-113") {
+    if (entry.actor_models.size() != 1) continue;
+    const auto& model = entry.actor_models.front().model_id;
+    if (model != "model.character.secondary-residence-epilogue-actor" &&
+        model != "model.character.untitled-113") {
       continue;
     }
     auto& bank = entry.animation.bank;

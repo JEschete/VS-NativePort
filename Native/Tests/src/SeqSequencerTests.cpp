@@ -917,11 +917,11 @@ void PlayEdit(const SoundEdit& edit) {
 TEST_CASE("Embedded track edits reach the live channel without source layouts",
           "[sequence-embedded-edits][extract]") {
   constexpr auto kEdits = std::to_array<SoundEdit>({
-      {"model.character.untitled-123", 1, 7, 6},
+      {"model.character.headquarters-night-long-rig", 1, 7, 6},
       {"model.character.dragon-zombie", 3, 2, 3},
-      {"model.character.untitled-160", 2, 3, 4},
+      {"model.character.rene-coastroad-actor", 2, 3, 4},
       {"model.character.crimson-blade", 0, 1, 4},
-      {"model.character.untitled-166", 0, 1, 5},
+      {"model.character.dark-coast-transition-actor", 0, 1, 5},
       {"effect.rot-breath.sound-2", 2, 3, 4},
       {"effect.tail-attack-2.sound-1", 4, 3, 2},
       {"effect.tail-attack.sound-1", 4, 3, 4},

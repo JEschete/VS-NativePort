@@ -2746,9 +2746,9 @@ TEST_CASE("Native scrolling matches page-space pixels for scrolling characters",
   REQUIRE(store != nullptr);
   if (store == nullptr) return;
   const auto id =
-      GENERATE("model.character.untitled-027", "model.character.shadow",
+      GENERATE("model.character.ghost-secondary-body", "model.character.shadow",
                "model.character.slime", "model.character.dark-eye",
-               "model.character.untitled-072");
+               "model.character.wraith-secondary-body");
   CAPTURE(id);
   const auto model = VS::test_support::Required(
       Content::LoadCharacterModelDefinition(*store, id));
