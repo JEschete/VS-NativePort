@@ -51,7 +51,7 @@ Python `random.Random("62:field-locations:1").sample(rows, 5)` over the converte
 
 | Record | Values | Meaning and edit intent |
 |---|---|---|
-| `location.untitled-212` | 212; `zone.untitled-019`, slot 0; not counted | The only room of a one-room zone. Counting it raises the total to 362, so every share is computed over 362. |
+| `location.scene-picnic-vision` | 212; `zone.scene-picnic-vision`, slot 0; not counted | The only room of a one-room zone. Counting it raises the total to 362, so every share is computed over 362. |
 | `location.wine-magnates-chambers` | 15; `zone.wine-cellar`, slot 6; counted | A room of zone 9, the zone of the first save point. Marking it `not-counted` removes it from every share. |
 | `location.lead-sprinkler` | 399; `zone.iron-maiden-b2`, slot 17; counted | One of the highest counted locations; the highest is 411. |
 | `location.those-who-fear-the-light` | 144; `zone.temple-of-kiltia`, slot 5; counted | Moving it to another slot of zone 30 must name a room that zone's table holds. |

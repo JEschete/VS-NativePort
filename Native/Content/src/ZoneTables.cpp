@@ -1143,10 +1143,8 @@ void BuildKindLayout(TableLayout& kinds) {
 
 void BuildZonesLayout(TableLayout& zones) {
   zones.Lead(IdColumn("id",
-                      "the zone: zone.<the area most of its named rooms are "
-                      "in> (zone.wine-cellar), zone.untitled-NNN when no "
-                      "area names a room of it, zone.unused-NNN when it has "
-                      "no room"));
+                      "The zone's majority area or primary scene role. A "
+                      "roomless zone is a dummy (zone.unused-NNN)."));
   zones.Lead(IntegerColumn(
       "legacy_zone", 0, kMaxLegacyZone,
       "the number scripts, doors, field locations and saves name the zone "

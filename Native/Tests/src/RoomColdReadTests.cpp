@@ -12,6 +12,7 @@
 
 #include "Audio/SoundEffectBank.hpp"
 #include "Content/ConvertedRooms.hpp"
+#include "Content/ConvertedZones.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EmbeddedAudio.hpp"
 #include "Content/ImageFiles.hpp"
@@ -301,6 +302,28 @@ const content::DataStore& ExtractedStore() {
 
 }  // namespace
 
+TEST_CASE("Scene roles preserve saved slots without merging empty rooms",
+          "[room][world-roles][extract]") {
+  content::DataStore::ScopedOverride restore;
+  const auto& store = ExtractedStore();
+  const auto* manifest = store.Conversions();
+  if (!manifest) FAIL("missing world registrations");
+  const auto target = [manifest](std::string_view alias) {
+    const auto* entry = manifest->Find(alias);
+    REQUIRE(entry != nullptr);
+    return entry->alias_of;
+  };
+  constexpr int kEpilogueZone = 67;
+  const auto id = Required(content::ZoneSlotRoomId(store, kEpilogueZone, 0));
+  CHECK(id == "room.scene-secondary-residence-one-week-later");
+  CHECK(target("room.untitled-138") == id);
+  CHECK(target("room.map.map138") == id);
+  CHECK(target("zone.untitled-067") ==
+        "zone.scene-secondary-residence-one-week-later");
+  CHECK(target("room.untitled-418") != target("room.untitled-419"));
+  CHECK_FALSE(content::LoadConvertedRoom(store, "room.untitled-138"));
+}
+
 TEST_CASE("Each seeded room cold-read edit reads back and loads",
           "[content-tables][mpd][room][extract]") {
   content::DataStore::ScopedOverride restore;
@@ -330,8 +353,9 @@ TEST_CASE("Seeded trigger edits round trip through the live room instance",
 TEST_CASE("A converted room refuses an enemy the enemy catalog lacks",
           "[content-tables][mpd][room][extract]") {
   content::DataStore::ScopedOverride restore;
-  const content::ConvertedRoomSource source = Required(
-      content::ReadConvertedRoomSource(ExtractedStore(), "room.untitled-055"));
+  const content::ConvertedRoomSource source =
+      Required(content::ReadConvertedRoomSource(
+          ExtractedStore(), "room.passage-of-the-refugees-alternate"));
   REQUIRE(source.enemies != nullptr);
   // A placement an author points at an enemy the catalog does not define.
   content::ConvertedRoomSource misnamed = source;

@@ -1,14 +1,17 @@
 #include "Extract/ZoneAuthoring.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <format>
+#include <functional>
 #include <map>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -18,11 +21,17 @@
 
 #include "Content/CatalogTable.hpp"
 #include "Content/ConversionManifest.hpp"
+#include "Content/DataStore.hpp"
+#include "Content/EventScript.hpp"
+#include "Content/FieldLocationCatalog.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/RoomDefinition.hpp"
 #include "Content/ZoneTables.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/RoomNaming.hpp"
+#include "Extract/SceneAuthoring.hpp"
+#include "Extract/ShpModelConversion.hpp"
 #include "Extract/ZndConversion.hpp"
 #include "Platform/Paths.hpp"
 
@@ -388,4 +397,362 @@ std::expected<ZoneAuthoringReport, std::string> UpgradeZoneAuthoring(
   return report;
 }
 
+namespace {
+using Output = Content::ConversionOutput;
+using Manifest = Content::ConversionManifest;
+using Json = Content::JsonDocument;
+using Changes = std::map<std::string, std::string, std::less<>>;
+using Bytes = std::vector<std::byte>;
+using Pending = std::map<std::string, Bytes>;
+template <class T>
+using Result = std::expected<T, std::string>;
+
+bool UnnamedWorld(const Output& output) {
+  return output.alias_of.empty() &&
+         ((output.converter == Content::kRoomConverterName &&
+           output.id.starts_with("room.untitled-")) ||
+          (output.converter == Content::kZndTableConverterName &&
+           output.id.starts_with("zone.untitled-")));
+}
+
+Result<void> PlanWorldRoles(const fs::path& root, const Manifest& manifest,
+                            Changes& changes) {
+  auto files = Content::DataStore::LoadManifest(root);
+  if (!files) return std::unexpected(files.error());
+  auto rooms = ReadRoomIdentities(root, *files);
+  if (!rooms) return std::unexpected(rooms.error());
+  auto zones = ReadZoneIdentities(root, *files);
+  if (!zones) return std::unexpected(zones.error());
+  std::set<std::string> targets;
+  for (const auto& output : manifest.outputs) {
+    if (!UnnamedWorld(output)) continue;
+    const bool room = output.converter == Content::kRoomConverterName;
+    std::string id;
+    std::string old;
+    if (room) {
+      const auto found = rooms->find(output.source);
+      if (found == rooms->end()) continue;
+      id = found->second.id;
+      old = PreviousRoomId(output.source, id);
+    } else {
+      const auto number = Content::ZoneFileNumber(output.source);
+      if (!number || !zones->contains(*number)) continue;
+      id = zones->at(*number).id;
+      old = PreviousZoneId(*number, id);
+    }
+    if (old.empty()) continue;
+    if (old != output.id || manifest.Find(id) || !targets.insert(id).second) {
+      return std::unexpected(output.id + ": conflicting world identity " + id);
+    }
+    changes.emplace(old, id);
+    if (room) {
+      changes.emplace(Content::FieldLocationIdentity(old),
+                      Content::FieldLocationIdentity(id));
+    }
+  }
+  return {};
+}
+
+Bytes WorldBytes(const std::string& text) {
+  const auto bytes = std::as_bytes(std::span(text));
+  return {bytes.begin(), bytes.end()};
+}
+
+Result<void> StageWorldTable(const fs::path& root, const std::string& path,
+                             const Changes& changes, Pending& pending) {
+  auto text = Read(root / Platform::Utf8Path(path));
+  if (!text) return std::unexpected(text.error());
+  auto rows = Content::ParseCsv(*text, path);
+  if (!rows) return std::unexpected(rows.error());
+  if (rows->empty()) return std::unexpected(path + ": empty world table");
+  const auto& header = rows->front().fields;
+  bool changed = false;
+  for (const auto column : {"id", "zone", "room"}) {
+    const auto field = std::ranges::find(header, column);
+    if (field == header.end()) continue;
+    const auto index = static_cast<std::size_t>(field - header.begin());
+    for (auto& row : *rows | std::views::drop(1)) {
+      if (row.fields.size() != header.size()) {
+        return std::unexpected(
+            std::format("{}:{}: wrong world column count", path, row.line));
+      }
+      const auto next = changes.find(row.fields[index]);
+      if (next == changes.end()) continue;
+      row.fields[index] = next->second;
+      changed = true;
+    }
+  }
+  if (changed) {
+    pending.emplace(path, WorldBytes(FormatEditedRows(*std::move(rows))));
+  }
+  return {};
+}
+
+Result<void> StageWorldTables(const fs::path& root, const Manifest& manifest,
+                              const Changes& changes, Pending& pending) {
+  using Content::ZoneTable;
+  const auto owner =
+      std::ranges::find_if(manifest.outputs, [](const Output& output) {
+        return output.converter == Content::kZndTableConverterName &&
+               output.alias_of.empty();
+      });
+  if (owner != manifest.outputs.end()) {
+    for (const auto table :
+         {ZoneTable::kZones, ZoneTable::kRooms, ZoneTable::kTextures}) {
+      const auto path = Content::ZoneTablePath(table);
+      if (!std::ranges::contains(owner->files, path)) {
+        return std::unexpected(path + ": missing zone table ownership");
+      }
+      if (auto staged = StageWorldTable(root, path, changes, pending);
+          !staged) {
+        return staged;
+      }
+    }
+    const auto path = Content::ZoneTableSchemaPath(ZoneTable::kZones);
+    auto text = Read(root / Platform::Utf8Path(path));
+    if (!text) return std::unexpected(text.error());
+    const auto schema =
+        Content::FormatTableSchema(Content::ZoneTableSpec(ZoneTable::kZones));
+    if (*text != schema) {
+      auto doc = Content::ParseJsonText(WorldBytes(*text), path);
+      if (!doc) return std::unexpected(doc.error());
+      const Json::json_pointer description("/columns/0/description");
+      if (!doc->contains(description) || !doc->at(description).is_string()) {
+        return std::unexpected(path + ": missing zone ID description");
+      }
+      const auto expected = Content::ParseJsonText(WorldBytes(schema), path);
+      if (!expected) return std::unexpected(expected.error());
+      if (doc->at(description)
+              .get<std::string>()
+              .contains("zone.untitled-NNN")) {
+        doc->at(description) = expected->at(description);
+        pending.emplace(path, WorldBytes(Content::FormatJsonText(*doc) + "\n"));
+      }
+    }
+  }
+  if (const auto* locations = manifest.Find(Content::kFieldLocationsOutputId)) {
+    const std::string path(Content::kFieldLocationsPath);
+    if (!std::ranges::contains(locations->files, path)) {
+      return std::unexpected(path + ": missing field location ownership");
+    }
+    return StageWorldTable(root, path, changes, pending);
+  }
+  return {};
+}
+
+bool NameWorldReferences(Json& value, const Changes& changes,
+                         std::string_view field = {}) {
+  if (value.is_string()) {
+    if (field != "id" && field != "zone" && field != "room" &&
+        field != "target" && field != "sound_effects") {
+      return false;
+    }
+    const auto name = value.get<std::string>();
+    if (const auto found = changes.find(name); found != changes.end()) {
+      value = found->second;
+      return true;
+    }
+    constexpr std::string_view kSound = "sequence.sfx.";
+    if (!name.starts_with(kSound)) return false;
+    const auto suffix = name.find(".sound-", kSound.size());
+    if (suffix == std::string::npos) return false;
+    const auto owner =
+        changes.find(name.substr(kSound.size(), suffix - kSound.size()));
+    if (owner == changes.end()) return false;
+    value = std::format("{}{}{}", kSound, owner->second, name.substr(suffix));
+    return true;
+  }
+  if (!value.is_structured()) return false;
+  bool changed = false;
+  for (auto& [key, member] : value.items()) {
+    if (NameWorldReferences(member, changes,
+                            value.is_array() ? field : std::string_view(key))) {
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+Result<void> StageWorldFile(const fs::path& root, const std::string& path,
+                            const std::string& target, const Output& output,
+                            const Changes& changes, Pending& pending) {
+  if (path != target && fs::exists(root / Platform::Utf8Path(target))) {
+    return std::unexpected(target +
+                           ": refusing to replace an existing room asset");
+  }
+  const bool room = output.converter == Content::kRoomConverterName;
+  const bool program =
+      room ? path.ends_with("/room.json") &&
+                 !path.ends_with(Content::kRoomImportFile)
+           : path == Content::EventPath(output.id.substr(
+                         Content::kEventScriptDirectory.size() + 1));
+  const bool sound =
+      room && path.contains("/audio/") && path.ends_with(".json");
+  if (target == path && !program) return {};
+  auto bytes = ReadFileBytes(root / Platform::Utf8Path(path));
+  if (!bytes) return std::unexpected(bytes.error());
+  if (program || sound) {
+    auto json = Content::ParseJsonText(*bytes, path);
+    if (!json) return std::unexpected(json.error());
+    auto id = Content::JsonMembers(*json, path).String("id");
+    if (!id) return std::unexpected(id.error());
+    if (program && (room ? *id : Content::EventOutputId(*id)) != output.id) {
+      return std::unexpected(path + ": mismatched world program identity");
+    }
+    if (sound && !path.contains(*id)) {
+      return std::unexpected(path + ": mismatched room sound owner");
+    }
+    if (NameWorldReferences(*json, changes)) {
+      *bytes = WorldBytes(Content::FormatJsonText(*json) + "\n");
+    } else if (path == target) {
+      return {};
+    }
+  }
+  if (!pending.try_emplace(target, *std::move(bytes)).second) {
+    return std::unexpected(target + ": duplicate world destination");
+  }
+  return {};
+}
+
+Result<void> StageWorldOwner(const fs::path& root, const Output& owner,
+                             const Changes& changes, ConverterBatch& batch,
+                             Pending& pending) {
+  auto output = owner;
+  if (!output.alias_of.empty()) {
+    if (auto it = changes.find(output.alias_of); it != changes.end()) {
+      output.alias_of = it->second;
+      output.note = "Compatibility alias of " + it->second;
+    }
+    batch.outputs.push_back(std::move(output));
+    return {};
+  }
+  const auto rename = changes.find(owner.id);
+  if (owner.converter == Content::kRoomConverterName) {
+    auto directory = Content::RoomDirectoryOf(owner.id);
+    if (!directory) return std::unexpected(directory.error());
+    auto target = Content::RoomDirectoryOf(
+        rename == changes.end() ? owner.id : rename->second);
+    if (!target) return std::unexpected(target.error());
+    if (!std::ranges::contains(owner.files, *directory + "/room.json")) {
+      return std::unexpected(owner.id + ": missing room document ownership");
+    }
+    for (auto& file : output.files) {
+      // Bound zone images may be shared by rooms. They never move.
+      if (!file.starts_with(*directory + "/")) continue;
+      auto name = *target + file.substr(directory->size());
+      if (rename != changes.end() && name.contains("/audio/")) {
+        const auto at = name.find(owner.id + ".sound-");
+        if (at == std::string::npos) {
+          return std::unexpected(file + ": unexpected room sound");
+        }
+        name.replace(at, owner.id.size(), rename->second);
+      }
+      if (auto staged =
+              StageWorldFile(root, file, name, owner, changes, pending);
+          !staged) {
+        return staged;
+      }
+      file = std::move(name);
+    }
+  } else if (owner.converter == Content::kEventScriptConverter.name) {
+    if (!owner.id.starts_with("events.")) {
+      return std::unexpected(owner.id + ": invalid event registration");
+    }
+    const auto path = Content::EventPath(
+        owner.id.substr(Content::kEventScriptDirectory.size() + 1));
+    if (!std::ranges::contains(owner.files, path)) {
+      return std::unexpected(owner.id + ": missing event document ownership");
+    }
+    if (auto staged = StageWorldFile(root, path, path, owner, changes, pending);
+        !staged) {
+      return staged;
+    }
+  }
+  if (rename != changes.end()) {
+    output.id = rename->second;
+    batch.outputs.push_back(AliasOutputOf(output, owner.id));
+  }
+  batch.outputs.push_back(std::move(output));
+  return {};
+}
+Result<void> CheckWorldOwnership(const Manifest& manifest,
+                                 const Changes& changes,
+                                 const Pending& pending) {
+  std::set<std::string_view> moved;
+  for (const auto& output : manifest.outputs) {
+    if (output.converter != Content::kRoomConverterName ||
+        !changes.contains(output.id)) {
+      continue;
+    }
+    const auto directory = Content::RoomDirectoryOf(changes.at(output.id));
+    if (!directory) return std::unexpected(directory.error());
+    const auto prefix = *directory + "/";
+    for (auto it = pending.lower_bound(prefix);
+         it != pending.end() && it->first.starts_with(prefix); ++it) {
+      moved.insert(it->first);
+    }
+  }
+  std::map<std::string_view, std::string_view> owners;
+  for (const auto& output : manifest.outputs) {
+    for (const auto& path : output.files) {
+      if (moved.contains(path)) {
+        return std::unexpected(path + ": room destination already registered");
+      }
+      if (!pending.contains(path) && !path.starts_with("rooms/untitled-")) {
+        continue;
+      }
+      const auto [owner, inserted] = owners.emplace(path, output.converter);
+      if (!inserted && (owner->second != Content::kZndTableConverterName ||
+                        output.converter != owner->second)) {
+        return std::unexpected(path + ": conflicting world file owners");
+      }
+    }
+  }
+  return {};
+}
+}  // namespace
+
+Result<std::size_t> UpgradeWorldRoles(const fs::path& root) {
+  auto previous = Content::LoadConversionManifest(root);
+  if (!previous) return std::unexpected(previous.error());
+  if (!*previous || std::ranges::none_of((**previous).outputs, UnnamedWorld)) {
+    return 0;
+  }
+  const auto& manifest = **previous;
+  Changes changes;
+  if (auto plan = PlanWorldRoles(root, manifest, changes); !plan) {
+    return std::unexpected(plan.error());
+  }
+  if (changes.empty()) return 0;
+  Pending pending;
+  if (auto staged = StageWorldTables(root, manifest, changes, pending);
+      !staged) {
+    return std::unexpected(staged.error());
+  }
+  std::vector<ConverterBatch> batches;
+  for (const auto converter :
+       {Content::kRoomConverterName, Content::kZndTableConverterName,
+        Content::kEventScriptConverter.name,
+        Content::kFieldLocationsConverter.name}) {
+    const auto version = manifest.converters.find(converter);
+    if (version == manifest.converters.end()) continue;
+    auto& batch = batches.emplace_back(
+        StartBatch(manifest, converter, version->second, false));
+    for (const auto& owner : manifest.outputs) {
+      if (owner.converter != converter) continue;
+      if (auto staged = StageWorldOwner(root, owner, changes, batch, pending);
+          !staged) {
+        return std::unexpected(staged.error());
+      }
+    }
+  }
+  if (auto valid = CheckWorldOwnership(manifest, changes, pending); !valid) {
+    return std::unexpected(valid.error());
+  }
+  std::vector<OutputBytes> files;
+  for (const auto& [path, bytes] : pending) files.push_back({path, bytes});
+  auto published = PublishPreparedBatches(root, manifest, batches, files);
+  if (!published) return std::unexpected(published.error());
+  return files.size() + 1;
+}
 }  // namespace VS::Extract

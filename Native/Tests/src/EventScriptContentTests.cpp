@@ -117,8 +117,8 @@ const content::DataStore& ExtractedStore() {
   return VS::test_support::ExtractedSharedStore(*models);
 }
 
-// Event 0510 moves to room.untitled-506 of zone.untitled-250, whose ZND is
-// the only file its ids come from.
+// Event 0510 moves to room.debug-event-selectors of zone.debug-event-selectors,
+// whose ZND is the only file its ids come from.
 constexpr std::string_view kZoneEvent = "event-0510";
 constexpr std::string_view kZoneEventSource = "EVENT/0510.EVT";
 constexpr std::string_view kZoneEventZone = "MAP/ZONE250.ZND";
@@ -606,8 +606,9 @@ void CheckNumberedZoneReplaced(const ScratchDataRoot& root,
                                const std::filesystem::path& extracted) {
   const std::string path = content::EventPath(kZoneEvent);
   const std::string converted = ReadTestFile(root.Root() / path);
-  root.Write(path, ReplacedOnce(converted, R"("zone": "zone.untitled-250")",
-                                R"("zone": 250)"));
+  root.Write(path,
+             ReplacedOnce(converted, R"("zone": "zone.debug-event-selectors")",
+                          R"("zone": 250)"));
   ChangeZone(root, extracted, 4);
   CHECK(ConvertEvents(root, false).empty());
   CHECK(ReadTestFile(root.Root() / path) == converted);

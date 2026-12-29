@@ -260,7 +260,7 @@
     {
       "family": "zone",
       "table": "catalogs/world/zone-textures.csv",
-      "record": "zone.untitled-007/7",
+      "record": "zone.scene-producer-director-credit/7",
       "edits": [
         {
           "column": "image",
@@ -272,7 +272,7 @@
     {
       "family": "zone",
       "table": "catalogs/world/zones.csv",
-      "record": "zone.untitled-058",
+      "record": "zone.scene-dark-coast-transition",
       "edits": [
         {
           "column": "music_id",

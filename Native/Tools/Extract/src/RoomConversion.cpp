@@ -37,6 +37,8 @@
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/NamedSources.hpp"
 #include "Extract/RoomNaming.hpp"
+#include "Extract/ShpModelConversion.hpp"
+#include "Extract/ZoneAuthoring.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Extract {
@@ -471,6 +473,19 @@ Result<ConversionOutput> LegacyAliasOf(const ConversionOutput& canonical) {
   return alias;
 }
 
+Result<void> RecordRoom(ConverterBatch& batch, ConversionOutput& output) {
+  std::ranges::sort(output.files);
+  auto alias = LegacyAliasOf(output);
+  if (!alias) return std::unexpected(alias.error());
+  batch.outputs.push_back(output);
+  batch.outputs.push_back(*std::move(alias));
+  auto old = PreviousRoomId(output.source, output.id);
+  if (!old.empty()) {
+    batch.outputs.push_back(AliasOutputOf(output, std::move(old)));
+  }
+  return {};
+}
+
 // Every room id the zone tables name must be a room file's id.
 Result<void> CheckZoneRooms(const Catalogs& catalogs,
                             const RoomIdentities& identities) {
@@ -544,6 +559,8 @@ bool AllUnchanged(const ConversionManifest& previous, const fs::path& root,
     if (recorded_alias == nullptr || *recorded_alias != *alias) return false;
     kept.push_back(*output);
     kept.push_back(*recorded_alias);
+    auto old = PreviousRoomId(source.path, id);
+    if (!old.empty()) kept.push_back(AliasOutputOf(*output, std::move(old)));
   }
   return true;
 }
@@ -553,15 +570,18 @@ bool AllUnchanged(const ConversionManifest& previous, const fs::path& root,
 Result<std::string> UpgradeSound(const Content::JsonDocument& record,
                                  std::string_view room_id, std::size_t slot,
                                  std::vector<ImageFile>& files) {
+  constexpr std::size_t kInlineFields = 3;
+  constexpr std::uint32_t kBankMask = 0x7FFF;
+  constexpr std::uint32_t kMaxSourceSoundEntries = 4;
   const auto where =
       std::format("{}.gameplay.sound_effects[{}]", room_id, slot - 1);
   const Content::JsonMembers members(record, where);
-  if (!record.is_object() || record.size() != 3) {
+  if (!record.is_object() || record.size() != kInlineFields) {
     return std::unexpected(where + ": expected a v15 sound record");
   }
-  auto bank = members.Unsigned("sample_bank", 0x7FFF);
+  auto bank = members.Unsigned("sample_bank", kBankMask);
   if (!bank) return std::unexpected(bank.error());
-  auto entries = members.Unsigned("entries", 4);
+  auto entries = members.Unsigned("entries", kMaxSourceSoundEntries);
   if (!entries) return std::unexpected(entries.error());
   auto text = members.String("programs");
   if (!text) return std::unexpected(text.error());
@@ -647,17 +667,25 @@ Result<RoomConversionReport> UpgradeRoomSounds(
   return report;
 }
 
-}  // namespace
+Result<std::vector<ConvertedRoom>> ConvertNamedRooms(
+    std::span<const SourceFile> sources, const RoomIdentities& identities,
+    RoomContext& context) {
+  std::vector<ConvertedRoom> rooms;
+  rooms.reserve(sources.size());
+  for (const SourceFile& source : sources) {
+    auto room = ConvertRoom(source, identities.at(source.path), context);
+    if (!room) {
+      return std::unexpected(std::format("{}: {}", source.path, room.error()));
+    }
+    rooms.push_back(*std::move(room));
+  }
+  return rooms;
+}
 
-std::expected<RoomConversionReport, std::string> ConvertDiscRooms(
-    const fs::path& root, bool force) {
-  auto start = StartRun(root);
-  if (!start) return std::unexpected(start.error());
-  const ConversionManifest& previous = start->previous;
-  ConverterBatch batch = StartBatch(previous, Content::kRoomConverterName,
-                                    Content::kRoomConverterVersion, force);
+Result<std::vector<SourceFile>> ReadRoomSources(
+    const fs::path& root, std::span<const DataStore::Entry> entries) {
   std::vector<SourceFile> sources;
-  for (const DataStore::Entry& entry : start->entries) {
+  for (const DataStore::Entry& entry : entries) {
     if (entry.form != kRawForm ||
         !entry.path.ends_with(Content::kRoomExtension)) {
       continue;
@@ -666,6 +694,23 @@ std::expected<RoomConversionReport, std::string> ConvertDiscRooms(
     if (!source) return std::unexpected(source.error());
     sources.push_back(*std::move(source));
   }
+  return sources;
+}
+}  // namespace
+
+std::expected<RoomConversionReport, std::string> ConvertDiscRooms(
+    const fs::path& root, bool force) {
+  if (auto roles = UpgradeWorldRoles(root); !roles) {
+    return std::unexpected(roles.error());
+  }
+  auto start = StartRun(root);
+  if (!start) return std::unexpected(start.error());
+  const ConversionManifest& previous = start->previous;
+  ConverterBatch batch = StartBatch(previous, Content::kRoomConverterName,
+                                    Content::kRoomConverterVersion, force);
+  auto read = ReadRoomSources(root, start->entries);
+  if (!read) return std::unexpected(read.error());
+  const auto& sources = *read;
   // A data root without room files needs no zone tables.
   auto catalogs = sources.empty()
                       ? Result<Catalogs>(Catalogs{})
@@ -707,22 +752,15 @@ std::expected<RoomConversionReport, std::string> ConvertDiscRooms(
   }
   ZoneCache zones(root);
   RoomContext context{.catalogs = *catalogs, .zones = zones, .hashes = hashes};
-  std::vector<ConvertedRoom> rooms;
-  for (const SourceFile& source : sources) {
-    auto room = ConvertRoom(source, identities->at(source.path), context);
-    if (!room) {
-      return std::unexpected(std::format("{}: {}", source.path, room.error()));
-    }
-    rooms.push_back(*std::move(room));
-  }
+  auto converted = ConvertNamedRooms(sources, *identities, context);
+  if (!converted) return std::unexpected(converted.error());
+  auto& rooms = *converted;
   auto bound = BoundImagesOf(rooms, zones);
   if (!bound) return std::unexpected(bound.error());
   for (ConvertedRoom& room : rooms) {
-    std::ranges::sort(room.output.files);
-    auto alias = LegacyAliasOf(room.output);
-    if (!alias) return std::unexpected(alias.error());
-    batch.outputs.push_back(room.output);
-    batch.outputs.push_back(*std::move(alias));
+    if (auto recorded = RecordRoom(batch, room.output); !recorded) {
+      return std::unexpected(recorded.error());
+    }
   }
   if (auto owned = CheckOwnership(previous, rooms); !owned) {
     return std::unexpected(owned.error());

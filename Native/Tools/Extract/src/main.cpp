@@ -150,6 +150,7 @@ int Usage() {
       "  VS.Extract weapon-shape-authoring <datadir>\n"
       "  VS.Extract actor-role-authoring <datadir>\n"
       "  VS.Extract archetype-authoring <datadir>\n"
+      "  VS.Extract world-authoring <datadir>\n"
       "  VS.Extract workshop-authoring <datadir>\n"
       "      Form 1 files are copied as they are; movies (*.STR) are converted "
       "to Matroska (AV1 + FLAC)\n"
@@ -244,6 +245,10 @@ int LogRequestConversion(const fs::path& root, bool force) {
 // stream upgrades `authoring` runs last, then the shared animation set request
 // table that older roots lack.
 int UpgradeAssetAuthoring(const fs::path& root) {
+  if (auto roles = Extract::UpgradeWorldRoles(root); !roles) {
+    VS::Core::LogError("extract", "world roles: {}", roles.error());
+    return 1;
+  }
   const auto zones = Extract::UpgradeZoneAuthoring(root);
   if (!zones) {
     VS::Core::LogError("extract", "zone authoring: {}", zones.error());
@@ -1212,6 +1217,7 @@ struct RoleCommand {
   decltype(&Extract::UpgradeSceneSetIds) upgrade;
 };
 constexpr std::array kRoleCommands{
+    RoleCommand{"world-authoring", "world roles", &Extract::UpgradeWorldRoles},
     RoleCommand{"scene-set-authoring", "scene sets",
                 &Extract::UpgradeSceneSetIds},
     RoleCommand{"effect-authoring", "scene effects",

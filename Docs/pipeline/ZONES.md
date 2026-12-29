@@ -21,7 +21,7 @@ match (a test checks this). Columns are described in the schemas; the rules they
 
 | Table ([schema](../../Native/Content/schemas/catalogs/)) | Rows and identities |
 |---|---|
-| `world\zones.csv` ([schema](../../Native/Content/schemas/catalogs/world/zones.schema.json)) | `id` from the area name (MENU5.PRG) most of its rooms show: `zone.wine-cellar`, `-2` on a repeat, else `zone.untitled-NNN`; `legacy_zone` is the number saves use; `dummy` zones (`zone.unused-NNN`) have no rooms; `music` and `wave_bank` name audio assets (?6.5), empty together; `music_id` is the number scripts compare; `room_slots` is the room table's length |
+| `world\zones.csv` ([schema](../../Native/Content/schemas/catalogs/world/zones.schema.json)) | `id` from the area name (MENU5.PRG) most of its rooms show: `zone.wine-cellar`, `-2` on a repeat, else its [primary scene or placement role](ROOMS.md); `legacy_zone` is the number saves use; `dummy` zones (`zone.unused-NNN`) have no rooms; `music` and `wave_bank` name audio assets (§6.5), empty together; `music_id` is the number scripts compare; `room_slots` is the room table's length |
 | `world\zone-rooms.csv` ([schema](../../Native/Content/schemas/catalogs/world/zone-rooms.schema.json)) | one row per used slot, naming the room by its semantic id (`room.entrance-to-darkness`, [§6.3](ROOMS.md#63-rooms-mpd--room-json--gltf-198)) |
 | `world\zone-textures.csv` ([schema](../../Native/Content/schemas/catalogs/world/zone-textures.schema.json)) | the texture table's images by id, in upload order |
 | `enemies\enemy-kinds.csv` ([schema](../../Native/Content/schemas/catalogs/enemies/enemy-kinds.schema.json)) | one row per enemy kind: `id` `enemy-kind.ghast`, `legacy_id` the number the game stores (below) |

@@ -25,4 +25,7 @@ struct ZoneAuthoringReport {
 [[nodiscard]] std::expected<ZoneAuthoringReport, std::string>
 UpgradeZoneAuthoring(const std::filesystem::path& root);
 
+[[nodiscard]] std::expected<std::size_t, std::string> UpgradeWorldRoles(
+    const std::filesystem::path& root);
+
 }  // namespace VS::Extract

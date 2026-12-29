@@ -91,6 +91,12 @@ using RoomIdentities = PathIdentities;
     const std::filesystem::path& root,
     std::span<const Content::DataStore::Entry> entries);
 
+// Fileless aliases for earlier unnamed world records, if applicable.
+[[nodiscard]] std::string PreviousRoomId(std::string_view source,
+                                         std::string_view id);
+[[nodiscard]] std::string PreviousZoneId(std::uint32_t number,
+                                         std::string_view id);
+
 // The room file `room_id` names in `identities`, or nothing.
 [[nodiscard]] const std::string* RoomFileOf(const RoomIdentities& identities,
                                             std::string_view room_id);

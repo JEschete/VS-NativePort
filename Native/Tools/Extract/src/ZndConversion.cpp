@@ -35,6 +35,7 @@
 #include "Extract/ImageConversion.hpp"
 #include "Extract/ImageFilesWriter.hpp"
 #include "Extract/ModelNaming.hpp"
+#include "Extract/ShpModelConversion.hpp"
 #include "Extract/TimImage.hpp"
 #include "Extract/ZoneAuthoring.hpp"
 #include "Platform/Paths.hpp"
@@ -452,6 +453,8 @@ bool AllUnchanged(const ConversionManifest& previous, const fs::path& root,
     const auto number = Content::ZoneFileNumber(output.source);
     if (!number) return false;
     kept.push_back(LegacyAliasOf(output, *number));
+    auto old = PreviousZoneId(*number, output.id);
+    if (!old.empty()) kept.push_back(AliasOutputOf(output, std::move(old)));
     kept.push_back(std::move(output));
   }
   return true;
@@ -898,6 +901,10 @@ void AddZoneOutputs(std::span<const ConvertedZone> zones,
                         table_files.end());
     std::ranges::sort(output.files);
     batch.outputs.push_back(LegacyAliasOf(output, zone.record.legacy_zone));
+    auto old = PreviousZoneId(zone.record.legacy_zone, output.id);
+    if (!old.empty()) {
+      batch.outputs.push_back(AliasOutputOf(output, std::move(old)));
+    }
     batch.outputs.push_back(std::move(output));
   }
 }
@@ -906,6 +913,9 @@ void AddZoneOutputs(std::span<const ConvertedZone> zones,
 
 std::expected<ZoneConversionReport, std::string> ConvertDiscZones(
     const fs::path& root, bool force) {
+  if (auto roles = UpgradeWorldRoles(root); !roles) {
+    return std::unexpected(roles.error());
+  }
   auto start = StartRun(root);
   if (!start) return std::unexpected(start.error());
   const auto identities = ReadZoneIdentities(root, start->entries);

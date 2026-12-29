@@ -1322,6 +1322,16 @@ ROOM_MEMBERS = {
 }
 
 
+def sampled_room_directories(rooms: Path) -> list[Path]:
+    previous = sampled_ids(rooms.parent, "room.untitled-")
+
+    def key(directory: Path) -> str:
+        identity = f"room.{directory.name}"
+        return previous.get(identity, identity)
+
+    return sorted((p.parent for p in rooms.glob("*/room.json")), key=key)
+
+
 def cold_read_pools(rooms: Path) -> dict[str, dict[str, list[tuple[str, str, str]]]]:
     """Each family's records by kind, as (room id, file, JSON pointer)."""
     pools: dict[str, dict[str, list[tuple[str, str, str]]]] = {
@@ -1331,9 +1341,7 @@ def cold_read_pools(rooms: Path) -> dict[str, dict[str, list[tuple[str, str, str
     def add(family: str, kind: str, room: str, file: str, pointer: str) -> None:
         pools[family].setdefault(kind, []).append((room, file, pointer))
 
-    for directory in sorted(path for path in rooms.iterdir() if path.is_dir()):
-        if not (directory / "room.json").exists():
-            continue
+    for directory in sampled_room_directories(rooms):
         room = load(directory / "room.json")
         rid = room["id"]
         if (directory / "geometry.gltf").exists():
@@ -1481,8 +1489,8 @@ class RoomColdReadTests(unittest.TestCase):
 
     def test_seed_selects_the_recorded_trigger_conditions(self) -> None:
         pool = []
-        for path in sorted(EXTRACTED_ROOMS.glob("*/room.json")):
-            room = load(path)
+        for directory in sampled_room_directories(EXTRACTED_ROOMS):
+            room = load(directory / "room.json")
             for index, trigger in enumerate(room["gameplay"]["triggers"]):
                 for item in range(len(trigger["when"])):
                     pointer = f"/gameplay/triggers/{index}/when/{item}"

@@ -13,7 +13,7 @@
       "edits": [{"pointer": "/gameplay/triggers/5/when/3/operands/disposition", "from": "hostile", "to": "neutral"}]
     },
     {
-      "room": "room.untitled-003", "file": "room.json",
+      "room": "room.scene-manor-occupation", "file": "room.json",
       "record": "/gameplay/triggers/1/when/1",
       "edits": [{"pointer": "/gameplay/triggers/1/when/1/operands/actor/slot", "from": 2, "to": 3}]
     },
@@ -43,7 +43,7 @@
     {
       "family": "geometry",
       "kind": "group",
-      "room": "room.untitled-135",
+      "room": "room.scene-dragon-and-dullahan",
       "file": "geometry.gltf",
       "record": "/nodes/33/extras/vs",
       "edits": [
@@ -83,7 +83,7 @@
     {
       "family": "navigation",
       "kind": "ai.patrol_routes",
-      "room": "room.untitled-000",
+      "room": "room.patrol-and-trap-grid",
       "file": "room.json",
       "record": "/navigation/ai/patrol_routes/0",
       "edits": [
@@ -93,7 +93,7 @@
     {
       "family": "navigation",
       "kind": "camera_bounds",
-      "room": "room.untitled-136",
+      "room": "room.scene-low-sun-transition",
       "file": "room.json",
       "record": "/navigation/camera_bounds",
       "edits": [
@@ -163,7 +163,7 @@
     {
       "family": "effects",
       "kind": "effect_scripts",
-      "room": "room.untitled-004",
+      "room": "room.scene-character-models-credit",
       "file": "room.json",
       "record": "/effects/effect_scripts/2",
       "edits": [
@@ -193,7 +193,7 @@
     {
       "family": "gameplay",
       "kind": "placements",
-      "room": "room.untitled-055",
+      "room": "room.passage-of-the-refugees-alternate",
       "file": "room.json",
       "record": "/gameplay/placements/8",
       "edits": [
@@ -203,7 +203,7 @@
     {
       "family": "gameplay",
       "kind": "entry_script",
-      "room": "room.untitled-218",
+      "room": "room.scene-pursuit",
       "file": "room.json",
       "record": "/gameplay/entry_script",
       "edits": [

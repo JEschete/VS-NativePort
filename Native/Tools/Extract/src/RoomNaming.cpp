@@ -2,6 +2,7 @@
 #include "Extract/RoomNaming.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
@@ -46,6 +47,83 @@ constexpr std::string_view kAreaMapExtension = ".ARM";
 constexpr std::string_view kZonePrefix = "ZONE";
 constexpr std::string_view kRoomPrefix = "MAP";
 constexpr std::string_view kUntitled = "untitled-";
+constexpr std::string_view kZoneIdPrefix = "zone.";
+
+// Reviewed placements without area-map titles. Require both the zone and
+// MPD extent, not just a filename reused by a different import.
+struct WorldRole {
+  std::uint32_t room;
+  std::uint32_t zone;
+  std::uint32_t bytes;
+  std::string_view slug;
+  bool primary = false;
+};
+constexpr auto kWorldRoles = std::to_array<WorldRole>({
+    {0, 100, 14000, "patrol-and-trap-grid", true},
+    {1, 1, 49968, "scene-hostage-report", true},
+    {2, 2, 61412, "scene-good-luck-caption", true},
+    {3, 3, 56476, "scene-manor-occupation", true},
+    {4, 4, 53552, "scene-character-models-credit", true},
+    {5, 5, 59880, "scene-sydney-objective", true},
+    {6, 6, 54060, "scene-executive-producers-credit", true},
+    {7, 7, 76964, "scene-producer-director-credit", true},
+    {8, 8, 62132, "scene-cellar-transition", true},
+    {22, 9, 57592, "chamber-of-fear-alternate"},
+    {23, 9, 57424, "scene-cellar-briefing"},
+    {35, 13, 12920, "catacombs-no-exits"},
+    {45, 13, 58168, "the-lamenting-mother-alternate"},
+    {55, 15, 55200, "passage-of-the-refugees-alternate"},
+    {56, 15, 12920, "sanctum-no-exits"},
+    {62, 18, 57176, "scene-secondary-residence-dawn", true},
+    {64, 22, 12920, "cathedral-basement-no-exits"},
+    {65, 22, 12920, "cathedral-basement-no-exits-2"},
+    {66, 22, 12920, "cathedral-basement-no-exits-3"},
+    {68, 22, 12920, "cathedral-basement-no-exits-4"},
+    {73, 23, 12920, "cathedral-upper-no-exits"},
+    {100, 26, 60664, "scene-atrium-transition", true},
+    {101, 27, 64564, "scene-family-farewell-transition", true},
+    {102, 27, 46448, "scene-battle-mode-entry"},
+    {103, 57, 60540, "scene-hardin-past-entry", true},
+    {104, 58, 54780, "scene-dark-coast-transition", true},
+    {125, 29, 12920, "keep-no-exits"},
+    {131, 60, 56004, "scene-joshua-transition", true},
+    {132, 61, 61288, "scene-three-sliding-actors", true},
+    {133, 62, 56768, "scene-neesa-and-tieger", true},
+    {134, 63, 59864, "scene-camera-shake-pair", true},
+    {135, 64, 60980, "scene-dragon-and-dullahan", true},
+    {136, 65, 43544, "scene-low-sun-transition", true},
+    {137, 66, 67744, "scene-city-low-sun", true},
+    {138, 67, 56776, "scene-secondary-residence-one-week-later", true},
+    {161, 32, 12944, "town-center-west-no-exits"},
+    {167, 32, 12920, "town-center-west-no-exits-2"},
+    {168, 32, 12920, "town-center-west-no-exits-3"},
+    {169, 32, 12920, "town-center-west-no-exits-4"},
+    {170, 32, 12920, "town-center-west-no-exits-5"},
+    {172, 33, 46344, "scene-cathedral-report", true},
+    {178, 68, 54472, "scene-wanderer-caption", true},
+    {211, 10, 68872, "scene-cathedral-report-to-cellar", true},
+    {212, 19, 50152, "scene-picnic-vision", true},
+    {213, 20, 40724, "scene-headquarters-night", true},
+    {214, 21, 49280, "scene-player-companion-dialog", true},
+    {215, 1, 49532, "scene-hostage-report-alternate"},
+    {216, 2, 60744, "scene-good-luck-caption-alternate"},
+    {217, 3, 56828, "scene-manor-raiders"},
+    {218, 4, 52632, "scene-pursuit"},
+    {219, 5, 59160, "scene-sydney-objective-alternate"},
+    {341, 53, 54064, "quarry-wage-paying-adjacent"},
+    {408, 12, 62664, "the-gallows-alternate"},
+    {412, 9, 56856, "room-of-rotten-grapes-alternate"},
+    {413, 59, 59892, "scene-blood-sin-theft-entry", true},
+    {414, 69, 57220, "scene-heart-seer-entry", true},
+    {415, 70, 49856, "scene-family-farewell-entry", true},
+    {416, 0, 1584, "dialog-integer-script", true},
+    {417, 0, 1676, "palette-and-camera-script"},
+    {427, 96, 43752, "skeleton-basilisk-group", true},
+    {428, 97, 32004, "soldier-gremlin-group", true},
+    {429, 98, 78092, "soldier-gargoyle-group", true},
+    {430, 99, 13964, "soldier-slime-group", true},
+    {506, 250, 37756, "debug-event-selectors", true},
+});
 // An area map: a word room count, then per room a 12-byte record (visited
 // word, payload length word, zone and map halfwords), the payloads, and per
 // room a 36-byte name entry (32 name bytes, previous and next halfwords).
@@ -124,7 +202,81 @@ Result<std::string> UntitledSlug(std::string_view path) {
   return std::string(kUntitled) + *slug;
 }
 
+constexpr std::string_view kEmptyRoom = "room.empty-placeholder";
+constexpr std::uint32_t kFirstEmpty = 418;
+constexpr std::uint32_t kLastEmpty = 511;
+constexpr std::uint32_t kEmptyBytes = 660;
+
+const WorldRole* RoleOf(const DataStore::Entry& file, std::uint32_t zone) {
+  const auto room = StemNumber(file.path, kRoomPrefix);
+  if (!room) return nullptr;
+  const auto found = std::ranges::find(kWorldRoles, *room, &WorldRole::room);
+  if (found == kWorldRoles.end() || found->zone != zone ||
+      found->bytes != file.size) {
+    return nullptr;
+  }
+  return &*found;
+}
+
+Result<void> ApplyRoomRoles(RoomIdentities& names,
+                            std::span<const DataStore::Entry> entries,
+                            std::span<const RoomPlacement> placements) {
+  std::map<std::string_view, const DataStore::Entry*> files;
+  for (const auto& file : entries) files.emplace(file.path, &file);
+  std::set<std::string> taken;
+  for (const auto& [path, name] : names) taken.insert(name.id);
+  std::size_t empty = 0;
+  for (const auto& placement : placements) {
+    auto& name = names.at(placement.room);
+    if (!name.id.starts_with("room.untitled-")) continue;
+    const auto& file = *files.at(placement.room);
+    std::string id;
+    if (const auto* role = RoleOf(file, placement.zone)) {
+      id = std::format("{}{}", Content::kRoomIdPrefix, role->slug);
+    } else if (placement.zone == 0 && placement.slot >= kFirstEmpty &&
+               placement.slot <= kLastEmpty && file.size == kEmptyBytes &&
+               StemNumber(file.path, kRoomPrefix) == placement.slot) {
+      ++empty;
+      id = empty == 1 ? std::string(kEmptyRoom)
+                      : std::format("{}-{}", kEmptyRoom, empty);
+    } else {
+      continue;
+    }
+    if (!taken.insert(id).second) {
+      return std::unexpected(id + ": duplicate room role");
+    }
+    // Leave the area title empty: scene roles must not displace a titled
+    // room as the first owner of a shared animation set.
+    name.id = std::move(id);
+  }
+  return {};
+}
 }  // namespace
+
+std::string PreviousRoomId(std::string_view source, std::string_view id) {
+  const auto number = StemNumber(source, kRoomPrefix);
+  if (!number) return {};
+  const auto role = std::ranges::find(kWorldRoles, *number, &WorldRole::room);
+  if (role != kWorldRoles.end()) {
+    if (id != std::format("{}{}", Content::kRoomIdPrefix, role->slug)) {
+      return {};
+    }
+  } else if (*number < kFirstEmpty || *number > kLastEmpty ||
+             !id.starts_with(kEmptyRoom)) {
+    return {};
+  }
+  return std::format("room.untitled-{:03}", *number);
+}
+
+std::string PreviousZoneId(std::uint32_t number, std::string_view id) {
+  for (const auto& role : kWorldRoles) {
+    if (role.primary && role.zone == number &&
+        id == std::format("{}{}", kZoneIdPrefix, role.slug)) {
+      return std::format("zone.untitled-{:03}", number);
+    }
+  }
+  return {};
+}
 
 Result<const DataStore::Entry*> ZoneFileRead(
     std::span<const DataStore::Entry> files, const Content::ZndFileEntry& read,
@@ -297,7 +449,12 @@ Result<RoomIdentities> ReadRoomIdentities(
     }
     names.insert(names.end(), decoded->begin(), decoded->end());
   }
-  return NameRooms(rooms, placements, names);
+  auto ids = NameRooms(rooms, placements, names);
+  if (!ids) return std::unexpected(ids.error());
+  if (auto roles = ApplyRoomRoles(*ids, entries, placements); !roles) {
+    return std::unexpected(roles.error());
+  }
+  return ids;
 }
 
 const std::string* RoomFileOf(const RoomIdentities& identities,
@@ -350,7 +507,6 @@ namespace {
 
 constexpr std::string_view kScenePrefix = "SCEN";
 constexpr std::string_view kDummyAreaMap = "SMALL/DUMMY.ARM";
-constexpr std::string_view kZoneIdPrefix = "zone.";
 constexpr std::string_view kUnused = "unused-";
 constexpr std::string_view kLegacyZone = "legacy_zone";
 constexpr std::string_view kDummy = "dummy";
@@ -489,6 +645,7 @@ Result<ZoneIdentities> ReadZoneIdentities(
     const fs::path& root, std::span<const DataStore::Entry> entries) {
   std::vector<ZoneRooms> zones;
   std::vector<SceneRoomNames> scenes;
+  std::map<std::uint32_t, std::string_view> roles;
   for (const DataStore::Entry& entry : entries) {
     if (IsZoneFile(entry)) {
       auto source = ReadSource(root, entry.path);
@@ -502,6 +659,16 @@ Result<ZoneIdentities> ReadZoneIdentities(
            .has_rooms = std::ranges::any_of(file->rooms, [](const auto& read) {
              return read.sector != 0 || read.bytes != 0;
            })});
+      const auto number = zones.back().zone;
+      for (const auto& read : file->rooms) {
+        if (read.sector == 0 && read.bytes == 0) continue;
+        const auto room = ZoneFileRead(entries, read, Content::kRoomExtension);
+        if (!room) continue;
+        if (const auto* role = RoleOf(**room, number); role && role->primary) {
+          roles.emplace(number, role->slug);
+          break;
+        }
+      }
     } else if (IsAreaMap(entry)) {
       const auto scene = SceneOf(entry.path);
       if (!scene) continue;
@@ -519,10 +686,21 @@ Result<ZoneIdentities> ReadZoneIdentities(
   const bool has_menu = std::ranges::any_of(entries, [](const auto& entry) {
     return entry.form == kRawForm && entry.path == kAreaNamesSource;
   });
-  if (!has_menu) return NameZones(zones, {}, scenes);
-  auto names = ReadAreaNames(root);
-  if (!names) return std::unexpected(names.error());
-  return NameZones(zones, *names, scenes);
+  std::vector<std::string> titles;
+  if (has_menu) {
+    auto names = ReadAreaNames(root);
+    if (!names) return std::unexpected(names.error());
+    titles = *std::move(names);
+  }
+  auto ids = NameZones(zones, titles, scenes);
+  if (!ids) return std::unexpected(ids.error());
+  for (const auto& [number, slug] : roles) {
+    auto& zone = ids->at(number);
+    if (zone.id.starts_with("zone.untitled-")) {
+      zone.id = std::format("{}{}", kZoneIdPrefix, slug);
+    }
+  }
+  return ids;
 }
 
 Result<std::vector<std::string>> ReadAreaNames(const fs::path& root) {

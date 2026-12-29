@@ -118,8 +118,8 @@ struct ZoneEnemyRecord {
 };
 
 // Zone ids are semantic (#199): zone.wine-cellar, named by the area most of
-// the zone's named rooms belong to, zone.untitled-NNN when no area names a
-// room of it and zone.unused-NNN for a zone with no room (dummy content). The
+// the zone's named rooms belong to, or the primary scene role. Incomplete
+// imports may stay untitled. A zone with no room is zone.unused-NNN. The
 // number the game names a zone by stays a column (legacy_zone): scripts,
 // doors, field locations and saves use it, and MAP/ZONE<NNN>.ZND is its file.
 inline constexpr std::uint32_t kMaxLegacyZone = 255;

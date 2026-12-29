@@ -59,9 +59,11 @@ converter `mpd-room` version 16 (`Extract/RoomConversion.hpp`) into `rooms\<slug
 room slot that loads it (`Extract/RoomNaming.hpp`): `MAP009.MPD` is `room.entrance-to-darkness` in
 `rooms\entrance-to-darkness\`, and `room.json`'s `display_name` holds the name. The slug keeps lowercase ASCII
 letters and digits, drops apostrophes and turns every other run into one `-`, as item ids do. A room in several
-slots takes the name of its first named slot in zone and slot order. A room no area map names is
-`room.untitled-<nnn>` after its file. A repeated slug takes `-2`, `-3` in file order. On the disc 359 of the 512
-rooms are named. The ids follow from the disc files alone, so the zone tables, field locations and rooms agree, and
+slots takes the name of its first named slot in zone and slot order. Of 512 rooms, 359 have area titles.
+For the rest the importer checks the placement and source size against reviewed scene, alternate layout,
+encounter or navigation roles. The 89 identical empty placeholders keep distinct `room.empty-placeholder`
+variants. They are not the two script-only rooms. Repeated roles take `-2`, `-3` in source order.
+These names are not new in-game map titles. Zone tables, field locations and rooms agree, and
 they stay stable when a `display_name` is edited. The area maps themselves are `areas\<slug>.json` documents
 (`area.<slug>`, #201) that name each room by this id.
 
@@ -70,6 +72,11 @@ that nothing loads; `Content::RoomDirectoryOf` refuses it. Upgrading needs no ha
 rename the old ids in `zone-rooms.csv` (§6.9), `field-locations` renames them in `field-locations.csv` (§4.9), and the
 room conversion removes the old `rooms\MAP*` directories with their files. Saves keep their zone and room slot;
 event scripts name rooms and zones by id ([EVENTS](EVENTS.md)).
+
+`VS.Extract world-authoring <datadir>` upgrades the earlier untitled room and zone registrations,
+location identities, door and minimap targets, scene references and room-local audio in one batch.
+It preserves edited labels, original zone numbers, slots, map completion and shared texture owners.
+Old room/zone IDs remain direct aliases. Separate layers should use the canonical targets.
 
 Room textures belong to the zone (§6.9, [ZONES](ZONES.md)). The room instance keeps material references
 in source coordinates. `RoomTextures` resolves the projected full- or half-detail UVs against converted zone
