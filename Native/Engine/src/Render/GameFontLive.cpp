@@ -22,14 +22,11 @@
 #include "Render/FieldDraws.hpp"
 #include "Render/FieldText.hpp"
 #include "Render/FieldTextLive.hpp"
-#include "Render/Frame.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/InterfaceArt.hpp"
-#include "Render/Render.hpp"
 #include "Render/ScaledFontLive.hpp"
 #include "Render/TextBoxText.hpp"
-#include "Render/UiPacketsLive.hpp"
-#include "Render/UiPrimitives.hpp"
+#include "Render/UiLayout.hpp"
 
 namespace VS::Render {
 namespace {
@@ -116,25 +113,6 @@ std::optional<int> DrawLiveGlyphAt(OverlayLayer layer, std::uint32_t glyph,
                 PackScreenWord(kVariableFontCellSize, kVariableFontCellSize)});
   if (!SubmitFieldOverlay(layer, std::span(&draw, 1))) return std::nullopt;
   return x + VariableWidthGlyphAdvance(style, widths, glyph);
-}
-
-void DrawLiveCompactTextColor(const char* text, int xy, int color,
-                              std::uint32_t* chain) {
-  if (!compactFont) {
-    RefuseText("compact font is not bound");
-    return;
-  }
-  LivePacketQueue queue(chain != nullptr
-                            ? chain
-                            : static_cast<std::uint32_t*>(
-                                  FrameScratchpad().overlay_ordering_table));
-  DrawCompactText(queue, *compactFont, CompactText(text), xy,
-                  static_cast<std::uint32_t>(color));
-}
-
-void DrawLiveCompactText(const char* text, int xy, void* chain) {
-  DrawLiveCompactTextColor(text, xy, static_cast<int>(kCompactTextGray),
-                           static_cast<std::uint32_t*>(chain));
 }
 
 namespace {

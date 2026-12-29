@@ -1,4 +1,4 @@
-// Hand-maintained (tools/port/owned.csv).
+// Test-only reference for historical frame-buffer comparisons.
 // Live binding for the sprite packets (Sprites.cpp): the current frame's
 // primitive buffer and ordering chains.
 #include "Render/SpritesLive.hpp"
@@ -21,10 +21,6 @@ using VS::Legacy::GpuHandle;
 
 namespace VS::Render {
 namespace {
-// The frame primitive buffers are low-end allocations of this size
-// (Field/RoomLoading.cpp, Ending/Credits/StaffRollCore.cpp).
-constexpr std::size_t kPrimitiveBufferBytes = 0x20000;
-
 std::array<std::uint32_t, kSpritePacketWords> discardPacket{};
 std::uint64_t droppedSprites = 0;
 
@@ -70,19 +66,6 @@ class LiveSpriteQueue final : public SpriteQueue {
   std::uint32_t* packet_ = nullptr;
 };
 }  // namespace
-
-std::uint32_t* ReserveLivePrimitiveWords(std::size_t words) {
-  const auto base =
-      reinterpret_cast<std::uintptr_t>(legacyPrimitiveBuffers[frameBuf & 1]);
-  const auto cursor =
-      reinterpret_cast<std::uintptr_t>(FrameScratchpad().primitive_cursor);
-  if (base == 0 || cursor < base || cursor - base > kPrimitiveBufferBytes ||
-      (kPrimitiveBufferBytes - (cursor - base)) / sizeof(std::uint32_t) <
-          words) {
-    return nullptr;
-  }
-  return static_cast<std::uint32_t*>(FrameScratchpad().primitive_cursor);
-}
 
 std::uint32_t* QueueLiveDefaultSprite(int wh, int xy) {
   LiveSpriteQueue queue(

@@ -417,6 +417,12 @@ bool PageSpace::DrawAt(const DrawPolygon& polygon,
     return false;
   }
   const DrawMaterial& material = polygon.material;
+  if ((material.native_texture &&
+       material.native_texture->blend > BlendMode::kAddQuarter) ||
+      material.solid_blend > BlendMode::kAddQuarter) {
+    Core::LogError("render", "page-space draw refused: unsupported blend");
+    return false;
+  }
   Prim p;
   p.gouraud = material.gouraud;
   p.textured = material.textured;

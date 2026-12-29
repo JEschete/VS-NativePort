@@ -6,7 +6,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Battle/HudRenderingFixture.hpp"
-#include "Render/Sprites.hpp"
+#include "Render/UiPackets.hpp"
 
 namespace {
 namespace f = hud_rendering_fixture;

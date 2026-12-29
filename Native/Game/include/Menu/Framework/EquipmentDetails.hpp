@@ -11,7 +11,7 @@
 #include "Items/ItemRecords.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/ItemRows.hpp"
-#include "Render/UiPackets.hpp"
+#include "Render/UiLayout.hpp"
 
 // MAINMENU.PRG's equipment details (2D10.c, C48.c): the stats an item shows
 // (class, affinity and type totals, DP/PP, strength/intelligence/agility,

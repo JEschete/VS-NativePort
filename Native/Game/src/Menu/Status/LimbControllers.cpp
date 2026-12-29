@@ -15,7 +15,7 @@
 #include "Input/Controller.hpp"
 #include "Input/Pad.hpp"
 #include "Render/FieldDraws.hpp"
-#include "Render/UiPackets.hpp"
+#include "Render/UiLayout.hpp"
 
 // NOLINTNEXTLINE(readability-identifier-naming): the catalog's component.
 namespace VS::Menu::Status {

@@ -2,6 +2,7 @@
 #include "Render/FrameCaptureLive.hpp"
 
 #include <span>
+#include <utility>
 
 #include "Legacy/Render/LibGpu.hpp"
 #include "Render/DrawList.hpp"
@@ -13,6 +14,11 @@ namespace VS::Render {
 const void* FrameDrawList::BoundaryAt(std::size_t slot) const {
   if (!open_ || slot >= table_.size()) return nullptr;
   return Legacy::GpuPointer(table_[slot] & kLinkMask);
+}
+
+void FieldText::Row(const TextLayout& text, int x, int y, RowFade fade) {
+  const auto slot = std::to_underlying(OverlayLayer::kMenuRow);
+  QueueRowGlyphs(GameFrameDrawList().BoundaryAt(slot), text, x, y, fade);
 }
 
 bool SubmitFieldCapture(int depth,

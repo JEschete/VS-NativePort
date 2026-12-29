@@ -17,7 +17,7 @@
 #include "Core/Math/ScalarMath.hpp"
 #include "Menu/Score/GazetteTerminal.hpp"
 #include "Menu/Score/GazetteTimes.hpp"
-#include "Render/UiTexturedQuads.hpp"
+#include "Render/UiQuadReference.hpp"
 
 namespace VS::tests::gazette {
 namespace score = Menu::Score;

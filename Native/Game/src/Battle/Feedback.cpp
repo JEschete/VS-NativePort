@@ -1,7 +1,7 @@
 // Battle feedback's state and caption tables (Feedback.hpp).
 #include "Battle/Feedback.hpp"
 
-#include "Render/UiPackets.hpp"
+#include "Render/UiLayout.hpp"
 
 using VS::Core::Math::CVECTOR;
 using VS::Core::Math::DVECTOR;

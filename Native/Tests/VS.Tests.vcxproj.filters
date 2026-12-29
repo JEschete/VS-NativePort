@@ -1143,6 +1143,9 @@
     <ClCompile Include="src\Plg128CameraTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\PolygonPackets.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\PrimaryEffectTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1395,6 +1398,12 @@
     <ClCompile Include="src\SphereTerrainTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\Sprites.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\SpritesLive.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\SpritesTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1528,6 +1537,15 @@
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="src\TypedDrawTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\UiPackets.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\UiPacketsLive.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\UiQuadReference.cpp">
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="src\VibrationTests.cpp">
@@ -1756,6 +1774,24 @@
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\GimReference.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Render\PolygonPackets.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Render\Sprites.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Render\SpritesLive.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Render\UiPackets.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Render\UiPacketsLive.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Render\UiQuadReference.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\TestSupport\ActionAnimationsFixture.hpp">

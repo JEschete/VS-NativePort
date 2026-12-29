@@ -65,7 +65,7 @@ format; deliberate gameplay limits must be distinguished from format limits.
 
 | ID | Area | Current classification | Owning systems | Plan packages |
 |---|---|---|---|---|
-| EC-01 | GPU packets, ordering tables and page image | Active: native GPU foundation/logo slice (#604); remaining compatibility families below | Engine/Render | M3, M4, M7, M10 |
+| EC-01 | GPU packets, ordering tables and page image | Active: native draw families; shared scheduler and hosts remain (#637) | Engine/Render | M3, M4, M7, M10 |
 | EC-02 | SPU registers, sample memory and transfers | Retired (#253): typed voice operations, decoded banks, typed driver arguments and a device-loss contract; parity limits in M5 | Engine/Audio | M5, M10 |
 | EC-03 | Stateful GTE-style math interface | Retired (#495): explicit transforms, projections and results; the register bridge is deleted | Engine/Core, Render, Game/Actors | M4, M7, M10 |
 | EC-04 | Sector requests and module-address relocation | Storage adapter plus original data-layout coupling | Content, Game/Boot | M1, M4-M9, M10 |
@@ -84,13 +84,9 @@ EC_REGISTER_2.md and [EC-05–EC-09](EC_REGISTER_3.md) in EC_REGISTER_3.md.
 `Native/Engine/include/Render/PageSpace.hpp`, `Native/Engine/src/Render/PageSpace.cpp`, and
 `Native/Engine/src/Render/Device.cpp` (`PresentImage`).
 
-Unmigrated game callers build PS1 command packets. The shim follows ordering-table links and executes command words against a
-1024x512 space of 16-bit pixels, preserving texture-page, palette, mask, blend, upload/readback and display behavior.
-The desktop uploads the resulting RGBA image and presents it through SDL GPU. It is a functional compatibility
-renderer, not just a texture lookup table and not a complete cycle-accurate GPU emulator.
-
-**Issue:** native geometry submission is still packet-shaped; x64-safe ordering-table handles fix pointer truncation
-but do not replace ordering tables. Host GPU presentation alone does not satisfy the target rendering architecture.
+The gameplay scheduler still follows ordering-table links and mask commands,
+and the hosts still support a 1024x512 software page image. Native draw families
+alone do not retire those dependencies.
 
 **Rooms and sky ([#635](https://github.com/JEschete/VS-NativePort/issues/635)):** the typed polygons from
 #50, solid and tiled backgrounds, trigger markers and rain splashes use native field targets, owned zone
@@ -135,13 +131,14 @@ uses a native title target or the waiting field picture. Game Over owns its choi
 GIM layers retain native indexed sheets for tiles, fades, wipes and crossfades.
 Only ready event art carries over a matching room layout; ordinary entry
 reveals the loading strip. Event scanlines use subtractive lines. Menu backgrounds,
-interface sheets and animated palettes no longer mirror to shared pages.
+interface sheets and animated palettes no longer mirror to shared pages. The field
+scheduler resolves the menu row layer. Packet encoders for sprites, text, gauges,
+polygons and image transfers are comparison fixtures in `VS.Tests` only.
 
 **Remaining production ownership:**
 
 | Family | Remaining boundary | Owner |
 |---|---|---|
-| Shared UI | Unused packet entry points and ordered row boundary | [#636](https://github.com/JEschete/VS-NativePort/issues/636) |
 | Shared frame/display and host presentation; incidental legacy-header dependencies | `DrawList`, `Frame`, `Display`, `LegacyPackets`, `GameplayLoopLive`, Desktop and CombatLab | [#637](https://github.com/JEschete/VS-NativePort/issues/637) |
 
 The existing `gates.py` EC-01 report is the complete direct/transitive file inventory. It includes test oracles

@@ -53,12 +53,6 @@ class ScopedLiveVariableFont {
 // glyphs draw with.
 [[nodiscard]] FontStyle& LiveFontStyle() noexcept;
 
-// BATTLE.PRG vs_battle_renderTextRawColor: in front of `chain`, or of the
-// frame's overlay ordering table when it is null.
-void DrawLiveCompactTextColor(const char* text, int xy, int color,
-                              std::uint32_t* chain);
-// BATTLE.PRG vs_battle_renderTextRaw: in gray.
-void DrawLiveCompactText(const char* text, int xy, void* chain);
 // BATTLE.PRG vs_battle_printVariableWidthFontChar.
 int DrawLiveVariableWidthGlyph(std::uint32_t glyph, int x, int y,
                                std::vector<DrawPolygon>* layer);

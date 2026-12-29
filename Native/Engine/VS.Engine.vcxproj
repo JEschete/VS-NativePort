@@ -301,7 +301,6 @@
     <ClCompile Include="src\Render\NativeTextQueue.cpp" />
     <ClCompile Include="src\Render\PageSpace.cpp" />
     <ClCompile Include="src\Render\PaletteAnimation.cpp" />
-    <ClCompile Include="src\Render\PolygonPackets.cpp" />
     <ClCompile Include="src\Render\RoomDraw.cpp" />
     <ClCompile Include="src\Render\RoomDrawLive.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -317,10 +316,6 @@
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="src\Render\ScreenTransition.cpp">
-      <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
-    <ClCompile Include="src\Render\Sprites.cpp" />
-    <ClCompile Include="src\Render\SpritesLive.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="src\Render\Text\VariableFont.cpp">
@@ -343,14 +338,10 @@
     <ClCompile Include="src\Render\TimImageLive.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
-    <ClCompile Include="src\Render\UiPackets.cpp" />
-    <ClCompile Include="src\Render\UiPacketsLive.cpp">
-      <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
+    <ClCompile Include="src\Render\UiLayout.cpp" />
     <ClCompile Include="src\Render\UiPrimitives.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
-    <ClCompile Include="src\Render\UiTexturedQuads.cpp" />
     <ClCompile Include="src\Save\MemoryCard\GameFiles.cpp" />
     <ClCompile Include="src\Save\SaveStore.cpp" />
     <ClCompile Include="src\Save\Snapshot.cpp" />
@@ -553,7 +544,6 @@
     <ClInclude Include="include\Render\Palette.hpp" />
     <ClInclude Include="include\Render\PaletteAnimation.hpp" />
     <ClInclude Include="include\Render\PaletteAnimationLive.hpp" />
-    <ClInclude Include="include\Render\PolygonPackets.hpp" />
     <ClInclude Include="include\Render\RoomDraw.hpp" />
     <ClInclude Include="include\Render\RoomDrawLive.hpp" />
     <ClInclude Include="include\Render\RoomLighting.hpp" />
@@ -562,8 +552,6 @@
     <ClInclude Include="include\Render\ScaledFontLive.hpp" />
     <ClInclude Include="include\Render\ScreenOverlay.hpp" />
     <ClInclude Include="include\Render\ScreenOverlayLive.hpp" />
-    <ClInclude Include="include\Render\Sprites.hpp" />
-    <ClInclude Include="include\Render\SpritesLive.hpp" />
     <ClInclude Include="include\Render\TextBoxText.hpp" />
     <ClInclude Include="include\Render\TextureInstance.hpp" />
     <ClInclude Include="include\Render\TexturePages.hpp" />
@@ -572,8 +560,7 @@
     <ClInclude Include="include\Render\TextureRegionDrawLive.hpp" />
     <ClInclude Include="include\Render\TimImage.hpp" />
     <ClInclude Include="include\Render\TimImageLive.hpp" />
-    <ClInclude Include="include\Render\UiPackets.hpp" />
-    <ClInclude Include="include\Render\UiPacketsLive.hpp" />
+    <ClInclude Include="include\Render\UiLayout.hpp" />
     <ClInclude Include="include\Render\UiTexturedQuads.hpp" />
     <ClInclude Include="include\Save\MemoryCard\GameFiles.hpp" />
     <ClInclude Include="include\Save\SaveStore.hpp" />

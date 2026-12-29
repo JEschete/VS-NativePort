@@ -12,7 +12,7 @@
 #include "Render/EncodedText.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/ScaledFont.hpp"
-#include "Render/UiPackets.hpp"
+#include "Render/UiLayout.hpp"
 
 // The dialogue text boxes' text (BATTLE.PRG 5BF94.c:1706-2330): the
 // progressive drawer that reveals a page a few glyphs a frame, the scaled

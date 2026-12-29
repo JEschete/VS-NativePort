@@ -1,4 +1,4 @@
-#include "Render/UiTexturedQuads.hpp"
+#include "Render/UiQuadReference.hpp"
 
 #include <cstddef>
 #include <cstdint>

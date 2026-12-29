@@ -19,7 +19,7 @@
 #include "Render/GameFont.hpp"
 #include "Render/NativeTextLayout.hpp"
 #include "Render/ScaledFont.hpp"
-#include "Render/UiPackets.hpp"
+#include "Render/UiLayout.hpp"
 
 namespace VS::Render {
 namespace {

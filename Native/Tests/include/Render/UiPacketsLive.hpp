@@ -1,5 +1,5 @@
 #pragma once
-// Hand-maintained (tools/port/owned.csv).
+// Test-only reference for historical frame-buffer comparisons.
 
 #include <cstddef>
 #include <cstdint>

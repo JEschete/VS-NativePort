@@ -108,11 +108,13 @@ int Tests_CompactTextAndGaugeLinks(void) {
       VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1];
   VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] = storage;
   VS::Render::FrameScratchpad().primitive_cursor = storage;
-  VS::Render::DrawLiveCompactTextColor("A", 0, 0x808080, &ordering);
+  VS::Render::LivePacketQueue queue(&ordering);
+  const bool drawn = VS::Render::DrawCompactText(queue, font.metrics, "A", 0,
+                                                 VS::Render::kCompactTextGray);
   // The glyph is stored first; the draw mode stored after it leads the
   // chain, and the glyph ends it.
-  int passed = nextPrim(&ordering) == storage + 5 && storage[6] == 0xE100000C &&
-               nextPrim(storage + 5) == storage &&
+  int passed = drawn && nextPrim(&ordering) == storage + 5 &&
+               storage[6] == 0xE100000C && nextPrim(storage + 5) == storage &&
                (storage[0] & 0xFFFFFF) == 0xFFFFFF &&
                GpuWalkList(&ordering) == 3;
   ordering = 0xFFFFFF;

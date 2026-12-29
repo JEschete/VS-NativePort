@@ -9,6 +9,8 @@
 #include "Render/BlendMode.hpp"
 
 namespace VS::Render {
+[[nodiscard]] std::uint32_t* ReserveLivePrimitiveWords(std::size_t words);
+
 // decomp: vs_dithering (src/include/gpu.h:15)
 enum class Dithering : std::uint8_t { kOff = 0, kOn = 1 };
 

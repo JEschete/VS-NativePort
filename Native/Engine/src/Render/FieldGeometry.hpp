@@ -10,6 +10,8 @@
 #include "Render/NativeScene.hpp"
 
 namespace VS::Render {
+[[nodiscard]] bool ValidFieldBlend(const DrawMaterial& material);
+
 // A frame can be presented after the next simulation update. Bind the
 // current image and palette before either can change under a pending draw.
 class FieldGeometry {

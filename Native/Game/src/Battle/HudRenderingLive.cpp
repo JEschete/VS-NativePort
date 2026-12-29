@@ -24,7 +24,7 @@
 #include "Render/FieldDraws.hpp"
 #include "Render/FieldText.hpp"
 #include "Render/InterfaceArt.hpp"
-#include "Render/UiPackets.hpp"
+#include "Render/UiLayout.hpp"
 #include "Render/UiPrimitives.hpp"
 
 namespace VS::Battle {

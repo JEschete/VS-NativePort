@@ -10,10 +10,10 @@
 
 #include "Core/Log.hpp"
 #include "Render/FieldDraws.hpp"
+#include "Render/FieldGeometry.hpp"
 #include "Render/FieldText.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomDraw.hpp"
-#include "Render/SpritesLive.hpp"
 
 namespace VS::Render {
 
@@ -127,6 +127,12 @@ std::optional<std::size_t> FrameDrawList::Append(const DrawPolygon& polygon,
     return std::nullopt;
   }
   const auto& style = polygon.material;
+  if (!ValidFieldBlend(style) ||
+      (!field && style.native_texture &&
+       style.native_texture->blend == BlendMode::kCrossfade)) {
+    Refuse("unsupported blend for this draw", slot);
+    return std::nullopt;
+  }
   if (style.picture && (!field || !ValidPicture(style))) {
     Refuse("invalid picture material", slot);
     return std::nullopt;
@@ -334,7 +340,8 @@ bool SubmitFieldSprites(std::span<const DrawPolygon> sprites,
   for (const auto& sprite : sprites) {
     const auto& material = sprite.material;
     if (sprite.corner_count != kDrawQuadCorners || !material.textured ||
-        !material.native_texture || !material.native_texture->Validate()) {
+        !material.native_texture || !material.native_texture->Validate() ||
+        !ValidFieldBlend(material)) {
       return false;
     }
     words += RoomPacketEquivalentWords(sprite);
@@ -360,7 +367,8 @@ bool SubmitOverlayAt(std::size_t slot, std::span<const DrawPolygon> polygons) {
       if (!polygon.HasValidCornerCount() || !ValidPicture(style)) return false;
       continue;
     }
-    if ((!polygon.HasValidCornerCount() && !IsFieldLine(polygon)) ||
+    if (!ValidFieldBlend(style) ||
+        (!polygon.HasValidCornerCount() && !IsFieldLine(polygon)) ||
         style.textured != style.native_texture.has_value() ||
         style.textured == style.solid_blend.has_value() ||
         (style.native_texture && !style.native_texture->Validate())) {

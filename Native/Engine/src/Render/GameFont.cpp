@@ -1,10 +1,6 @@
 // Hand-maintained (tools/port/owned.csv).
-// The variable-width and compact fonts (BATTLE.PRG 5BF94.c:1345-1704): glyph
-// sprites built as words for a PacketQueue from a FontStyle and the font
-// tables.
 #include "Render/GameFont.hpp"
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -13,8 +9,7 @@
 
 #include "Content/CompactFont.hpp"
 #include "Render/EncodedText.hpp"
-#include "Render/Sprites.hpp"
-#include "Render/UiPackets.hpp"
+#include "Render/UiLayout.hpp"
 
 namespace VS::Render {
 namespace {
@@ -30,25 +25,11 @@ std::uint64_t VariableGlyphIndex(const FontStyle& style,
          glyph;
 }
 
-// The compact font's texture page 12 (x 768) and CLUT (864, 223).
-constexpr std::uint32_t kCompactDrawMode = 0xE100000CU;
-constexpr std::size_t kCompactGlyphWords = 5;
-constexpr std::uint32_t kCompactGlyphLength = 4;
-constexpr int kCommandShift = 24;
-constexpr std::uint32_t kCompactClut = 0x37F6;
 constexpr std::uint8_t kCompactStarGlyph = '*' - ' ';
 constexpr std::uint8_t kCompactFirstSkipped = '[' - ' ';
 constexpr std::uint8_t kCompactRightAlign = '#' - ' ';
 constexpr std::uint8_t kCompactFirstLetter = 'A' - ' ';
 constexpr std::uint32_t kTexelRowShift = 8;
-// The words of a compact glyph sprite after its link word.
-constexpr std::size_t kCompactColorWord = 1;
-constexpr std::size_t kCompactPositionWord = 2;
-constexpr std::size_t kCompactTextureWord = 3;
-constexpr std::size_t kCompactSizeWord = 4;
-
-using CompactGlyph = std::array<std::uint32_t, kCompactGlyphWords>;
-
 [[nodiscard]] std::uint32_t PackPosition(std::int32_t x,
                                          std::int32_t y) noexcept {
   return (static_cast<std::uint32_t>(x) & kLowHalf) |
@@ -184,26 +165,4 @@ std::vector<CompactPlacement> LayoutCompactText(
   return glyphs;
 }
 
-bool DrawCompactText(PacketQueue& queue, const Content::CompactFont& font,
-                     std::string_view text, std::int32_t position,
-                     std::uint32_t color) {
-  const auto glyphs = LayoutCompactText(font, text, position);
-  // Each packet goes in front of the chain, so the last glyph is queued
-  // first and the draw mode leads the chain.
-  for (auto glyph = glyphs.rbegin(); glyph != glyphs.rend(); ++glyph) {
-    CompactGlyph words{};
-    words[0] = (queue.ChainLink() & kPacketLinkMask) |
-               (kCompactGlyphLength << kCommandShift);
-    words[kCompactColorWord] = (kSpriteCommand << kCommandShift) | color;
-    words[kCompactPositionWord] =
-        static_cast<std::uint32_t>(glyph->sprite.packed_position);
-    words[kCompactTextureWord] = glyph->uv | (kCompactClut << kHalfShift);
-    words[kCompactSizeWord] =
-        static_cast<std::uint32_t>(glyph->sprite.packed_size);
-    if (!queue.Emit(words)) {
-      return false;
-    }
-  }
-  return queue.Emit(BuildDrawModePacket(kCompactDrawMode, queue.ChainLink()));
-}
 }  // namespace VS::Render

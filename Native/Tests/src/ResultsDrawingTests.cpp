@@ -14,7 +14,7 @@
 #include "Menu/Results/ResultsDrawingLive.hpp"
 #include "Render/Images.hpp"
 #include "Render/TextureRegionDraw.hpp"
-#include "Render/UiTexturedQuads.hpp"
+#include "Render/UiQuadReference.hpp"
 #include "TestSupport/TimeAttackDrawRecorder.hpp"
 
 namespace {

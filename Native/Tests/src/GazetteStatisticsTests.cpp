@@ -23,6 +23,7 @@
 #include "Render/EncodedText.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/UiPackets.hpp"
+#include "Render/UiQuadReference.hpp"
 #include "TestSupport/FieldLocationsRoot.hpp"
 
 namespace {

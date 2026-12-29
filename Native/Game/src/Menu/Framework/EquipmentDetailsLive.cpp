@@ -37,7 +37,7 @@
 #include "Render/FieldText.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/InterfaceArt.hpp"
-#include "Render/UiPackets.hpp"
+#include "Render/UiLayout.hpp"
 
 namespace VS::Menu::Framework {
 namespace {

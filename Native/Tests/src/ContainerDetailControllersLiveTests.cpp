@@ -11,9 +11,10 @@
 #include "Items/InventoryLive.hpp"
 #include "Menu/ContainerDetailControllersLiveFixture.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/FrameDrawListProbe.hpp"
 #include "Render/GameFontLive.hpp"
-#include "Render/SpritesLive.hpp"
+#include "Render/Sprites.hpp"
 
 namespace {
 namespace detail = container_detail_controllers_tests::detail;
@@ -51,20 +52,20 @@ constexpr std::uint16_t kFirstContainerOnlyArmor = 17;
 constexpr char kArmorCategory = 2;
 constexpr char kAccessoryCategory = 7;
 
-void DrawExpectedIcons() {
+void CheckIcons(std::span<const equipment_detail_tests::DrawnSprite> icons) {
+  REQUIRE(icons.size() == kCategoryCount);
   for (int category = 0; category < kCategoryCount; ++category) {
+    CAPTURE(category);
     const int x =
         (((category + 1) & (kCategoryCount - 1)) * kIconPitch) + kIconX;
-    auto* packet = VS::Render::QueueLiveSpriteWithTexturePage(
-        VS::Render::kDefaultSpriteBrightness,
-        static_cast<int>(fw::PackXy(x, -kIconPitch)),
-        static_cast<int>(fw::PackXy(kIconPitch, kIconPitch)),
-        static_cast<std::uint32_t*>(
-            VS::Render::FrameScratchpad().ordering_table) -
-            kIconLayer);
-    packet[VS::Render::kSpriteTextureWord] =
+    const auto& icon = icons[kCategoryCount - 1 - category];
+    const auto texture =
         static_cast<std::uint32_t>(kFirstIconU + category * kIconPitch) |
         kIconTextureV | (category == 0 ? kSelectedPalette : kOtherPalette);
+    CHECK(icon == equipment_detail_tests::DrawnSprite{
+                      0x64808080, fw::PackXy(x, -kIconPitch), texture,
+                      fw::PackXy(kIconPitch, kIconPitch),
+                      VS::Render::kDefaultSpriteDrawMode, false});
   }
 }
 }  // namespace
@@ -120,9 +121,9 @@ TEST_CASE(
   std::array<char, kGemTextBytes> expected_text{'X', ' ', ' ', ' ',
                                                 ' ', ' ', '3', '\0'};
   fw::DrawLiveRowIcon(kGemIcon, kGemIconX, kGemIconY);
-  VS::Render::DrawLiveCompactText(
-      expected_text.data(), static_cast<int>(fw::PackXy(kGemTextX, kGemTextY)),
-      nullptr);
+  VS::Render::DrawLiveCompactTextAt(
+      VS::Render::OverlayLayer::kMenuFront, expected_text.data(),
+      {kGemTextX, kGemTextY}, VS::Render::kCompactTextGray);
   CHECK(actual == fixture.Sprites());
   fixture.ResetFrame();
   VS::Input::LiveControllerState().buttons.repeat = input::R1;
@@ -282,11 +283,7 @@ TEST_CASE("F02944 real queue traversal preserves container layer and palettes",
   }));
   CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
         fixture.primitives.data() + 1);
-  fixture.ResetFrame();
-  DrawExpectedIcons();
-  const auto expected = fixture.Sprites();
-  REQUIRE(expected.size() == kCategoryCount);
-  CHECK(actual == expected);
+  CheckIcons(actual);
 }
 
 TEST_CASE("F02944 merged header does not require unused container text owners",

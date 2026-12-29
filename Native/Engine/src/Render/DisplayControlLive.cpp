@@ -16,7 +16,6 @@
 #include "Render/FrameProjection.hpp"
 #include "Render/GimImagesLive.hpp"
 #include "Render/PaletteAnimationLive.hpp"
-#include "Render/UiPacketsLive.hpp"
 #include "State/GameClockLive.hpp"
 #include "State/PlayTime.hpp"
 #include "State/Timers.hpp"
@@ -213,13 +212,6 @@ void ConfigureLiveFieldDisplay(int frame_width, int frame_height,
                            .clear = {static_cast<std::uint8_t>(clear_red),
                                      static_cast<std::uint8_t>(clear_green),
                                      static_cast<std::uint8_t>(clear_blue)}});
-}
-
-void FieldText::Row(const TextLayout& text, int x, int y, RowFade fade) {
-  constexpr int kRowDepth = 2;
-  const auto* head =
-      LiveFrameOrderingEntry(LiveOrderingBase::kOverlay, kRowDepth);
-  QueueRowGlyphs(head ? Legacy::GpuPointer(*head) : nullptr, text, x, y, fade);
 }
 
 void PresentLiveFieldFrame(std::uint32_t* ordering_table) {

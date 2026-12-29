@@ -7,6 +7,7 @@
 
 #include "Core/Log.hpp"
 #include "Legacy/Psx.hpp"
+#include "Render/Display.hpp"
 #include "Render/DrawList.hpp"
 #include "Render/FieldDraws.hpp"
 #include "Render/FieldText.hpp"
@@ -86,5 +87,19 @@ void AbandonFieldFrame() {
 
 void BeginLegacyFrame(std::size_t buffer) {
   VS::Legacy::BeginGpuLinkFrame(buffer);
+}
+
+std::uint32_t* ReserveLivePrimitiveWords(std::size_t words) {
+  constexpr std::size_t kPrimitiveBufferBytes = 0x20000;
+  const auto base =
+      reinterpret_cast<std::uintptr_t>(legacyPrimitiveBuffers[frameBuf & 1]);
+  const auto cursor =
+      reinterpret_cast<std::uintptr_t>(FrameScratchpad().primitive_cursor);
+  if (base == 0 || cursor < base || cursor - base > kPrimitiveBufferBytes ||
+      (kPrimitiveBufferBytes - (cursor - base)) / sizeof(std::uint32_t) <
+          words) {
+    return nullptr;
+  }
+  return static_cast<std::uint32_t*>(FrameScratchpad().primitive_cursor);
 }
 }  // namespace VS::Render

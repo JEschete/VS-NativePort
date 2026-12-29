@@ -10,7 +10,7 @@
 
 #include "Content/MagicText.hpp"
 #include "Render/InterfaceArt.hpp"
-#include "Render/UiPackets.hpp"
+#include "Render/UiLayout.hpp"
 
 namespace VS::Menu::Magic {
 namespace {

@@ -8,7 +8,7 @@
 #include <string_view>
 #include <vector>
 
-#include "Render/UiPackets.hpp"
+#include "Render/UiLayout.hpp"
 
 namespace VS::Content {
 struct CompactFont;
@@ -73,18 +73,9 @@ struct CompactPlacement {
   std::uint16_t uv;
 };
 
+// '#' right-aligns, '$' centers the rest of the run and '[' backs up one pixel.
 [[nodiscard]] std::vector<CompactPlacement> LayoutCompactText(
     const Content::CompactFont& font, std::string_view text,
     std::int32_t position);
 
-// BATTLE.PRG vs_battle_renderTextRawColor (5BF94.c:1345) and
-// vs_battle_renderTextRaw (5BF94.c:1436): draws the ASCII text from packed
-// position x | y << 16 in the colour, in front of the queue's chain. '#'
-// right-aligns and '$' centres the rest of the text on the pen; '[' moves the
-// pen back one pixel; other characters past 'Z' are skipped. The text ends at
-// its first NUL. Returns false when a packet was dropped; the packets already
-// queued stay linked.
-bool DrawCompactText(PacketQueue& queue, const Content::CompactFont& font,
-                     std::string_view text, std::int32_t position,
-                     std::uint32_t color);
 }  // namespace VS::Render

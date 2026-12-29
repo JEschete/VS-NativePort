@@ -4,9 +4,19 @@
 #include <stdexcept>
 #include <utility>
 
+#include "Render/FieldDraws.hpp"
 #include "Render/TextureInstance.hpp"
 
 namespace VS::Render {
+bool ValidFieldBlend(const DrawMaterial& material) {
+  const auto blend = material.native_texture
+                         ? material.native_texture->blend
+                         : material.solid_blend.value_or(BlendMode::kAverage);
+  return blend <= BlendMode::kAddQuarter ||
+         (blend == BlendMode::kCrossfade && material.semi_transparent &&
+          !material.raw_texture && !FieldDither(material, true));
+}
+
 void FieldGeometry::Begin() {
   std::erase_if(images_, [](const auto& pair) { return !pair.second.used; });
   for (auto& [key, image] : images_) image.used = false;

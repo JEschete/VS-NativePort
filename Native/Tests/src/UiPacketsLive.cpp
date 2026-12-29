@@ -1,4 +1,4 @@
-// Hand-maintained (tools/port/owned.csv).
+// Test-only reference for historical frame-buffer comparisons.
 // Live binding for the HUD packets (UiPackets.cpp): the current frame's
 // primitive buffer and ordering tables, the stat-gauge palette (module data)
 // and the VRAM upload.

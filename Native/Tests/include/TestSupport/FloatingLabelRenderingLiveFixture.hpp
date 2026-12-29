@@ -26,7 +26,7 @@
 #include "Render/Render.hpp"
 #include "Render/UiPackets.hpp"
 #include "Render/UiPrimitives.hpp"
-#include "Render/UiTexturedQuads.hpp"
+#include "Render/UiQuadReference.hpp"
 #include "TestSupport/CompactFontFixture.hpp"
 
 namespace VS::test_support::floating_label_rendering {

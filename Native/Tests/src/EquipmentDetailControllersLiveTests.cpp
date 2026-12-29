@@ -9,6 +9,8 @@
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Inventory/Inventory.hpp"
+#include "Render/FieldDraws.hpp"
+#include "Render/GameFontLive.hpp"
 
 namespace {
 namespace inventory = VS::Menu::Inventory;
@@ -25,11 +27,11 @@ void CheckInitialGripSlotCount(LiveFixture& fixture) {
   fw::DrawLiveRowIcon(equipment_detail_tests::kCountIcon,
                       equipment_detail_tests::kCountIconX,
                       equipment_detail_tests::kCountIconY);
-  VS::Render::DrawLiveCompactText(
-      "X     2",
-      static_cast<int>(fw::PackXy(equipment_detail_tests::kCountTextX,
-                                  equipment_detail_tests::kCountTextY)),
-      nullptr);
+  VS::Render::DrawLiveCompactTextAt(VS::Render::OverlayLayer::kMenuFront,
+                                    "X     2",
+                                    {equipment_detail_tests::kCountTextX,
+                                     equipment_detail_tests::kCountTextY},
+                                    VS::Render::kCompactTextGray);
   const auto expected = fixture.Sprites();
   REQUIRE(expected.size() >= 3);
   CHECK(actual == expected);

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "Battle/HudRendering.hpp"
+#include "Render/Sprites.hpp"
 
 namespace hud_rendering_fixture {
 namespace b = VS::Battle;

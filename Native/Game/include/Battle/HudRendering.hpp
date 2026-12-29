@@ -7,7 +7,7 @@
 
 #include "Battle/Abilities.hpp"
 #include "Render/InterfaceArt.hpp"
-#include "Render/UiPackets.hpp"
+#include "Render/UiLayout.hpp"
 
 namespace VS::Battle {
 inline constexpr std::size_t kHudStatusIconCount = 32;

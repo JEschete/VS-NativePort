@@ -660,9 +660,6 @@
     <ClCompile Include="src\Render\PaletteAnimation.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
-    <ClCompile Include="src\Render\PolygonPackets.cpp">
-      <Filter>src\Render</Filter>
-    </ClCompile>
     <ClInclude Include="src\Render\Primitives.hpp">
       <Filter>src\Render</Filter>
     </ClInclude>
@@ -699,12 +696,6 @@
     <ClInclude Include="src\Render\ScreenTransition.hpp">
       <Filter>src\Render</Filter>
     </ClInclude>
-    <ClCompile Include="src\Render\Sprites.cpp">
-      <Filter>src\Render</Filter>
-    </ClCompile>
-    <ClCompile Include="src\Render\SpritesLive.cpp">
-      <Filter>src\Render</Filter>
-    </ClCompile>
     <ClCompile Include="src\Render\Text\VariableFont.cpp">
       <Filter>src\Render\Text</Filter>
     </ClCompile>
@@ -741,10 +732,7 @@
     <ClCompile Include="src\Render\TimImageLive.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
-    <ClCompile Include="src\Render\UiPackets.cpp">
-      <Filter>src\Render</Filter>
-    </ClCompile>
-    <ClCompile Include="src\Render\UiPacketsLive.cpp">
+    <ClCompile Include="src\Render\UiLayout.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
     <ClCompile Include="src\Render\UiPrimitives.cpp">
@@ -753,9 +741,6 @@
     <ClInclude Include="src\Render\UiPrimitives.hpp">
       <Filter>src\Render</Filter>
     </ClInclude>
-    <ClCompile Include="src\Render\UiTexturedQuads.cpp">
-      <Filter>src\Render</Filter>
-    </ClCompile>
     <ClCompile Include="src\Save\MemoryCard\GameFiles.cpp">
       <Filter>src\Save\MemoryCard</Filter>
     </ClCompile>
@@ -1230,9 +1215,6 @@
     <ClInclude Include="include\Render\PaletteAnimationLive.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
-    <ClInclude Include="include\Render\PolygonPackets.hpp">
-      <Filter>include\Render</Filter>
-    </ClInclude>
     <ClInclude Include="include\Render\RoomDraw.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
@@ -1255,12 +1237,6 @@
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\ScreenOverlayLive.hpp">
-      <Filter>include\Render</Filter>
-    </ClInclude>
-    <ClInclude Include="include\Render\Sprites.hpp">
-      <Filter>include\Render</Filter>
-    </ClInclude>
-    <ClInclude Include="include\Render\SpritesLive.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\TextBoxText.hpp">
@@ -1287,10 +1263,7 @@
     <ClInclude Include="include\Render\TimImageLive.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
-    <ClInclude Include="include\Render\UiPackets.hpp">
-      <Filter>include\Render</Filter>
-    </ClInclude>
-    <ClInclude Include="include\Render\UiPacketsLive.hpp">
+    <ClInclude Include="include\Render\UiLayout.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\UiTexturedQuads.hpp">

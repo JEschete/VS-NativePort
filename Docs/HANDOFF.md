@@ -2,16 +2,16 @@
 
 ## Current work
 
-`main` revision `8613f8852`: [GIM artwork](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8175887172)
-uses retained sheets. The current slice removes shared upload mirrors and event
-scanline packets and distinguishes [ordinary room entry](https://github.com/JEschete/VS-NativePort/issues/717)
-from a continuing event.
+`main` revision `4a1ef9f4d`: [shared image and scanline work](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8176533136)
+preserves the loading strip on ordinary room entry and continuing event imagery
+on matching layouts. The current slice isolates the remaining UI packet encoders
+in the comparison suite.
 
 ## Next step
 
 Continue [EC-01](plan/EC_REGISTER.md#ec-01-gpu-packet-interpreter-and-page-image-renderer)
-with [UI adapter isolation and family verification](https://github.com/JEschete/VS-NativePort/issues/636) before
-[host integration and retirement](https://github.com/JEschete/VS-NativePort/issues/637).
+with [host integration and frame retirement](https://github.com/JEschete/VS-NativePort/issues/637)
+after [UI family acceptance](https://github.com/JEschete/VS-NativePort/issues/636).
 
 ## Open limits
 

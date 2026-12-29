@@ -413,6 +413,7 @@
     <ClCompile Include="src\PlatformPlacementTests.cpp" />
     <ClCompile Include="src\PlaybackResetTests.cpp" />
     <ClCompile Include="src\Plg128CameraTests.cpp" />
+    <ClCompile Include="src\PolygonPackets.cpp" />
     <ClCompile Include="src\PrimaryEffectTests.cpp" />
     <ClCompile Include="src\PursuitTargetsTests.cpp" />
     <ClCompile Include="src\RadialWarpSliceTests.cpp" />
@@ -497,6 +498,8 @@
     <ClCompile Include="src\SphereTargetLabelsTests.cpp" />
     <ClCompile Include="src\SphereTerrainSliceTests.cpp" />
     <ClCompile Include="src\SphereTerrainTests.cpp" />
+    <ClCompile Include="src\Sprites.cpp" />
+    <ClCompile Include="src\SpritesLive.cpp" />
     <ClCompile Include="src\SpritesTests.cpp" />
     <ClCompile Include="src\StateRecordsTests.cpp" />
     <ClCompile Include="src\StatFactorsTests.cpp" />
@@ -542,6 +545,9 @@
     <ClCompile Include="src\TitleMenuTests.cpp" />
     <ClCompile Include="src\TrailEmitterTests.cpp" />
     <ClCompile Include="src\TypedDrawTests.cpp" />
+    <ClCompile Include="src\UiPackets.cpp" />
+    <ClCompile Include="src\UiPacketsLive.cpp" />
+    <ClCompile Include="src\UiQuadReference.cpp" />
     <ClCompile Include="src\VibrationTests.cpp" />
     <ClCompile Include="src\ViewportBoundsTests.cpp" />
     <ClCompile Include="src\VignetteRenderTests.cpp" />
@@ -699,6 +705,12 @@
     <ClInclude Include="include\Menu\WorkshopInventory.hpp" />
     <ClInclude Include="include\Render\FrameDrawListProbe.hpp" />
     <ClInclude Include="include\Render\GimReference.hpp" />
+    <ClInclude Include="include\Render\PolygonPackets.hpp" />
+    <ClInclude Include="include\Render\Sprites.hpp" />
+    <ClInclude Include="include\Render\SpritesLive.hpp" />
+    <ClInclude Include="include\Render\UiPackets.hpp" />
+    <ClInclude Include="include\Render\UiPacketsLive.hpp" />
+    <ClInclude Include="include\Render\UiQuadReference.hpp" />
     <ClInclude Include="include\TestSupport\ActionAnimationsFixture.hpp" />
     <ClInclude Include="include\TestSupport\ActionCameraSelectionFixture.hpp" />
     <ClInclude Include="include\TestSupport\ActionCategoryRoot.hpp" />

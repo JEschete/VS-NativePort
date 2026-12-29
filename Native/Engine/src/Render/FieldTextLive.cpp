@@ -951,7 +951,10 @@ bool DrawImmediate(std::span<const DrawPolygon> draws) {
   if (!session || !session->waiting) return false;
   for (const auto& draw : draws) {
     const auto& source = draw.material;
-    if (!draw.HasValidCornerCount() || draw.clip || draw.underlay) return false;
+    if (!draw.HasValidCornerCount() || draw.clip || draw.underlay ||
+        !ValidFieldBlend(source)) {
+      return false;
+    }
     if (source.picture) {
       if (!source.textured || source.native_texture || source.solid_blend ||
           source.raw_texture || !source.gouraud || source.dither != false) {

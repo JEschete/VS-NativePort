@@ -29,7 +29,7 @@
 #include "Render/GameFont.hpp"
 #include "Render/InterfaceArt.hpp"
 #include "Render/NativeTextLayout.hpp"
-#include "Render/UiPackets.hpp"
+#include "Render/UiLayout.hpp"
 
 namespace VS::Menu::Framework {
 struct NativeRowLabel {

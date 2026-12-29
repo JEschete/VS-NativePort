@@ -758,7 +758,10 @@ TEST_CASE("Invalid native texture materials publish and draw nothing",
     material.palette_row = 1;
   }
   SECTION("unknown blending") {
-    material.blend = std::bit_cast<BlendMode>(std::uint8_t{4});
+    material.blend = std::bit_cast<BlendMode>(std::uint8_t{0xFF});
+  }
+  SECTION("raw opaque artwork cannot crossfade") {
+    material.blend = BlendMode::kCrossfade;
   }
   polygon.material.native_texture = material;
   PageSpace pages;
@@ -772,6 +775,33 @@ TEST_CASE("Invalid native texture materials publish and draw nothing",
   CHECK_FALSE(list.Submit(polygon, 0));
   CHECK(list.ItemCount() == 0);
   CHECK(list.Close() == 0);
+}
+
+TEST_CASE("Field crossfades reject incompatible runs before the first draw",
+          "[render][typed-draw][native-texture-draw]") {
+  DrawListGuard guard;
+  SceneTable scene(8);
+  auto& list = GameFrameDrawList();
+  REQUIRE(list.OpenField(scene.Entries(0)));
+  auto valid = Typed(0x2E);
+  valid.material.native_texture = NativeTextureMaterial{
+      .texture = OwnedTexture(NativeDrawImage(ImageDepth::kIndexed4)),
+      .blend = BlendMode::kCrossfade};
+  valid.material.dither = false;
+  auto invalid = valid;
+  SECTION("raw") { invalid.material.raw_texture = true; }
+  SECTION("opaque") { invalid.material.semi_transparent = false; }
+  SECTION("dithered") {
+    invalid.material.gouraud = true;
+    invalid.material.dither = true;
+  }
+  using VS::Render::OverlayLayer;
+  using VS::Render::SubmitFieldOverlay;
+  CHECK_FALSE(
+      SubmitFieldOverlay(OverlayLayer::kMenuRow, std::array{valid, invalid}));
+  CHECK(list.ItemCount() == 0);
+  REQUIRE(SubmitFieldOverlay(OverlayLayer::kMenuRow, std::array{valid}));
+  CHECK(list.ItemCount() == 1);
 }
 
 TEST_CASE("Native texture materials cannot silently become legacy packets",

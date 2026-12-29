@@ -11,9 +11,6 @@
 // caller receives discard storage, so its texture and draw-mode patches stay
 // in bounds (#265).
 namespace VS::Render {
-// Room for `words` words at the cursor of the current frame's primitive
-// buffer, or null; the caller advances the cursor past what it writes.
-[[nodiscard]] std::uint32_t* ReserveLivePrimitiveWords(std::size_t words);
 std::uint32_t* QueueLiveDefaultSprite(int wh, int xy);
 std::uint32_t* QueueLiveSpriteWithTexturePage(int brightness_transparency,
                                               int xy, int wh,

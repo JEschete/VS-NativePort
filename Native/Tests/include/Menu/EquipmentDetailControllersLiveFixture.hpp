@@ -11,7 +11,6 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -41,9 +40,10 @@
 #include "Render/Display.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/Frame.hpp"
+#include "Render/FrameDrawListProbe.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/Render.hpp"
-#include "Render/Sprites.hpp"
+#include "Render/UiPackets.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "TestSupport/CompactFontFixture.hpp"
 #include "TestSupport/Inventory.hpp"
@@ -76,18 +76,8 @@ constexpr int kCountIconX = 256;
 constexpr int kCountIconY = 32;
 constexpr int kCountTextX = 280;
 constexpr int kCountTextY = 36;
-constexpr std::size_t kPacketVisitLimit = 1024;
-constexpr std::uint32_t kDrawModeCommand = 0xE1;
 constexpr std::uint32_t kRgbMask = 0xFFFFFF;
 constexpr std::uint32_t kCompactClut = 0x37F6;
-enum CompactWord : std::size_t {
-  kCompactTag,
-  kCompactColor,
-  kCompactPosition,
-  kCompactTexture,
-  kCompactSize,
-  kCompactWords,
-};
 
 template <typename T>
 struct ValueRestore {
@@ -359,65 +349,16 @@ struct LiveFixture {
       (void)entry(0);
     }
   }
-  bool Owns(const void* packet) const {
-    const auto address = reinterpret_cast<std::uintptr_t>(packet);
-    const auto first = reinterpret_cast<std::uintptr_t>(primitives.data() + 1);
-    const auto end = reinterpret_cast<std::uintptr_t>(
-        VS::Render::FrameScratchpad().primitive_cursor);
-    const auto table = reinterpret_cast<std::uintptr_t>(ordering.data());
-    return (address >= first && address < end) ||
-           (address >= table && address < table + sizeof ordering);
-  }
   std::vector<DrawnSprite> Sprites(bool include_translucent = false) const {
     std::vector<DrawnSprite> sprites;
-    std::unordered_set<const void*> visited;
-    const void* packet = &ordering.back();
-    std::uint32_t draw_mode = 0;
-    for (std::size_t count = 0; packet != nullptr && count < kPacketVisitLimit;
-         ++count) {
-      if (!Owns(packet) || !visited.insert(packet).second) {
-        throw std::runtime_error(
-            "menu sprite traversal left its frame or cycled");
+    auto items = render_tests::ListedItems();
+    std::ranges::stable_sort(items, {}, &render_tests::ListedItem::slot);
+    for (auto it = items.rbegin(); it != items.rend(); ++it) {
+      const auto& draw = it->polygon;
+      if (draw.material.native_texture &&
+          (include_translucent || !draw.material.semi_transparent)) {
+        sprites.push_back(ObserveSprite(draw));
       }
-      const auto* words = static_cast<const std::uint32_t*>(packet);
-      const auto length = static_cast<const VS::Legacy::P_TAG*>(packet)->len;
-      if (length == 1 &&
-          (words[1] >> VS::Render::kPacketLengthShift) == kDrawModeCommand) {
-        draw_mode = words[1];
-      } else if (length == VS::Render::kSpritePacketWords - 1) {
-        const auto command = words[VS::Render::kSpriteColorWord] >>
-                             VS::Render::kPacketLengthShift;
-        if (command == VS::Render::kSpriteCommand ||
-            (include_translucent &&
-             command == (VS::Render::kSpriteCommand |
-                         VS::Render::kSemiTransparentSpriteFlag))) {
-          sprites.push_back({words[VS::Render::kSpriteColorWord],
-                             words[VS::Render::kSpritePositionWord],
-                             words[VS::Render::kSpriteTextureWord],
-                             words[VS::Render::kSpriteSizeWord],
-                             words[VS::Render::kSpriteDrawModeWord], false});
-        }
-      } else if (length == kCompactWords - 1 &&
-                 (words[kCompactColor] >> VS::Render::kPacketLengthShift) ==
-                     VS::Render::kSpriteCommand) {
-        // GameFont.cpp BuildCompactGlyph omits the per-glyph draw-mode word.
-        sprites.push_back({words[kCompactColor], words[kCompactPosition],
-                           words[kCompactTexture], words[kCompactSize],
-                           draw_mode, true});
-      }
-      VS::Render::GameFrameDrawList().ForEachItemBefore(
-          *words, visited,
-          [&](const VS::Render::DrawPolygon& draw, std::size_t, bool) {
-            if (draw.material.native_texture &&
-                (include_translucent || !draw.material.semi_transparent)) {
-              sprites.push_back(ObserveSprite(draw));
-            }
-          });
-      packet = VS::Legacy::isendprim(packet) ? nullptr
-                                             : VS::Legacy::nextPrim(packet);
-    }
-    if (packet) {
-      throw std::runtime_error("menu sprite traversal exceeded its frame");
     }
     return sprites;
   }

@@ -10,6 +10,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Menu/GazetteTerminalFixture.hpp"
+#include "Render/UiQuadReference.hpp"
 
 namespace {
 namespace fixture = VS::tests::gazette;
