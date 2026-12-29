@@ -1196,6 +1196,11 @@ void CheckLiveIqUploads(LiveScreenFixture& screen,
   CHECK(clut[2] == 0x102);
   CHECK(clut[159] == 0x100 + 159);
   CHECK(screen.clut.Vram() == clut);
+  const auto& art = screen.owned.resources.iq.art;
+  REQUIRE(art.sheets.size() == 2);
+  for (const auto& sheet : art.sheets) {
+    CHECK(std::ranges::equal(content::PaletteWords(sheet->Image()), clut));
+  }
   const std::vector<std::uint16_t> first =
       content::PackedWords(PuzzleImage(0x100));
   const std::vector<std::uint16_t> second =
@@ -1728,11 +1733,17 @@ TEST_CASE(
   fixture.owned.record.screen.timer = 140;
   fixture.owned.record.screen.reel.speed = 0x400;
   VS::State::scoreData.misc_score = 3;
+  auto& art = fixture.owned.resources.iq.art;
+  REQUIRE(art.Bind(std::array{PuzzleImage(0x100), PuzzleImage(0x2000)},
+                   r::kResultsClutWords));
   CHECK(r::LiveUpdateCubePuzzleResultsFor(fixture.owned) == 0);
   RecordClut target;
   r::PulseCubePuzzleClut(expected, 16, target);
   CHECK(std::ranges::equal(fixture.owned.record.clut, expected));
   CHECK(fixture.clut.Vram() == expected);
+  for (const auto& sheet : art.sheets) {
+    CHECK(std::ranges::equal(content::PaletteWords(sheet->Image()), expected));
+  }
   CHECK(fixture.owned.record.screen.reel.speed == 0x440);
   CHECK(fixture.owned.record.screen.timer == 140);
   CHECK(VS::State::scoreData.misc_score == 3);
@@ -1791,10 +1802,14 @@ TEST_CASE(
   fixture.owned.record.screen.phase = 1;
   fixture.owned.record.screen.timer = 9;
   fixture.owned.record.screen.reel.speed = 0xFFF;
+  auto& art = fixture.owned.resources.esc.art;
+  REQUIRE(art.Bind(std::array{PuzzleImage(0x300)}, r::kResultsClutWords));
   CHECK(r::LiveUpdateCubePuzzleQuitFor(fixture.owned) == 0);
   RecordClut target;
   r::PulseCubePuzzleClut(expected, r::CubePuzzlePulseWeight(0xFFF), target);
   CHECK(std::ranges::equal(fixture.owned.record.clut, expected));
+  CHECK(std::ranges::equal(content::PaletteWords(art.sheets.front()->Image()),
+                           expected));
   CHECK(fixture.owned.record.screen.reel.speed == 0x3F);
   CHECK(fixture.owned.record.screen.timer == 9);
 }

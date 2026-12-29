@@ -258,6 +258,9 @@ class LiveScreen final : public TimeAttackScreenHost {
         clut_(screen.record.clut) {}
   void PulsePalette(std::int32_t weight) override {
     LivePulseTimeAttackClutWith(clut_, weight);
+    if (auto updated = owner_.art.SetColors(clut_); !updated) {
+      Refuse(updated.error().c_str());
+    }
   }
   void Draw(TimeAttackLine line, ResultsPoint origin, std::int32_t timer,
             std::int32_t rank) override {
@@ -419,6 +422,8 @@ int LiveUpdateTimeAttackResultsFor(ResultsScreen& screen) {
   auto state = LoadState(screen.record);
   if (state.phase <= kResultsClosingPhase && !ValidCourse()) return 0;
   LiveScreen host(state, TimeAttackAsset::kResults, screen);
+  const Render::ScopedRegionImages images(
+      Owner(screen.resources, TimeAttackAsset::kResults).art);
   const auto step = UpdateTimeAttackResults(
       state, (VS::Input::LiveButtons().pressed & kConfirmMask) != 0, host);
   StoreState(state, screen.record);
@@ -431,6 +436,8 @@ int LiveUpdateTimeAttackStartFor(ResultsScreen& screen) {
   auto state = LoadState(screen.record);
   if (state.phase < kResultsClosingPhase && !ValidCourse()) return 0;
   LiveScreen host(state, TimeAttackAsset::kStart, screen);
+  const Render::ScopedRegionImages images(
+      Owner(screen.resources, TimeAttackAsset::kStart).art);
   const auto step = UpdateTimeAttackStart(
       state, (VS::Input::LiveButtons().pressed & kConfirmMask) != 0, host);
   StoreState(state, screen.record);

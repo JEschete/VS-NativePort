@@ -179,7 +179,7 @@ struct CountdownScene {
 
   void Queue(tests::Fixture& fixture) {
     auto& list = render::GameFrameDrawList();
-    REQUIRE(list.OpenField(fixture.frame.ordering));
+    REQUIRE(list.IsOpen());
     auto& copies = render::GameFrameTextureCopies();
     auto& entry = fixture.frame.ordering.back();
     REQUIRE(copies.Open(&entry, entry));
@@ -412,10 +412,10 @@ TEST_CASE("Heap replacement releases time-attack images before reuse",
 
 TEST_CASE("Heap replacement abandons a real countdown frame before reuse",
           "[time-attack-integration][time-attack-heap][F03017]") {
+  CountdownScene scene;
   tests::OwnedResultsFixture run(
       results::ResultsPresentation::kTimeAttackStart);
   BeginOwnedCountdown(run);
-  CountdownScene scene;
   scene.Queue(run);
   const auto previous_heap = memory::GameHeap();
   const auto refusals = memory::RefusedLiveHeapRequestCount();
@@ -434,9 +434,9 @@ TEST_CASE("Heap replacement abandons a real countdown frame before reuse",
 TEST_CASE(
     "Quiescent frame abandonment frees the effect workspace without drawing",
     "[time-attack-integration][time-attack-quiescence][F03017]") {
+  CountdownScene scene;
   tests::Fixture fixture;
   BeginCountdown(fixture);
-  CountdownScene scene;
   scene.Queue(fixture);
   REQUIRE(results::CleanupLiveTimeAttackOwnedState(fixture.screen.resources));
   void* const foreign = memory::AllocateLiveFromLowEnd(64);
@@ -455,9 +455,9 @@ TEST_CASE(
 
 TEST_CASE("Frame abandonment refuses an unavailable heap without losing owners",
           "[time-attack-integration][time-attack-quiescence][F03017]") {
+  CountdownScene scene;
   tests::Fixture fixture;
   BeginCountdown(fixture);
-  CountdownScene scene;
   scene.Queue(fixture);
   const auto effect = render::LiveFramebufferEffect();
   const auto frame = VS::Render::FrameScratchpad();

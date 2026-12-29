@@ -19,7 +19,6 @@
 #include "Field/LocationCatalogLive.hpp"
 #include "Input/Actions.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Results/GameClearLifecycle.hpp"
 #include "Menu/Results/GameClearScoreLive.hpp"
@@ -27,22 +26,16 @@
 #include "Menu/Results/ResultsDrawingLive.hpp"
 #include "Menu/Results/ResultsStatsLive.hpp"
 #include "Menu/Score/ScoreRankLive.hpp"
-#include "Render/Display.hpp"
-#include "Render/SpritesLive.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/TextureRegionDrawLive.hpp"
-#include "Render/UiPacketsLive.hpp"
 #include "Render/UiTexturedQuads.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
 
 using VS::Core::Math::CVECTOR;
 
-using VS::Legacy::DR_AREA;
-using VS::Legacy::RECT;
-
 namespace VS::Menu::Results {
 namespace {
-constexpr int kOrderingSlot = -7;
 constexpr std::int32_t kSoundGroup = 0x7E;
 constexpr std::int32_t kMusicSlot = 2;
 constexpr std::int32_t kMusicVolume = 0x7F;
@@ -50,7 +43,6 @@ constexpr std::int32_t kClosing = 3;
 constexpr std::int32_t kCloseFrames = 8;
 constexpr std::uint32_t kSelectionMask = 0xFF;
 constexpr unsigned kEntryShift = 4;
-constexpr std::size_t kAreaCommandWords = 2;
 static_assert(std::size(VS::State::roomVisitProgress.room_flags) ==
               Score::kRoomFlagWords);
 static_assert(std::size(VS::State::stateFlags.chests_opened) ==
@@ -82,24 +74,14 @@ void Report(ResultsDrawResult result) {
   if (result == ResultsDrawResult::kInvalidTexture) {
     Refuse("reel or glyph outside its bounded table");
   } else if (result == ResultsDrawResult::kFull) {
-    Refuse("reel primitive buffer or ordering entry unavailable");
+    Refuse("reel artwork or native layer unavailable");
   }
 }
 
 class LiveRows final : public ResultsDrawTarget {
  public:
   bool DrawQuad(const Render::UiTexturedQuad& quad) override {
-    auto* const entry = Render::LiveFrameOrderingEntry(
-        Render::LiveOrderingBase::kScene, kOrderingSlot);
-    if (entry == nullptr) return false;
-    Render::LivePacketQueue queue(entry);
-    auto* const storage =
-        Render::ReserveLivePrimitiveWords(Render::kUiTexturedQuadWords);
-    if (storage == nullptr) return false;
-    Render::UiTexturedQuadPacket previous{};
-    std::ranges::copy(std::span(storage, previous.size()), previous.begin());
-    return queue.Emit(
-        Render::BuildUiTexturedQuadPacket(quad, previous, queue.ChainLink()));
+    return Render::SubmitRegion(quad);
   }
   void DrawText(std::string_view, std::int32_t, std::uint32_t) override {
     Refuse("unexpected text in the texture-row renderer");
@@ -127,29 +109,24 @@ class LiveReel final : public BonusReelTarget {
     LiveDrawFadingTextureClut(origin.x, origin.y, texture, timer, clut);
   }
   bool SetDrawArea(const Render::ScreenRect& area) override {
-    auto* const entry = Render::LiveFrameOrderingEntry(
-        Render::LiveOrderingBase::kScene, kOrderingSlot);
-    if (entry == nullptr) return false;
-    RECT rect{.x = area.x, .y = area.y, .w = area.width, .h = area.height};
-    DR_AREA command{};
-    VS::Legacy::SetDrawArea(&command, &rect);
-    Render::LivePacketQueue queue(entry);
-    const std::array<std::uint32_t, kAreaCommandWords + 1> words{
-        Render::PackTagWord(kAreaCommandWords, queue.ChainLink()),
-        command.code[0], command.code[1]};
-    return queue.Emit(words);
+    if (!start_) {
+      start_ = Render::FieldDrawCount();
+      return true;
+    }
+    return Render::ModifyFieldDraws(
+        *start_, Render::FieldDrawCount(),
+        [area](Render::DrawPolygon& draw) { draw.clip = area; });
   }
+
+ private:
+  std::optional<std::size_t> start_;
 };
 
 void DrawLiveReel(ResultsPoint origin, std::int32_t timer, std::int32_t phase,
                   const BonusReelView& view) {
-  const auto frame = (static_cast<std::uint32_t>(VS::Render::frameBuf) + 1) & 1;
-  const auto& clip = VS::Render::legacyDrawEnvironments[frame].clip;
+  constexpr Render::ScreenRect kLocalClip{0, 0, 320, 224};
   const BonusReelScene scene{
-      .atlas = kDisMap,
-      .reels = kBuffReels,
-      .back_clip = {
-          .x = clip.x, .y = clip.y, .width = clip.w, .height = clip.h}};
+      .atlas = kDisMap, .reels = kBuffReels, .back_clip = kLocalClip};
   LiveReel target;
   Report(DrawBonusReel(scene, origin, timer, phase, view, target));
 }
@@ -366,6 +343,7 @@ int LiveUpdateGameClearFor(ResultsScreen& screen) {
   const bool confirm =
       (VS::Input::LiveButtons().pressed & VS::Input::Circle) != 0;
   LiveScreen host(game, screen.resources.game_clear);
+  const Render::ScopedRegionImages images(screen.resources.game_clear.art);
   const auto step = UpdateGameClear(game.screen, kBuffReels, confirm, host);
   StoreState(game, screen.record);
   if (step == GameClearStep::kRefused) Refuse("invalid presentation context");

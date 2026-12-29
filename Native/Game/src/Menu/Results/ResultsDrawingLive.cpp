@@ -1,9 +1,8 @@
 // Hand-maintained (tools/port/owned.csv).
 // Binds the typed results draws (ResultsDrawing.cpp) to the results atlas
-// (kDisMap) and the current frame's primitive buffer and ordering tables.
+// (kDisMap) and the native field.
 #include "Menu/Results/ResultsDrawingLive.hpp"
 
-#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -12,22 +11,19 @@
 #include <string_view>
 
 #include "Core/Log.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/Results/Results.hpp"
 #include "Menu/Results/ResultsDrawing.hpp"
+#include "Render/FieldDraws.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/Images.hpp"
-#include "Render/SpritesLive.hpp"
+#include "Render/InterfaceArt.hpp"
 #include "Render/TextureRegionDraw.hpp"
-#include "Render/UiPacketsLive.hpp"
+#include "Render/TextureRegionDrawLive.hpp"
 #include "Render/UiTexturedQuads.hpp"
 
 namespace VS::Menu::Results {
 namespace {
-// The quads link seven entries before the frame's ordering table (`p[1] -
-// 0x1C`).
-constexpr int kQuadOrderingSlot = -7;
-constexpr std::size_t kTextBytes = 8;
 
 std::uint64_t refusals = 0;
 
@@ -42,47 +38,38 @@ void Refuse(const char* what) {
 class LiveResultsTarget final : public ResultsDrawTarget {
  public:
   bool DrawQuad(const Render::UiTexturedQuad& quad) override {
-    std::uint32_t* const entry = Render::LiveFrameOrderingEntry(
-        Render::LiveOrderingBase::kScene, kQuadOrderingSlot);
-    if (entry == nullptr) {
-      Refuse("no ordering entry for the quad");
-      return false;
-    }
-    std::uint32_t* const storage =
-        Render::ReserveLivePrimitiveWords(Render::kUiTexturedQuadWords);
-    if (storage == nullptr) {
-      Refuse("primitive buffer full");
-      return false;
-    }
-    Render::UiTexturedQuadPacket previous{};
-    std::ranges::copy(std::span(storage, Render::kUiTexturedQuadWords),
-                      previous.begin());
-    Render::LivePacketQueue queue(entry);
-    const auto packet =
-        Render::BuildUiTexturedQuadPacket(quad, previous, queue.ChainLink());
-    if (!queue.Emit(packet)) {
-      Refuse("quad not queued");
-      return false;
-    }
-    return true;
+    if (!quad.raw_texture) return Render::SubmitRegion(quad);
+    const auto* field = Render::LiveFieldText();
+    if (!field) return false;
+    const auto& icon = kPromptButtonTexture;
+    constexpr auto kUv = static_cast<std::uint16_t>(
+        kPromptButtonTexture.u | (kPromptButtonTexture.v << 8));
+    auto draw = field->Art().Rectangle(
+        {.palette = Render::InterfacePalette::kBadge, .uv = kUv},
+        {quad.top_left.x, quad.top_left.y, icon.width, icon.height});
+    draw.material.raw_texture = true;
+    return Render::SubmitSceneOverlay(Render::kResultLayer,
+                                      std::span(&draw, 1));
   }
 
   void DrawText(std::string_view text, std::int32_t xy,
                 std::uint32_t color) override {
-    std::array<char, kTextBytes> terminated{};
-    if (text.size() >= terminated.size()) {
-      Refuse("prompt text too long");
-      return;
+    const auto* field = Render::LiveFieldText();
+    const auto* font = Render::LiveCompactFont();
+    if (!field || !font ||
+        !Render::SubmitCompactText(field->Art(),
+                                   Render::OverlayLayer::kMenuFront, *font,
+                                   text, xy, color)) {
+      Refuse("no field layer for prompt text");
     }
-    std::ranges::copy(text, terminated.begin());
-    Render::DrawLiveCompactTextColor(terminated.data(), xy,
-                                     static_cast<int>(color), nullptr);
   }
 };
 
 void Report(ResultsDrawResult result) {
   if (result == ResultsDrawResult::kInvalidTexture) {
     Refuse("texture index outside the atlas");
+  } else if (result == ResultsDrawResult::kFull) {
+    Refuse("no bound image or field capacity");
   }
 }
 }  // namespace

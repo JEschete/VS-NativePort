@@ -116,20 +116,35 @@ void CheckReleasedOwner(const results::ResultsScreen& screen) {
 }
 }  // namespace
 
-TEST_CASE("Game-clear renderers submit real current-frame packets",
-          "[game-clear-integration][F03043][F03045]") {
-  game_clear_live_tests::Fixture fixture;
+namespace {
+void CheckReelRow(game_clear_live_tests::Fixture& fixture) {
   fixture.BeginFrame();
-  const auto dropped = render::DroppedLiveUiPacketCount();
   REQUIRE(fixture.frame.Empty());
   results::LiveDrawBonusReelTexture(10, 190, 0);
-  CHECK_FALSE(fixture.frame.Empty());
-  CHECK((fixture.frame.storage.at(1) & 0xFF000000UL) == 0x2E000000UL);
+  REQUIRE_FALSE(fixture.frame.Empty());
+  const auto first = render_tests::ListedItemAt(0);
+  CHECK(first.polygon.material.textured);
+  CHECK(first.polygon.material.semi_transparent);
+  CHECK_FALSE(first.polygon.material.raw_texture);
+  if (!first.polygon.material.native_texture) FAIL("Missing reel row");
+  CHECK(first.polygon.material.native_texture->palette_row == 2);
+}
+}  // namespace
+
+TEST_CASE("Game-clear renderers submit native rows and clip only the reel",
+          "[game-clear-integration][F03043][F03045]") {
+  game_clear_live_tests::Fixture fixture;
+  CheckReelRow(fixture);
   fixture.BeginFrame();
   results::LiveDrawBonusReelWith(130, 190, 64, 2,
                                  {.selection = 0, .speed = 0, .reel_index = 0});
-  CHECK_FALSE(fixture.frame.Empty());
-  CHECK(render::DroppedLiveUiPacketCount() == dropped);
+  const auto draws = fixture.frame.Frame();
+  REQUIRE(draws.size() > 2);
+  CHECK_FALSE(draws[0].polygon.clip);
+  CHECK_FALSE(draws[1].polygon.clip);
+  for (const auto& item : std::span(draws).subspan(2)) {
+    CHECK(item.polygon.clip == render::ScreenRect{0, 190, 320, 16});
+  }
 }
 
 TEST_CASE("Game-clear music entry loads and plays the selected track",

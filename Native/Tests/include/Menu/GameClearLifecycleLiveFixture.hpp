@@ -275,6 +275,13 @@ class Fixture {
                               320, 240);
   }
 
+  void BindClosingArt() {
+    const std::array images{LoadedImage("image.game-clear.labels"),
+                            LoadedImage("image.game-clear.rank-titles-1"),
+                            LoadedImage("image.game-clear.rank-titles-2")};
+    REQUIRE(screen.resources.game_clear.art.Bind(images, 128));
+  }
+
   void CompleteMusicLoad() {
     const auto& slot = audio::LiveSequences().music.at(kMusicIndex);
     REQUIRE(slot.owner);

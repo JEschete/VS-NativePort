@@ -69,10 +69,12 @@ void PrimeClosing(LiveFixture& fixture) {
   view.reel.reel_index = 0;
   view.reel.selection = 0xFFFF'FFC8;
   view.phase = 3;
+  fixture.BindClosingArt();
   REQUIRE(render::ReserveLiveTexturePageRange(29, 3, 5) == 29);
   for (int tick = 0; tick < 8; ++tick) {
     fixture.BeginFrame();
     REQUIRE(results::LiveUpdateGameClearFor(fixture.screen) == 0);
+    REQUIRE_FALSE(fixture.frame.Empty());
   }
 }
 
@@ -127,15 +129,35 @@ void CheckPlayingMusic(const LiveFixture& fixture) {
         0x7F0000);
 }
 
+void CheckRankSheets(const results::ResultsArtwork& art) {
+  REQUIRE(art.sheets.size() == 3);
+  for (std::size_t i = 0; i < art.sheets.size(); ++i) {
+    const auto& sheet = art.sheets.at(i)->Image();
+    const auto source = LoadedImage(RankImage(i));
+    CHECK(sheet.height == 255);
+    CHECK(std::ranges::equal(
+        sheet.indices,
+        std::span(source.indices).first(std::size_t{255} * 256)));
+    CHECK(sheet.palettes == art.sheets.front()->Image().palettes);
+  }
+}
+
 void CheckRealReelFrame(LiveFixture& fixture) {
   QueueGameClearMusic(fixture.screen);
   fixture.CompleteMusicLoad();
   REQUIRE(results::LiveInitializeGameClearFor(fixture.screen) == 1);
   CHECK(PagesHoldRows(LoadedImage(RankImage(0)), kRankX, kRankY, 1));
+  const auto& art = fixture.screen.resources.game_clear.art;
+  CheckRankSheets(art);
   fixture.BeginFrame();
   REQUIRE(fixture.frame.Empty());
+  const VS::Render::ScopedRegionImages images(art);
   results::LiveDrawBonusReelTexture(120, 190, 0);
-  CHECK_FALSE(fixture.frame.Empty());
+  REQUIRE_FALSE(fixture.frame.Empty());
+  const auto draw = render_tests::ListedItemAt(0);
+  if (!draw.polygon.material.native_texture) FAIL("Missing reel texture");
+  CHECK(draw.polygon.material.native_texture->texture == art.sheets.front());
+  CHECK(draw.slot == 11);
 }
 
 struct SavedServiceViews {
@@ -165,6 +187,29 @@ void ResetHeapWithMusicStorage(results::ResultsScreen& screen) {
   memory::ResetLiveGameHeap();
   CHECK(VS::Audio::LiveSequences().music.at(LiveFixture::kMusicIndex).owner ==
         music);
+}
+
+TEST_CASE(
+    "Result image binding refuses incomplete replacements and isolates the "
+    "labels palette",
+    "[results-art]") {
+  LiveFixture fixture;
+  auto labels = LoadedImage(RankImage(0));
+  const auto original = labels.palettes;
+  results::ResultsArtwork art;
+  const std::array images{labels, LoadedImage(RankImage(1))};
+  REQUIRE(art.Bind(images, 128));
+  const auto retained = art.sheets;
+  auto expected = original;
+  expected.resize(8);
+  expected[0][0] = expected[0][1] = 0;
+  CHECK(retained.at(1)->Image().palettes == expected);
+  CHECK(images.front().palettes == original);
+  labels.indices.pop_back();
+  CHECK_FALSE(art.Bind(std::array{images.front(), labels}, 128));
+  CHECK_FALSE(art.Bind(images, 129));
+  CHECK_FALSE(art.SetColors(std::array<std::uint16_t, 160>{}));
+  CHECK(art.sheets == retained);
 }
 
 // Retired pages become free after two frames.

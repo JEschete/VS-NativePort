@@ -7,24 +7,18 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "Legacy/Psx.hpp"
 #include "Menu/Results/CubePuzzleText.hpp"
 #include "Menu/Results/CubePuzzleTextLive.hpp"
 #include "Menu/Results/Results.hpp"
 #include "Menu/Results/ResultsDrawing.hpp"
 #include "Menu/Results/ResultsDrawingLive.hpp"
-#include "Render/Display.hpp"
-#include "Render/Frame.hpp"
 #include "Render/Images.hpp"
-#include "Render/Render.hpp"
 #include "Render/TextureRegionDraw.hpp"
 #include "Render/TextureRegionDrawLive.hpp"
-#include "Render/UiPrimitives.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/TimeAttackDrawRecorder.hpp"
 
 using VS::Core::Math::CVECTOR;
-
-using VS::Legacy::ClearOTagR;
 
 namespace {
 namespace r = VS::Menu::Results;
@@ -343,53 +337,8 @@ TEST_CASE("F03059 counting time hides below one and refuses a short atlas",
   CHECK(host.calls.empty());
 }
 
-constexpr std::size_t kLivePrimitiveWords = 0x20000 / sizeof(std::uint32_t);
-constexpr std::size_t kLiveOrderingWords = 0x2088 / sizeof(std::uint32_t);
-constexpr std::size_t kLiveSceneHead = 16;
-
-// A frame whose primitives land in `storage`, and the puzzle clock the Live
-// entries read, restored afterwards.
-struct LiveCubeTextFixture {
-  VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
-  void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
-  void* saved_ordering = VS::Render::legacyOrderingTables[0];
-  int saved_framebuffer = VS::Render::frameBuf;
-  VS::State::StateFlags saved_flags = VS::State::stateFlags;
-  std::vector<std::uint32_t> storage =
-      std::vector<std::uint32_t>(kLivePrimitiveWords, 0);
-  std::vector<std::uint32_t> ordering =
-      std::vector<std::uint32_t>(kLiveOrderingWords, 0);
-
-  LiveCubeTextFixture() { Reset(); }
-  ~LiveCubeTextFixture() {
-    VS::Render::FrameScratchpad() = saved_frame;
-    VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
-    VS::Render::legacyOrderingTables[0] = saved_ordering;
-    VS::Render::frameBuf = saved_framebuffer;
-    VS::State::stateFlags = saved_flags;
-  }
-  LiveCubeTextFixture(const LiveCubeTextFixture&) = delete;
-  LiveCubeTextFixture& operator=(const LiveCubeTextFixture&) = delete;
-  LiveCubeTextFixture(LiveCubeTextFixture&&) = delete;
-  LiveCubeTextFixture& operator=(LiveCubeTextFixture&&) = delete;
-
-  void Reset() {
-    VS::Render::legacyOrderingTables[0] = ordering.data();
-    VS::Render::legacyPrimitiveBuffers[0] = storage.data();
-    VS::Render::frameBuf = 0;
-    ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-    std::ranges::fill(storage, 0);
-    VS::Render::FrameScratchpad().ordering_table =
-        ordering.data() + kLiveSceneHead;
-    VS::Render::FrameScratchpad().primitive_cursor = storage.data();
-  }
-  // The primitive words written since the last reset.
-  [[nodiscard]] std::vector<std::uint32_t> Used() const {
-    const auto* const cursor = static_cast<const std::uint32_t*>(
-        VS::Render::FrameScratchpad().primitive_cursor);
-    return {storage.data(), cursor};
-  }
-};
+namespace trial = VS::test_support::time_attack;
+using LiveCubeTextFixture = trial::LiveTimeAttackFixture;
 
 // Replays recorded draws through the live atlas and time draws.
 void Replay(const RecordHost& host) {
@@ -415,92 +364,92 @@ void Replay(const RecordHost& host) {
 TEST_CASE("F03052 live giving up draws both atlas halves", "[cube-text-live]") {
   LiveCubeTextFixture frame;
   r::LiveDrawGivingUp(64, 30);
-  const auto live = frame.Used();
+  const auto live = frame.Frame();
   REQUIRE(!live.empty());
   RecordHost host;
   r::DrawGivingUp(r::LiveResultsAtlas(), 64, 30, host);
   frame.Reset();
   Replay(host);
-  CHECK(frame.Used() == live);
+  CHECK(frame.Frame() == live);
   frame.Reset();
   r::LiveDrawGivingUp(64, 0);
-  CHECK(frame.Used().empty());
+  CHECK(frame.Frame().empty());
 }
 
 TEST_CASE("F03053 live chicken draws both atlas halves", "[cube-text-live]") {
   LiveCubeTextFixture frame;
   r::LiveDrawChicken(100, 5);
-  const auto live = frame.Used();
+  const auto live = frame.Frame();
   REQUIRE(!live.empty());
   RecordHost host;
   r::DrawChicken(r::LiveResultsAtlas(), 100, 5, host);
   frame.Reset();
   Replay(host);
-  CHECK(frame.Used() == live);
+  CHECK(frame.Frame() == live);
 }
 
 TEST_CASE("F03054 live evolve or die flashes the banner", "[cube-text-live]") {
   LiveCubeTextFixture frame;
   r::LiveDrawEvolveOrDie(160, 64, 12);
-  const auto live = frame.Used();
+  const auto live = frame.Frame();
   REQUIRE(!live.empty());
   RecordHost host;
   r::DrawEvolveOrDie(r::LiveResultsAtlas(), 160, 64, 12, host);
   frame.Reset();
   Replay(host);
-  CHECK(frame.Used() == live);
+  CHECK(frame.Frame() == live);
 }
 
 TEST_CASE("F03055 live food chain flashes the banner", "[cube-text-live]") {
   LiveCubeTextFixture frame;
   r::LiveDrawFoodChain(160, 100, 64);
-  const auto live = frame.Used();
+  const auto live = frame.Frame();
   REQUIRE(!live.empty());
   RecordHost host;
   r::DrawFoodChain(r::LiveResultsAtlas(), 160, 100, 64, host);
   frame.Reset();
   Replay(host);
-  CHECK(frame.Used() == live);
+  CHECK(frame.Frame() == live);
 }
 
 TEST_CASE("F03056 live average time heading fades the heading in",
           "[cube-text-live]") {
   LiveCubeTextFixture frame;
   r::LiveDrawAverageTimeHeading(128, 116, 3);
-  const auto live = frame.Used();
+  const auto live = frame.Frame();
   REQUIRE(!live.empty());
   RecordHost host;
   r::DrawAverageTimeHeading(r::LiveResultsAtlas(), 128, 116, 3, host);
   frame.Reset();
   Replay(host);
-  CHECK(frame.Used() == live);
+  CHECK(frame.Frame() == live);
 }
 
 TEST_CASE("F03057 live par time draws the screen's par time",
           "[cube-text-live]") {
   LiveCubeTextFixture frame;
   r::LiveDrawCubePuzzleParTimeWith(192, 144, 70, 125);
-  const auto live = frame.Used();
+  const auto live = frame.Frame();
   REQUIRE(!live.empty());
   frame.Reset();
   r::LiveDrawTime(192, 144, 64, (2 << 16) | (5 << 8), 0);
-  CHECK(frame.Used() == live);
+  CHECK(frame.Frame() == live);
 }
 
 TEST_CASE("F03058 live rank draws the title and refuses one outside the atlas",
           "[cube-text-live]") {
   LiveCubeTextFixture frame;
   r::LiveDrawCubePuzzleRank(160, 124, 64, 15);
-  const auto live = frame.Used();
+  const auto live = frame.Frame();
   REQUIRE(!live.empty());
   RecordHost host;
   r::DrawCubePuzzleRank(r::LiveResultsAtlas(), 160, 124, 64, 15, host);
   frame.Reset();
   Replay(host);
-  CHECK(frame.Used() == live);
+  CHECK(frame.Frame() == live);
   frame.Reset();
   r::LiveDrawCubePuzzleRank(160, 124, 64, 20);
-  CHECK(frame.Used().empty());
+  CHECK(frame.Frame().empty());
 }
 
 TEST_CASE("F03059 live counting time reads the puzzle clock",
@@ -510,7 +459,7 @@ TEST_CASE("F03059 live counting time reads the puzzle clock",
   VS::State::stateFlags.puzzle_timer_seconds = 2;
   VS::State::stateFlags.puzzle_timer_hundredths = 50;
   r::LiveDrawCountingCubePuzzleTime(88, 64, 40);
-  const auto live = frame.Used();
+  const auto live = frame.Frame();
   REQUIRE(!live.empty());
   RecordHost host;
   r::DrawCountingCubePuzzleTime(r::LiveResultsAtlas(), 88, 64, 40, kClock,
@@ -519,6 +468,6 @@ TEST_CASE("F03059 live counting time reads the puzzle clock",
   CHECK(host.calls[1].index == ((31U << 8) | 25U));
   frame.Reset();
   Replay(host);
-  CHECK(frame.Used() == live);
+  CHECK(frame.Frame() == live);
 }
 }  // namespace

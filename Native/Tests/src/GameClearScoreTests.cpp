@@ -14,25 +14,19 @@
 
 #include "Content/DataStore.hpp"
 #include "Content/EndingResultsCatalog.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/Results/GameClearScore.hpp"
 #include "Menu/Results/GameClearScoreLive.hpp"
 #include "Menu/Results/Results.hpp"
 #include "Menu/Results/ResultsDrawing.hpp"
 #include "Menu/Results/ResultsDrawingLive.hpp"
-#include "Render/Display.hpp"
-#include "Render/Frame.hpp"
 #include "Render/Images.hpp"
-#include "Render/Render.hpp"
 #include "Render/TextureRegionDraw.hpp"
 #include "Render/TextureRegionDrawLive.hpp"
-#include "Render/UiPrimitives.hpp"
 #include "TestSupport/EndingResultsRoot.hpp"
 #include "TestSupport/FieldLocationsRoot.hpp"
+#include "TestSupport/TimeAttackDrawRecorder.hpp"
 
 using VS::Core::Math::CVECTOR;
-
-using VS::Legacy::ClearOTagR;
 
 namespace {
 namespace r = VS::Menu::Results;
@@ -557,46 +551,8 @@ TEST_CASE("F03031 the extracted ranks draw MENUF's original rank words",
   CheckOriginalRankWords(*catalog);
 }
 
-constexpr std::size_t kLivePrimitiveWords = 0x20000 / sizeof(std::uint32_t);
-constexpr std::size_t kLiveOrderingWords = 32;
-constexpr std::size_t kLiveSceneHead = 16;
-
-// A frame whose primitives land in `storage`, restored afterwards.
-struct LiveGameClearFixture {
-  VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
-  void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
-  int saved_framebuffer = VS::Render::frameBuf;
-  std::vector<std::uint32_t> storage =
-      std::vector<std::uint32_t>(kLivePrimitiveWords, 0);
-  std::array<std::uint32_t, kLiveOrderingWords> ordering{};
-
-  LiveGameClearFixture() { Reset(); }
-  ~LiveGameClearFixture() {
-    VS::Render::FrameScratchpad() = saved_frame;
-    VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
-    VS::Render::frameBuf = saved_framebuffer;
-  }
-  LiveGameClearFixture(const LiveGameClearFixture&) = delete;
-  LiveGameClearFixture& operator=(const LiveGameClearFixture&) = delete;
-  LiveGameClearFixture(LiveGameClearFixture&&) = delete;
-  LiveGameClearFixture& operator=(LiveGameClearFixture&&) = delete;
-
-  void Reset() {
-    std::ranges::fill(storage, 0);
-    ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-    VS::Render::frameBuf = 0;
-    VS::Render::legacyPrimitiveBuffers[0] = storage.data();
-    VS::Render::FrameScratchpad().primitive_cursor = storage.data();
-    VS::Render::FrameScratchpad().ordering_table =
-        ordering.data() + kLiveSceneHead;
-  }
-  [[nodiscard]] std::vector<std::uint32_t> Used() const {
-    const auto used = static_cast<std::uint32_t*>(
-                          VS::Render::FrameScratchpad().primitive_cursor) -
-                      storage.data();
-    return {storage.begin(), storage.begin() + used};
-  }
-};
+namespace trial = VS::test_support::time_attack;
+using LiveGameClearFixture = trial::LiveTimeAttackFixture;
 
 // Replays recorded draws through the live atlas draws.
 void Replay(const RecordHost& host) {
@@ -625,13 +581,13 @@ TEST_CASE("Live score draws the results score through the atlas",
           "[gameclear-score-live]") {
   LiveGameClearFixture frame;
   r::LiveDrawScoreWith(160, 100, 64, 987654321);
-  const auto live = frame.Used();
+  const auto live = frame.Frame();
   REQUIRE(!live.empty());
   RecordHost host;
   r::DrawScore(r::LiveResultsAtlas(), 160, 100, 64, 987654321, host);
   frame.Reset();
   Replay(host);
-  CHECK(frame.Used() == live);
+  CHECK(frame.Frame() == live);
 }
 
 TEST_CASE("Live counting score advances the caller's readout",
@@ -641,11 +597,11 @@ TEST_CASE("Live counting score advances the caller's readout",
   r::LiveDrawCountingScoreWith(160, 100, 40, 3200, readout);
   CHECK(readout.shown == 800);
   CHECK(readout.counting == 1);
-  CHECK(!frame.Used().empty());
+  CHECK(!frame.Frame().empty());
   frame.Reset();
   r::LiveDrawCountingScoreWith(160, 100, 64, 0x80000000U, readout);
   CHECK(readout.shown == INT32_MIN);
-  CHECK(frame.Used().empty());
+  CHECK(frame.Frame().empty());
 }
 
 TEST_CASE("Live map completion draws through the atlas and counts its readout",
@@ -654,15 +610,15 @@ TEST_CASE("Live map completion draws through the atlas and counts its readout",
   r::CountingReadout readout{};
   r::LiveDrawCountingMapCompletionWith(160, 120, 50, 0, readout);
   CHECK(readout.shown == 0);
-  CHECK(!frame.Used().empty());
+  CHECK(!frame.Frame().empty());
   frame.Reset();
   r::LiveDrawMapCompletionWith(160, 120, 20, 100);
-  const auto live = frame.Used();
+  const auto live = frame.Frame();
   RecordHost host;
   r::DrawMapCompletion(r::LiveResultsAtlas(), 160, 120, 20, 100, host);
   frame.Reset();
   Replay(host);
-  CHECK(frame.Used() == live);
+  CHECK(frame.Frame() == live);
 }
 
 TEST_CASE("Live rank draws the open catalog's rank and refuses one outside it",
@@ -672,17 +628,17 @@ TEST_CASE("Live rank draws the open catalog's rank and refuses one outside it",
   results.Publish();
   LiveGameClearFixture frame;
   r::LiveDrawRiskbreakerRankWith(160, 140, 64, 0);
-  const auto live = frame.Used();
+  const auto live = frame.Frame();
   RecordHost host;
   r::DrawRiskbreakerRank(r::LiveResultsAtlas(), 160, 140, 64, 0,
                          results.catalog, host);
   CHECK(host.calls.size() == 3);
   frame.Reset();
   Replay(host);
-  CHECK(frame.Used() == live);
+  CHECK(frame.Frame() == live);
   frame.Reset();
   r::LiveDrawRiskbreakerRankWith(160, 140, 64, 16);
-  CHECK(frame.Used().empty());
+  CHECK(frame.Frame().empty());
 }
 
 TEST_CASE("Live rank draws nothing without a results catalog",
@@ -694,7 +650,7 @@ TEST_CASE("Live rank draws nothing without a results catalog",
   REQUIRE(store->EndingResults() == nullptr);
   LiveGameClearFixture frame;
   r::LiveDrawRiskbreakerRankWith(160, 140, 64, 0);
-  CHECK(frame.Used().empty());
+  CHECK(frame.Frame().empty());
 }
 
 TEST_CASE("Live congratulations and heading draw the banner entries",
@@ -702,16 +658,16 @@ TEST_CASE("Live congratulations and heading draw the banner entries",
   LiveGameClearFixture frame;
   r::LiveDrawCongratulations(160, 30, 12);
   r::LiveDrawRiskbreakerRankHeading(160, 60, 12);
-  const auto live = frame.Used();
+  const auto live = frame.Frame();
   REQUIRE(!live.empty());
   RecordHost host;
   r::DrawCongratulations(r::LiveResultsAtlas(), 160, 30, 12, host);
   r::DrawRiskbreakerRankHeading(r::LiveResultsAtlas(), 160, 60, 12, host);
   frame.Reset();
   Replay(host);
-  CHECK(frame.Used() == live);
+  CHECK(frame.Frame() == live);
   frame.Reset();
   r::LiveDrawCongratulations(160, 30, 0);
-  CHECK(frame.Used().empty());
+  CHECK(frame.Frame().empty());
 }
 }  // namespace

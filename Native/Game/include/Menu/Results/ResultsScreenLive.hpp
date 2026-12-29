@@ -9,15 +9,31 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
+#include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
 #include "Content/NativeImage.hpp"
 #include "Menu/Results/TimeAttackTerminal.hpp"
+#include "Render/TextureInstance.hpp"
+#include "Render/TextureRegionDrawLive.hpp"
 
 namespace VS::Menu::Results {
+// All sheets of a single presentation use the labels image's palettes.
+struct ResultsArtwork final : Render::RegionImageSource {
+  std::vector<std::shared_ptr<Render::TextureInstance>> sheets;
+  [[nodiscard]] std::expected<void, std::string> Bind(
+      std::span<const Content::NativeImage> images, std::size_t color_count);
+  [[nodiscard]] std::expected<void, std::string> SetColors(
+      std::span<const std::uint16_t> colors);
+  [[nodiscard]] std::optional<Render::NativeTextureMaterial> Material(
+      const Render::TextureRegion& region) const override;
+};
+
 // One game-clear or time-attack image load: the converted images (dis-png)
 // in the original file's TIM order, held from the load until the screen's
 // initializer releases them, and the texture pages the screen borrows.
@@ -27,6 +43,7 @@ struct ResultsLoadOwner {
   // Between BeginImageLoad and EndImageLoad, where the original held its
   // disc request.
   bool loading = false;
+  ResultsArtwork art;
 };
 
 // The native images held while a cube-puzzle screen uploads them.
@@ -34,6 +51,7 @@ struct CubePuzzleAssetLoad {
   std::vector<VS::Content::NativeImage> images;
   bool started = false;
   bool ready = false;
+  ResultsArtwork art;
 };
 
 struct ResultsLiveResources {

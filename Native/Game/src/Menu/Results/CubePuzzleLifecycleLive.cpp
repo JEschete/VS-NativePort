@@ -97,6 +97,7 @@ class LiveCubePuzzleLoad final : public CubePuzzleLoadHost {
   }
   void BeginAssetLoad(CubePuzzleAsset asset) override {
     load_.images.clear();
+    load_.art.sheets.clear();
     load_.started = true;
     load_.ready = false;
     const VS::Content::DataStore* const store = VS::Content::DataStore::Get();
@@ -144,6 +145,13 @@ class LiveCubePuzzleLoad final : public CubePuzzleLoadHost {
   }
   void UploadImage(const Render::ScreenRect& area,
                    std::span<const std::uint16_t> pixels) override {
+    if (area == kResultsClutArea) {
+      if (auto bound = load_.art.Bind(load_.images, kResultsClutWords);
+          !bound) {
+        RefuseCall(call_, bound.error());
+        return;
+      }
+    }
     RECT rect{};
     setRECT(&rect, area.x, area.y, area.width, area.height);
     // LoadImage only reads the pixels.
@@ -218,7 +226,8 @@ void PulseClut(std::span<std::uint16_t, kResultsClutWords> clut,
 // Draws and pulses the record the update runs on.
 class LiveCubePuzzleScreen final : public CubePuzzleScreenHost {
  public:
-  explicit LiveCubePuzzleScreen(ResultsScreenState& record) : record_(record) {}
+  LiveCubePuzzleScreen(ResultsScreenState& record, ResultsArtwork& art)
+      : record_(record), art_(art) {}
   void PlaySfx(std::int32_t group, std::int32_t effect) override {
     Audio::LivePlaySfxCentered(group, effect);
   }
@@ -228,9 +237,13 @@ class LiveCubePuzzleScreen final : public CubePuzzleScreenHost {
   void RetireTexturePages(std::uint32_t first_page, std::uint32_t page_count,
                           std::int32_t owner) override {
     Render::RetireLiveTexturePageRange(first_page, page_count, owner);
+    art_.sheets.clear();
   }
   void PulsePalette(std::int32_t blend_weight) override {
     PulseClut(record_.clut, blend_weight);
+    if (auto updated = art_.SetColors(record_.clut); !updated) {
+      RefuseCall("pulse", updated.error());
+    }
   }
   void DrawMessage(CubePuzzleMessage message, ResultsPoint origin,
                    std::int32_t timer) override {
@@ -270,6 +283,7 @@ class LiveCubePuzzleScreen final : public CubePuzzleScreenHost {
 
  private:
   ResultsScreenState& record_;
+  ResultsArtwork& art_;
 };
 
 [[nodiscard]] CubePuzzleScreen LiveScreen(const ResultsScreenState& record) {
@@ -383,7 +397,8 @@ int LiveInitializeCubePuzzleQuitFor(ResultsScreen& owned) {
 // _renderCubePuzzleStart), 0x80107FC0
 int LiveUpdateCubePuzzleStartFor(ResultsScreen& owned) {
   ResultsScreenState& record = owned.record;
-  LiveCubePuzzleScreen host(record);
+  LiveCubePuzzleScreen host(record, owned.resources.iq.art);
+  const Render::ScopedRegionImages images(owned.resources.iq.art);
   CubePuzzleScreen screen = LiveScreen(record);
   const CubePuzzleScreenStep step =
       UpdateCubePuzzleStart(screen, LiveConfirmPressed(), host);
@@ -395,7 +410,8 @@ int LiveUpdateCubePuzzleStartFor(ResultsScreen& owned) {
 // _renderCubePuzzleEnd), 0x801080E4
 int LiveUpdateCubePuzzleResultsFor(ResultsScreen& owned) {
   ResultsScreenState& record = owned.record;
-  LiveCubePuzzleScreen host(record);
+  LiveCubePuzzleScreen host(record, owned.resources.iq.art);
+  const Render::ScopedRegionImages images(owned.resources.iq.art);
   CubePuzzleScreen screen = LiveScreen(record);
   std::uint32_t points = VS::State::scoreData.misc_score;
   const CubePuzzleScreenStep step =
@@ -414,7 +430,8 @@ int LiveUpdateCubePuzzleResultsFor(ResultsScreen& owned) {
 // _renderCubePuzzleQuit), 0x801083AC
 int LiveUpdateCubePuzzleQuitFor(ResultsScreen& owned) {
   ResultsScreenState& record = owned.record;
-  LiveCubePuzzleScreen host(record);
+  LiveCubePuzzleScreen host(record, owned.resources.esc.art);
+  const Render::ScopedRegionImages images(owned.resources.esc.art);
   CubePuzzleScreen screen = LiveScreen(record);
   const CubePuzzleScreenStep step =
       UpdateCubePuzzleQuit(screen, LiveConfirmPressed(), host);

@@ -223,10 +223,8 @@ TEST_CASE("Time-attack Live interrupted load requires cleanup before restart",
   }
 }
 
-TEST_CASE("F03011 Live uploads TIME's image and copies its cleared palette",
-          "[time-attack-terminal-live][F03011]") {
-  LiveFixture fixture;
-  fixture.LoadThroughTextures(Asset::kResults);
+namespace {
+void CheckTimeArtwork(const LiveFixture& fixture) {
   const auto time = LoadedImage("image.time-attack.result-labels");
   CHECK(PagesHoldRows(time, kImageX, kImageY, kImageRows));
   CHECK(PagesHoldPalette(time, kPaletteX, kPaletteY, kPaletteColors));
@@ -236,6 +234,17 @@ TEST_CASE("F03011 Live uploads TIME's image and copies its cleared palette",
   colors[1] = 0;
   colors.resize(kPaletteColors);
   CHECK(std::ranges::equal(fixture.screen.record.clut, colors));
+  const auto& bound = fixture.screen.resources.time_attack.front().art;
+  if (bound.sheets.size() != 1) FAIL("Missing TIME image");
+  CHECK(content::PaletteWords(bound.sheets.front()->Image()) == colors);
+}
+}  // namespace
+
+TEST_CASE("F03011 Live uploads TIME's image and copies its cleared palette",
+          "[time-attack-terminal-live][F03011]") {
+  LiveFixture fixture;
+  fixture.LoadThroughTextures(Asset::kResults);
+  CheckTimeArtwork(fixture);
   const auto status =
       r::InspectLiveTimeAttackLoad(fixture.screen.resources, Asset::kResults);
   CHECK_FALSE(status.loading);
@@ -252,7 +261,15 @@ TEST_CASE(
   fixture.LoadThroughTextures(Asset::kStart);
   constexpr std::array<std::string_view, 2> kAttack{
       "image.time-attack.start-labels", "image.time-attack.countdown"};
+  const auto& art = fixture.screen.resources.time_attack
+                        .at(static_cast<std::size_t>(Asset::kStart))
+                        .art;
+  REQUIRE(art.sheets.size() == kAttack.size());
   for (std::size_t index = 0; index < kAttack.size(); ++index) {
+    const auto source = LoadedImage(kAttack.at(index));
+    CHECK(std::ranges::equal(
+        art.sheets.at(index)->Image().indices,
+        std::span(source.indices).first(std::size_t{255} * 256)));
     CHECK(PagesHoldRows(LoadedImage(kAttack.at(index)),
                         kImageX + (static_cast<int>(index) * kImageStride),
                         kImageY, kImageRows));
@@ -432,12 +449,21 @@ TEST_CASE("F03008 Live drives all three real start initializer stages",
 
 namespace {
 // Stops the roulette on entry 12 of the original first reel: Strength +3.
-void SelectStrengthAward(r::ResultsScreen& screen) {
+void SelectStrengthAward(LiveFixture& fixture) {
+  auto& screen = fixture.screen;
   REQUIRE(r::kBuffReels[0][12].stat ==
           std::to_underlying(r::BonusReelStat::kStrength));
   REQUIRE(r::kBuffReels[0][12].amount == 3);
   screen.record.screen.reel.reel_index = 0;
   screen.record.screen.reel.selection = 0xC8;
+  fixture.screen.record.screen.phase = 3;
+  fixture.BindClosingArt();
+  REQUIRE(render::ReserveLiveTexturePageRange(29, 3, 5) == 29);
+  for (int tick = 0; tick < 8; ++tick) {
+    fixture.BeginFrame();
+    REQUIRE(r::LiveUpdateGameClearFor(fixture.screen) == 0);
+    REQUIRE_FALSE(fixture.frame.Empty());
+  }
 }
 }  // namespace
 
@@ -447,13 +473,7 @@ TEST_CASE(
     "[time-attack-terminal-live][F03008][F03014]") {
   LiveFixture fixture;
   fixture.stats.strength = 100;
-  SelectStrengthAward(fixture.screen);
-  fixture.screen.record.screen.phase = 3;
-  REQUIRE(render::ReserveLiveTexturePageRange(29, 3, 5) == 29);
-  for (int tick = 0; tick < 8; ++tick) {
-    fixture.BeginFrame();
-    REQUIRE(r::LiveUpdateGameClearFor(fixture.screen) == 0);
-  }
+  SelectStrengthAward(fixture);
   std::uint8_t outer = 2;
   CHECK(r::UpdateLiveOwnedResultsScreen(outer, fixture.screen) == 1);
   CHECK(fixture.stats.strength == 103);

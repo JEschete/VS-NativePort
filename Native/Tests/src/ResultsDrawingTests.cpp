@@ -9,19 +9,13 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "Legacy/Psx.hpp"
 #include "Menu/Results/Results.hpp"
 #include "Menu/Results/ResultsDrawing.hpp"
 #include "Menu/Results/ResultsDrawingLive.hpp"
-#include "Render/Display.hpp"
-#include "Render/Frame.hpp"
 #include "Render/Images.hpp"
-#include "Render/Render.hpp"
 #include "Render/TextureRegionDraw.hpp"
-#include "Render/UiPrimitives.hpp"
 #include "Render/UiTexturedQuads.hpp"
-
-using VS::Legacy::nextPrim;
+#include "TestSupport/TimeAttackDrawRecorder.hpp"
 
 namespace {
 namespace r = VS::Menu::Results;
@@ -370,76 +364,41 @@ TEST_CASE("F03044 prompt reports a full target after drawing its text",
   CHECK(target.refused == 1);
 }
 
-constexpr std::size_t kLiveOrderingWords = 0x2088 / sizeof(std::uint32_t);
-constexpr std::size_t kLiveSceneHead = 16;
-constexpr std::size_t kLiveOverlayHead = 2;
-constexpr std::size_t kLivePrimitiveWords = 0x20000 / sizeof(std::uint32_t);
-constexpr std::uint32_t kLiveEnd = 0xFFFFFF;
-
-struct LiveResultsFixture {
-  VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
-  void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
-  void* saved_ordering = VS::Render::legacyOrderingTables[0];
-  int saved_framebuffer = VS::Render::frameBuf;
-  std::vector<std::uint32_t> storage =
-      std::vector<std::uint32_t>(kLivePrimitiveWords, 0);
-  std::vector<std::uint32_t> ordering =
-      std::vector<std::uint32_t>(kLiveOrderingWords, kLiveEnd);
-
-  LiveResultsFixture() {
-    VS::Render::frameBuf = 0;
-    VS::Render::legacyOrderingTables[0] = ordering.data();
-    VS::Render::legacyPrimitiveBuffers[0] = storage.data();
-    VS::Render::FrameScratchpad() = {};
-    VS::Render::FrameScratchpad().primitive_cursor = storage.data();
-    VS::Render::FrameScratchpad().ordering_table =
-        ordering.data() + kLiveSceneHead;
-    VS::Render::FrameScratchpad().overlay_ordering_table =
-        ordering.data() + kLiveOverlayHead;
-  }
-  ~LiveResultsFixture() {
-    VS::Render::FrameScratchpad() = saved_frame;
-    VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
-    VS::Render::legacyOrderingTables[0] = saved_ordering;
-    VS::Render::frameBuf = saved_framebuffer;
-  }
-  LiveResultsFixture(const LiveResultsFixture&) = delete;
-  LiveResultsFixture& operator=(const LiveResultsFixture&) = delete;
-  LiveResultsFixture(LiveResultsFixture&&) = delete;
-  LiveResultsFixture& operator=(LiveResultsFixture&&) = delete;
-
-  [[nodiscard]] std::ptrdiff_t Used() const {
-    return static_cast<std::uint32_t*>(
-               VS::Render::FrameScratchpad().primitive_cursor) -
-           storage.data();
-  }
-  std::uint32_t& QuadEntry() { return ordering[kLiveSceneHead - 7]; }
-};
+using LiveResultsFixture = VS::test_support::time_attack::LiveTimeAttackFixture;
 
 TEST_CASE(
-    "Live fading texture links the atlas quad seven entries before the scene",
+    "Live fading texture draws the atlas quad seven layers before the scene",
     "[results-drawing-live]") {
   LiveResultsFixture frame;
   const VS::Render::TextureRegion& entry = r::kDisMap[10];
   r::LiveDrawFadingTexture(30, 40, 10, 2);
-  REQUIRE(frame.Used() == 10);
-  CHECK(nextPrim(&frame.QuadEntry()) == frame.storage.data());
-  CHECK((frame.storage[0] & 0xFFFFFF) == kLiveEnd);
-  CHECK(frame.storage[1] == 0x2E202020);
-  CHECK(frame.storage[2] == (30U | 40U << 16));
-  CHECK((frame.storage[3] >> 16) == static_cast<std::uint16_t>(entry.clut + 1));
-  CHECK((frame.storage[5] >> 16) == (entry.texture_page | 0x20U));
+  const auto draws = frame.Frame();
+  REQUIRE(draws.size() == 1);
+  CHECK(draws.front().slot == 9);
+  const auto& draw = draws.front().polygon;
+  CHECK(draw.corners[0] ==
+        VS::Render::DrawCorner{30, 40, 32, 32, 32, entry.u, entry.v});
+  CHECK(draw.material.semi_transparent);
+  CHECK(draw.material.dither == true);
+  if (!draw.material.native_texture) FAIL("Missing fading texture");
+  CHECK(draw.material.native_texture->palette_row == entry.clut - 0x7FF0U + 1);
+  CHECK(draw.material.native_texture->blend == VS::Render::BlendMode::kAdd);
 }
 
-TEST_CASE("Live fading texture with a palette links after the previous quad",
+TEST_CASE("Live fading texture with a palette follows the previous quad",
           "[results-drawing-live]") {
   LiveResultsFixture frame;
   r::LiveDrawFadingTexture(30, 40, 10, 2);
   r::LiveDrawFadingTextureClut(0, 0, 10, 9, 0x7FF2);
-  REQUIRE(frame.Used() == 20);
-  CHECK(nextPrim(&frame.QuadEntry()) == frame.storage.data() + 10);
-  CHECK(nextPrim(frame.storage.data() + 10) == frame.storage.data());
-  CHECK((frame.storage[13] >> 16) == 0x7FF2U);
+  const auto draws = frame.Frame();
+  REQUIRE(draws.size() == 2);
+  CHECK(draws.front().slot == draws.back().slot);
+  CHECK(draws.front().polygon.corners[0].x == 30);
+  CHECK(draws.back().polygon.corners[0].x == 0);
+  if (!draws.back().polygon.material.native_texture) {
+    FAIL("Missing second texture");
+  }
+  CHECK(draws.back().polygon.material.native_texture->palette_row == 2);
 }
 
 TEST_CASE("Live fading texture refuses an index outside the atlas",
@@ -447,49 +406,63 @@ TEST_CASE("Live fading texture refuses an index outside the atlas",
   LiveResultsFixture frame;
   r::LiveDrawFadingTexture(0, 0, 127, 9);
   r::LiveDrawFadingTextureClut(0, 0, -1, 9, 0);
-  CHECK(frame.Used() == 0);
-  CHECK(frame.QuadEntry() == kLiveEnd);
+  CHECK(frame.Empty());
 }
 
-TEST_CASE("Live results quads refuse a full primitive buffer",
+TEST_CASE("Live results quads refuse a full field layer",
           "[results-drawing-live]") {
   LiveResultsFixture frame;
-  VS::Render::FrameScratchpad().primitive_cursor =
-      frame.storage.data() + kLivePrimitiveWords - 9;
+  r::LiveDrawFadingTexture(0, 0, 1, 9);
+  const auto draw = render_tests::ListedItemAt(0).polygon;
+  const auto capacity = VS::Render::RemainingFieldDraws();
+  REQUIRE(capacity > 1);
+  const std::vector fill(capacity - 1, draw);
+  REQUIRE(VS::Render::SubmitSceneOverlay(-7, fill));
+  r::LiveDrawFadingTexture(0, 0, 1, 9);
+  REQUIRE(VS::Render::RemainingFieldDraws() == 0);
+  const auto before = frame.Frame();
   r::LiveDrawTime(0, 0, 9, 0, 0);
   r::LiveDrawFadingTexture(0, 0, 1, 9);
-  CHECK(frame.Used() == static_cast<std::ptrdiff_t>(kLivePrimitiveWords - 9));
-  CHECK(frame.QuadEntry() == kLiveEnd);
-  VS::Render::FrameScratchpad().primitive_cursor =
-      frame.storage.data() + kLivePrimitiveWords - 10;
-  r::LiveDrawFadingTexture(0, 0, 1, 9);
-  CHECK(frame.Used() == static_cast<std::ptrdiff_t>(kLivePrimitiveWords));
+  CHECK(frame.Frame() == before);
 }
 
 TEST_CASE("Live time chains eight quads in draw order",
           "[results-drawing-live]") {
   LiveResultsFixture frame;
   r::LiveDrawTime(10, 20, 9, 0x00010203, 1);
-  REQUIRE(frame.Used() == 80);
-  CHECK(nextPrim(&frame.QuadEntry()) == frame.storage.data() + 70);
-  CHECK(nextPrim(frame.storage.data() + 10) == frame.storage.data());
-  CHECK((frame.storage[0] & 0xFFFFFF) == kLiveEnd);
-  for (std::size_t quad = 0; quad < 8; ++quad) {
-    CHECK((frame.storage[quad * 10 + 3] >> 16) == 0x7FF8U);
+  const auto draws = frame.Frame();
+  REQUIRE(draws.size() == 8);
+  RecordTarget target;
+  REQUIRE(r::DrawTime(r::kDisMap, 10, 20, 9, 0x00010203, true, target) ==
+          r::ResultsDrawResult::kDrawn);
+  REQUIRE(target.quads.size() == draws.size());
+  for (std::size_t index = 0; index < draws.size(); ++index) {
+    const auto& draw = draws.at(index).polygon;
+    if (!draw.material.native_texture) FAIL("Missing time glyph");
+    CHECK(draw.material.native_texture->palette_row == 8);
+    CHECK(draw.corners[0].x == target.quads.at(index).top_left.x);
+    CHECK(draw.corners[0].u == target.quads.at(index).texture.u);
   }
+}
+
+void CheckButton(const render_tests::ListedItem& icon) {
+  CHECK(icon.slot == 9);
+  CHECK(icon.polygon.material.raw_texture);
+  if (!icon.polygon.material.native_texture) FAIL("Missing button");
+  CHECK(icon.polygon.material.native_texture->palette_row == 31);
+  CHECK(icon.polygon.corners[0].x == 0);
+  CHECK(icon.polygon.corners[0].y == 104);
 }
 
 TEST_CASE("Live prompt queues the text before the icon",
           "[results-drawing-live]") {
   LiveResultsFixture frame;
   r::LiveDrawPressButtonPrompt(0, 100, 48, 0);
-  const auto used = frame.Used();
-  REQUIRE(used >= 10);
-  const auto icon = static_cast<std::size_t>(used - 10);
-  CHECK(nextPrim(&frame.QuadEntry()) == frame.storage.data() + icon);
-  CHECK((frame.storage[icon + 1] >> 24) == 0x2DU);
-  CHECK(frame.storage[icon + 2] == (104U << 16));
+  const auto draws = frame.Frame();
+  REQUIRE(draws.size() == 12);
+  for (const auto& glyph : std::span(draws).first(11)) CHECK(glyph.slot == 2);
+  CheckButton(draws.back());
   r::LiveDrawPressButtonPrompt(0, 100, -1, 0);
-  CHECK(frame.Used() == used);
+  CHECK(frame.Frame() == draws);
 }
 }  // namespace

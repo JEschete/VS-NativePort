@@ -6,19 +6,11 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
-#include "Legacy/Psx.hpp"
-#include "Render/Display.hpp"
-#include "Render/Frame.hpp"
-#include "Render/Render.hpp"
 #include "Render/TextureRegionDraw.hpp"
 #include "Render/TextureRegionDrawLive.hpp"
-#include "Render/UiPrimitives.hpp"
+#include "TestSupport/TimeAttackDrawRecorder.hpp"
 
 using VS::Core::Math::CVECTOR;
-
-using VS::Legacy::ClearOTagR;
-using VS::Legacy::nextPrim;
-using VS::Legacy::POLY_GT4;
 
 namespace {
 using VS::Render::QuadColor;
@@ -153,34 +145,12 @@ TEST_CASE(
 }
 
 namespace {
-struct LiveRegionFixture {
-  VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
-  void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
-  int saved_framebuffer = VS::Render::frameBuf;
-  std::vector<std::uint32_t> storage = std::vector<std::uint32_t>(
-      4 * sizeof(POLY_GT4) / sizeof(std::uint32_t), 0);
-  std::array<std::uint32_t, 16> ordering{};
+struct LiveRegionFixture
+    : VS::test_support::time_attack::LiveTimeAttackFixture {
   std::array<VS::Render::TextureRegion, 2> atlas{
-      {{1, 2, 3, 4, 0x15, 0x345}, {5, 6, 7, 8, 0x16, 0x346}}};
-
-  LiveRegionFixture() {
-    ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-    VS::Render::frameBuf = 0;
-    VS::Render::legacyPrimitiveBuffers[0] = storage.data();
-    VS::Render::FrameScratchpad().primitive_cursor = storage.data();
-    VS::Render::FrameScratchpad().ordering_table = ordering.data() + 8;
-  }
-
-  ~LiveRegionFixture() {
-    VS::Render::FrameScratchpad() = saved_frame;
-    VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
-    VS::Render::frameBuf = saved_framebuffer;
-  }
-
-  [[nodiscard]] bool Drew() const {
-    return VS::Render::FrameScratchpad().primitive_cursor != storage.data();
-  }
+      {{1, 2, 3, 4, 0x1D, 0x7FF0}, {5, 6, 7, 8, 0x1E, 0x7FF1}}};
 };
+
 }  // namespace
 
 TEST_CASE("Live region draws reject out-of-range regions and short colors",
@@ -192,22 +162,25 @@ TEST_CASE("Live region draws reject out-of-range regions and short colors",
   VS::Render::DrawLiveTextureWipe(fixture.atlas, 0, 0, 2, colors, 600);
   VS::Render::DrawLiveTextureTintFade(fixture.atlas, 0, 0, 1,
                                       std::span(colors).first(1));
-  CHECK_FALSE(fixture.Drew());
+  CHECK(fixture.Empty());
 
   VS::Render::DrawLiveTextureTintFade(fixture.atlas, 0, 0, 1, colors);
-  REQUIRE(fixture.Drew());
-  const auto* packet =
-      reinterpret_cast<const POLY_GT4*>(fixture.storage.data());
-  CHECK(packet->u0 == 5);
-  CHECK(packet->clut == 0x346);
-  CHECK(nextPrim(&fixture.ordering[1]) == packet);
+  REQUIRE_FALSE(fixture.Empty());
+  const auto item = render_tests::ListedItemAt(0);
+  CHECK(item.polygon.corners[0].u == 5);
+  if (!item.polygon.material.native_texture) FAIL("Missing region texture");
+  CHECK(item.polygon.material.native_texture->palette_row == 1);
+  CHECK(item.polygon.material.native_texture->texture ==
+        fixture.art.sheets.at(1));
+  CHECK(item.slot == 9);
 }
 
-TEST_CASE("Live region draws stop at a missing primitive buffer",
+TEST_CASE("Live region draws stop at a missing field layer",
           "[render][texture-region]") {
   LiveRegionFixture fixture;
   const std::array<CVECTOR, 2> colors{{{128, 96, 64, 8}, {200, 180, 160, 8}}};
-  VS::Render::legacyPrimitiveBuffers[0] = nullptr;
+  REQUIRE(VS::Render::GameFrameDrawList().Abandon() == 0);
+  REQUIRE_FALSE(VS::Render::GameFrameDrawList().IsOpen());
   VS::Render::DrawLiveTextureTintFade(fixture.atlas, 0, 0, 0, colors);
-  CHECK_FALSE(fixture.Drew());
+  CHECK(fixture.Empty());
 }

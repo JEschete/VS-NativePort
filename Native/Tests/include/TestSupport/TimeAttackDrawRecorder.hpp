@@ -7,16 +7,21 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <stdexcept>
 #include <vector>
 
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Results/Results.hpp"
 #include "Menu/Results/ResultsDrawing.hpp"
 #include "Menu/Results/ResultsDrawingLive.hpp"
+#include "Menu/Results/ResultsScreenLive.hpp"
 #include "Menu/Results/TimeAttackHeading.hpp"
 #include "Menu/Results/TimeAttackRating.hpp"
 #include "Render/Display.hpp"
 #include "Render/DisplayControl.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Images.hpp"
 #include "Render/Render.hpp"
@@ -24,6 +29,7 @@
 #include "Render/UiPrimitives.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/CompactFontFixture.hpp"
 
 namespace VS::test_support::time_attack {
 namespace results = VS::Menu::Results;
@@ -110,9 +116,24 @@ inline constexpr std::size_t kLiveSceneHead = 16;
 inline constexpr std::size_t kLiveOverlayHead = 2;
 inline constexpr std::uint32_t kLiveEnd = 0xFFFFFF;
 
-// A frame whose primitives land in `storage`, and the course and scores the
-// Live entries read, restored afterwards.
+inline results::ResultsArtwork Artwork() {
+  Content::NativeImage image;
+  image.width = image.height = 256;
+  image.depth = Content::ImageDepth::kIndexed4;
+  image.indices.assign(std::size_t{256} * 256, 2);
+  image.palettes.assign(10, std::vector<std::uint16_t>(16, 0x801F));
+  results::ResultsArtwork art;
+  if (auto result = art.Bind(std::array{image, image, image}, 160); !result) {
+    throw std::runtime_error(result.error());
+  }
+  return art;
+}
+
 struct LiveTimeAttackFixture {
+  std::optional<hud_rendering_fixture::InterfaceScene> scene;
+  CompactFontFixture font;
+  results::ResultsArtwork art = Artwork();
+  Render::ScopedRegionImages images{art};
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
   void* saved_ordering = VS::Render::legacyOrderingTables[0];
@@ -124,8 +145,12 @@ struct LiveTimeAttackFixture {
   std::vector<std::uint32_t> ordering =
       std::vector<std::uint32_t>(kLiveOrderingWords, kLiveEnd);
 
-  LiveTimeAttackFixture() { Reset(); }
+  LiveTimeAttackFixture() {
+    if (!Render::LiveFieldText()) scene.emplace();
+    Reset();
+  }
   ~LiveTimeAttackFixture() {
+    static_cast<void>(Render::GameFrameDrawList().Abandon());
     VS::Render::FrameScratchpad() = saved_frame;
     VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
     VS::Render::legacyOrderingTables[0] = saved_ordering;
@@ -150,19 +175,14 @@ struct LiveTimeAttackFixture {
         ordering.data() + kLiveSceneHead;
     VS::Render::FrameScratchpad().overlay_ordering_table =
         ordering.data() + kLiveOverlayHead;
+    auto& list = Render::GameFrameDrawList();
+    if (list.IsOpen()) static_cast<void>(list.Abandon());
+    if (!list.OpenField(ordering)) {
+      throw std::runtime_error("Results field unavailable");
+    }
   }
-  // The primitives written so far followed by the whole ordering table, so a
-  // replay must also link them into the same entries.
-  [[nodiscard]] std::vector<std::uint32_t> Frame() const {
-    const auto* const cursor = static_cast<const std::uint32_t*>(
-        VS::Render::FrameScratchpad().primitive_cursor);
-    std::vector<std::uint32_t> words(storage.data(), cursor);
-    words.insert(words.end(), ordering.begin(), ordering.end());
-    return words;
-  }
-  [[nodiscard]] bool Empty() const {
-    return VS::Render::FrameScratchpad().primitive_cursor == storage.data();
-  }
+  [[nodiscard]] auto Frame() const { return render_tests::ListedItems(); }
+  [[nodiscard]] bool Empty() const { return Render::FieldDrawCount() == 0; }
 };
 
 inline std::array<VS::Core::Math::CVECTOR, 2> Cvectors(
