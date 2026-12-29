@@ -180,7 +180,7 @@
         "run": {
           "oneOf": [
             {"type": "object", "additionalProperties": false, "required": ["door_script"], "properties": {"door_script": {"$ref": "#/$defs/word", "description": "A non-empty entry of door_scripts."}}},
-            {"type": "object", "additionalProperties": false, "required": ["event"], "properties": {"event": {"$ref": "#/$defs/word", "description": "The event file number: events/event-NNNN.json (Content/EventScript.hpp EventId)."}}}
+            {"type": "object", "additionalProperties": false, "required": ["event"], "properties": {"event": {"oneOf": [{"$ref": "../events/event-script.schema.json#/$defs/event_id"}, {"$ref": "#/$defs/word"}], "description": "Scene role; earlier rooms and unassigned slots may use the original event number."}}}
           ], "description": "What the trigger starts: a door script or an event file (Event/RoomTriggers.cpp StartTriggerEvent)."
         },
         "when": {"type": "array", "items": {"$ref": "#/$defs/condition"}, "description": "All conditions must hold."}

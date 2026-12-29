@@ -2061,11 +2061,12 @@ def event_cold_read_pools(events: Path) -> dict[str, dict[str, list[tuple[str, s
     def add(family: str, kind: str, event: str, pointer: str) -> None:
         pools[family].setdefault(kind, []).append((event, pointer))
 
-    documents = [load(path) for path in events.glob("*.json")]
-    documents = [each for each in documents if each.get("schema") == "vs.event-script"]
-    documents.sort(key=lambda document: document["id"])
-    for document in documents:
-        event = document["id"]
+    # Preserve the seeded source order across semantic scene ID upgrades.
+    for path in sorted(events.glob("*.json")):
+        document = load(path)
+        if document.get("schema") != "vs.event-script":
+            continue
+        event = path.stem
         script = document["script"]
         for index, instruction in enumerate(script["instructions"]):
             add("instruction", instruction["op"], event, f"/script/instructions/{index}")

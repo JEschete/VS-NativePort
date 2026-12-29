@@ -23,9 +23,10 @@ std::expected<void, std::string> ResolveEventText(
     std::string_view path) {
   for (auto& line : script.text) {
     if (!line.Shared()) continue;
-    if (!catalog)
+    if (!catalog) {
       return std::unexpected(
           std::format("{}: missing text catalog for {}", path, line.id));
+    }
     const auto found = catalog->dialog.find(line.id);
     if (found == catalog->dialog.end()) {
       return std::unexpected(
@@ -78,7 +79,7 @@ std::expected<std::shared_ptr<const EventScript>, std::string> LoadEventScript(
         "{}: converted from {}, but no {} output publishes it{}", path,
         document->origin->source, kEventScriptConverter.name, kRerunEvents));
   }
-  if (document->id != id) {
+  if (EventStorageKey(document->id) != EventStorageKey(id)) {
     return std::unexpected(std::format("{}: its id is '{}'; expected '{}'",
                                        path, document->id, id));
   }

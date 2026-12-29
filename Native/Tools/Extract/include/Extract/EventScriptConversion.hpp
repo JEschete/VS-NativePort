@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
@@ -43,4 +44,8 @@ struct ConvertedEvent {
 // offline imports and any shared dialog contributions publish together.
 [[nodiscard]] std::expected<TableConversionReport, std::string>
 ConvertDiscEvents(const std::filesystem::path& root, bool force);
+
+// Migrate only scene IDs and references in published events and rooms.
+[[nodiscard]] std::expected<std::size_t, std::string> UpgradeEventAuthoring(
+    const std::filesystem::path& root);
 }  // namespace VS::Extract

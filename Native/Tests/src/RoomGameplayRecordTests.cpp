@@ -629,7 +629,7 @@ TEST_CASE("Room subroutine arguments do not require an action catalog",
 
   const auto read = ReadGameplay(json, references);
   if (!read) FAIL(read.error());
-  REQUIRE(read->entry_script);
+  if (!read->entry_script) FAIL("missing room entry script");
   CHECK(read->entry_script->instructions.front().arguments[1] == 0);
 
   const auto written = Required(content::RoomGameplayJson(*read, references));
@@ -721,6 +721,23 @@ TEST_CASE("Loot cannot borrow an unknown identity or put a blade in a stack",
   json["loot"]["weapon"]["grip"]["item"] = "blade.practice";
   CHECK_THAT(ErrorOf(ReadGameplay(json, references)),
              ContainsSubstring("wrong equipment kind"));
+}
+
+TEST_CASE(
+    "Room trigger scene roles and original numbers dispatch the same event",
+    "[content-tables][mpd][room-play][scene-authoring]") {
+  auto records = BoundGameplay();
+  records.triggers.at(1).target = 89;
+  const auto references = SampleReferences();
+  auto json = Required(content::RoomGameplayJson(records, references));
+  auto& event = json.at("triggers").at(1).at("run").at("event");
+  CHECK(event == "event.family-farewell");
+  CHECK(Required(ReadGameplay(json, references)) == records);
+  event = 89;
+  CHECK(Required(ReadGameplay(json, references)) == records);
+  event = "event.unknown-scene";
+  CHECK_THAT(ErrorOf(ReadGameplay(json, references)),
+             ContainsSubstring("unknown event id"));
 }
 
 TEST_CASE("An enemy placed by its definition alone has no MPD form",

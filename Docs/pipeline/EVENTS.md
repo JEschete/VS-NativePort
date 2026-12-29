@@ -69,7 +69,7 @@ Argument kinds (`EventArgumentKind`, `Content/EventScript.hpp`):
 | branch, branch back | the target instruction's `label` (`"label-3"`); the original's byte distance is derived |
 | text | a line id of the same script |
 | frame style, vibration | a style (9 to 15, or a built-in) or pattern (0 to 7) |
-| event file | another event's id (`event-0089`) |
+| event file | another scene's id (`event.family-farewell`) |
 | script flag, actor, loop counter, thread | a flag (0 to 255 unless wider), an actor reference, a counter (16), a thread (4) |
 | zone, destination zone, room | a zone or room id; `"current"` for destination zone 0; a room id must belong to the instruction's zone, and a room of the current zone stays a slot |
 | item, animation set request, music, sound bank, splash image, effect | the catalog id the number binds |
@@ -104,12 +104,28 @@ indices, and Debug and Release agree; the scene evidence is on [#202](https://gi
 
 #### Authoring
 
+`VS.Extract event-authoring <datadir>` updates existing event IDs, chains and room triggers together.
+It also runs in `authoring`. This migration stages the owned documents before writing, retaining
+edits, labels, file names, import records and the original VM numbers. A conflicting ID, schema
+or owner stops publication. A second run on the migrated tree writes nothing.
+
+Use the role in `id`, `load_next_event.event` and a room trigger's `run.event`.
+For example `event.gallows-soul` lives at `events\event-0080.json`. The manifest key
+`events.event-0080` and import record identify the storage slot, not the scene's meaning.
+The [event schema](../../Native/Content/schemas/events/event-script.schema.json) lists the
+roles under `$defs.event_id`. `Content::EventIdentities` maps them to the original numbers.
+Dialogue scenes share the text catalog's scene names. Silent scenes identify a verified
+trigger room, transition, camera operation or artwork. Renaming a label never changes a role.
+Older `event-NNNN` references and integer room triggers still read; door script indexes
+are local to their room and do not name external events.
+
 Edit `events\event-NNNN.json` and start the game; no repack or reconversion is needed. The tests "An edited event file
 plays its new value through production" and "An event file past the original byte form plays through production"
 (`Native\Tests\src\EventScriptVmLiveTests.cpp`) publish an edited event and run it through the live VM. The
 [cold read](EVENTS_COLD_READ.md) records ten seeded edits with their meanings.
 
-To add an event, write `events\event-NNNN.json` with an unused number, its `id` and no `source` or `source_sha256`:
+To add an event in an unassigned VM slot, write `events\event-NNNN.json` with the unused number,
+its `event-NNNN` ID and no `source` or `source_sha256`:
 the file alone registers it, and `load_next_event` or a room trigger starts it by id. No conversion output lists it,
 so reconverting the disc keeps it. A document naming a disc source is a converted event and loads only while the
 manifest publishes it and the source still has its recorded hash. "An authored event without a disc source plays

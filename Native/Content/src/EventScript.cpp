@@ -1105,34 +1105,159 @@ std::expected<void, std::string> ValidateEventScript(const EventScript& script,
   return {};
 }
 
-std::string EventId(std::uint32_t number) {
+namespace {
+// Dialog owners supply the scene names. Silent scenes use their actual
+// trigger room, transition, camera work or artwork, not inferred story names.
+constexpr auto kEvents = std::to_array<EventIdentity>({
+    {0, "event.game-over"},
+    {1, "event.manor-raiders"},
+    {2, "event.manor-entry"},
+    {3, "event.visual-effects-credit"},
+    {4, "event.manor-standoff"},
+    {5, "event.manor-revival"},
+    {6, "event.dragon-summons"},
+    {7, "event.executive-producers-credit"},
+    {8, "event.manor-escape"},
+    {9, "event.hall-of-sacrilege-camera"},
+    {10, "event.gallows-timer"},
+    {11, "event.heros-winehall-camera-roll"},
+    {12, "event.heros-winehall-timer"},
+    {13, "event.cellar-briefing"},
+    {14, "event.demo-standoff"},
+    {15, "event.demo-escape"},
+    {16, "event.good-luck-caption"},
+    {17, "event.hall-of-sacrilege-door"},
+    {18, "event.cleansing-chantry-transition"},
+    {19, "event.beasts-domain"},
+    {20, "event.graylands-orders"},
+    {21, "event.gallows-to-storm-of-arrows"},
+    {23, "event.forest-winds"},
+    {25, "event.scene-timer"},
+    {26, "event.picnic-vision"},
+    {27, "event.hardin-departure"},
+    {28, "event.prisoner-summoning"},
+    {29, "event.sanity-and-madness"},
+    {31, "event.order-and-chaos"},
+    {32, "event.city-offer"},
+    {33, "event.flayed-confessional"},
+    {36, "event.tircolas-flow"},
+    {37, "event.shared-vision"},
+    {38, "event.false-memories"},
+    {39, "event.door-release"},
+    {40, "event.unexpected-partner"},
+    {41, "event.heart-seer"},
+    {42, "event.grimoire-dispute"},
+    {43, "event.what-ails-you-kills-you"},
+    {44, "event.battle-mode-transition"},
+    {45, "event.merlose-appeal"},
+    {46, "event.truth-and-lies"},
+    {47, "event.wellspring-lesson"},
+    {48, "event.doubt-after-vision"},
+    {49, "event.rosencrantz-challenge"},
+    {50, "event.chamber-of-reason"},
+    {51, "event.battles-beginning"},
+    {52, "event.smeltry-zone-music"},
+    {53, "event.traitors-parting"},
+    {54, "event.underdark-fishmarket"},
+    {55, "event.fear-of-the-fall-zone-music"},
+    {56, "event.picnic-aftermath"},
+    {57, "event.lich-spirit"},
+    {58, "event.gemsword-blackmarket"},
+    {59, "event.time-rating"},
+    {60, "event.dream-of-the-holy-land"},
+    {61, "event.torture-without-end"},
+    {62, "event.hall-of-the-wage-paying"},
+    {63, "event.smeltry-camera-roll"},
+    {64, "event.wandering-souls"},
+    {65, "event.lost-command"},
+    {66, "event.riskbreaker-history"},
+    {67, "event.forest-pursuit"},
+    {68, "event.burial"},
+    {69, "event.hardin-past"},
+    {70, "event.succession-test"},
+    {71, "event.rood-inverse"},
+    {72, "event.blood-sin-theft"},
+    {73, "event.knight-withdrawal"},
+    {74, "event.iron-maiden"},
+    {75, "event.miners-end"},
+    {76, "event.tomb-of-the-reborn"},
+    {77, "event.distant-merlose"},
+    {78, "event.forest-witnesses"},
+    {79, "event.timer-room-transfer"},
+    {80, "event.gallows-soul"},
+    {81, "event.gallows-chase"},
+    {82, "event.garden-memory"},
+    {84, "event.bazaar-of-the-bizarre"},
+    {85, "event.fear-of-the-fall-flag"},
+    {86, "event.grissom-return"},
+    {87, "event.family-farewell-transition"},
+    {88, "event.door-lever"},
+    {89, "event.family-farewell"},
+    {400, "event.captured-screen-transition"},
+    {401, "event.store-actor-tile-and-restore-camera"},
+    {402, "event.camera-roll-wide-first"},
+    {403, "event.camera-roll-close-first"},
+    {404, "event.clear-camera-flag"},
+    {500, "event.publisher-logo-and-briefing"},
+    {501, "event.manor-occupation"},
+    {502, "event.hostage-report"},
+    {503, "event.sydney-objective"},
+    {504, "event.debug-pursuit"},
+    {505, "event.debug-story"},
+    {506, "event.debug-trials"},
+    {507, "event.debug-encounters"},
+    {508, "event.debug-cellar"},
+    {509, "event.debug-dialog"},
+    {510, "event.clear-flag-and-change-zone"},
+    {511, "event.debug-manor"},
+});
+
+std::string NumberedId(std::uint32_t number) {
   return std::format("event-{:04}", number);
+}
+}  // namespace
+
+std::span<const EventIdentity> EventIdentities() { return kEvents; }
+
+std::string EventId(std::uint32_t number) {
+  const auto entry = std::ranges::find(kEvents, number, &EventIdentity::number);
+  return entry == kEvents.end() ? NumberedId(number) : std::string(entry->id);
 }
 
 std::optional<std::uint32_t> EventNumber(std::string_view id) {
   constexpr std::string_view kPrefix = "event-";
-  if (!id.starts_with(kPrefix)) return std::nullopt;
+  if (!id.starts_with(kPrefix)) {
+    const auto entry = std::ranges::find(kEvents, id, &EventIdentity::id);
+    if (entry == kEvents.end()) return std::nullopt;
+    return entry->number;
+  }
   const std::string_view digits = id.substr(kPrefix.size());
   std::uint32_t number = 0;
   const auto [end, error] =
       std::from_chars(digits.data(), digits.data() + digits.size(), number);
   if (error != std::errc() || end != digits.data() + digits.size() ||
-      EventId(number) != id) {
+      NumberedId(number) != id) {
     return std::nullopt;
   }
   return number;
 }
 
+std::string EventStorageKey(std::string_view id) {
+  const auto number = EventNumber(id);
+  return number ? NumberedId(*number) : std::string(id);
+}
+
 std::string EventPath(std::string_view id) {
-  return std::format("{}/{}.json", kEventScriptDirectory, id);
+  return std::format("{}/{}.json", kEventScriptDirectory, EventStorageKey(id));
 }
 
 std::string EventImportPath(std::string_view id) {
-  return std::format("{}/import/{}.json", kEventScriptDirectory, id);
+  return std::format("{}/import/{}.json", kEventScriptDirectory,
+                     EventStorageKey(id));
 }
 
 std::string EventOutputId(std::string_view id) {
-  return std::format("{}.{}", kEventScriptDirectory, id);
+  return std::format("{}.{}", kEventScriptDirectory, EventStorageKey(id));
 }
 
 }  // namespace VS::Content

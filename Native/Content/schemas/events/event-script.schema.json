@@ -51,7 +51,15 @@
     },
     "event_id": {
       "type": "string",
-      "pattern": "^event-[0-9]{4,}$"
+      "oneOf": [
+        {
+          "enum": ["event.game-over", "event.manor-raiders", "event.manor-entry", "event.visual-effects-credit", "event.manor-standoff", "event.manor-revival", "event.dragon-summons", "event.executive-producers-credit", "event.manor-escape", "event.hall-of-sacrilege-camera", "event.gallows-timer", "event.heros-winehall-camera-roll", "event.heros-winehall-timer", "event.cellar-briefing", "event.demo-standoff", "event.demo-escape", "event.good-luck-caption", "event.hall-of-sacrilege-door", "event.cleansing-chantry-transition", "event.beasts-domain", "event.graylands-orders", "event.gallows-to-storm-of-arrows", "event.forest-winds", "event.scene-timer", "event.picnic-vision", "event.hardin-departure", "event.prisoner-summoning", "event.sanity-and-madness", "event.order-and-chaos", "event.city-offer", "event.flayed-confessional", "event.tircolas-flow", "event.shared-vision", "event.false-memories", "event.door-release", "event.unexpected-partner", "event.heart-seer", "event.grimoire-dispute", "event.what-ails-you-kills-you", "event.battle-mode-transition", "event.merlose-appeal", "event.truth-and-lies", "event.wellspring-lesson", "event.doubt-after-vision", "event.rosencrantz-challenge", "event.chamber-of-reason", "event.battles-beginning", "event.smeltry-zone-music", "event.traitors-parting", "event.underdark-fishmarket", "event.fear-of-the-fall-zone-music", "event.picnic-aftermath", "event.lich-spirit", "event.gemsword-blackmarket", "event.time-rating", "event.dream-of-the-holy-land", "event.torture-without-end", "event.hall-of-the-wage-paying", "event.smeltry-camera-roll", "event.wandering-souls", "event.lost-command", "event.riskbreaker-history", "event.forest-pursuit", "event.burial", "event.hardin-past", "event.succession-test", "event.rood-inverse", "event.blood-sin-theft", "event.knight-withdrawal", "event.iron-maiden", "event.miners-end", "event.tomb-of-the-reborn", "event.distant-merlose", "event.forest-witnesses", "event.timer-room-transfer", "event.gallows-soul", "event.gallows-chase", "event.garden-memory", "event.bazaar-of-the-bizarre", "event.fear-of-the-fall-flag", "event.grissom-return", "event.family-farewell-transition", "event.door-lever", "event.family-farewell", "event.captured-screen-transition", "event.store-actor-tile-and-restore-camera", "event.camera-roll-wide-first", "event.camera-roll-close-first", "event.clear-camera-flag", "event.publisher-logo-and-briefing", "event.manor-occupation", "event.hostage-report", "event.sydney-objective", "event.debug-pursuit", "event.debug-story", "event.debug-trials", "event.debug-encounters", "event.debug-cellar", "event.debug-dialog", "event.clear-flag-and-change-zone", "event.debug-manor"]
+        },
+        {
+          "pattern": "^event-[0-9]{4,}$"
+        }
+      ],
+      "description": "Stable scene role or original event slot spelling."
     },
     "frame_shape": {
       "type": "object",

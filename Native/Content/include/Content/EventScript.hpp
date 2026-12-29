@@ -65,7 +65,7 @@ enum class EventArgumentKind : std::uint8_t {
   kFrameStyle,
   // A vibration pattern of the program (0 to 7).
   kVibration,
-  // Another event, by its id (event-NNNN).
+  // Another scene by role; event-NNNN is the original slot spelling.
   kEventFile,
   // A script flag (0 to 255 unless the field is wider).
   kScriptFlag,
@@ -398,10 +398,16 @@ inline constexpr std::uint32_t kEventImportSchemaVersion = 1;
 [[nodiscard]] std::expected<EventScriptImport, std::string> EventScriptImportOf(
     const JsonDocument& json, std::string_view where);
 
-// Event file NNNN's id (event-NNNN) and paths (events/event-NNNN.json and
-// events/import/event-NNNN.json).
+// Authored scene identities are stable across display-name and dialog edits.
+// The manifest and paths retain the import slot as their storage key.
+struct EventIdentity {
+  std::uint32_t number;
+  std::string_view id;
+};
+[[nodiscard]] std::span<const EventIdentity> EventIdentities();
 [[nodiscard]] std::string EventId(std::uint32_t number);
 [[nodiscard]] std::optional<std::uint32_t> EventNumber(std::string_view id);
+[[nodiscard]] std::string EventStorageKey(std::string_view id);
 [[nodiscard]] std::string EventPath(std::string_view id);
 [[nodiscard]] std::string EventImportPath(std::string_view id);
 // The conversion manifest output that publishes event `id` (events.<id>).

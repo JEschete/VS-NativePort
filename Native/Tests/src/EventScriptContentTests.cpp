@@ -250,6 +250,53 @@ TEST_CASE("Committed event script schema matches the authoring contract",
   CHECK(schema == content::FormatEventScriptSchema());
 }
 
+TEST_CASE("Scene roles round trip without changing the original event slots",
+          "[event-script][scene-authoring]") {
+  for (const auto& scene : content::EventIdentities()) {
+    CAPTURE(scene.id);
+    const auto key = std::format("event-{:04}", scene.number);
+    CHECK(content::EventId(scene.number) == scene.id);
+    CHECK(content::EventNumber(scene.id) == scene.number);
+    CHECK(content::EventNumber(key) == scene.number);
+    CHECK(content::EventPath(scene.id) == content::EventPath(key));
+    CHECK(content::EventOutputId(scene.id) == content::EventOutputId(key));
+  }
+  CHECK_FALSE(content::EventNumber("event.unknown-scene"));
+  CHECK_FALSE(content::EventNumber("event-00001"));
+}
+
+TEST_CASE("Scene migration keeps authored operations and stable import links",
+          "[event-script][scene-authoring]") {
+  const VS::test_support::ScratchDataRoot root("event-identity");
+  const std::string source = "test event";
+  const auto digest = VS::Core::Sha256Hex(std::as_bytes(std::span(source)));
+  nlohmann::json document = {
+      {"schema", "vs.event-script"},
+      {"schema_version", 1},
+      {"id", "event-0080"},
+      {"display_name", "Edited title"},
+      {"source", "EVENT/0080.EVT"},
+      {"source_sha256", digest},
+      {"script",
+       {{"instructions",
+         {{{"op", "load_next_event"}, {"event", "event-0081"}},
+          {{"op", "finish_event_ff"}}}}}}};
+  VS::test_support::PublishEvent(root, document, source);
+  const auto path = root.Root() / content::EventPath("event-0080");
+  const auto before = VS::test_support::Required(content::LoadEventScript(
+      *content::DataStore::Get(), "event.gallows-soul"));
+  CHECK(VS::test_support::Required(
+            VS::Extract::UpgradeEventAuthoring(root.Root())) == 1);
+  document["id"] = "event.gallows-soul";
+  document["script"]["instructions"][0]["event"] = "event.gallows-chase";
+  CHECK(nlohmann::json::parse(ReadTestFile(path)) == document);
+  CHECK(VS::test_support::Required(
+            VS::Extract::UpgradeEventAuthoring(root.Root())) == 0);
+  root.Open();
+  CHECK(*VS::test_support::Required(content::LoadEventScript(
+            *content::DataStore::Get(), "event-0080")) == *before);
+}
+
 TEST_CASE(
     "Event dialogue preserves opaque operands without exposing raw markup",
     "[event-script][dialog-text]") {

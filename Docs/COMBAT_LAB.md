@@ -355,8 +355,8 @@ build\Debug\VS.CombatLab.exe --door-transitions --door-resume $prev --door-case 
 build\Debug\VS.CombatLab.exe --data Native\data --catalog-only --scene-catalog
 ```
 
-This writes `scene-inventory.json` without a window or running scripts: each published event
-(`events\event-NNNN.json`), each converted room's triggers, entry and door scripts, the SEQ/ESQ banks and the movie,
+This writes `scene-inventory.json` without running scripts: each event by scene role and numeric `event_id`,
+each room's triggers, entry and door scripts, the SEQ/ESQ banks and the movie,
 with script graphs and room handoffs. It reads converted documents, not disc EVT/MPD bytes, so edits show. Unloadable
 documents and refused programs fail the command. Playback stays `unverified`. Tests: `"[scenes][catalog]"`;
 `"[disc-scene-inventory]"` needs local data.

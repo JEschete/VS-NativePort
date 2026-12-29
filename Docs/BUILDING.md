@@ -343,8 +343,9 @@ rem Convert rooms (MPD) after the zones.
 build\Debug\VS.Extract.exe rooms Native\data
 rem Add readable names without reconverting or replacing gameplay edits.
 build\Debug\VS.Extract.exe labels Native\data
-rem Upgrade recipe IDs, zone fields, animations, archetypes and banks in place.
+rem Upgrade all authoring data, or just event IDs and room references.
 build\Debug\VS.Extract.exe authoring Native\data
+build\Debug\VS.Extract.exe event-authoring Native\data
 rem Import only encyclopedia definitions and their shared native text.
 build\Debug\VS.Extract.exe bestiary Native\data
 ```

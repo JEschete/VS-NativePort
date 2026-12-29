@@ -11,11 +11,12 @@ The cold read covers the 102 typed event documents in `events\` (`vs.event-scrip
   frame style (`/script/frame_styles/<style>`, 10) and a vibration pattern (`/script/vibrations/<pattern>`, 57).
 
 For each family, Python `random.Random("202:event-<family>:1")` put the kinds in a seeded order. It then picked one
-record of each kind in that order over the documents sorted by id, five records per family
+record of each kind in that order over the documents sorted by storage key, five records per family
 (`event_cold_read_sample`, `tools\test\test_content_schemas.py`).
 
 Each table row gives:
-- the record, by its event and JSON pointer;
+- the record, by its original event storage key and JSON pointer (the [scene role](EVENTS.md#authoring)
+  is independent of this order);
 - its values;
 - what the game does with them;
 - one authoring edit.

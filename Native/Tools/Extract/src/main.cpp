@@ -141,6 +141,7 @@ int Usage() {
       "  VS.Extract labels   <datadir> [--force]\n"
       "  VS.Extract authoring <datadir>\n"
       "  VS.Extract ui-authoring <datadir>\n"
+      "  VS.Extract event-authoring <datadir>\n"
       "  VS.Extract workshop-authoring <datadir>\n"
       "      Form 1 files are copied as they are; movies (*.STR) are converted "
       "to Matroska (AV1 + FLAC)\n"
@@ -305,6 +306,16 @@ int UpgradeAssetAuthoring(const fs::path& root) {
   return LogRequestConversion(root, false);
 }
 
+int UpgradeEventAuthoring(const fs::path& root) {
+  const auto result = Extract::UpgradeEventAuthoring(root);
+  if (!result) {
+    VS::Core::LogError("extract", "event authoring: {}", result.error());
+    return 1;
+  }
+  VS::Core::LogInfo("extract", "event authoring: {} files updated", *result);
+  return 0;
+}
+
 // The conversions that name what they reference by the ids the upgraded
 // catalogs publish.
 int UpgradeNamedReferences(const fs::path& root) {
@@ -325,6 +336,7 @@ int UpgradeNamedReferences(const fs::path& root) {
     VS::Core::LogError("extract", "events: {}", events.error());
     return 1;
   }
+  if (UpgradeEventAuthoring(root) != 0) return 1;
   // The area maps name rooms by the ids the zone tables publish.
   if (auto areas = Extract::ConvertDiscAreaMaps(root, false); !areas) {
     VS::Core::LogError("extract", "areas: {}", areas.error());
@@ -1331,6 +1343,10 @@ int Run(int argc, char** argv) {
             : Extract::ConvertBestiary(Platform::Utf8Path(argv[2]), *force);
     if (!result) VS::Core::LogError("extract", "{}", result.error());
     return result ? 0 : 1;
+  }
+  if (cmd == "event-authoring") {
+    if (argc != kCatalogArguments) return Usage();
+    return UpgradeEventAuthoring(Platform::Utf8Path(argv[2]));
   }
   if (cmd == "ui-authoring") {
     if (argc != kCatalogArguments) return Usage();

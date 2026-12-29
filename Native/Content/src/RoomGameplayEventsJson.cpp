@@ -148,8 +148,13 @@ JsonDocument TriggerJson(const RoomTrigger& trigger) {
          {"operands", condition.operands}});
   }
   const bool door = trigger.run == RoomTriggerRun::kDoorScript;
+  JsonDocument target = trigger.target;
+  if (!door) {
+    const auto id = EventId(trigger.target);
+    if (id.starts_with("event.")) target = id;
+  }
   return {{"on", FlagsJson(trigger.requests, kRequests)},
-          {"run", {{door ? "door_script" : "event", trigger.target}}},
+          {"run", {{door ? "door_script" : "event", target}}},
           {"when", when}};
 }
 
@@ -181,7 +186,16 @@ RoomTrigger TriggerOf(JsonErrors& errors, const JsonDocument& json,
   const bool door = run.is_object() && run.contains("door_script");
   JsonFields target(errors, run, run_at, {door ? "door_script" : "event"});
   trigger.run = door ? RoomTriggerRun::kDoorScript : RoomTriggerRun::kEventFile;
-  trigger.target = target.Unsigned(door ? "door_script" : "event", kWordMax);
+  if (!door && target.Member("event").is_string()) {
+    const auto number = EventNumber(target.String("event"));
+    if (!number) {
+      errors.Fail(target.Where("event") + ": unknown event id");
+      return trigger;
+    }
+    trigger.target = *number;
+  } else {
+    trigger.target = target.Unsigned(door ? "door_script" : "event", kWordMax);
+  }
   const std::string when_at = fields.Where("when");
   const auto when = ArrayOf(errors, fields.Member("when"), when_at);
   for (std::size_t index = 0; index < when.size() && !errors.Failed();

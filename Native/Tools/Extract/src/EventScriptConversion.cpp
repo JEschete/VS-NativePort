@@ -27,6 +27,7 @@
 #include "Content/EventScript.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/NativeText.hpp"
+#include "Content/RoomDefinition.hpp"
 #include "Content/TextFile.hpp"
 #include "Content/VariableFont.hpp"
 #include "Core/Log.hpp"
@@ -704,5 +705,197 @@ std::expected<TableConversionReport, std::string> ConvertDiscEvents(
                 "events: {} converted, {} unchanged, {} all-zero placeholders",
                 report.converted, report.unchanged, placeholders);
   return report;
+}
+
+namespace {
+using Json = Content::JsonDocument;
+using Result = std::expected<void, std::string>;
+
+Result NameReference(Json& value, bool trigger, const std::string& where) {
+  std::optional<std::uint32_t> number;
+  if (value.is_string()) {
+    number = Content::EventNumber(value.get<std::string>());
+  } else if (trigger) {
+    const auto slot = Content::JsonWholeNumber(value);
+    if (slot && std::in_range<std::uint32_t>(*slot)) {
+      number = static_cast<std::uint32_t>(*slot);
+    }
+  }
+  if (!number) return std::unexpected(where + ": invalid event reference");
+  const auto id = Content::EventId(*number);
+  if (id.starts_with("event.")) value = id;
+  return {};
+}
+
+Result NameChainedEvents(Json& script, const std::string& path) {
+  if (script.is_null()) return {};
+  const auto list = script.find("instructions");
+  if (list == script.end() || !list->is_array()) {
+    return std::unexpected(path + ": expected script instructions");
+  }
+  for (auto& instruction : *list) {
+    if (!instruction.contains("op") ||
+        instruction.at("op") != "load_next_event") {
+      continue;
+    }
+    auto event = instruction.find("event");
+    if (event == instruction.end()) {
+      return std::unexpected(path + ": missing chained event");
+    }
+    if (auto named = NameReference(*event, false, path); !named) {
+      return named;
+    }
+  }
+  return {};
+}
+
+Result NameRoomEvents(Json& room, const std::string& path) {
+  const auto gameplay = room.find("gameplay");
+  if (gameplay == room.end() || !gameplay->contains("entry_script") ||
+      !gameplay->contains("door_scripts") ||
+      !gameplay->at("door_scripts").is_array() ||
+      !gameplay->contains("triggers") || !gameplay->at("triggers").is_array()) {
+    return std::unexpected(path + ": expected room scripts and triggers");
+  }
+  if (auto entry = NameChainedEvents(gameplay->at("entry_script"), path);
+      !entry) {
+    return entry;
+  }
+  for (auto& script : gameplay->at("door_scripts")) {
+    if (auto named = NameChainedEvents(script, path); !named) {
+      return named;
+    }
+  }
+  for (auto& trigger : gameplay->at("triggers")) {
+    const auto run = trigger.find("run");
+    if (run == trigger.end() || !run->contains("event")) continue;
+    if (auto named = NameReference(run->at("event"), true, path); !named) {
+      return named;
+    }
+  }
+  return {};
+}
+
+Result NameScene(Json& doc, const Content::ConversionOutput& output,
+                 const std::string& path) {
+  const auto number = EventFileNumber(output.source);
+  const auto id = number ? Content::EventId(*number)
+                         : std::string(Content::kEventSubroutineId);
+  if (output.id != Content::EventOutputId(id) || !doc.contains("id") ||
+      (doc.at("id") != id && doc.at("id") != Content::EventStorageKey(id)) ||
+      !doc.contains("source") || doc.at("source") != output.source ||
+      !doc.contains("source_sha256") ||
+      doc.at("source_sha256") != output.source_sha256 ||
+      !doc.contains("script") || doc.at("script").is_null()) {
+    return std::unexpected(path + ": event identity or provenance mismatch");
+  }
+  doc.at("id") = id;
+  return NameChainedEvents(doc.at("script"), path);
+}
+
+Result PrepareScene(const std::filesystem::path& root,
+                    const Content::ConversionOutput& output,
+                    const std::string& path, EventTexts& pending) {
+  if (!std::ranges::contains(output.files, path)) {
+    return std::unexpected(path + ": not owned by " + output.id);
+  }
+  auto bytes = ReadFileBytes(root / Platform::Utf8Path(path));
+  if (!bytes) return std::unexpected(bytes.error());
+  auto doc = Content::ParseJsonText(*bytes, path);
+  if (!doc) return std::unexpected(doc.error());
+  const bool room = output.converter == Content::kRoomConverterName;
+  if (auto schema = Content::CheckJsonSchema(
+          Content::JsonMembers(*doc, path), path,
+          room ? Content::kRoomSchema : Content::kEventScriptSchema,
+          room ? Content::kRoomSchemaVersion
+               : Content::kEventScriptSchemaVersion);
+      !schema) {
+    return std::unexpected(schema.error());
+  }
+  if (room && (!doc->contains("id") || doc->at("id") != output.id)) {
+    return std::unexpected(path + ": room identity mismatch");
+  }
+  const auto original = *doc;
+  auto named =
+      room ? NameRoomEvents(*doc, path) : NameScene(*doc, output, path);
+  if (!named) return named;
+  if (*doc != original) {
+    pending.emplace_back(path, Content::FormatJsonText(*doc) + "\n");
+  }
+  return {};
+}
+
+Result PrepareEventSchema(const std::filesystem::path& root,
+                          const Content::ConversionOutput& output,
+                          EventTexts& pending) {
+  const auto path = Content::kEventScriptSchemaPath;
+  if (!std::ranges::contains(output.files, path)) {
+    return std::unexpected(output.id + ": missing schema ownership");
+  }
+  auto bytes = ReadFileBytes(root / Platform::Utf8Path(path));
+  if (!bytes) return std::unexpected(bytes.error());
+  auto prior = Content::ParseJsonText(*bytes, path);
+  if (!prior) return std::unexpected(prior.error());
+  auto text = Content::FormatEventScriptSchema();
+  auto schema = Content::ParseJsonText(TextBytes(text), path);
+  if (!schema) return std::unexpected(schema.error());
+  if (*prior == *schema) return {};
+  schema->at("$defs").at("event_id") = {{"type", "string"},
+                                        {"pattern", "^event-[0-9]{4,}$"}};
+  if (*prior != *schema) {
+    return std::unexpected(std::string(path) + ": unexpected schema edits");
+  }
+  pending.emplace_back(path, std::move(text));
+  return {};
+}
+}  // namespace
+
+std::expected<std::size_t, std::string> UpgradeEventAuthoring(
+    const std::filesystem::path& root) {
+  auto manifest = Content::LoadConversionManifest(root);
+  if (!manifest) return std::unexpected(manifest.error());
+  if (!*manifest) {
+    return std::unexpected("event authoring requires a converted data root");
+  }
+  EventTexts pending;
+  for (const auto& output : (*manifest)->outputs) {
+    if (!output.alias_of.empty()) continue;
+    const auto begin = pending.size();
+    std::string path;
+    if (output.converter == Content::kEventScriptConverter.name) {
+      const auto number = EventFileNumber(output.source);
+      if (number) {
+        path = Content::EventPath(Content::EventId(*number));
+      } else if (output.source == Content::kEventSubroutineSource) {
+        path = Content::EventPath(Content::kEventSubroutineId);
+        if (auto schema = PrepareEventSchema(root, output, pending); !schema) {
+          return std::unexpected(schema.error());
+        }
+      } else {
+        return std::unexpected(output.id + ": invalid event source");
+      }
+    } else if (output.converter == Content::kRoomConverterName) {
+      const auto directory = Content::RoomDirectoryOf(output.id);
+      if (!directory) return std::unexpected(directory.error());
+      path = std::format("{}/{}", *directory, Content::kRoomFile);
+    } else {
+      continue;
+    }
+    auto prepared = PrepareScene(root, output, path, pending);
+    if (!prepared) return std::unexpected(prepared.error());
+    if (pending.size() != begin) {
+      auto changed = output;
+      changed.files.clear();
+      for (auto i = begin; i < pending.size(); ++i) {
+        changed.files.push_back(pending[i].first);
+      }
+      if (auto owned =
+              CheckAuthoringOwnership(**manifest, root, changed, false);
+          !owned) {
+        return std::unexpected(owned.error());
+      }
+    }
+  }
+  return WriteTextFiles(root, pending);
 }
 }  // namespace VS::Extract

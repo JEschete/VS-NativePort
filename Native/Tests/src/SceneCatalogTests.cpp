@@ -268,7 +268,7 @@ TEST_CASE("Scene inventory reads an edited event document",
     const auto events = VS::combat_lab::ReadSceneEvents(*store);
     REQUIRE(events.size() == 1);
     const auto& event = events.at(0);
-    CHECK(event.at("asset") == "event-0080");
+    CHECK(event.at("asset") == "event.gallows-soul");
     CHECK(event.at("event_id") == 80);
     CHECK(event.at("source") == "EVENT/0080.EVT");
     CHECK(event.at("errors") == 0);

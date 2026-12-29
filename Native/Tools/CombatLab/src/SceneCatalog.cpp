@@ -342,7 +342,7 @@ nlohmann::json ReadSceneEvents(const Content::DataStore& store) {
         output.id.substr(Content::kEventScriptDirectory.size() + 1);
     const auto number = Content::EventNumber(id);
     if (!number) continue;
-    auto asset = UnverifiedAsset(id, "external_event");
+    auto asset = UnverifiedAsset(Content::EventId(*number), "external_event");
     asset["event_id"] = *number;
     asset["source"] = output.source;
     std::size_t errors = 0;

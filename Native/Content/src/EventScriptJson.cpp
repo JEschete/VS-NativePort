@@ -575,8 +575,9 @@ std::expected<std::int32_t, std::string> ArgumentOf(
       if (!id) return std::unexpected(id.error());
       const std::optional<std::uint32_t> number = EventNumber(*id);
       if (!number || *number > std::numeric_limits<std::int32_t>::max()) {
-        return std::unexpected(std::format(
-            "{} must be an event id (event-NNNN)", members.Where(key)));
+        return std::unexpected(
+            std::format("{} must be an event id (scene role or event-NNNN)",
+                        members.Where(key)));
       }
       return static_cast<std::int32_t>(*number);
     }
@@ -851,7 +852,8 @@ std::expected<EventDocument, std::string> ParseEventDocument(
         std::format("{} must be lowercase letters, digits, '.', '_' or '-'",
                     members.Where("id")));
   }
-  document.id = std::move(*id);
+  const auto number = EventNumber(*id);
+  document.id = number ? EventId(*number) : std::move(*id);
   auto script = members.Get("script");
   if (!script) return std::unexpected(script.error());
   auto parsed =
@@ -915,8 +917,9 @@ std::expected<EventScriptImport, std::string> EventScriptImportOf(
         {.offset = static_cast<std::uint32_t>(*offset), .bits = *bits});
   }
   if (const auto* dialog = members.Find("dialog")) {
-    if (!dialog->is_array())
+    if (!dialog->is_array()) {
       return std::unexpected(members.Where("dialog") + " must be an array");
+    }
     for (const auto& entry : *dialog) {
       const JsonMembers patch(entry, members.Where("dialog"));
       auto id = patch.String("id");
@@ -946,7 +949,7 @@ std::string FormatEventImport(std::string_view id,
   Json json = Json::object();
   json["schema"] = kEventImportSchema;
   json["schema_version"] = kEventImportSchemaVersion;
-  json["id"] = id;
+  json["id"] = EventStorageKey(id);
   json["import"] = EventScriptImportJson(import);
   return FormatJsonText(json) + "\n";
 }
@@ -968,7 +971,7 @@ std::expected<EventScriptImport, std::string> ParseEventImport(
   }
   auto named = members.String("id");
   if (!named) return std::unexpected(named.error());
-  if (*named != id) {
+  if (*named != EventStorageKey(id)) {
     return std::unexpected(std::format("{} is '{}'; expected '{}'",
                                        members.Where("id"), *named, id));
   }
@@ -1174,7 +1177,13 @@ std::string FormatEventScriptSchema() {
       {"type", "integer"}, {"minimum", 0}, {"maximum", kByteMaximum}};
   defs["label"] = {{"type", "string"}, {"minLength", 1}};
   defs["line_id"] = {{"type", "string"}, {"minLength", 1}};
-  defs["event_id"] = {{"type", "string"}, {"pattern", "^event-[0-9]{4,}$"}};
+  Json scenes = Json::array();
+  for (const auto& entry : EventIdentities()) scenes.push_back(entry.id);
+  defs["event_id"] = {
+      {"type", "string"},
+      {"oneOf", Json::array({Json{{"enum", std::move(scenes)}},
+                             Json{{"pattern", "^event-[0-9]{4,}$"}}})},
+      {"description", "Stable scene role or original event slot spelling."}};
   defs["frame_shape"] = FrameSchema();
   defs["vibration"] = VibrationSchema();
   defs["instruction"] = InstructionSchema();
