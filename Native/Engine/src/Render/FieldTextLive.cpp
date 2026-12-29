@@ -26,6 +26,7 @@
 #include "Render/FieldGeometry.hpp"
 #include "Render/FrameCapture.hpp"
 #include "Render/GameFont.hpp"
+#include "Render/ImmediateDisplay.hpp"
 #include "Render/InterfaceArt.hpp"
 #include "Render/NativeRenderer.hpp"
 #include "Render/NativeTextLayout.hpp"
@@ -308,6 +309,7 @@ std::size_t PixelIndex(int x, int y) {
 // not with the software background, even when their RGB did not change.
 class Layers final : public PageSpace::FragmentObserver {
  public:
+  Layers() : area_{0, 0, kWidth, kHeight}, frozen_(true) {}
   explicit Layers(PageSpace::Rect area, bool isolated = false)
       : area_(area),
         sheet_(kPixels),
@@ -459,26 +461,45 @@ class Layers final : public PageSpace::FragmentObserver {
     }
     const auto& source = polygon.material;
     const bool dither = FieldDither(source, pages.DitherEnabled());
+    Append(polygon, assets, dither,
+           {static_cast<unsigned>(left), static_cast<unsigned>(top + kMargin),
+            static_cast<unsigned>(right - left),
+            static_cast<unsigned>(bottom - top)},
+           pages.DrawOffsetX() - area_.x, pages.DrawOffsetY() - area_.y);
+  }
+
+  void Immediate(const DrawPolygon& polygon, FieldGeometry& assets) {
+    if (!frozen_) {
+      FreezeUnderlay();
+      GamePages().ObserveFragments(this);
+    }
+    if (polygon.material.picture &&
+        polygon.material.picture->source == Picture::kShadeRow) {
+      AddShadeRow(polygon);
+      return;
+    }
+    Append(polygon, assets, FieldDither(polygon.material, false), kView, 0, 0);
+  }
+
+  void Append(const DrawPolygon& polygon, FieldGeometry& assets, bool dither,
+              NativeRect clip, int offset_x, int offset_y) {
+    const auto& source = polygon.material;
     Geometry draw{.material = source.picture ? NativeMaterialHandle::kNone
                                              : assets.Bind(source, dither),
                   .vertices = {},
                   .count = polygon.corner_count,
-                  .clip = {static_cast<unsigned>(left),
-                           static_cast<unsigned>(top + kMargin),
-                           static_cast<unsigned>(right - left),
-                           static_cast<unsigned>(bottom - top)},
+                  .clip = clip,
                   .average_picture = source.semi_transparent};
     if (source.picture) draw.picture = source.picture->source;
     const int origin = source.picture ? source.picture->origin_x : 0;
     for (std::size_t i = 0; i < draw.count; ++i) {
       const auto& v = polygon.corners.at(i);
-      draw.vertices.at(i) = {static_cast<float>(ScreenCoordinate(v.x) +
-                                                pages.DrawOffsetX() - area_.x),
-                             static_cast<float>(ScreenCoordinate(v.y) +
-                                                pages.DrawOffsetY() - area_.y),
-                             static_cast<float>(v.u + origin),
-                             static_cast<float>(v.v),
-                             {v.red, v.green, v.blue}};
+      draw.vertices.at(i) = {
+          static_cast<float>(ScreenCoordinate(v.x) + offset_x),
+          static_cast<float>(ScreenCoordinate(v.y) + offset_y),
+          static_cast<float>(v.u + origin),
+          static_cast<float>(v.v),
+          {v.red, v.green, v.blue}};
     }
     const auto vertices = std::span(draw.vertices);
     if (IsFieldLine(polygon)) {
@@ -521,6 +542,7 @@ class Layers final : public PageSpace::FragmentObserver {
   // The underlay occupies the first rows. Most intervening software draws
   // touch only a few pixels, so pack their bounds instead of whole frames.
   void PackForeground() {
+    if (sheet_.empty()) return;
     int x = 0;
     int y = kHeight;
     int end = y;
@@ -573,10 +595,13 @@ class Layers final : public PageSpace::FragmentObserver {
                                   const Font* font) const {
     auto& gpu = assets.gpu;
     LayerMaterials result;
-    const NativeExtent size{kWidth,
-                            static_cast<std::uint32_t>(sheet_.size() / kWidth)};
-    const auto texture = assets.textures.emplace_back(
-        Checked(gpu.CreateTexture({size, sheet_, {}})));
+    auto texture = NativeTextureHandle::kNone;
+    if (!sheet_.empty()) {
+      const NativeExtent size{
+          kWidth, static_cast<std::uint32_t>(sheet_.size() / kWidth)};
+      texture = assets.textures.emplace_back(
+          Checked(gpu.CreateTexture({size, sheet_, {}})));
+    }
     auto history = NativeTextureHandle::kNone;
     for (const auto& draw : draws_) {
       if (const auto* layer = std::get_if<Plane>(&draw)) {
@@ -739,6 +764,7 @@ struct FieldText::Impl {
     std::shared_ptr<Font> font;
   };
   std::optional<WaitingBuffer> waiting;
+  bool standalone = false;
   using Operation = std::variant<Run, Feedback, CaptureBoundary>;
   std::unordered_map<const void*, std::vector<Operation>> pending;
   std::vector<DrawPolygon> overlay;
@@ -813,6 +839,7 @@ struct FieldText::Impl {
   }
 
   void ReleaseTargets() {
+    standalone = false;
     if (waiting) {
       GamePages().ObserveFragments(nullptr);
       waiting.reset();
@@ -890,8 +917,62 @@ void FieldText::SetVisible(bool enabled) {
   }
 }
 void FieldText::Begin() {
+  if (impl_->standalone) impl_->ReleaseTargets();
   impl_->ClearFrame();
   impl_->building = true;
+}
+
+void BeginImmediateDisplay() {
+  if (!session || session->building || session->gpu.FrameOpen()) {
+    throw std::logic_error("immediate display requires an idle renderer");
+  }
+  session->field.Reset();
+  session->standalone = true;
+  session->waiting.emplace(0, std::make_unique<Layers>(), nullptr);
+}
+
+void SwapImmediateDisplay() {
+  if (!session || !session->standalone || !session->waiting) {
+    throw std::logic_error("immediate display is not open");
+  }
+  const auto visible = session->waiting->index;
+  const auto drawing = 1 - visible;
+  session->SealDisplayed(drawing);
+  Checked(session->gpu.SelectPresentation(session->targets.at(visible), true));
+  session->geometry.Begin();
+  session->waiting.emplace(drawing, std::make_unique<Layers>(), nullptr);
+}
+
+void EndImmediateDisplay() {
+  if (session && session->standalone) session->field.Reset();
+}
+
+bool DrawImmediate(std::span<const DrawPolygon> draws) {
+  if (draws.empty()) return true;
+  if (!session || !session->waiting) return false;
+  for (const auto& draw : draws) {
+    const auto& source = draw.material;
+    if (!draw.HasValidCornerCount() || draw.clip || draw.underlay) return false;
+    if (source.picture) {
+      if (!source.textured || source.native_texture || source.solid_blend ||
+          source.raw_texture || !source.gouraud || source.dither != false) {
+        return false;
+      }
+      if (source.picture->source == Picture::kDisplayed &&
+          session->targets.at(1 - session->waiting->index) ==
+              NativeTargetHandle::kNone) {
+        return false;
+      }
+    } else if (source.textured != source.native_texture.has_value() ||
+               source.textured == source.solid_blend.has_value() ||
+               (source.native_texture && !source.native_texture->Validate())) {
+      return false;
+    }
+  }
+  for (const auto& draw : draws) {
+    session->waiting->layers->Immediate(draw, session->geometry);
+  }
+  return true;
 }
 
 std::expected<void, std::string> FieldText::Reconfigure(NativeExtent pixels) {

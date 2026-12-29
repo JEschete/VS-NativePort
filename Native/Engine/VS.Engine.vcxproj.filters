@@ -1188,6 +1188,9 @@
     <ClInclude Include="include\Render\Images.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
+    <ClInclude Include="include\Render\ImmediateDisplay.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
     <ClInclude Include="include\Render\InterfaceArt.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>

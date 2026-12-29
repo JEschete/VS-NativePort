@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 
 #include "Audio/MusicLive.hpp"
 #include "Audio/SfxLive.hpp"
@@ -28,7 +29,6 @@
 #include "Input/ControllerLive.hpp"
 #include "Input/Settings.hpp"
 #include "Items/ItemRecords.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/FileDisplayArt.hpp"
 #include "Menu/Files.hpp"
 #include "Menu/FilesLiveState.hpp"
@@ -41,15 +41,13 @@
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxStateLive.hpp"
 #include "Menu/TextBoxTextLive.hpp"
-#include "Render/Display.hpp"
+#include "Render/DisplayControlLive.hpp"
 #include "Render/EncodedTextLive.hpp"
+#include "Render/FieldDraws.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/GameFontLive.hpp"
-#include "Render/PaletteAnimationLive.hpp"
-#include "Render/Render.hpp"
-#include "Render/TexturePagesLive.hpp"
-#include "Render/UiPackets.hpp"
-#include "Render/UiPacketsLive.hpp"
-#include "Render/UiPrimitives.hpp"
+#include "Render/ImmediateDisplay.hpp"
+#include "Render/InterfaceArt.hpp"
 #include "Save/FileMenuLive.hpp"
 #include "Save/MemoryCard/GameFilesLive.hpp"
 #include "Save/MemoryCard/SaveImage.hpp"
@@ -58,17 +56,6 @@
 #include "State/PlayTime.hpp"
 #include "State/StateFlags.hpp"
 #include "Title/SaveFiles.hpp"
-
-using VS::Legacy::ClearImage;
-using VS::Legacy::DISPENV;
-using VS::Legacy::DRAWENV;
-using VS::Legacy::DrawPrim;
-using VS::Legacy::PutDispEnv;
-using VS::Legacy::PutDrawEnv;
-using VS::Legacy::RECT;
-using VS::Legacy::SetDefDispEnv;
-using VS::Legacy::SetDefDrawEnv;
-using VS::Legacy::SetDispMask;
 
 // decomp: _containerStrings (_containerStrings@src/MENU/MENU7.PRG/260.c)
 // decomp: _dataNotSaved (_dataNotSaved@src/MENU/MENU7.PRG/260.c)
@@ -86,24 +73,9 @@ char VS::Menu::Files::frameBuf;
 
 namespace VS::Menu::Files {
 namespace {
-// The packets the screens build fill the original's primBuf_t
-// (MENU7.PRG 260.c:150): a tag word and a 15-word packet union.
-constexpr std::size_t kImmediatePacketWords = 16;
-// The compact text links 0x14 bytes before the scene ordering table
-// (((u_char*)orderingTable) - 0x14).
 constexpr int kCompactTextSlot = -5;
 // The information text box (textBoxes[7]).
 constexpr std::size_t kInformationTextBox = 7;
-// The screen both buffers cover, and the title screen's 320x240 buffers
-// shown from line 8 for 224 lines.
-constexpr std::int16_t kScreenWidth = 640;
-constexpr std::int16_t kScreenHeight = 240;
-constexpr int kBufferWidth = 320;
-constexpr int kBufferHeight = 240;
-constexpr std::int16_t kDisplayTop = 8;
-constexpr std::int16_t kDisplayHeight = 224;
-constexpr int kHalfwordBits = 16;
-constexpr std::uint32_t kHalfwordMask = 0xFFFF;
 // vs_main_playSfxDefault's interface random draw.
 constexpr std::int32_t kInterfaceRandomBits = 15;
 
@@ -113,16 +85,10 @@ void Warn(std::string_view what) {
   VS::Core::LogWarn("menu.files", "{}", what);
 }
 
-// The packet drawn at once from a copy (DrawPrim of the original's primBuf).
-void SubmitLive(std::span<const std::uint32_t> packet) {
-  std::array<std::uint32_t, kImmediatePacketWords> words{};
-  if (packet.size() > words.size()) {
-    Warn(std::format("file menu packet of {} words exceeds the {}-word buffer",
-                     packet.size(), words.size()));
-    return;
+void SubmitLive(const Render::DrawPolygon& draw) {
+  if (!Render::DrawImmediate(std::span(&draw, 1))) {
+    Warn("file menu draw without a waiting picture");
   }
-  std::ranges::copy(packet, words.begin());
-  DrawPrim(words.data());
 }
 
 std::span<const std::uint16_t> FileAdvances() {
@@ -136,36 +102,9 @@ class LiveImmediateTarget final : public TextTarget {
   std::span<const std::uint16_t> GlyphAdvances() const override {
     return FileAdvances();
   }
-  void Submit(std::span<const std::uint32_t> packet) override {
-    SubmitLive(packet);
-  }
+  void Submit(const Render::DrawPolygon& draw) override { SubmitLive(draw); }
+  void Sprite(const FileSprite& sprite) override { DrawLiveSprite(sprite); }
 };
-
-[[nodiscard]] std::uint32_t Word(std::int32_t value) {
-  return static_cast<std::uint32_t>(value);
-}
-
-// The pixels a packed w | h << 16 size covers.
-[[nodiscard]] std::size_t PixelCount(std::int32_t size) {
-  const std::uint32_t packed = Word(size);
-  return static_cast<std::size_t>(packed & kHalfwordMask) *
-         static_cast<std::size_t>(packed >> kHalfwordBits);
-}
-
-[[nodiscard]] RECT RectAt(std::int32_t position, std::int32_t size) {
-  const std::uint32_t xy = Word(position);
-  const std::uint32_t wh = Word(size);
-  return {.x = static_cast<std::int16_t>(xy & kHalfwordMask),
-          .y = static_cast<std::int16_t>(xy >> kHalfwordBits),
-          .w = static_cast<std::int16_t>(wh & kHalfwordMask),
-          .h = static_cast<std::int16_t>(wh >> kHalfwordBits)};
-}
-
-// ClearImage of both buffers to black.
-void ClearBothBuffers() {
-  RECT rect{.x = 0, .y = 0, .w = kScreenWidth, .h = kScreenHeight};
-  ClearImage(&rect, 0, 0, 0);
-}
 
 std::span<const Content::CardMessage> LoadedMessages(
     const Content::CardMessages* messages) {
@@ -188,7 +127,7 @@ VS::Save::CardFileInfoRecord* SummaryRecord(int slot) {
   return VS::Save::MemoryCard::LiveCardSummary(slot);
 }
 
-// The ordering table and GPU half of the data and game-over screens.
+// The native drawing half of the data and game-over screens.
 class LiveGpuHost : public Host {
  public:
   std::span<const std::uint16_t> GlyphAdvances() const override {
@@ -198,39 +137,13 @@ class LiveGpuHost : public Host {
       VS::Game::Save::FileMenuLiveResources* file_menu_resources = nullptr)
       : file_menu_resources_(file_menu_resources) {}
 
-  void Submit(std::span<const std::uint32_t> packet) override {
-    SubmitLive(packet);
-  }
+  void Submit(const Render::DrawPolygon& draw) override { SubmitLive(draw); }
+  void Sprite(const FileSprite& sprite) override { DrawLiveSprite(sprite); }
   void Refuse(std::string_view what) override { Warn(what); }
-  Render::PacketQueue& OverlayQueue() override {
-    return queue_.emplace(
-        Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kOverlay, 0));
-  }
-  void UploadImage(std::int32_t position, std::span<const std::uint16_t> pixels,
-                   std::int32_t size) override {
-    if (PixelCount(size) > pixels.size()) {
-      Refuse("file menu image upload larger than its pixels");
-      return;
+  void GameOverOverlay(std::span<const Render::DrawPolygon> draws) override {
+    if (!Render::SubmitFieldOverlay(Render::OverlayLayer::kMenuFront, draws)) {
+      Refuse("Game Over overlay has no field layer or capacity");
     }
-    Render::UploadLiveImageRectangle(position, pixels.data(), size);
-  }
-  void ReadImage(std::int32_t position, std::span<std::uint16_t> pixels,
-                 std::int32_t size) override {
-    if (PixelCount(size) > pixels.size()) {
-      Refuse("file menu image read larger than its buffer");
-      return;
-    }
-    Render::ReadLiveImageRectangle(position, pixels.data(), size);
-  }
-  void StoreImage(std::int32_t position, std::span<std::uint16_t> pixels,
-                  std::int32_t size) override {
-    if (PixelCount(size) > pixels.size()) {
-      Refuse("file menu image store larger than its buffer");
-      return;
-    }
-    RECT rect = RectAt(position, size);
-    VS::Legacy::StoreImage(&rect,
-                           reinterpret_cast<std::uint32_t*>(pixels.data()));
   }
   void DrawFileOverlay() override {
     if (file_menu_resources_ != nullptr) {
@@ -240,45 +153,32 @@ class LiveGpuHost : public Host {
     }
   }
   void DrawCompactText(std::string_view text, std::uint32_t position) override {
-    std::uint32_t* const chain = Render::LiveFrameOrderingEntry(
-        Render::LiveOrderingBase::kScene, kCompactTextSlot);
-    if (chain == nullptr) {
-      Refuse("play time text outside the frame's ordering table");
-      return;
+    const auto layer = Render::SceneOverlayLayer(kCompactTextSlot);
+    const auto* field = Render::LiveFieldText();
+    const auto* font = Render::LiveCompactFont();
+    if (!layer || !field || !font ||
+        !Render::SubmitCompactText(field->Art(), *layer, *font, text,
+                                   static_cast<std::int32_t>(position),
+                                   Render::kInterfaceNeutralTint)) {
+      Refuse("play time text requires field art, font and capacity");
     }
-    const std::string terminated(text);
-    Render::DrawLiveCompactText(terminated.c_str(), static_cast<int>(position),
-                                chain);
   }
   std::uint32_t InterfaceRandomBits() override {
     return Core::NextLiveInterfaceRandomBits(kInterfaceRandomBits);
   }
-  std::span<const std::uint16_t> LocationPalette(int index) override {
-    const Content::SaveScreenAssets* const assets =
-        VS::Save::MemoryCard::LiveSaveScreenAssets();
-    if (assets == nullptr || index < 0 ||
-        index >= static_cast<int>(assets->location_palettes.size())) {
-      return {};
+  void SetDisplayMask(bool shown) override {
+    if (shown) {
+      Render::ShowLiveDisplay();
+    } else {
+      Render::HideLiveDisplay();
     }
-    return assets->location_palettes[static_cast<std::size_t>(index)];
   }
-  void SetDisplayMask(bool shown) override { SetDispMask(shown ? 1 : 0); }
-  void LoadClutColors(std::span<const std::uint16_t> colors, int row,
-                      int first) override {
-    Render::LoadLiveClutColors(colors.data(), static_cast<std::uint32_t>(row),
-                               static_cast<std::uint32_t>(first),
-                               static_cast<std::uint32_t>(colors.size()));
+  void ClearScreen() override {
+    if (auto* field = Render::LiveFieldText()) field->Reset();
   }
-  void RetireTexturePages(std::uint32_t first, std::uint32_t count,
-                          int owner) override {
-    Render::RetireLiveTexturePageRange(first, count, owner);
-  }
-  int FrameBuffer() override { return VS::Render::frameBuf; }
-  void ClearScreen() override { ClearBothBuffers(); }
 
  private:
   VS::Game::Save::FileMenuLiveResources* file_menu_resources_ = nullptr;
-  std::optional<Render::LivePacketQueue> queue_;
 };
 
 // The memory card and save summaries, with legacy scalars or owned state.
@@ -794,9 +694,8 @@ class TitleLiveHost final : public TitleCardMessages<TitleHost> {
                 VS::Game::Save::FileMenuLiveResources& file_menu_resources)
       : screen_(&screen), file_menu_resources_(&file_menu_resources) {}
 
-  void Submit(std::span<const std::uint32_t> packet) override {
-    SubmitLive(packet);
-  }
+  void Submit(const Render::DrawPolygon& draw) override { SubmitLive(draw); }
+  void Sprite(const FileSprite& sprite) override { DrawLiveSprite(sprite); }
   void Refuse(std::string_view what) override { Warn(what); }
   int ScanSaveDirectory(int port) override {
     return VS::Save::MemoryCard::ScanLiveSaveDirectory(port);
@@ -812,18 +711,8 @@ class TitleLiveHost final : public TitleCardMessages<TitleHost> {
   void SetFrameBuffer(std::uint8_t buffer) override {
     frameBuf = static_cast<char>(buffer);
   }
-  void PutDisplay(int display_x, int draw_x) override {
-    DISPENV display{};
-    DRAWENV draw{};
-    SetDefDispEnv(&display, display_x, 0, kBufferWidth, kBufferHeight);
-    SetDefDrawEnv(&draw, draw_x, 0, kBufferWidth, kBufferHeight);
-    display.screen.y = kDisplayTop;
-    display.screen.h = kDisplayHeight;
-    PutDispEnv(&display);
-    PutDrawEnv(&draw);
-  }
-  void ClearScreen() override { ClearBothBuffers(); }
-  void SetDisplayMask(bool shown) override { SetDispMask(shown ? 1 : 0); }
+  void BeginDisplay() override { Render::BeginImmediateDisplay(); }
+  void SwapDisplay() override { Render::SwapImmediateDisplay(); }
   void InitializeElement(int id, std::uint32_t position, std::uint32_t size,
                          std::uint16_t entry) override {
     const auto* message = CurrentMessage(*this, entry);
@@ -929,17 +818,16 @@ void ResetLiveElements(State& state) {
   ResetElements(context);
 }
 
-void DrawLiveFrame(int frame_buffer) {
-  WithLiveContext(
-      [frame_buffer](Context& context) { DrawFrame(context, frame_buffer); });
+void DrawLiveFrame() {
+  WithLiveContext([](Context& context) { DrawFrame(context); });
 }
 
-void DrawLiveFrame(int frame_buffer, State& state,
+void DrawLiveFrame(State& state,
                    VS::Game::Save::FileMenuLiveResources& file_menu_resources) {
   file_menu_resources.files_state = &state;
   LiveHost host(&file_menu_resources, &state);
   Context context{.state = state, .host = host};
-  DrawFrame(context, frame_buffer);
+  DrawFrame(context);
 }
 
 void ResetLiveTitleElements() {
@@ -951,17 +839,14 @@ void ResetLiveTitleElements(State& state) {
                        [](Context& context) { ResetElements(context); });
 }
 
-void DrawLiveTitleFrame(int frame_buffer) {
-  WithLiveTitleContext(
-      [frame_buffer](Context& context) { DrawFrame(context, frame_buffer); });
+void DrawLiveTitleFrame() {
+  WithLiveTitleContext([](Context& context) { DrawFrame(context); });
 }
 
 void DrawLiveTitleFrame(
-    int frame_buffer, State& state,
-    VS::Game::Save::FileMenuLiveResources& file_menu_resources) {
-  WithLiveTitleContext(
-      state, &file_menu_resources, false,
-      [frame_buffer](Context& context) { DrawFrame(context, frame_buffer); });
+    State& state, VS::Game::Save::FileMenuLiveResources& file_menu_resources) {
+  WithLiveTitleContext(state, &file_menu_resources, false,
+                       [](Context& context) { DrawFrame(context); });
 }
 
 void DrawLiveTitleElement(Element& element) {
@@ -1054,27 +939,39 @@ std::uint32_t LiveElementBackgroundColor(std::uint32_t outer,
   return *color;
 }
 
+void DrawLiveSprite(const FileSprite& sprite) {
+  const auto* art = VS::Save::MemoryCard::LiveFileArt();
+  const auto* field = Render::LiveFieldText();
+  if (!art || !field) {
+    Warn("file sprite without bound artwork or renderer");
+    return;
+  }
+  const bool glyph = sprite.sheet == FileSheet::kGlyphs;
+  Render::NativeTextureMaterial material;
+  if (sprite.sheet == FileSheet::kBackground) {
+    material = {art->background, 0};
+  } else if (sprite.sheet == FileSheet::kLocations) {
+    material = {art->locations, sprite.palette};
+  } else {
+    const auto& icons = art->title ? *art->title : field->Art();
+    material = icons.Material(
+        glyph ? Render::InterfaceSheet::kVariable
+              : Render::InterfaceSheet::kHud,
+        static_cast<Render::InterfacePalette>(sprite.palette),
+        glyph ? Render::BlendMode::kAdd : Render::BlendMode::kAverage);
+  }
+  constexpr std::uint32_t kGray = 0x010101;
+  SubmitLive(Render::TextureRectangle(std::move(material), sprite.area,
+                                      {sprite.u, sprite.v},
+                                      sprite.brightness * kGray, glyph));
+}
+
 void DrawLiveBackground() {
   LiveImmediateTarget target;
   DrawBackground(target);
 }
 
 void InitializeLiveDisplay() {
-  Title::TitleArt art(Title::StoreTitleImageLoader());
-  for (const auto& [image, area] : kFileDisplayArt) {
-    auto words = art.UploadWords(image, area);
-    if (!words) {
-      Warn(words.error());
-      continue;
-    }
-    LiveFilesHost().UploadImage(
-        static_cast<int>(Framework::PackXy(area.x, area.y)), *words,
-        static_cast<int>(Framework::PackXy(area.width, area.height)));
-  }
-  for (auto area : kFileMargins) {
-    RECT margin{area.x, area.y, area.width, area.height};
-    ClearImage(&margin, 0, 0, 0);
-  }
   TitleLiveHost host;
   InitializeDisplay(host);
 }

@@ -30,8 +30,6 @@
 #include "Menu/Sounds.hpp"
 #include "Menu/TextBoxStateLive.hpp"
 #include "Menu/TextBoxTextLive.hpp"
-#include "Render/Display.hpp"
-#include "Render/Render.hpp"
 #include "Save/FileMenu.hpp"
 #include "Save/FileMenuLive.hpp"
 #include "Save/MemoryCard/SaveImage.hpp"
@@ -198,10 +196,9 @@ class LiveContainerSave final : public ContainerSaveHost {
 
   void DrawFiles() override {
     if (file_state_ != nullptr && file_menu_resources_ != nullptr) {
-      VS::Menu::Files::DrawLiveFrame(VS::Render::frameBuf, *file_state_,
-                                     *file_menu_resources_);
+      VS::Menu::Files::DrawLiveFrame(*file_state_, *file_menu_resources_);
     } else {
-      VS::Menu::Files::DrawLiveFrame(VS::Render::frameBuf);
+      VS::Menu::Files::DrawLiveFrame();
     }
   }
 

@@ -12,13 +12,15 @@
 #include "Content/NativeText.hpp"
 #include "Content/SaveScreenAssets.hpp"
 #include "Core/Log.hpp"
+#include "Render/ImmediateDisplay.hpp"
 #include "Render/NativeTextDraw.hpp"
 #include "Render/NativeTextLayout.hpp"
+#include "Render/TextureInstance.hpp"
 
 namespace VS::Game::Save {
 // NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
 struct NativeFileTextSession {
-  Content::NativeImage atlas;
+  std::shared_ptr<const Render::TextureInstance> atlas;
   double scale;
   std::map<std::string, Render::TextLayout, std::less<>> layouts;
   std::string selected;
@@ -54,8 +56,14 @@ void BeginNativeFileText(NativeFileTextResources& resources) {
     throw std::runtime_error(
         "Native save text is missing; run VS.Extract text <datadir>");
   }
+  auto atlas = Render::TextureInstance::Create(
+      std::make_shared<Content::NativeImage>(source->atlas.image));
+  if (!atlas) throw std::runtime_error(atlas.error());
   auto session = std::make_unique<NativeFileTextSession>(NativeFileTextSession{
-      source->atlas.image, source->catalog.scale, {}, {}});
+      std::make_shared<Render::TextureInstance>(*std::move(atlas)),
+      source->catalog.scale,
+      {},
+      {}});
   for (const auto& [id, text] : source->catalog.strings) {
     if (!id.starts_with("text.save.") ||
         id.starts_with(Content::kSaveScreenMessagePrefix)) {
@@ -106,8 +114,10 @@ void DrawNativeFileText(const NativeFileTextResources& resources,
       Render::NativeTextDraw{&layouts.at(session.selected), 8, 190},
       Render::NativeTextDraw{&layouts.at(std::string(kYes)), 24, 18},
       Render::NativeTextDraw{&layouts.at(std::string(kNo)), 24, 38}};
-  auto result = Render::DrawLiveNativeText(
+  auto result = Render::NativeTextGeometry(
       std::span(draws).first(confirmation ? draws.size() : 1), session.atlas);
   if (!result) throw std::runtime_error(result.error());
+  if (!Render::DrawImmediate(*result))
+    throw std::runtime_error("save text requires a waiting picture");
 }
 }  // namespace VS::Game::Save

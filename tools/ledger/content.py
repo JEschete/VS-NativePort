@@ -332,7 +332,7 @@ EVIDENCE = {
     "save-screen": (
         "Save-screen sources decode and rebuild byte for byte",
         "Save-screen text table entries match the original consumed bytes",
-        "Live save image upload matches SPMCIMG.BIN byte for byte",
+        "Live save image binding matches SPMCIMG.BIN byte for byte",
         "Version one save artwork upgrades both index bytes and keeps authored assets",
         "Intro checkpoints retain independent card art without changing the save payload",
     ),
@@ -375,7 +375,7 @@ EVIDENCE = {
                             "Extracted area map background retains every index and color",
                             "The live background waits for its read and frees its image once"),
     "game-over-png": ("Extracted Game Over art retains every four-bit pixel and MENU7 palette",
-                      "Game Over uploads the native indices and three distinct palettes",
+                      "Game Over binds the native indices and all four palette rows",
                       "Game Over glow survives image release and follows the selected row"),
     "system-images-png": ("Extracted system art retains every original upload and palette word",
                           "Extracted Now Loading pixels match the original display strip",

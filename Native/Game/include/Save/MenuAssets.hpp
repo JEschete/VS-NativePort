@@ -8,8 +8,7 @@
 // the step and release order is reported instead of reaching a released disc
 // request or freeing a buffer the disc queue still writes (#264).
 namespace VS::Save::MemoryCard {
-// The Data menu also reserves texture pages for the image; the title screens
-// draw from pages they own.
+// Each caller owns a different font and background binding.
 enum class MenuAssetOwner : std::uint8_t { kTitle, kDataMenu };
 
 enum class MenuAssetPhase : std::uint8_t {
@@ -46,8 +45,6 @@ struct MenuAssetLoad {
 class MenuAssetHost {
  public:
   virtual ~MenuAssetHost() = default;
-  virtual void ReserveTexturePages() = 0;
-  virtual void RetireTexturePages() = 0;
   // Allocates the asset buffer and points the owner's text table, file
   // summaries and directory entry into it; false when the buffer is refused,
   // with every view left unchanged.
@@ -57,7 +54,6 @@ class MenuAssetHost {
   virtual void RequestText() = 0;
   [[nodiscard]] virtual bool RequestLoaded() const = 0;
   virtual void ReleaseRequest() = 0;
-  virtual void UploadImage() = 0;
   virtual void SetSoftResetEnabled(bool enabled) = 0;
   virtual void ReportMisuse(MenuAssetMisuse misuse) = 0;
 };

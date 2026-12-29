@@ -24,12 +24,9 @@
 #include "Menu/FilesLive.hpp"
 #include "Menu/FilesLiveState.hpp"
 #include "Render/UiPackets.hpp"
-#include "Render/UiPacketsLive.hpp"
 #include "Save/MenuAssetsLive.hpp"
 #include "Save/NativeFileText.hpp"
 #include "Title/SaveFiles.hpp"
-
-using VS::Legacy::getTPage;
 
 namespace mcman_text = VS::Content::text::mcman_bin;
 
@@ -80,20 +77,13 @@ struct Extent {
   std::int16_t height;
 };
 
-struct SpriteAsset {
-  int uv_clut;
-  int size;
-  int page;
+using SpriteAsset = VS::Menu::Files::FileSprite;
+constexpr SpriteAsset kCursorSprite{
+    .area = {0, 0, 16, 16},
+    .u = 32,
+    .v = 48,
+    .palette = 28,
 };
-
-constexpr int kCursorUv = VS::Render::PackUvClutWord(32, 48, 896, 223);
-constexpr int kCursorSize = VS::Render::PackScreenWord(16, 16);
-constexpr int kCursorPage = getTPage(0, 0, 768, 0);
-constexpr SpriteAsset kCursorSprite{kCursorUv, kCursorSize, kCursorPage};
-constexpr Point kPalettePosition{768, 227};
-constexpr int kPaletteSize = VS::Render::PackScreenWord(256, 1);
-constexpr std::size_t kPaletteColors = 256;
-constexpr int kArtworkSize = VS::Render::PackScreenWord(64, 32);
 
 Point AtRow(Point position, int top) { return {position.x, position.y + top}; }
 
@@ -170,15 +160,13 @@ class Frontend {
       : title_(title), state_(state) {}
 
   int Glyph(unsigned glyph, Point position, int clut = 0) const {
-    // TITLE.PRG's file-screen drawing is the MENU7.PRG code over the same
-    // VRAM, so both screens draw through the one binding.
     return VS::Menu::Files::DrawLiveGlyph(glyph, position.x, position.y, clut);
   }
 
   void Sprite(Point position, SpriteAsset asset) const {
-    const int xy = VS::Render::PackScreenWord(position.x, position.y);
-    VS::Render::DrawLiveImmediateSprite(xy, asset.uv_clut, asset.size,
-                                        asset.page);
+    asset.area.x = static_cast<std::int16_t>(position.x);
+    asset.area.y = static_cast<std::int16_t>(position.y);
+    VS::Menu::Files::DrawLiveSprite(asset);
   }
 
   void Label(Point position, FileLabel label) const {
@@ -250,47 +238,9 @@ unsigned MapPercent(const VS::State::RoomVisitFlags& visits) {
 }
 
 void Artwork(const Frontend& frontend, int artwork, int y, bool selected) {
-  constexpr int kFirstPaletteImages = 32;
-  constexpr int kDimmingShift = 19;
-  constexpr int kImageRowShift = 13;
-  constexpr int kPlaceholderPage = 0x9C;
-  constexpr int kImagePage = 0x90;
-  constexpr int kImageColumnBit = 8;
-  constexpr int kImageRowMask = 7;
-  constexpr int kImageBankMask = 0x30;
-  constexpr int kBankStride = 4;
-  constexpr int kTextureBase = 832;
-  constexpr int kVramXMask = 0x3FF;
-  constexpr int kPageShift = 6;
-  constexpr int kPlaceholderUv = VS::Render::PackUvClutWord(64, 0, 768, 227);
-  constexpr int kImageUv = VS::Render::PackUvClutWord(0, 0, 768, 227);
-  const int palette_xy =
-      VS::Render::PackScreenWord(kPalettePosition.x, kPalettePosition.y);
-  std::array<std::uint16_t, kPaletteColors> previous{};
-  VS::Render::ReadLiveImageRectangle(palette_xy, previous.data(), kPaletteSize);
-  const unsigned palette =
-      artwork >= 0 && artwork < kFirstPaletteImages ? 0 : 1;
-  VS::Render::UploadLiveImageRectangle(
-      palette_xy,
-      VS::Save::MemoryCard::LiveSaveScreenAssets()
-          ->location_palettes[palette]
-          .data(),
-      kPaletteSize);
-  const int dimming = (selected ? 0 : kSelectedBlend) << kDimmingShift;
-  if (artwork < 0) {
-    frontend.Sprite({0, y}, {(~artwork << kImageRowShift) | kPlaceholderUv,
-                             kArtworkSize, dimming | kPlaceholderPage});
-  } else {
-    const int uv = ((artwork & kImageColumnBit) * kImageColumnBit) |
-                   ((artwork & kImageRowMask) << kImageRowShift) | kImageUv;
-    const int page =
-        ((((artwork & kImageBankMask) * kBankStride) + kTextureBase) &
-         kVramXMask) >>
-        kPageShift;
-    frontend.Sprite({0, y}, {uv, kArtworkSize, dimming | kImagePage | page});
-  }
-  VS::Render::UploadLiveImageRectangle(palette_xy, previous.data(),
-                                       kPaletteSize);
+  frontend.Sprite({0, y}, VS::Menu::Files::Thumbnail(
+                              artwork, {0, 0, kCardLeft, kCardHeight},
+                              selected ? kSelectedBlend : 0));
 }
 
 void Stats(const Frontend& frontend, const Snapshot& state, int top) {
@@ -303,8 +253,8 @@ void Stats(const Frontend& frontend, const Snapshot& state, int top) {
   constexpr Point kHourColon{279, 17}, kMinuteColon{293, 17};
   constexpr Point kMinutes{282, 17}, kSeconds{296, 17};
   constexpr SpriteAsset kClearSprite{
-      VS::Render::PackUvClutWord(240, 16, 912, 223),
-      VS::Render::PackScreenWord(16, 16), getTPage(0, 0, 768, 0)};
+      .area = {0, 0, 16, 16}, .u = 240, .v = 16, .palette = 29};
+
   const unsigned percent = MapPercent(state.visits);
   frontend.Label(AtRow(kMap, top), FileLabel::kMap);
   frontend.Label(AtRow(kMapColon, top), FileLabel::kColon);
@@ -498,9 +448,8 @@ void DrawNativeFileScreenImpl(const NativeFileScreen& screen,
       std::min(screen.files.size(), static_cast<std::size_t>(kVisibleRows));
   for (std::size_t row = 0; row < count; ++row) Card(frontend, screen, row);
   // The third card covers y=181..183 of the frame's earlier caution bitmap.
-  constexpr SpriteAsset kCaution{VS::Render::PackUvClutWord(64, 145, 848, 223),
-                                 VS::Render::PackScreenWord(33, 7),
-                                 getTPage(0, 0, 768, 0)};
+  constexpr SpriteAsset kCaution{
+      .area = {0, 0, 33, 7}, .u = 64, .v = 145, .palette = 13};
   constexpr Point kCautionPosition{10, 181};
   frontend.Sprite(kCautionPosition, kCaution);
   Controls(frontend);

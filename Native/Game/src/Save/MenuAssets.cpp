@@ -16,7 +16,6 @@ bool Begin(MenuAssetLoad& load, MenuAssetHost& host, MenuAssetOwner owner) {
     host.ReportMisuse(MenuAssetMisuse::kAlreadyActive);
     return false;
   }
-  if (owner == MenuAssetOwner::kDataMenu) host.ReserveTexturePages();
   load.owner = owner;
   load.phase = MenuAssetPhase::kAllocating;
   if (!Allocate(load, host)) {
@@ -25,9 +24,7 @@ bool Begin(MenuAssetLoad& load, MenuAssetHost& host, MenuAssetOwner owner) {
   return false;
 }
 
-// MENU7.PRG/260.c:1080 and TITLE.PRG/22C.c:940 _initMemcard: the image upload,
-// then the MCDATA/MCMAN text read into the same buffer. The card BIOS event
-// setup of the original is not part of the native load.
+// Keep the separate image and text readiness steps of both screens.
 bool Step(MenuAssetLoad& load, MenuAssetHost& host) {
   switch (load.phase) {
     case MenuAssetPhase::kIdle:
@@ -40,7 +37,6 @@ bool Step(MenuAssetLoad& load, MenuAssetHost& host) {
     case MenuAssetPhase::kLoadingImage:
       if (host.RequestLoaded()) {
         host.ReleaseRequest();
-        host.UploadImage();
         load.phase = MenuAssetPhase::kQueueText;
       }
       return false;
@@ -70,7 +66,6 @@ void Release(MenuAssetLoad& load, MenuAssetHost& host) {
   }
   if (load.phase == MenuAssetPhase::kAllocating) {
     // No buffer was allocated and no read queued (#301).
-    if (load.owner == MenuAssetOwner::kDataMenu) host.RetireTexturePages();
     load.phase = MenuAssetPhase::kIdle;
     return;
   }
@@ -80,7 +75,6 @@ void Release(MenuAssetLoad& load, MenuAssetHost& host) {
   }
   host.SetSoftResetEnabled(true);
   host.FreeAssets();
-  if (load.owner == MenuAssetOwner::kDataMenu) host.RetireTexturePages();
   load.phase = MenuAssetPhase::kIdle;
 }
 

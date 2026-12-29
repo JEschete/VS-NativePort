@@ -47,6 +47,7 @@
 #include "Render/DisplayControlLive.hpp"
 #include "Render/FieldText.hpp"
 #include "Render/Frame.hpp"
+#include "Render/GimImagesLive.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/ScreenOverlayLive.hpp"
@@ -134,6 +135,8 @@ class LiveGameplayOverlayHost final : public GameplayOverlayHost {
     VS::Actors::InitializeLiveActorModelResources();
   }
   void InitializeTexturePages() override {
+    // A Game Over reload can still own the previous scene's caption.
+    VS::Render::ForgetLiveGimImages();
     VS::Render::InitializeLiveTexturePages();
   }
   void ResetOverlayWorkspaceOwner() override {

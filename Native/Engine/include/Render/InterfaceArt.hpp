@@ -87,6 +87,13 @@ class InterfaceArt {
 };
 
 [[nodiscard]] DrawPolygon SolidRectangle(ScreenRect area, std::uint32_t color);
+struct ImageOrigin {
+  std::uint16_t u = 0;
+  std::uint16_t v = 0;
+};
+[[nodiscard]] DrawPolygon TextureRectangle(
+    NativeTextureMaterial material, ScreenRect area, ImageOrigin source,
+    std::uint32_t tint = kInterfaceNeutralTint, bool translucent = false);
 void TintRectangle(DrawPolygon& draw, std::uint32_t color);
 [[nodiscard]] bool SubmitCompactText(const InterfaceArt& art,
                                      OverlayLayer layer,

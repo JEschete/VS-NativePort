@@ -126,23 +126,22 @@ Radial warp maps field polygons at scene depths 1-2046. The mixed scheduler stil
 the same map to unmigrated UI until #636 and #637.
 
 **Interface ([#636](https://github.com/JEschete/VS-NativePort/issues/636)):**
-native layers draw HUD, markers, captions, targeting, both maps, Status,
-Warlock ranks, common menu controls, equipment pages, Rename and Score.
-Minimap clipping excludes markers and frame. Menu and map backgrounds are
-retained; Darkening and Paling average displayed and active pictures, while
-Status fades sample the active picture. Category strips, grip counts and
-Setup, transfer, loot and Break Arts labels use retained interface art.
+native layers draw the HUD, markers, captions, targeting, both maps, Status,
+Warlock ranks, menu controls, equipment pages, Rename, Score and item labels.
+Minimap clipping excludes markers and frame. Darkening and Paling average
+displayed and active pictures. Status fades sample the active picture.
 The encyclopedia owns its text atlas; the field retains its foreground glyphs
 until composition or reset. Manual uses retained topic images, local clips and
 native fades. Text boxes stage backdrops, frames and glyphs by box and submit
 at depth -6. Text fades use the waiting target. MENUF draws retained sheets at
-depth -7 with local reel clipping and per-screen palette animation. File screens remain.
+depth -7 with local reel clipping and per-screen palette animation. The file picker
+uses a native title target or the waiting field picture. Game Over owns its choice image.
 
 **Remaining production ownership:**
 
 | Family | Remaining boundary | Owner |
 |---|---|---|
-| Menus, text/fonts, save/file UI | `UiPacketsLive`, `FrameworkLive` and other screen adapters | [#636](https://github.com/JEschete/VS-NativePort/issues/636); reuse converted fonts/layouts/images |
+| Event images and shared UI | `GimImagesLive`, shared background transfers and unused packet entry points | [#636](https://github.com/JEschete/VS-NativePort/issues/636) |
 | Shared frame/display and host presentation; incidental legacy-header dependencies | `DrawList`, `Frame`, `Display`, `LegacyPackets`, `GameplayLoopLive`, Desktop and CombatLab | [#637](https://github.com/JEschete/VS-NativePort/issues/637) |
 
 The existing `gates.py` EC-01 report is the complete direct/transitive file inventory. It includes test oracles

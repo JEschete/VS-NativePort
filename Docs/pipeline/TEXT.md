@@ -119,7 +119,7 @@ scale and string map). The data store validates into owned typed content before 
 file-picker entry owns its content/layout snapshot; cancel, completion, reset, reconfiguration and shutdown release
 it. The file-picker policy emits semantic status IDs, never an encoded footer. Default No, backup/invalid-data
 cautions and the existing frame-delayed operations remain. The Yes/No choices and status share the native
-rendering path. Legacy room summaries, breadcrumb labels, button legend and artwork are outside this slice.
+rendering path. Room summaries, breadcrumbs and the button legend use the file-list font.
 
 Layout is independent of Game font globals: authored scale 0.5–4, measured Latin/symbol word wrapping and explicit
 newlines, scalar emergency wrapping, and explicit pixel-box overflow refusal (no truncation or silent shrink). The
@@ -131,10 +131,9 @@ full Unicode shaping/UAX #14 conformance or a WCAG claim. Design references:
 [Unicode line breaking](https://www.unicode.org/reports/tr14/) and
 [text resizing without loss](https://www.w3.org/TR/WCAG22/#resize-text).
 
-The checked backend renders native glyph rectangles as scaled textured quads. It temporarily binds the owned PNG
-to the existing page/palette and restores both immediately after drawing. GPU packet/page-image rendering is
-explicit EC-01/EC-04 debt, **not** full font or compatibility retirement. Migrated prompts use no runtime
-UTF-8-to-legacy string/container reconstruction.
+The checked backend validates all glyph rectangles before submitting scaled quads
+with a retained prompt atlas to the waiting picture. No page replacement, palette restore
+or runtime UTF-8-to-legacy string reconstruction is needed.
 
 The [Save picker](https://github.com/JEschete/VS-NativePort/issues/54#issuecomment-7227396323) and
 [indexed tables, equipment, manual pages and dialogue](https://github.com/JEschete/VS-NativePort/issues/500)

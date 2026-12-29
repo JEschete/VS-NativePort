@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -16,7 +17,7 @@
 #include "Items/InventoryModel.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Sounds.hpp"
-#include "Render/UiPackets.hpp"
+#include "Render/DrawPolygon.hpp"
 
 // MENU7.PRG's file screens (260.c): the save and load lists, their prompts,
 // the frame and the element boxes, the game-over screen, the container
@@ -202,11 +203,11 @@ struct GameOverScreen {
   std::uint8_t step = 0;
   ImageStep load_step = ImageStep::kIdle;
   std::optional<Content::NativeImage> pending_image{};
+  std::shared_ptr<Render::TextureInstance> artwork;
   std::array<std::uint16_t, kClutColors> continue_palette{};
   std::array<std::uint16_t, kClutColors> title_palette{};
   std::array<std::uint16_t, kClutColors> glow_palette{};
   GameOverChoices choices{};
-  std::array<std::uint16_t, kClutRowColors> clut{};
   VS::Input::Settings settings{};
   std::int32_t delay = 0;
   std::int32_t difficulty = 0;
@@ -286,7 +287,25 @@ class CardHost {
   [[nodiscard]] virtual Framework::Buttons Input() = 0;
 };
 
-class TextTarget : public Render::ImmediatePacketTarget {
+enum class FileSheet { kIcons, kGlyphs, kBackground, kLocations };
+inline constexpr std::uint8_t kFileNeutral = 128;
+struct FileSprite {
+  FileSheet sheet = FileSheet::kIcons;
+  Render::ScreenRect area{};
+  std::uint16_t u = 0;
+  std::uint16_t v = 0;
+  std::uint32_t palette = 0;
+  std::uint8_t brightness = kFileNeutral;
+  friend bool operator==(const FileSprite&, const FileSprite&) = default;
+};
+
+class DrawTarget {
+ public:
+  virtual ~DrawTarget() = default;
+  virtual void Submit(const Render::DrawPolygon& draw) = 0;
+  virtual void Sprite(const FileSprite& sprite) = 0;
+};
+class TextTarget : public DrawTarget {
  public:
   [[nodiscard]] virtual std::span<const std::uint16_t> GlyphAdvances()
       const = 0;
@@ -294,35 +313,14 @@ class TextTarget : public Render::ImmediatePacketTarget {
 
 class Host : public TextTarget, public CardHost {
  public:
-  // The frame's overlay ordering table.
-  [[nodiscard]] virtual Render::PacketQueue& OverlayQueue() = 0;
-  // _renderImage, _readImage and StoreImage: the pixels cover the packed
-  // w | h << 16 size.
-  virtual void UploadImage(std::int32_t position,
-                           std::span<const std::uint16_t> pixels,
-                           std::int32_t size) = 0;
-  virtual void ReadImage(std::int32_t position, std::span<std::uint16_t> pixels,
-                         std::int32_t size) = 0;
-  virtual void StoreImage(std::int32_t position,
-                          std::span<std::uint16_t> pixels,
-                          std::int32_t size) = 0;
+  virtual void GameOverOverlay(std::span<const Render::DrawPolygon> draws) = 0;
   // The native file overlay over the frame (Save_NativeDrawFileOverlay).
   virtual void DrawFileOverlay() = 0;
-  // In front of the frame's scene ordering table.
+  // Above the menu backdrop.
   virtual void DrawCompactText(std::string_view text,
                                std::uint32_t position) = 0;
   [[nodiscard]] virtual std::uint32_t InterfaceRandomBits() = 0;
-  // The save-screen assets' location palette `index` (256 colours).
-  [[nodiscard]] virtual std::span<const std::uint16_t> LocationPalette(
-      int index) = 0;
   virtual void SetDisplayMask(bool shown) = 0;
-  virtual void LoadClutColors(std::span<const std::uint16_t> colors, int row,
-                              int first) = 0;
-  virtual void RetireTexturePages(std::uint32_t first, std::uint32_t count,
-                                  int owner) = 0;
-  // VS::Render::frameBuf.
-  [[nodiscard]] virtual int FrameBuffer() = 0;
-  // ClearImage of both 320x240 buffers to black.
   virtual void ClearScreen() = 0;
 
   [[nodiscard]] virtual bool CardMessageIs(std::uint16_t entry) = 0;
@@ -417,16 +415,13 @@ class Host : public TextTarget, public CardHost {
 };
 
 // The title screen's copies (TITLE.PRG 22C.c).
-class TitleHost : public Render::ImmediatePacketTarget, public CardHost {
+class TitleHost : public DrawTarget, public CardHost {
  public:
   // VS::Menu::Files::frameBuf (TITLE.PRG _frameBuf).
   [[nodiscard]] virtual std::uint8_t FrameBuffer() = 0;
   virtual void SetFrameBuffer(std::uint8_t buffer) = 0;
-  // SetDefDispEnv at (display_x, 0) showing lines 8..231 and SetDefDrawEnv
-  // at (draw_x, 0), both 320x240, put.
-  virtual void PutDisplay(int display_x, int draw_x) = 0;
-  virtual void ClearScreen() = 0;
-  virtual void SetDisplayMask(bool shown) = 0;
+  virtual void BeginDisplay() = 0;
+  virtual void SwapDisplay() = 0;
   // VS::Title::fileMenuElements.
   virtual void InitializeElement(int id, std::uint32_t position,
                                  std::uint32_t size, std::uint16_t entry) = 0;
@@ -453,8 +448,8 @@ struct TitleContext {
 // MENU7.PRG _drawSaveInfoUI (260.c:1222).
 void DrawSummaryLabel(Host& host, std::int32_t position, Label label);
 // MENU7.PRG _renderInteger (260.c:1239).
-void DrawInteger(Render::ImmediatePacketTarget& target, std::int32_t position,
-                 std::uint32_t value, std::uint32_t divisor);
+void DrawInteger(DrawTarget& target, std::int32_t position, std::uint32_t value,
+                 std::uint32_t divisor);
 // MENU7.PRG _countDigits (260.c:1253) and its TITLE.PRG copy.
 [[nodiscard]] int DecimalDigitCount(int value) noexcept;
 // MENU7.PRG _drawHPMP (260.c:1270).
@@ -495,9 +490,11 @@ void DrawLabel(TextTarget& target, std::span<const Content::TextToken> text,
 // MENU7.PRG _drawFileMenuElement (260.c:1765).
 void DrawElement(Context& context, Element& element);
 // MENU7.PRG _drawFileMenu (260.c:1951).
-void DrawFrame(Context& context, int frame_buffer);
+void DrawFrame(Context& context);
 // MENU7.PRG _drawFileMenuBg (260.c:2078) and its TITLE.PRG copy.
-void DrawBackground(Render::ImmediatePacketTarget& target);
+void DrawBackground(DrawTarget& target);
+[[nodiscard]] FileSprite Thumbnail(int location, Render::ScreenRect area,
+                                   int blend);
 // MENU7.PRG _promptConfirm (260.c:2092).
 int UpdateConfirmation(Context& context, bool init);
 // MENU7.PRG _promptOverwrite (260.c:2161).

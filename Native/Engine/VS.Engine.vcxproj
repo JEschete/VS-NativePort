@@ -539,6 +539,7 @@
     <ClInclude Include="include\Render\GimImages.hpp" />
     <ClInclude Include="include\Render\GimImagesLive.hpp" />
     <ClInclude Include="include\Render\Images.hpp" />
+    <ClInclude Include="include\Render\ImmediateDisplay.hpp" />
     <ClInclude Include="include\Render\InterfaceArt.hpp" />
     <ClInclude Include="include\Render\ModelGeometry.hpp" />
     <ClInclude Include="include\Render\ModelGeometryLive.hpp" />

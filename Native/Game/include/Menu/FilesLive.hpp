@@ -33,8 +33,8 @@ int UpdateLiveContainerConfirmation(Framework::Context& framework, int init);
 void ResetLiveElements();
 void ResetLiveElements(State& state);
 // MENU7.PRG _drawFileMenu (260.c:1951) over the live State.
-void DrawLiveFrame(int frame_buffer);
-void DrawLiveFrame(int frame_buffer, State& state,
+void DrawLiveFrame();
+void DrawLiveFrame(State& state,
                    VS::Game::Save::FileMenuLiveResources& file_menu_resources);
 // The selected file's native storage snapshot; a missing owner is refused.
 [[nodiscard]] bool CopyLiveSelectedContainerItems(
@@ -65,6 +65,7 @@ void DrawLiveLabel(std::span<const Content::TextToken> text, int x, int y,
                                                        std::uint32_t inner);
 // MENU7.PRG _drawFileMenuBg (260.c:2078) and its TITLE.PRG copy.
 void DrawLiveBackground();
+void DrawLiveSprite(const FileSprite& sprite);
 
 // TITLE.PRG (22C.c) over the title screen's variables.
 // _initSaveScreen (22C.c:3074).
@@ -82,10 +83,9 @@ void DrawLiveExitFade();
 void ResetLiveTitleElements();
 void ResetLiveTitleElements(State& state);
 // _drawFileMenu (22C.c:1784) over the title's elements.
-void DrawLiveTitleFrame(int frame_buffer);
+void DrawLiveTitleFrame();
 void DrawLiveTitleFrame(
-    int frame_buffer, State& state,
-    VS::Game::Save::FileMenuLiveResources& file_menu_resources);
+    State& state, VS::Game::Save::FileMenuLiveResources& file_menu_resources);
 // _drawFileMenuElement (22C.c:1601) of an element outside the title's table.
 void DrawLiveTitleElement(Element& element);
 // _initFileMenuElement (22C.c:1332) with the title's loaded message.

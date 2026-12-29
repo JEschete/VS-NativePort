@@ -30,7 +30,7 @@
 #include "Menu/Files.hpp"
 #include "Menu/FilesLive.hpp"
 #include "Menu/Framework/Framework.hpp"
-#include "Render/UiPackets.hpp"
+#include "Render/TextureInstance.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
 
 namespace {
@@ -42,16 +42,6 @@ using VS::Menu::MenuSound;
 constexpr std::uint32_t kCircle = 0x20;
 constexpr std::uint32_t kCross = 0x40;
 constexpr std::uint32_t kDown = 0x4000;
-constexpr std::uint32_t Tag(std::uint32_t words) {
-  return (words - 1) << VS::Render::kPacketLengthShift;
-}
-
-class FakeQueue final : public VS::Render::PacketQueue {
- public:
-  std::uint32_t ChainLink() const override { return 0; }
-  bool Emit(std::span<const std::uint32_t> /*packet*/) override { return true; }
-};
-
 // The former file-screen constant is a test oracle only. Live screens load
 // independent tables even when the two imports have identical advances.
 constexpr auto kOriginalGlyphWidths = std::to_array<std::uint16_t>({
@@ -84,18 +74,22 @@ class FakeTarget final : public files::TextTarget {
   std::span<const std::uint16_t> GlyphAdvances() const override {
     return widths;
   }
-  std::vector<std::vector<std::uint32_t>> packets;
-  void Submit(std::span<const std::uint32_t> packet) override {
-    packets.emplace_back(packet.begin(), packet.end());
+  std::vector<files::FileSprite> sprites;
+  std::vector<VS::Render::DrawPolygon> draws;
+  void Submit(const VS::Render::DrawPolygon& draw) override {
+    draws.push_back(draw);
+  }
+  void Sprite(const files::FileSprite& sprite) override {
+    sprites.push_back(sprite);
   }
 };
 
-// The packet target and the memory-card driver both overlays' hosts share:
-// independent messages and scripted readiness events.
+// Both screens use the same recording host and scripted card readiness.
 template <typename Base>
 class FakeCard : public Base {
  public:
-  std::vector<std::vector<std::uint32_t>> packets;
+  std::vector<files::FileSprite> sprites;
+  std::vector<VS::Render::DrawPolygon> draws;
   std::vector<std::string> refusals;
   VS::Content::CardMessages messages{};
   std::vector<std::optional<std::uint16_t>> card_messages;
@@ -105,8 +99,11 @@ class FakeCard : public Base {
   int found_slot = 0;
   framework::Buttons buttons{};
 
-  void Submit(std::span<const std::uint32_t> packet) override {
-    packets.emplace_back(packet.begin(), packet.end());
+  void Submit(const VS::Render::DrawPolygon& draw) override {
+    draws.push_back(draw);
+  }
+  void Sprite(const files::FileSprite& sprite) override {
+    sprites.push_back(sprite);
   }
   void Refuse(std::string_view what) override { refusals.emplace_back(what); }
   std::span<const VS::Content::CardMessage> Messages() override {
@@ -140,7 +137,7 @@ class FakeHost final : public FakeCard<files::Host> {
   std::span<const std::uint16_t> GlyphAdvances() const override {
     return kOriginalGlyphWidths;
   }
-  FakeQueue queue;
+  std::vector<VS::Render::DrawPolygon> overlay;
   std::array<framework::MenuRow, framework::kNoRow> rows{};
   VS::Input::Settings settings{};
   std::vector<std::uint16_t> info_messages;
@@ -148,26 +145,16 @@ class FakeHost final : public FakeCard<files::Host> {
   std::int32_t progress = -1;
   std::uint16_t transfer_target = 0;
 
-  VS::Render::PacketQueue& OverlayQueue() override { return queue; }
-  std::vector<std::vector<std::uint16_t>> uploads;
+  void GameOverOverlay(
+      std::span<const VS::Render::DrawPolygon> draws) override {
+    overlay.assign(draws.begin(), draws.end());
+  }
   std::optional<VS::Content::NativeImage> game_over;
   bool reset_to_title = false;
-  void UploadImage(std::int32_t, std::span<const std::uint16_t> words,
-                   std::int32_t) override {
-    uploads.emplace_back(words.begin(), words.end());
-  }
-  void ReadImage(std::int32_t, std::span<std::uint16_t>,
-                 std::int32_t) override {}
-  void StoreImage(std::int32_t, std::span<std::uint16_t>,
-                  std::int32_t) override {}
   void DrawFileOverlay() override {}
   void DrawCompactText(std::string_view, std::uint32_t) override {}
   std::uint32_t InterfaceRandomBits() override { return 0; }
-  std::span<const std::uint16_t> LocationPalette(int) override { return {}; }
   void SetDisplayMask(bool) override {}
-  void LoadClutColors(std::span<const std::uint16_t>, int, int) override {}
-  void RetireTexturePages(std::uint32_t, std::uint32_t, int) override {}
-  int FrameBuffer() override { return 0; }
   void ClearScreen() override {}
   std::vector<std::string> choices;
   std::string_view missing_choice;
@@ -268,9 +255,7 @@ class FakeTitleHost final : public FakeCard<files::TitleHost> {
   };
 
   std::uint8_t frame_buffer = 7;
-  std::vector<std::pair<int, int>> displays;
-  int clears = 0;
-  std::optional<bool> display_mask;
+  std::vector<std::uint8_t> buffers;
   std::vector<ElementInit> inits;
   std::vector<std::pair<int, std::int16_t>> animations;
   std::vector<std::pair<int, bool>> selections;
@@ -280,11 +265,8 @@ class FakeTitleHost final : public FakeCard<files::TitleHost> {
 
   std::uint8_t FrameBuffer() override { return frame_buffer; }
   void SetFrameBuffer(std::uint8_t buffer) override { frame_buffer = buffer; }
-  void PutDisplay(int display_x, int draw_x) override {
-    displays.emplace_back(display_x, draw_x);
-  }
-  void ClearScreen() override { ++clears; }
-  void SetDisplayMask(bool shown) override { display_mask = shown; }
+  void BeginDisplay() override { buffers = {frame_buffer}; }
+  void SwapDisplay() override { buffers.push_back(frame_buffer); }
   void InitializeElement(int id, std::uint32_t position, std::uint32_t size,
                          std::uint16_t entry) override {
     inits.push_back({id, position, size, entry});
@@ -359,7 +341,7 @@ struct TitleFixture {
 };
 }  // namespace
 
-TEST_CASE("Game Over uploads the native indices and three distinct palettes",
+TEST_CASE("Game Over binds the native indices and all four palette rows",
           "[game-over][menu-images]") {
   FilesFixture fixture;
   files::GameOverScreen screen;
@@ -367,16 +349,35 @@ TEST_CASE("Game Over uploads the native indices and three distinct palettes",
   REQUIRE(files::LoadGameOverAssetsStep(fixture.ctx, screen, true) == 0);
   REQUIRE(files::LoadGameOverAssetsStep(fixture.ctx, screen, false) == 0);
   CHECK(screen.pending_image.has_value());
-  CHECK(fixture.host.uploads.empty());
+  CHECK_FALSE(screen.artwork);
   REQUIRE(files::LoadGameOverAssetsStep(fixture.ctx, screen, false) == 0);
-  const auto& uploads = fixture.host.uploads;
-  REQUIRE(uploads.size() == 2);
-  CHECK(uploads.front().size() == 3072);
-  CHECK(uploads.front().at(0) == 0x1121);
-  auto expected = VS::Content::PaletteWords(ChoiceImage());
-  expected.resize(48);
-  CHECK(uploads.back() == expected);
+  if (!screen.artwork) FAIL("Game Over artwork missing");
+  const auto source = ChoiceImage();
+  CHECK(screen.artwork->Image().indices == source.indices);
+  CHECK(screen.artwork->Image().palettes == source.palettes);
+  CHECK(files::LoadGameOverAssetsStep(fixture.ctx, screen, true) == 0);
+  CHECK_FALSE(screen.artwork);
 }
+
+namespace {
+void CheckChoices(const FilesFixture& fixture,
+                  const files::GameOverScreen& screen) {
+  const auto& overlays = fixture.host.overlay;
+  REQUIRE(overlays.size() == 4);
+  constexpr std::array kRows{0U, 1U, 2U, 2U};
+  for (std::size_t index = 0; index < overlays.size(); ++index) {
+    const auto& draw = overlays.at(index);
+    const auto& material = draw.material.native_texture;
+    if (!material) FAIL("Missing choice artwork");
+    CHECK(material->texture == screen.artwork);
+    CHECK(material->palette_row == kRows.at(index));
+    CHECK(draw.material.semi_transparent == (index >= 2));
+    CHECK(draw.corners[0].v == index * 32);
+    CHECK(draw.corners[3].u == 96);
+    CHECK(draw.corners[0].y == 128 + (index % 2) * 32);
+  }
+}
+}  // namespace
 
 TEST_CASE("Game Over glow survives image release and follows the selected row",
           "[game-over][menu-images]") {
@@ -385,8 +386,9 @@ TEST_CASE("Game Over glow survives image release and follows the selected row",
   fixture.host.game_over = ChoiceImage();
   fixture.AdvanceGameOver(screen, 4);
   CHECK_FALSE(screen.pending_image);
+  CheckChoices(fixture, screen);
   fixture.host.game_over.reset();
-  const auto& clut = screen.choices.clut;
+  const auto& clut = screen.artwork->Image().palettes;
   CHECK(clut.at(0).at(1) == 0x8001);
   CHECK(clut.at(1).at(1) == 0x8020);
   fixture.AdvanceGameOver(screen, 20);
@@ -401,7 +403,7 @@ TEST_CASE("Game Over glow survives image release and follows the selected row",
   CHECK(fixture.host.refusals.empty());
 }
 
-TEST_CASE("Invalid Game Over art returns to title before any upload",
+TEST_CASE("Invalid Game Over art returns to title without publishing a texture",
           "[game-over][menu-images]") {
   FilesFixture fixture;
   files::GameOverScreen screen;
@@ -415,7 +417,8 @@ TEST_CASE("Invalid Game Over art returns to title before any upload",
   }
   CHECK(fixture.host.reset_to_title);
   CHECK(fixture.host.refusals.size() == 1);
-  CHECK(fixture.host.uploads.empty());
+  CHECK_FALSE(screen.artwork);
+  CHECK(fixture.host.overlay.empty());
   CHECK_FALSE(screen.pending_image);
 }
 
@@ -498,14 +501,13 @@ TEST_CASE("Files glyphs advance by their widths and skip spacing pages",
   CHECK(files::DrawGlyph(target, 0x0E05, 10, 20, 0) == 15);
   CHECK(files::DrawGlyph(target, 377, 10, 20, 0) == 10);
   CHECK(files::DrawGlyph(target, 0x8F, 10, 20, 0) == 16);
-  CHECK(target.packets.empty());
+  CHECK(target.sprites.empty());
   CHECK(files::DrawGlyph(target, 1, 10, 20, 0) == 16);
   CHECK(files::DrawGlyph(target, 62, 10, 20, 1) == 22);
-  REQUIRE(target.packets.size() == 2);
-  CHECK(target.packets[1] == std::vector<std::uint32_t>{
-                                 Tag(6), 0xE100002D, 0x66808080, PackXy(10, 20),
-                                 framework::PackUvClut(240, 24, 912, 222),
-                                 PackXy(12, 12)});
+  REQUIRE(target.sprites.size() == 2);
+  CHECK(target.sprites[1] ==
+        files::FileSprite{
+            files::FileSheet::kGlyphs, {10, 20, 12, 12}, 240, 24, 25});
 }
 
 TEST_CASE("Files glyph widths cover the whole original sheet",
@@ -517,7 +519,7 @@ TEST_CASE("Files glyph widths cover the whole original sheet",
   }
   // _printCharacter's 377 widths sum to 2830; only the space draws nothing.
   CHECK(x == 2830);
-  CHECK(target.packets.size() == files::kGlyphCount - 1);
+  CHECK(target.sprites.size() == files::kGlyphCount - 1);
   CHECK(files::DrawGlyph(target, 173, 0, 0, 0) == 6);
   CHECK(files::DrawGlyph(target, 174, 0, 0, 0) == 12);
   CHECK(files::DrawGlyph(target, 189, 0, 0, 0) == 8);
@@ -530,10 +532,10 @@ TEST_CASE("File glyphs use the current screen advance before drawing",
   const std::array<std::uint16_t, 2> widths{6, 300};
   target.widths = widths;
   CHECK(files::DrawGlyph(target, 1, 10, 20, 0) == 310);
-  REQUIRE(target.packets.size() == 1);
+  REQUIRE(target.sprites.size() == 1);
   target.widths = {};
   CHECK(files::DrawGlyph(target, 1, 10, 20, 0) == 10);
-  CHECK(target.packets.size() == 1);
+  CHECK(target.sprites.size() == 1);
 }
 
 namespace {
@@ -666,16 +668,16 @@ TEST_CASE("Files text handles spacing, new lines, the arrow and its end",
                                            "file.test");
   if (!text) FAIL(text.error());
   files::DrawText(target, arrow, {*text, true}, 10, 20, 0);
-  REQUIRE(target.packets.size() == 4);
-  CHECK(target.packets[0][3] == PackXy(10, 20));
-  CHECK(target.packets[1][3] == PackXy(20, 20));
-  CHECK(target.packets[2][3] == PackXy(10, 33));
-  CHECK(target.packets[3][3] == PackXy(272, 33));
+  REQUIRE(target.sprites.size() == 4);
+  CHECK(target.sprites[0].area == VS::Render::ScreenRect{10, 20, 12, 12});
+  CHECK(target.sprites[1].area == VS::Render::ScreenRect{20, 20, 12, 12});
+  CHECK(target.sprites[2].area == VS::Render::ScreenRect{10, 33, 12, 12});
+  CHECK(target.sprites[3].area == VS::Render::ScreenRect{272, 33, 12, 12});
   CHECK(arrow == 1);
   arrow = 11;
   files::DrawText(target, arrow, {{}, true}, 10, 20, 0);
   CHECK(arrow == 0);
-  CHECK(target.packets.size() == 5);
+  CHECK(target.sprites.size() == 5);
 }
 
 TEST_CASE("Files integers draw one digit sprite a divisor",
@@ -683,13 +685,15 @@ TEST_CASE("Files integers draw one digit sprite a divisor",
   FakeTarget target;
   files::DrawInteger(target, static_cast<std::int32_t>(PackXy(100, 50)), 305,
                      100);
-  CHECK(target.packets.size() == 3);
+  CHECK(target.sprites.size() == 3);
   files::DrawInteger(target, 0, 7, 1);
-  CHECK(target.packets.size() == 4);
+  CHECK(target.sprites.size() == 4);
   files::DrawInteger(target, 0, 7, 0);
-  CHECK(target.packets.size() == 4);
+  CHECK(target.sprites.size() == 4);
   files::DrawBackground(target);
-  CHECK(target.packets.size() == 6);
+  REQUIRE(target.sprites.size() == 5);
+  CHECK(target.sprites.back().area == VS::Render::ScreenRect{0, 0, 320, 176});
+  CHECK(target.sprites.back().sheet == files::FileSheet::kBackground);
 }
 
 TEST_CASE("Files container snapshots preserve native sparse assemblies",
@@ -882,17 +886,18 @@ TEST_CASE("Files title display set-up swaps buffers and fades out",
   FakeTitleHost host;
   files::InitializeDisplay(host);
   CHECK(host.frame_buffer == 0);
-  CHECK(host.clears == 1);
-  CHECK(host.display_mask == true);
   files::SwapBuffers(host);
   files::SwapBuffers(host);
-  CHECK(host.displays ==
-        std::vector<std::pair<int, int>>{{320, 0}, {0, 320}, {320, 0}});
-  host.frame_buffer = 1;
+  CHECK(host.buffers == std::vector<std::uint8_t>{0, 1, 0});
   files::DrawExitFade(host);
-  REQUIRE(host.packets.size() == 3);
-  CHECK(host.packets[2] ==
-        std::vector<std::uint32_t>{Tag(4), 0x62080808, 0, PackXy(320, 224)});
+  REQUIRE(host.draws.size() == 2);
+  CHECK(host.draws.front().material.picture ==
+        VS::Render::PictureSample{VS::Render::Picture::kDisplayed});
+  CHECK(host.draws.front().corners.back().u == 320);
+  const auto& fade = host.draws.back();
+  CHECK(fade.material.solid_blend == VS::Render::BlendMode::kSubtract);
+  CHECK(fade.material.semi_transparent);
+  CHECK(fade.corners.back() == VS::Render::DrawCorner{320, 224, 8, 8, 8});
   CHECK(host.refusals.empty());
 }
 

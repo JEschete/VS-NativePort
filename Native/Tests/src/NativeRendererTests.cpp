@@ -34,6 +34,7 @@
 #include "Render/FrameCapture.hpp"
 #include "Render/FrameCaptureLive.hpp"
 #include "Render/GameFont.hpp"
+#include "Render/ImmediateDisplay.hpp"
 #include "Render/InterfaceArt.hpp"
 #include "Render/NativeRenderer.hpp"
 #include "Render/NativeTextDraw.hpp"
@@ -366,6 +367,64 @@ struct FieldFixture {
   }
 };
 }  // namespace
+
+TEST_CASE(
+    "Immediate displays shade the active row and retain the last swapped "
+    "picture",
+    "[native-renderer][gpu][immediate-display]") {
+  FieldFixture fixture;
+  render::FieldText field(fixture.gpu.renderer);
+  render::BeginImmediateDisplay();
+  const auto red = render::SolidRectangle({0, 0, 320, 224}, 0x0000FF);
+  auto shade = render::SolidRectangle({0, 186, 320, 1}, 0x404040);
+  shade.material = {
+      .gouraud = true,
+      .textured = true,
+      .dither = false,
+      .picture = render::PictureSample{render::Picture::kShadeRow}};
+  REQUIRE(render::DrawImmediate(std::array{red, shade}));
+  CHECK_FALSE(fixture.gpu.renderer.Presentation());
+  render::SwapImmediateDisplay();
+  const auto shown = fixture.Displayed();
+  CHECK(Pixel(shown, 150, 193) == 0xFF0000FFU);
+  CHECK(Pixel(shown, 150, 194) == 0xFF00007BU);
+  auto previous = render::SolidRectangle({0, 0, 320, 224}, 0x808080);
+  previous.material = {
+      .gouraud = true,
+      .textured = true,
+      .dither = false,
+      .picture = render::PictureSample{render::Picture::kDisplayed}};
+  for (auto& corner : previous.corners) {
+    corner.u = static_cast<std::uint16_t>(corner.x);
+    corner.v = static_cast<std::uint16_t>(corner.y);
+  }
+  REQUIRE(render::DrawImmediate(std::array{previous}));
+  render::SwapImmediateDisplay();
+  CHECK(fixture.Displayed().rgba == shown.rgba);
+  render::EndImmediateDisplay();
+  CheckReleased(fixture.gpu.renderer);
+}
+
+TEST_CASE(
+    "Immediate display refuses a partial batch and discards an abandoned frame",
+    "[native-renderer][gpu][immediate-display]") {
+  FieldFixture fixture;
+  render::FieldText field(fixture.gpu.renderer);
+  const auto green = render::SolidRectangle({0, 0, 320, 224}, 0x00FF00);
+  CHECK_FALSE(render::DrawImmediate(std::array{green}));
+  render::BeginImmediateDisplay();
+  auto invalid = green;
+  invalid.material.textured = true;
+  CHECK_FALSE(render::DrawImmediate(std::array{green, invalid}));
+  render::SwapImmediateDisplay();
+  CHECK(Pixel(fixture.Displayed(), 20, 15) == 0xFF000000U);
+  REQUIRE(render::DrawImmediate(std::array{green}));
+  render::BeginImmediateDisplay();
+  render::SwapImmediateDisplay();
+  CHECK(Pixel(fixture.Displayed(), 20, 15) == 0xFF000000U);
+  render::EndImmediateDisplay();
+  CheckReleased(fixture.gpu.renderer);
+}
 
 TEST_CASE(
     "Native field triangles respect per-draw clipping and ordered overlays",

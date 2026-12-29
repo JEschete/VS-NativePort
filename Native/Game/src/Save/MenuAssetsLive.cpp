@@ -1,45 +1,69 @@
 // Hand-maintained (tools/port/owned.csv).
 // Live binding for the save screens' asset load (MenuAssets.cpp): the save
-// screen assets from the open data store, texture pages and the screens'
+// screen assets from the open data store, native sheets and the screens'
 // text tables (#62: no disc read, no memory-card resource block).
 #include "Save/MenuAssetsLive.hpp"
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
+#include <expected>
+#include <memory>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "Boot/SessionLive.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/FileFonts.hpp"
+#include "Content/MenuImages.hpp"
 #include "Content/NativeImage.hpp"
 #include "Content/SaveScreenAssets.hpp"
+#include "Content/SystemImages.hpp"
+#include "Content/TitleImages.hpp"
 #include "Core/Diagnostics.hpp"
+#include "Menu/FileDisplayArt.hpp"
 #include "Menu/FilesLiveState.hpp"
-#include "Render/TexturePagesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
+#include "Render/InterfaceArt.hpp"
+#include "Render/TextureInstance.hpp"
 #include "Save/MemoryCard/GameFilesLive.hpp"
 #include "Title/SaveFiles.hpp"
+#include "Title/TitleArt.hpp"
+
+namespace VS::Menu::Files {
+std::expected<std::shared_ptr<Render::TextureInstance>, std::string>
+BindMenuPanel(const Content::NativeImage& image) {
+  constexpr auto kWidth = Content::kAreaMapImage.width;
+  constexpr auto kInset = (kWidth - Content::kMainMenuImage.width) / 2;
+  if (!Content::IsMenuImage(image, Content::kMainMenuImage)) {
+    return std::unexpected("invalid main menu image");
+  }
+  auto panel = std::make_shared<Content::NativeImage>();
+  panel->depth = image.depth;
+  panel->width = kWidth;
+  panel->height = image.height;
+  panel->palettes = image.palettes;
+  // Both margins sample index zero of this palette, not a fixed color.
+  panel->indices.resize(static_cast<std::size_t>(kWidth) * image.height);
+  for (std::size_t y = 0; y < image.height; ++y) {
+    std::ranges::copy(
+        std::span(image.indices).subspan(y * image.width, image.width),
+        std::span(panel->indices)
+            .subspan(y * kWidth + kInset, image.width)
+            .begin());
+  }
+  auto texture = Render::TextureInstance::Create(std::move(panel));
+  if (!texture) return std::unexpected(texture.error());
+  return std::make_shared<Render::TextureInstance>(*std::move(texture));
+}
+}  // namespace VS::Menu::Files
 
 namespace VS::Save::MemoryCard {
 namespace {
-constexpr unsigned kSaveTexturePages = 3;
-constexpr unsigned kSaveTexturePage = 0x1D;
-constexpr int kSaveTextureOwner = 6;
-// Each transfer word contains two eight-bit location or placeholder indices.
-constexpr int kImageX = 800;
-constexpr int kImageY = 256;
-constexpr std::uint32_t kImageWidth = 224;
-constexpr std::uint32_t kImageHeight = 256;
-static_assert(Content::kSaveScreenImageWidth == kImageWidth * 2 &&
-              Content::kSaveScreenImageHeight == kImageHeight);
-
-// GPU rectangles pack x/width in the low halfword and y/height in the high.
-constexpr int kHalfwordBits = 16;
-constexpr int kHalfwordMask = 0xFFFF;
-constexpr int PackedPair(int low, int high) {
-  return (high << kHalfwordBits) | (low & kHalfwordMask);
-}
+using Menu::Files::FileDisplayArt;
 
 MenuAssetLoad liveLoad;
 // The open screen's assets, and whether its image or text "request" is
@@ -48,6 +72,7 @@ MenuAssetLoad liveLoad;
 struct FileAssets {
   Content::SaveScreenAssets screen;
   Content::VariableFontAdvances advances;
+  FileDisplayArt art;
 };
 std::optional<FileAssets> liveAssets;
 bool liveRequestPending = false;
@@ -70,6 +95,66 @@ const char* MisuseName(MenuAssetMisuse misuse) {
       return "save-screen assets refused; retrying on each step";
   }
   return "unknown";
+}
+
+std::expected<Content::NativeImage, std::string> TitleImage(
+    std::string_view id) {
+  const auto* spec = Content::TitleImageById(id);
+  if (!spec) return std::unexpected("unknown title file image");
+  auto image = Title::StoreTitleImageLoader()(id);
+  if (!image) return std::unexpected(image.error());
+  if (auto valid = Content::CheckTitleImage(*spec, *image); !valid) {
+    return std::unexpected(valid.error());
+  }
+  return image;
+}
+
+std::expected<Render::InterfaceArt, std::string> TitleInterface() {
+  using enum Content::SystemImage;
+  struct Source {
+    Content::SystemImage role;
+    std::string_view id;
+  };
+  constexpr std::array sources{
+      Source{kHud, Content::kTitleSaveIcons},
+      Source{kMenu, Content::kTitleSaveLabels},
+      Source{kPrimaryFont, Content::kTitlePrimaryFont},
+      Source{kSecondaryFont, Content::kTitleSecondaryFont},
+      Source{kDebugFont, "image.title.debug-font"}};
+  Content::BattleImages images;
+  for (const auto& source : sources) {
+    auto image = TitleImage(source.id);
+    if (!image) return std::unexpected(image.error());
+    images.images.at(static_cast<std::size_t>(source.role)) = *std::move(image);
+  }
+  return Render::InterfaceArt::Create(images);
+}
+
+std::expected<FileDisplayArt, std::string> BindArt(
+    MenuAssetOwner owner, const Content::SaveScreenAssets& assets) {
+  FileDisplayArt art;
+  auto image = std::make_shared<Content::NativeImage>(assets.image);
+  image->palettes.clear();
+  for (const auto& row : assets.location_palettes) {
+    image->palettes.emplace_back(row.begin(), row.end());
+  }
+  auto locations = Render::TextureInstance::Create(std::move(image));
+  if (!locations) return std::unexpected(locations.error());
+  art.locations =
+      std::make_shared<Render::TextureInstance>(*std::move(locations));
+  const bool title = owner == MenuAssetOwner::kTitle;
+  auto background = title ? TitleImage("image.title.save-menu-background")
+                          : Content::LoadLiveMenuImage(Content::kMainMenuImage);
+  if (!background) return std::unexpected(background.error());
+  auto panel = Menu::Files::BindMenuPanel(*background);
+  if (!panel) return std::unexpected(panel.error());
+  art.background = *std::move(panel);
+  if (title) {
+    auto icons = TitleInterface();
+    if (!icons) return std::unexpected(icons.error());
+    art.title = *std::move(icons);
+  }
+  return art;
 }
 
 // The save-screen assets of the open data store, or none (logged once per
@@ -102,19 +187,17 @@ std::optional<FileAssets> LoadAssets(MenuAssetOwner owner) {
     liveRefusedSource = source;
     return std::nullopt;
   }
-  return FileAssets{std::move(*assets), *advances};
+  auto art = BindArt(owner, *assets);
+  if (!art) {
+    VS::Core::Errorf("save.assets", "File artwork: %s", art.error().c_str());
+    liveRefusedSource = source;
+    return std::nullopt;
+  }
+  return FileAssets{std::move(*assets), *advances, *std::move(art)};
 }
 
 class LiveMenuAssets final : public MenuAssetHost {
  public:
-  void ReserveTexturePages() override {
-    VS::Render::ReserveLiveTexturePageRange(kSaveTexturePage, kSaveTexturePages,
-                                            kSaveTextureOwner);
-  }
-  void RetireTexturePages() override {
-    VS::Render::RetireLiveTexturePageRange(kSaveTexturePage, kSaveTexturePages,
-                                           kSaveTextureOwner);
-  }
   bool AllocateAssets(MenuAssetOwner owner) override {
     auto assets = LoadAssets(owner);
     // #301: refused assets derive no views.
@@ -144,13 +227,6 @@ class LiveMenuAssets final : public MenuAssetHost {
   void RequestText() override { liveRequestPending = liveAssets.has_value(); }
   bool RequestLoaded() const override { return liveRequestPending; }
   void ReleaseRequest() override { liveRequestPending = false; }
-  void UploadImage() override {
-    if (!liveAssets) return;
-    const auto words = Content::PackedWords(liveAssets->screen.image);
-    VS::Render::UploadLiveImageRectangle(PackedPair(kImageX, kImageY),
-                                         words.data(),
-                                         PackedPair(kImageWidth, kImageHeight));
-  }
   void SetSoftResetEnabled(bool enabled) override {
     VS::Boot::SetSoftResetEnabledLive(enabled ? 1 : 0);
   }
@@ -185,6 +261,10 @@ MenuAssetPhase LiveMenuAssetPhase() { return liveLoad.phase; }
 
 const Content::SaveScreenAssets* LiveSaveScreenAssets() {
   return liveAssets ? &liveAssets->screen : nullptr;
+}
+
+const FileDisplayArt* LiveFileArt() {
+  return liveAssets ? &liveAssets->art : nullptr;
 }
 
 std::span<const std::uint16_t> LiveFileGlyphAdvances() {

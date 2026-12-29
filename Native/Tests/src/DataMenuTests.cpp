@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -39,11 +40,6 @@
 #include "Title/SaveFiles.hpp"
 
 using VS::Legacy::ClearOTagR;
-using VS::Legacy::getaddr;
-using VS::Legacy::GpuHandle;
-using VS::Legacy::isendprim;
-using VS::Legacy::nextPrim;
-using VS::Legacy::P_TAG;
 
 namespace {
 namespace files = VS::Menu::Files;
@@ -109,6 +105,7 @@ struct EmptySlotsFixture {
 };
 
 struct ClockFixture {
+  hud_rendering_fixture::InterfaceScene scene;
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
   void* saved_table = VS::Render::legacyOrderingTables[0];
@@ -141,27 +138,20 @@ struct ClockFixture {
   }
 
   void ResetPackets() {
+    scene.Open(ordering);
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
     VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
   }
 
   std::string Clock(int y = 200) const {
     std::vector<std::pair<int16_t, char>> glyphs;
-    const void* packet = &ordering.back();
-    for (size_t count = 0; packet != nullptr && count < 4096; ++count) {
-      const auto* tag = static_cast<const P_TAG*>(packet);
-      if (tag->len == 4) {
-        const auto* words = static_cast<const std::uint32_t*>(packet);
-        if ((words[2] >> 16) == static_cast<unsigned>(y)) {
-          const unsigned uv = words[3];
-          const unsigned index = (uv & 0xFE) + (((uv >> 8) & 0xFF) == 86);
-          glyphs.emplace_back(static_cast<int16_t>(words[2] & 0xFFFF),
-                              static_cast<char>(index + ' '));
-        }
-      }
-      packet = isendprim(packet) ? nullptr : nextPrim(packet);
+    for (const auto& draw : render_tests::ListedItems()) {
+      const auto& first = draw.polygon.corners.front();
+      if (first.y != y) continue;
+      CHECK(draw.slot == 13);
+      const unsigned index = (first.u & 0xFEU) + (first.v == 86);
+      glyphs.emplace_back(first.x, static_cast<char>(index + ' '));
     }
-    REQUIRE(packet == nullptr);
     std::sort(glyphs.begin(), glyphs.end());
     std::string result;
     for (const auto& [position, character] : glyphs) {
@@ -217,18 +207,48 @@ TEST_CASE("Data menu clock text belongs to its screen instance",
   CHECK(other_screen.play_time == first_text);
 }
 
-TEST_CASE("Game Over fade links packets through native handles",
+namespace {
+void BindChoices(files::GameOverScreen& screen) {
+  auto source = std::make_shared<VS::Content::NativeImage>();
+  source->depth = VS::Content::ImageDepth::kIndexed4;
+  source->width = 96;
+  source->height = 128;
+  source->indices.assign(std::size_t{source->width} * source->height, 1);
+  source->palettes.assign(4, std::vector<std::uint16_t>(16, 0x801F));
+  auto texture = VS::Render::TextureInstance::Create(std::move(source));
+  if (!texture) FAIL(texture.error());
+  screen.artwork =
+      std::make_shared<VS::Render::TextureInstance>(*std::move(texture));
+}
+
+void CheckChoiceFade() {
+  const auto draws = render_tests::ListedItems();
+  REQUIRE(draws.size() == 1);
+  CHECK(draws.front().slot == 2);
+  const auto& fade = draws.front().polygon;
+  CHECK(fade.material.semi_transparent);
+  CHECK(fade.material.solid_blend == VS::Render::BlendMode::kSubtract);
+  CHECK(fade.corners[0].red == 0);
+  CHECK(fade.corners[3].x == 320);
+  CHECK(fade.corners[3].y == 240);
+}
+}  // namespace
+
+TEST_CASE("Game Over fade subtracts on the front layer after the last choice",
           "[render][menu][game-over]") {
-  ClockFixture render;
+  hud_rendering_fixture::LiveFrame render;
   EmptySlotsFixture input;
   files::Context context = LiveFiles();
   files::GameOverScreen screen;
   files::GameOverScreen other_screen;
+  BindChoices(screen);
   files::UpdateGameOverChoices(context, screen, true);
   files::UpdateGameOverChoices(context, other_screen, true);
   for (int frame = 0; frame < 16; ++frame) {
+    render.scene.Open(render.ordering);
     VS::Input::LiveControllerState().buttons.pressed = 0;
     CHECK(files::UpdateGameOverChoices(context, screen, false) == 0);
+    CHECK(VS::Render::FieldDrawCount() == 4);
   }
   CHECK(screen.choices.color1 != other_screen.choices.color1);
 
@@ -236,10 +256,9 @@ TEST_CASE("Game Over fade links packets through native handles",
   CHECK(files::UpdateGameOverChoices(context, screen, false) == 0);
   CHECK(other_screen.choices.color1 == 0);
   VS::Input::LiveControllerState().buttons.pressed = 0;
-  const auto* fade_packet = VS::Render::FrameScratchpad().primitive_cursor;
+  render.scene.Open(render.ordering);
   CHECK(files::UpdateGameOverChoices(context, screen, false) == 0);
-  CHECK(nextPrim(render.ordering.data() + 2) == fade_packet);
-  CHECK(getaddr(render.ordering.data() + 2) == GpuHandle(fade_packet));
+  CheckChoiceFade();
   files::UpdateGameOverChoices(context, screen, true);
   (void)input;
 }
@@ -349,8 +368,6 @@ void CheckScorePanel(const std::vector<render_tests::ListedItem>& items,
 TEST_CASE("Score scroll fades preserve twelve lines, underlay and arrow layers",
           "[render][menu][score][scroll]") {
   ClockFixture fixture;
-  hud_rendering_fixture::InterfaceScene scene;
-  scene.Open(fixture.ordering);
   using VS::Menu::Framework::RowState;
   VS::Menu::Framework::MenuRow row{};
   row.text[0] = static_cast<std::uint8_t>(VS::Core::TextCode::kPrintString);

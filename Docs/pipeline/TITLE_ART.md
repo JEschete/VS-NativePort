@@ -55,15 +55,15 @@ pixels. Comparison fixtures preserve the original pixel and palette order.
   does not fill its 544x576 image exactly. The title used to decode the run into a heap workspace in the same frame
   as its uploads; it now binds the converted pixels in that frame, so the workspace is retired and visible timing
   is unchanged.
-- **Debug font rows.** The module-image span ended at the UI pages, 4 rows short of the 158-row upload, and the old
-  upload sent 154 rows with a warning. The converted image holds the 154 pixel rows and the 16 palettes after them,
-  which fill the rest of the rectangle, so all 158 rows upload.
+- **Debug font rows.** The native sheet keeps 154 pixel rows and 16 separate palettes. Only the
+  original transfer comparison packs those palettes as four additional rows.
 - **Save font.** The primary page is the atlas for the [title file list](SAVE_SCREEN_ASSETS.md).
   `image.ui.save-font` and `font.ui.save` are the separate, editable [prompt font](TEXT.md)
   from the English bank of G02022. Its smaller pixel area and eight palette rows
   are not interchangeable with either full page. The [upgrade](#upgrading-interface-artwork)
   preserves independent edits. The icon and label pages are named for the visible
-  artwork at the two upload locations, not for a numbered hardware page.
+  artwork. The shared picker binds title images for Continue and clear saves,
+  and the field interface for Data and Game Over.
 - **Blank pages.** The retail bytes of `save-menu-secondary-font` and `debug-font` pixels are all zero; their images are
   blank and their palettes carry the data.
 - **Developer tail.** The ledger's G02019 span is 9128 bytes; the logo uses its first 896 (832 pixel bytes and

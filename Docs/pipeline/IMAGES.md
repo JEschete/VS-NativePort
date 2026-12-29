@@ -42,7 +42,9 @@ assets under `textures\ui`. Keep each sidecar's STP information and material set
   byte offset `0x8130` and is a hashed import dependency.
 
 Both backgrounds retain their native image and palette through fades and screen changes.
-Game Over choices still await #636. Imports keep valid edits. Back up all three images
+Game Over binds the four rows once and animates the two choice palettes on its
+own texture instance ([#636](https://github.com/JEschete/VS-NativePort/issues/636)).
+Imports keep valid edits. Back up all three images
 before using `menu-images <datadir> --force` to replace damaged or stale data.
 
 **Battle interface and loading strip (#498):** `VS.Extract system-images <datadir>`

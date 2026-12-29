@@ -13,6 +13,7 @@
 #include <initializer_list>
 #include <limits>
 #include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -44,6 +45,7 @@
 #include "Extract/ZudConversion.hpp"
 #include "Render/NativeTextDraw.hpp"
 #include "Render/NativeTextLayout.hpp"
+#include "Render/TextureInstance.hpp"
 #include "Save/NativeFileText.hpp"
 #include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/ItemCatalogRoot.hpp"
@@ -65,15 +67,6 @@ text::NativeFont Font() {
   }
   return font;
 }
-class Target final : public render::ImmediatePacketTarget {
- public:
-  std::size_t count = 0;
-  std::vector<std::vector<std::uint32_t>> packets;
-  void Submit(std::span<const std::uint32_t> packet) override {
-    ++count;
-    packets.emplace_back(packet.begin(), packet.end());
-  }
-};
 }  // namespace
 
 TEST_CASE("Native text parses Unicode and typed instant controls",
@@ -442,8 +435,9 @@ TEST_CASE("Native word wrapping includes the last glyph paint extent",
   CHECK(layout->width == 18);
 }
 
-TEST_CASE("Native text backend checks complete draws before emitting packets",
-          "[native-text]") {
+TEST_CASE(
+    "Native text backend validates the entire run before publishing geometry",
+    "[native-text]") {
   text::NativeImage atlas;
   atlas.depth = text::ImageDepth::kIndexed4;
   atlas.width = 16;
@@ -453,15 +447,23 @@ TEST_CASE("Native text backend checks complete draws before emitting packets",
   render::TextLayout layout{
       {{text::GlyphMetric{0, 0, 12, 12, 6, true}, 0, 0, 15, 15, 2}}, 15, 15};
   const std::array draws{render::NativeTextDraw{&layout, 4, 4}};
-  Target target;
-  REQUIRE(render::DrawNativeText(target, draws, atlas));
-  CHECK(target.count == 1);
-  REQUIRE(target.packets.size() == 1);
-  CHECK((target.packets.front().at(3) >> 16) == 0x37BA);
+  auto source = render::TextureInstance::Create(
+      std::make_shared<text::NativeImage>(std::move(atlas)));
+  if (!source) FAIL(source.error());
+  const auto texture =
+      std::make_shared<render::TextureInstance>(*std::move(source));
+  const auto result = render::NativeTextGeometry(draws, texture);
+  if (!result) FAIL(result.error());
+  REQUIRE(result->size() == 1);
+  const auto& binding = result->front().material.native_texture;
+  if (!binding) FAIL("missing text material");
+  CHECK(binding->texture == texture);
+  CHECK(binding->palette_row == 2);
+  CHECK(result->front().corners.back() ==
+        render::DrawCorner{19, 19, 0, 0, 0, 12, 12});
   layout.glyphs.push_back(
       {text::GlyphMetric{15, 0, 12, 12, 6, true}, 0, 0, 15, 15});
-  CHECK_FALSE(render::DrawNativeText(target, draws, atlas));
-  CHECK(target.count == 1);
+  CHECK_FALSE(render::NativeTextGeometry(draws, texture));
 }
 
 namespace {

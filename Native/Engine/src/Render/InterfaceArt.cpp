@@ -129,14 +129,22 @@ DrawPolygon InterfaceArt::Sprite(InterfaceSample sample,
 DrawPolygon InterfaceArt::Rectangle(InterfaceSample sample, ScreenRect area,
                                     std::uint32_t tint,
                                     bool translucent) const {
+  return TextureRectangle(
+      Material(sample.sheet, sample.palette, sample.blend), area,
+      {static_cast<std::uint8_t>(sample.uv),
+       static_cast<std::uint8_t>(sample.uv >> kChannelBits)},
+      tint, translucent);
+}
+
+DrawPolygon TextureRectangle(NativeTextureMaterial material, ScreenRect area,
+                             ImageOrigin source, std::uint32_t tint,
+                             bool translucent) {
   auto quad = SolidRectangle(area, tint);
-  quad.material = {
-      .textured = true,
-      .semi_transparent = translucent,
-      .native_texture = Material(sample.sheet, sample.palette, sample.blend),
-      .dither = false};
-  const auto left = static_cast<std::uint8_t>(sample.uv);
-  const auto top = static_cast<std::uint8_t>(sample.uv >> kChannelBits);
+  quad.material = {.textured = true,
+                   .semi_transparent = translucent,
+                   .native_texture = std::move(material),
+                   .dither = false};
+  const auto [left, top] = source;
   for (std::size_t i = 0; i < quad.corners.size(); ++i) {
     auto& corner = quad.corners.at(i);
     corner.u = static_cast<std::uint16_t>(left + ((i & 1) ? area.width : 0));

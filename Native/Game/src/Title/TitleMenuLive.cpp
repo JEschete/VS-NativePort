@@ -43,6 +43,7 @@
 #include "Platform/LogicalTicks.hpp"
 #include "Render/DisplayControlLive.hpp"
 #include "Render/FrameProjection.hpp"
+#include "Render/ImmediateDisplay.hpp"
 #include "Render/NativeRenderer.hpp"
 #include "Save/FileMenuLive.hpp"
 #include "Save/MemoryCard/GameFilesLive.hpp"
@@ -168,6 +169,7 @@ class LiveHost final : public Host {
     } else if (enabled) {
       Render::ShowLiveDisplay();
     } else {
+      Render::EndImmediateDisplay();
       Render::HideLiveDisplay();
     }
   }
@@ -268,8 +270,7 @@ class LiveHost final : public Host {
   }
   void DrawFileBackground() override { Menu::Files::DrawLiveBackground(); }
   void DrawFileFrame() override {
-    Menu::Files::DrawLiveTitleFrame(VS::Menu::Files::frameBuf,
-                                    title_file_state_, FileMenuResources());
+    Menu::Files::DrawLiveTitleFrame(title_file_state_, FileMenuResources());
   }
   void DrawExitFade() override { Menu::Files::DrawLiveExitFade(); }
 

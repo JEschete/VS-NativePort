@@ -1,28 +1,22 @@
 #pragma once
 
-#include <array>
+#include <expected>
+#include <memory>
+#include <optional>
+#include <string>
 
-#include "Render/DisplayControl.hpp"
-#include "Title/TitleArt.hpp"
+#include "Content/NativeImage.hpp"
+#include "Render/InterfaceArt.hpp"
+#include "Render/TextureInstance.hpp"
 
 namespace VS::Menu::Files {
-// The shared file renderer owns its atlas layout, including the margins
-// around the 192-pixel background. The title scene has already been released.
 struct FileDisplayArt {
-  Title::Image image;
-  Render::ScreenRect area;
+  std::shared_ptr<const Render::TextureInstance> locations;
+  std::shared_ptr<const Render::TextureInstance> background;
+  std::optional<Render::InterfaceArt> title;
 };
-inline constexpr std::array<FileDisplayArt, 7> kFileDisplayArt{{
-    {Title::Image::kSaveUiPageZero, {768, 0, 64, 224}},
-    {Title::Image::kSaveUiPageOne, {448, 256, 64, 256}},
-    {Title::Image::kSaveFontPageZero, {832, 0, 64, 224}},
-    {Title::Image::kSaveFontPageOne, {896, 0, 64, 224}},
-    {Title::Image::kDebugFont, {960, 66, 64, 158}},
-    {Title::Image::kSaveBackgroundPalette, {768, 227, 256, 1}},
-    {Title::Image::kSaveBackgroundPixels, {672, 256, 96, 240}},
-}};
-inline constexpr std::array<Render::ScreenRect, 2> kFileMargins{{
-    {640, 256, 32, 240},
-    {768, 256, 32, 240},
-}};
+
+using MenuPanel = std::shared_ptr<Render::TextureInstance>;
+[[nodiscard]] std::expected<MenuPanel, std::string> BindMenuPanel(
+    const Content::NativeImage& image);
 }  // namespace VS::Menu::Files

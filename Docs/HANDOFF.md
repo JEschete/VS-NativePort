@@ -2,14 +2,15 @@
 
 ## Current work
 
-`main` revision `d12da93d3`: [MENUF results](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8173297410)
-draw retained per-screen artwork. The current slice removes the upload mirrors
-and page loans; screen cleanup releases the sheets independently of pending draws.
+`main` revision `d049c7535`: [MENUF results](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8173687005)
+use retained artwork without page loans. Game Over and the shared file picker
+now use native layers; title files swap independent targets, while Data and
+in-game loading draw on the waiting field picture.
 
 ## Next step
 
 Continue [EC-01](plan/EC_REGISTER.md#ec-01-gpu-packet-interpreter-and-page-image-renderer)
-by migrating shared [file presentation](https://github.com/JEschete/VS-NativePort/issues/636) before
+with [GIM splash images and remaining shared UI](https://github.com/JEschete/VS-NativePort/issues/636) before
 [host integration and retirement](https://github.com/JEschete/VS-NativePort/issues/637).
 
 ## Open limits
@@ -23,7 +24,8 @@ by migrating shared [file presentation](https://github.com/JEschete/VS-NativePor
   zone or package images. [Transitive tidy findings](https://github.com/JEschete/VS-NativePort/issues/689)
   are separate from renderer acceptance.
 - The [title and ending](https://github.com/JEschete/VS-NativePort/issues/556#issuecomment-8144230422)
-  hand off to shared file UI. No Phase 2 presentation changes.
+  hand off to shared file UI. Track the separate [actor cleanup warnings](https://github.com/JEschete/VS-NativePort/issues/712).
+  No Phase 2 presentation changes.
 - Existing roots need the [interface artwork upgrade](pipeline/TITLE_ART.md#upgrading-interface-artwork).
   The [module inventory](ledgers/MODULE_DATA.csv) and other [EC-04](plan/EC_REGISTER_2.md)
   dependencies are separate from renderer retirement.

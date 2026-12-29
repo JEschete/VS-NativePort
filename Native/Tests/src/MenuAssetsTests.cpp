@@ -13,24 +13,18 @@
 #include "Boot/SessionLive.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/SaveScreenAssets.hpp"
-#include "Legacy/Psx.hpp"
+#include "Menu/FileDisplayArt.hpp"
 #include "Menu/Files.hpp"
 #include "Menu/FilesLiveState.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/MenuSessionRestore.hpp"
-#include "Render/TexturePagesLive.hpp"
 #include "Save/MemoryCard/GameFilesLive.hpp"
 #include "Save/MemoryCard/SaveImage.hpp"
 #include "Save/MenuAssets.hpp"
 #include "Save/MenuAssetsLive.hpp"
 #include "Title/SaveFiles.hpp"
-
-using VS::Legacy::LoadImage;
-using VS::Legacy::RECT;
-using VS::Legacy::setRECT;
-using VS::Legacy::StoreImage;
 
 namespace {
 using VS::Save::MemoryCard::InitializeMenuResourcesStep;
@@ -50,8 +44,6 @@ class RecordingAssets final : public MenuAssetHost {
   bool loaded = false;
   bool allocates = true;
 
-  void ReserveTexturePages() override { calls.emplace_back("reserve"); }
-  void RetireTexturePages() override { calls.emplace_back("retire"); }
   bool AllocateAssets(MenuAssetOwner owner) override {
     calls.emplace_back(owner == MenuAssetOwner::kDataMenu ? "allocate:menu"
                                                           : "allocate:title");
@@ -62,7 +54,6 @@ class RecordingAssets final : public MenuAssetHost {
   void RequestText() override { calls.emplace_back("request:text"); }
   bool RequestLoaded() const override { return loaded; }
   void ReleaseRequest() override { calls.emplace_back("release-request"); }
-  void UploadImage() override { calls.emplace_back("upload"); }
   void SetSoftResetEnabled(bool enabled) override {
     calls.emplace_back(enabled ? "soft-reset:on" : "soft-reset:off");
   }
@@ -89,7 +80,7 @@ void LoadThroughText(MenuAssetLoad& load, RecordingAssets& host, bool menu) {
 }
 }  // namespace
 
-TEST_CASE("Data-menu asset load reserves pages and loads image then text",
+TEST_CASE("Data-menu asset load binds the image before loading text",
           "[menu-assets]") {
   MenuAssetLoad load;
   RecordingAssets host;
@@ -100,15 +91,14 @@ TEST_CASE("Data-menu asset load reserves pages and loads image then text",
   CHECK(load.phase == MenuAssetPhase::kReady);
   ReleaseMenuResources(load, host);
   CHECK(load.phase == MenuAssetPhase::kIdle);
-  CHECK(host.calls ==
-        std::vector<std::string>{"reserve", "allocate:menu", "request:image",
-                                 "release-request", "upload", "request:text",
-                                 "release-request", "soft-reset:off",
-                                 "soft-reset:on", "free", "retire"});
+  CHECK(host.calls == std::vector<std::string>{
+                          "allocate:menu", "request:image", "release-request",
+                          "request:text", "release-request", "soft-reset:off",
+                          "soft-reset:on", "free"});
   CHECK(host.misuse.empty());
 }
 
-TEST_CASE("Title asset load leaves texture pages alone", "[menu-assets]") {
+TEST_CASE("Title asset load releases its own image and text", "[menu-assets]") {
   MenuAssetLoad load;
   RecordingAssets host;
   REQUIRE_FALSE(InitializeResourcesStep(load, host, true));
@@ -117,8 +107,8 @@ TEST_CASE("Title asset load leaves texture pages alone", "[menu-assets]") {
   ReleaseResources(load, host);
   CHECK(host.calls == std::vector<std::string>{
                           "allocate:title", "request:image", "release-request",
-                          "upload", "request:text", "release-request",
-                          "soft-reset:off", "soft-reset:on", "free"});
+                          "request:text", "release-request", "soft-reset:off",
+                          "soft-reset:on", "free"});
   CHECK(host.misuse.empty());
 }
 
@@ -206,7 +196,7 @@ TEST_CASE("Asset load refused a release still completes and releases",
   REQUIRE(InitializeMenuResourcesStep(load, host, false));
   ReleaseMenuResources(load, host);
   CHECK(load.phase == MenuAssetPhase::kIdle);
-  CHECK(host.calls.back() == "retire");
+  CHECK(host.calls.back() == "free");
 }
 
 TEST_CASE("Asset release with nothing loaded is reported", "[menu-assets]") {
@@ -253,22 +243,21 @@ TEST_CASE("Refused asset buffer queues nothing and retries on each step",
   host.allocates = true;
   REQUIRE_FALSE(InitializeMenuResourcesStep(load, host, false));
   CHECK(load.phase == MenuAssetPhase::kLoadingImage);
-  CHECK(host.calls == std::vector<std::string>{"reserve", "allocate:menu",
-                                               "allocate:menu", "allocate:menu",
+  CHECK(host.calls == std::vector<std::string>{"allocate:menu", "allocate:menu",
+                                               "allocate:menu",
                                                "request:image"});
   LoadThroughText(load, host, true);
   CHECK(host.misuse.size() == 1);
 }
 
-TEST_CASE("Data-menu release after a refused asset buffer retires its pages",
+TEST_CASE("Data-menu release after a refused asset buffer owns nothing",
           "[menu-assets]") {
   MenuAssetLoad load;
   RecordingAssets host;
   BeginRefused(load, host, true);
   ReleaseMenuResources(load, host);
   CHECK(load.phase == MenuAssetPhase::kIdle);
-  CHECK(host.calls ==
-        std::vector<std::string>{"reserve", "allocate:menu", "retire"});
+  CHECK(host.calls == std::vector<std::string>{"allocate:menu"});
   CHECK(host.misuse.size() == 1);
 }
 
@@ -290,16 +279,6 @@ namespace {
 using VS::Save::MemoryCard::LiveMenuAssetPhase;
 using VS::Save::MemoryCard::LiveSaveScreenAssets;
 
-// The save image's VRAM rectangle (MenuAssetsLive.cpp UploadImage).
-constexpr std::int16_t kImageX = 800;
-constexpr std::int16_t kImageY = 256;
-constexpr std::int16_t kImageWidth = 224;
-constexpr std::int16_t kImageHeight = 256;
-constexpr int kImagePixels = kImageWidth * kImageHeight;
-
-// Opens the converted Native\data store and freshly initializes the texture
-// pages, and restores them, the soft-reset flag, the text views and the save
-// image's VRAM afterwards.
 class LiveAssetFixture {
  public:
   LiveAssetFixture() {
@@ -307,13 +286,8 @@ class LiveAssetFixture {
     if (!opened) {
       SKIP("Converted Native/data is unavailable: " << opened.error());
     }
-    VS::Render::InitializeLiveTexturePages();
-    setRECT(&image_, kImageX, kImageY, kImageWidth, kImageHeight);
-    StoreImage(&image_, reinterpret_cast<std::uint32_t*>(saved_vram_.data()));
   }
   ~LiveAssetFixture() {
-    VS::Render::LiveTexturePages() = saved_pages_;
-    LoadImage(&image_, reinterpret_cast<std::uint32_t*>(saved_vram_.data()));
     VS::Menu::Files::dataMessages = saved_menu_text_;
     VS::Title::fileMessages = saved_title_text_;
     VS::Boot::LiveSessionState().soft_reset.enabled = saved_soft_reset_;
@@ -323,23 +297,11 @@ class LiveAssetFixture {
   LiveAssetFixture(LiveAssetFixture&&) = delete;
   LiveAssetFixture& operator=(LiveAssetFixture&&) = delete;
 
-  // The save image as it is in VRAM.
-  [[nodiscard]] std::vector<std::uint16_t> Vram() const {
-    std::vector<std::uint16_t> pixels(std::size_t{kImagePixels});
-    RECT image = image_;
-    StoreImage(&image, reinterpret_cast<std::uint32_t*>(pixels.data()));
-    return pixels;
-  }
-
  private:
-  VS::Render::TexturePageTable saved_pages_ = VS::Render::LiveTexturePages();
   bool saved_soft_reset_ = VS::Boot::LiveSessionState().soft_reset.enabled;
   const VS::Content::CardMessages* saved_menu_text_ =
       VS::Menu::Files::dataMessages;
   const VS::Content::CardMessages* saved_title_text_ = VS::Title::fileMessages;
-  RECT image_{};
-  std::vector<std::uint16_t> saved_vram_ =
-      std::vector<std::uint16_t>(std::size_t{kImagePixels});
 };
 
 // Runs a live load: the image and text requests complete as they are made,
@@ -363,6 +325,8 @@ struct AssetViews {
   const VS::Content::CardMessages* menu_text = VS::Menu::Files::dataMessages;
   const VS::Content::CardMessages* title_text = VS::Title::fileMessages;
   const VS::Content::SaveScreenAssets* assets = LiveSaveScreenAssets();
+  const VS::Menu::Files::FileDisplayArt* art =
+      VS::Save::MemoryCard::LiveFileArt();
   VS::Save::CardFileInfoRecord* summary =
       VS::Save::MemoryCard::LiveCardSummary(0);
 
@@ -373,6 +337,7 @@ struct AssetViews {
 void CheckViewsCleared() {
   CHECK(LiveMenuAssetPhase() == MenuAssetPhase::kIdle);
   CHECK(LiveSaveScreenAssets() == nullptr);
+  CHECK(VS::Save::MemoryCard::LiveFileArt() == nullptr);
   CHECK(VS::Save::MemoryCard::LiveFileGlyphAdvances().empty());
   CHECK(VS::Menu::Files::dataMessages == nullptr);
   CHECK(VS::Title::fileMessages == nullptr);
@@ -402,13 +367,11 @@ std::vector<std::byte> SourceBytes(std::string_view path) {
 TEST_CASE("Live data-menu asset release clears every view into the assets",
           "[menu-assets][save-screen]") {
   const LiveAssetFixture fixture;
-  const auto refused_pages = VS::Render::RefusedLiveTexturePageRequestCount();
   LoadLive(&VS::Save::MemoryCard::StepLiveMenuResources);
   CHECK(VS::Menu::Files::dataMessages == &LiveSaveScreenAssets()->messages);
   VS::Menu::Files::memoryCardMessage = VS::Menu::Files::kTextLoading;
   VS::Save::MemoryCard::ReleaseLiveMenuResources();
   CheckViewsCleared();
-  CHECK(VS::Render::RefusedLiveTexturePageRequestCount() == refused_pages);
 }
 
 TEST_CASE("Live title asset release clears every view into the assets",
@@ -421,14 +384,21 @@ TEST_CASE("Live title asset release clears every view into the assets",
   CheckViewsCleared();
 }
 
-TEST_CASE("Live save image upload matches SPMCIMG.BIN byte for byte",
+TEST_CASE("Live save image binding matches SPMCIMG.BIN byte for byte",
           "[menu-assets][save-screen]") {
   const LiveAssetFixture fixture;
   const std::vector<std::byte> original = SourceBytes("MENU/SPMCIMG.BIN");
-  REQUIRE(original.size() == std::size_t{kImagePixels} * 2);
   LoadLive(&VS::Save::MemoryCard::StepLiveTitleResources);
-  const std::vector<std::uint16_t> vram = fixture.Vram();
-  CHECK(std::ranges::equal(std::as_bytes(std::span{vram}), original));
+  const auto* art = VS::Save::MemoryCard::LiveFileArt();
+  REQUIRE(art);
+  REQUIRE(art->title);
+  const auto& image = art->locations->Image();
+  CHECK(std::ranges::equal(std::as_bytes(std::span(image.indices)), original));
+  const auto& colors = LiveSaveScreenAssets()->location_palettes;
+  REQUIRE(image.palettes.size() == colors.size());
+  for (std::size_t i = 0; i < colors.size(); ++i) {
+    CHECK(std::ranges::equal(image.palettes.at(i), colors.at(i)));
+  }
   VS::Save::MemoryCard::ReleaseLiveTitleResources();
 }
 
@@ -441,6 +411,10 @@ TEST_CASE("Repeated live save-screen opens leave no stale state",
     const auto step = title ? &VS::Save::MemoryCard::StepLiveTitleResources
                             : &VS::Save::MemoryCard::StepLiveMenuResources;
     LoadLive(step);
+    const auto* art = VS::Save::MemoryCard::LiveFileArt();
+    REQUIRE(art);
+    CHECK(art->title.has_value() == title);
+    CHECK(art->background->Image().width == 320);
     // The card adapter's workspace starts empty with each screen.
     auto* summary = VS::Save::MemoryCard::LiveCardSummary(2);
     REQUIRE(summary != nullptr);
@@ -481,7 +455,6 @@ TEST_CASE("Live asset load without a converted store derives no views",
 TEST_CASE("Live asset load retries once a converted store is open",
           "[menu-assets][save-screen]") {
   const LiveAssetFixture fixture;
-  const auto refused_pages = VS::Render::RefusedLiveTexturePageRequestCount();
   {
     VS::Content::DataStore::ScopedOverride no_store;
     REQUIRE(VS::Save::MemoryCard::StepLiveMenuResources(1) == 0);
@@ -494,7 +467,6 @@ TEST_CASE("Live asset load retries once a converted store is open",
   CHECK(LiveSaveScreenAssets() != nullptr);
   VS::Save::MemoryCard::ReleaseLiveMenuResources();
   CheckViewsCleared();
-  CHECK(VS::Render::RefusedLiveTexturePageRequestCount() == refused_pages);
 }
 
 namespace {

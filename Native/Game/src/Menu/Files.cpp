@@ -3,10 +3,10 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -19,17 +19,16 @@
 #include "Content/VariableFont.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
-#include "Render/Sprites.hpp"
+#include "Render/InterfaceArt.hpp"
+#include "Render/TextureInstance.hpp"
+#include "Render/UiPackets.hpp"
 
 namespace VS::Menu::Files {
 namespace {
 using Framework::kByteShift;
 using Framework::kHalfwordMask;
 using Framework::kHalfwordShift;
-using Framework::PackClut;
-using Framework::PackUvClut;
 using Framework::PackXy;
-using Render::ImmediatePacketTarget;
 
 // libpad's button bits; the first byte holds the face and shoulder buttons.
 constexpr std::uint32_t kPadTriangle = 0x10;
@@ -48,58 +47,45 @@ constexpr std::uint32_t kGlyphArrow = 0xBC;
 constexpr std::uint32_t kSpacingGlyphPage = 14;
 constexpr std::uint8_t kNoFileSlot = 0xFF;
 
-// vs_getTpage draw-mode commands and the primitive codes in a colour word.
-constexpr std::uint32_t kDitheredAverage = 0xE1000200;
-constexpr std::uint32_t kDitheredAdd = 0xE1000220;
-constexpr std::uint32_t kGlyphDrawMode = 0xE100002D;
-constexpr std::uint32_t kSubtractDrawMode = 0xE1000140;
-constexpr std::uint32_t kGameOverDrawMode = 0xE100001D;
-constexpr std::uint32_t kTileCode = 0x60000000;
-constexpr std::uint32_t kTileSemiCode = 0x62000000;
-constexpr std::uint32_t kPolyG4Code = 0x38000000;
-constexpr std::uint32_t kPolyG4SemiCode = 0x3A000000;
-// vs_getRGB0(SpriteSemiTrans, 128, 128, 128) and vs_getRGB0(Tile, 0, 40, 64).
-constexpr std::uint32_t kGlyphColor = 0x66808080;
-constexpr std::uint32_t kHpMpBackColor = 0x60402800;
-
-// getTPage(0, 0, 768, 0), getTPage(1, 0, 768, 256) and getTPage(1, 0, 640,
-// 256), and the 8-bit page at y 256 the thumbnails' column joins.
-constexpr std::uint32_t kInterfacePage = 0xC;
-constexpr std::uint32_t kRightBackgroundPage = 0x9C;
-constexpr std::uint32_t kLeftBackgroundPage = 0x9A;
-constexpr std::uint32_t kThumbnailPage = 0x90;
-// (8 - blend) << 19 dims a sprite by 8 a step.
-constexpr int kDimmingShift = 19;
-constexpr int kPageColumnShift = 6;
-constexpr std::uint32_t kPageColumnMask = 0x3FF;
-
+constexpr std::uint32_t kHpMpBackColor = 0x402800;
+constexpr int kDimStep = 8;
+constexpr std::uint32_t kDigitPalette = 12;
+constexpr std::uint32_t kWordPalette = 13;
+constexpr std::uint32_t kLabelPalette = 14;
+constexpr std::uint32_t kCursorPalette = 28;
+constexpr std::uint32_t kStarPalette = 29;
+constexpr std::uint32_t kGlyphPalette = 24;
 constexpr int kScreenWidth = 320;
 constexpr int kDecimalBase = 10;
-// vs_getXY(768, 227) and vs_getWH(256, 1): the slot thumbnails' CLUT row.
-constexpr std::int32_t kSlotClutPosition = (227 << 16) | 768;
-constexpr std::int32_t kClutRowSize = (1 << 16) | 256;
-
-// _drawSaveInfoUI's sprites.
-constexpr std::array<std::uint32_t, kLabelCount> kLabelUvClut{
-    PackUvClut(248, 8, 832, 223),   PackUvClut(242, 0, 832, 223),
-    PackUvClut(224, 120, 848, 223), PackUvClut(128, 56, 848, 223),
-    PackUvClut(224, 112, 848, 223), PackUvClut(104, 56, 848, 223),
-    PackUvClut(170, 76, 864, 223),  PackUvClut(144, 0, 864, 223),
-    PackUvClut(160, 0, 864, 223),   PackUvClut(32, 9, 832, 223),
+struct Icon {
+  std::uint16_t u, v;
+  std::int16_t width, height;
+  std::uint32_t palette;
 };
-constexpr std::array<std::uint32_t, kLabelCount> kLabelSize{
-    PackXy(3, 8),  PackXy(13, 8),  PackXy(17, 8), PackXy(22, 8), PackXy(26, 8),
-    PackXy(19, 8), PackXy(10, 10), PackXy(16, 9), PackXy(18, 9), PackXy(5, 7),
-};
+constexpr std::array<Icon, kLabelCount> kLabels{{
+    {248, 8, 3, 8, kDigitPalette},
+    {242, 0, 13, 8, kDigitPalette},
+    {224, 120, 17, 8, kWordPalette},
+    {128, 56, 22, 8, kWordPalette},
+    {224, 112, 26, 8, kWordPalette},
+    {104, 56, 19, 8, kWordPalette},
+    {170, 76, 10, 10, kLabelPalette},
+    {144, 0, 16, 9, kLabelPalette},
+    {160, 0, 18, 9, kLabelPalette},
+    {32, 9, 5, 7, kDigitPalette},
+}};
+constexpr Icon kCursor{32, 48, 16, 16, kCursorPalette};
+constexpr Icon kStar{240, 16, 16, 16, kStarPalette};
+constexpr Icon kCaution{64, 145, 33, 7, kWordPalette};
 
 // _renderInteger's and _drawHPMP's digits.
-constexpr std::uint32_t kDigitClut = PackClut(832, 223) << kHalfwordShift;
 constexpr std::uint32_t kDigitWidth = 6;
-constexpr std::uint32_t kDigitSize = PackXy(6, 10);
+constexpr std::int16_t kDigitHeight = 10;
+constexpr std::int16_t kLargeDigitWidth = 7;
+constexpr std::int16_t kLargeDigitHeight = 12;
 constexpr std::uint32_t kDigitAdvance = 5;
 constexpr std::uint32_t kLargeDigitShift = 3;
 constexpr std::uint32_t kLargeDigitU = 64;
-constexpr std::uint32_t kLargeDigitSize = PackXy(7, 12);
 constexpr std::uint32_t kLargeDigitAdvance = 6;
 constexpr std::uint32_t kLargeDigitRaise = PackXy(0, 1);
 // _drawHPMP's digit divisors by digit count; the original read past the
@@ -115,6 +101,7 @@ constexpr std::array<std::uint8_t, kDigitDivisorCount> kDigitDivisors{
 // _drawHPMP's bar: 64 steps, filling from the stat's colour towards
 // (255, 240, 158).
 constexpr std::uint32_t kBarSteps = 64;
+constexpr std::int16_t kBarHeight = 3;
 constexpr int kBarShift = 6;
 constexpr std::uint32_t kHpColor = 0xCFE02D;
 constexpr std::uint32_t kMpColor = 0x9F78DC;
@@ -122,11 +109,8 @@ constexpr std::uint32_t kFullRed = 255;
 constexpr std::uint32_t kFullGreen = 240;
 constexpr std::uint32_t kFullBlue = 2 * 79;
 constexpr std::uint32_t kByteMask = 0xFF;
-constexpr std::size_t kHpMpPacketWords = 13;
 constexpr std::uint32_t kBarBackOffset = PackXy(0, 8);
-constexpr std::uint32_t kBarBackSize = PackXy(66, 5);
 constexpr std::uint32_t kBarTop = PackXy(0, 9);
-constexpr std::uint32_t kBarBottom = PackXy(0, 12);
 constexpr int kDigitPitch = 6;
 constexpr int kMaxDigitPitch = 5;
 constexpr int kValueRightEdge = 55;
@@ -134,31 +118,23 @@ constexpr std::uint32_t kDotOffset = 1;
 constexpr std::uint32_t kMaxValueOffset = 6;
 
 // _fileProcessingAnim and _fileProcessingCompleteAnim.
-constexpr std::size_t kTransferPacketWords = 10;
-constexpr std::size_t kCompleteTilePacketWords = 5;
-constexpr std::size_t kCompleteGradientPacketWords = 9;
 constexpr std::uint32_t kTransferTrail = 48;
 constexpr std::uint32_t kTransferLeftLimit = 64;
 constexpr std::uint32_t kLoadColor = 0x00FFE0;
 constexpr std::uint32_t kSaveColor = 0x7F00FF;
-constexpr std::uint32_t kTransferHeight = PackXy(0, 32);
+constexpr std::int16_t kTransferHeight = 32;
 constexpr int kTransferStep = 16;
 constexpr int kSaveColorShift = 15;
 constexpr int kLoadColorShift = 3;
 constexpr std::uint32_t kCompleteLeft = 64;
 constexpr std::uint32_t kCompleteRight = 320;
-constexpr std::uint32_t kCompleteSize = PackXy(256, 32);
-constexpr std::uint32_t kCompleteFadeHeight = PackXy(0, -8);
+constexpr std::int16_t kCompleteFadeHeight = 8;
 constexpr std::uint32_t kCompleteBandStep = PackXy(0, 40);
 constexpr std::uint16_t kTransferTargetReset = 0x180;
 
 // _printCharacter's sheet: 21 glyphs of 12x12 a row, CLUTs from (896, 222).
 constexpr std::uint32_t kGlyphColumns = 21;
 constexpr int kGlyphCell = 12;
-constexpr int kGlyphClutX = 896;
-constexpr int kGlyphClutY = 222;
-constexpr int kGlyphClutStride = 16;
-constexpr std::size_t kGlyphPacketWords = 6;
 
 // _printString's arrow: four frames of three ticks.
 constexpr int kArrowTicks = 12;
@@ -184,22 +160,11 @@ constexpr int kSlotListTop = 72;
 constexpr std::uint32_t kSlotListSpan = 0x51;
 constexpr int kTextIndent = 6;
 constexpr int kBoxShadow = 2;
-constexpr std::size_t kBoxPacketWords = 13;
 constexpr std::size_t kLocationsPerPalette = 32;
 constexpr int kLocationCount = 48;
 constexpr int kThumbnailWidth = 64;
-constexpr std::uint32_t kThumbnailSize = PackXy(64, 32);
-constexpr int kThumbnailRowShift = 13;
-constexpr int kThumbnailColumn = 8;
-constexpr int kThumbnailColumnBit = 8;
-constexpr int kThumbnailRowMask = 7;
-constexpr int kThumbnailPageMask = 0x30;
-constexpr int kThumbnailPageScale = 4;
-constexpr int kThumbnailPageX = 832;
-constexpr std::uint32_t kIconUvClut = PackUvClut(64, 0, 768, 227);
-constexpr std::uint32_t kThumbnailUvClut = PackUvClut(0, 0, 768, 227);
-// The thumbnails standing for a missing, temporary, unreadable, new and
-// empty file.
+constexpr int kThumbnailHeight = 32;
+constexpr int kImagesPerColumn = 8;
 constexpr int kThumbnailInUse = -2;
 constexpr int kThumbnailTemporary = -4;
 constexpr int kThumbnailUnknown = -3;
@@ -212,8 +177,6 @@ constexpr std::uint32_t kSummaryStatsDrop = 13;
 constexpr std::uint32_t kPercentRaise = 0x10000;
 constexpr std::uint32_t kHundred = 100;
 constexpr std::uint32_t kSaveCountDivisor = 1000;
-constexpr std::uint32_t kClearStarUvClut = PackUvClut(240, 16, 912, 223);
-constexpr std::uint32_t kClearStarSize = PackXy(16, 16);
 // The summary's columns.
 struct SummaryColumns {
   std::uint32_t number = 0;
@@ -288,35 +251,17 @@ constexpr std::size_t kStopSearch = 16;
 constexpr int kSlideStep = 32;
 
 // _drawFileMenu's frame.
-constexpr std::uint32_t kFrameRightPosition = PackXy(256, 176);
-constexpr std::uint32_t kFrameLeftPosition = PackXy(0, 176);
-constexpr std::uint32_t kFrameUvClut = PackUvClut(0, 176, 768, 227);
-constexpr std::uint32_t kFrameRightSize = PackXy(64, 64);
-constexpr std::uint32_t kFrameLeftSize = PackXy(256, 64);
 constexpr int kEdgeTop = 187;
+constexpr Render::ScreenRect kMessageBox{0, kEdgeTop, kScreenWidth, 52};
+constexpr Render::ScreenRect kFooter{0, 176, kScreenWidth, 64};
+constexpr Render::ScreenRect kBackground{0, 0, kScreenWidth, kFooter.y};
 constexpr int kEdgeLines = 3;
-constexpr std::uint32_t kEdgeLeftWidth = 256;
-constexpr std::uint32_t kEdgeRightX = 256;
-constexpr int kEdgeDimmingShift = 21;
-constexpr std::uint32_t kEdgePage = 256;
+constexpr int kEdgeDimStep = 32;
 constexpr std::uint32_t kCautionPosition = PackXy(10, 181);
-constexpr std::uint32_t kCautionUvClut = PackUvClut(64, 145, 848, 223);
-constexpr std::uint32_t kCautionSize = PackXy(33, 7);
-constexpr std::size_t kTilePacketWords = 4;
-constexpr std::size_t kTileSemiPacketWords = 5;
-constexpr std::uint32_t kMessageBoxPosition = PackXy(0, 187);
-constexpr std::uint32_t kMessageBoxSize = PackXy(320, 52);
-constexpr std::uint32_t kCursorUvClut = PackUvClut(32, 48, 896, 223);
-constexpr std::uint32_t kCursorSize = PackXy(16, 16);
 constexpr int kMessageX = 16;
 constexpr int kMessageY = 192;
 constexpr std::uint32_t kFadeColorStep = 0x080808;
-constexpr std::uint32_t kFullScreen = PackXy(320, 224);
-// _drawFileMenuBg.
-constexpr std::uint32_t kBackgroundRightPosition = PackXy(256, 0);
-constexpr std::uint32_t kBackgroundUvClut = PackUvClut(0, 0, 768, 227);
-constexpr std::uint32_t kBackgroundRightSize = PackXy(64, 176);
-constexpr std::uint32_t kBackgroundLeftSize = PackXy(256, 176);
+constexpr Render::ScreenRect kFullScreen{0, 0, 320, 224};
 
 // The prompts' elements (3, 4): 126 wide, sliding in from the left.
 constexpr int kFirstPromptElement = 3;
@@ -354,46 +299,41 @@ constexpr int kSlotsPerPort = 16;
   return static_cast<std::int32_t>(value);
 }
 
-// An immediate packet's tag: its length and no link.
-template <std::size_t N>
-void Submit(ImmediatePacketTarget& target,
-            std::array<std::uint32_t, N>& packet) {
-  packet[0] = static_cast<std::uint32_t>(N - 1) << Render::kPacketLengthShift;
-  target.Submit(packet);
+Render::ScreenRect Area(std::uint32_t position, std::int16_t width,
+                        std::int16_t height) {
+  return {Core::Math::WrapSigned16(position),
+          Core::Math::WrapSigned16(position >> kHalfwordShift), width, height};
 }
 
-// A queued packet's tag: its length and the chain head.
-template <std::size_t N>
-void Emit(Render::PacketQueue& queue, std::array<std::uint32_t, N>& packet) {
-  packet[0] = (queue.ChainLink() & Render::kPacketLinkMask) |
-              (static_cast<std::uint32_t>(N - 1) << Render::kPacketLengthShift);
-  queue.Emit(packet);
+void DrawIcon(DrawTarget& target, std::uint32_t position, Icon icon,
+              std::uint8_t brightness = Render::kInterfaceNeutral) {
+  target.Sprite({.area = Area(position, icon.width, icon.height),
+                 .u = icon.u,
+                 .v = icon.v,
+                 .palette = icon.palette,
+                 .brightness = brightness});
 }
 
-struct SpriteWords {
-  std::uint32_t position = 0;
-  std::uint32_t uv_clut = 0;
-  std::uint32_t size = 0;
-  std::uint32_t page = 0;
-};
-
-// _drawSprt; false when the page's dimming leaves the colour outside a byte.
-bool Sprite(ImmediatePacketTarget& target, const SpriteWords& sprite) {
-  return Render::DrawImmediateSprite(target,
-                                     {.position = Packed(sprite.position),
-                                      .uv_clut = Packed(sprite.uv_clut),
-                                      .size = Packed(sprite.size),
-                                      .texture_page = Packed(sprite.page)});
-}
-
-template <typename SpriteHost>
-void DimmedSprite(SpriteHost& host, const SpriteWords& sprite) {
-  if (!Sprite(host, sprite)) {
-    host.Refuse(std::format(
-        "file menu sprite at 0x{:08X} refused: page 0x{:08X} dims it outside "
-        "a colour byte",
-        sprite.position, sprite.page));
+Render::DrawPolygon Gradient(Render::ScreenRect area, std::uint32_t first,
+                             std::uint32_t last, bool vertical = false) {
+  auto draw = Render::SolidRectangle(area, first);
+  draw.material.gouraud = true;
+  draw.material.dither = true;
+  for (std::size_t i = 0; i < draw.corners.size(); ++i) {
+    if ((i & (vertical ? 2U : 1U)) == 0) continue;
+    auto& corner = draw.corners.at(i);
+    corner.red = static_cast<std::uint8_t>(last);
+    corner.green = static_cast<std::uint8_t>(last >> kByteShift);
+    corner.blue = static_cast<std::uint8_t>(last >> kHalfwordShift);
   }
+  return draw;
+}
+
+void Translucent(DrawTarget& target, Render::DrawPolygon draw,
+                 Render::BlendMode blend) {
+  draw.material.semi_transparent = true;
+  draw.material.solid_blend = blend;
+  target.Submit(draw);
 }
 
 [[nodiscard]] const Content::CardMessage* Message(CardHost& host,
@@ -428,8 +368,8 @@ void Play(Host& host, MenuSound sound) { host.PlaySound(sound); }
 }
 
 // _drawHPMP's bar: the background tile and the gradient filled `fill` of 64.
-void DrawHpMpBar(ImmediatePacketTarget& target, std::uint32_t position,
-                 std::uint32_t fill, std::uint32_t empty_color) {
+void DrawHpMpBar(DrawTarget& target, std::uint32_t position, std::uint32_t fill,
+                 std::uint32_t empty_color) {
   const std::uint32_t full_color =
       FillChannel(fill, kFullRed, empty_color & kByteMask) |
       (FillChannel(fill, kFullGreen, (empty_color >> kByteShift) & kByteMask)
@@ -437,45 +377,23 @@ void DrawHpMpBar(ImmediatePacketTarget& target, std::uint32_t position,
       (FillChannel(fill, kFullBlue, empty_color >> kHalfwordShift)
        << kHalfwordShift);
   const std::uint32_t bar = position + 1;
-  std::array<std::uint32_t, kHpMpPacketWords> packet{0,
-                                                     kDitheredAverage,
-                                                     kHpMpBackColor,
-                                                     position + kBarBackOffset,
-                                                     kBarBackSize,
-                                                     kPolyG4Code | full_color,
-                                                     bar + kBarTop,
-                                                     empty_color,
-                                                     bar + fill + kBarTop,
-                                                     full_color,
-                                                     bar + kBarBottom,
-                                                     empty_color,
-                                                     bar + fill + kBarBottom};
-  Submit(target, packet);
+  target.Submit(Render::SolidRectangle(
+      Area(position + kBarBackOffset, kBarSteps + 2, kBarHeight + 2),
+      kHpMpBackColor));
+  target.Submit(
+      Gradient(Area(bar + kBarTop, static_cast<std::int16_t>(fill), kBarHeight),
+               full_color, empty_color));
 }
 
 // _drawFileMenuElement's box: the shadow tile and the gradient.
-void DrawElementBox(ImmediatePacketTarget& target, const Element& element,
+void DrawElementBox(DrawTarget& target, const Element& element,
                     std::uint32_t light, std::uint32_t dark) {
-  const std::uint32_t top = Word(element.y) << kHalfwordShift;
-  const std::uint32_t bottom = Word(element.y + element.h) << kHalfwordShift;
-  const std::uint32_t left = Word(element.x) & kHalfwordMask;
-  const std::uint32_t right = Word(element.x + element.w) & kHalfwordMask;
-  std::array<std::uint32_t, kBoxPacketWords> packet{
-      0,
-      kDitheredAverage,
-      kTileCode,
-      (Word(element.x + kBoxShadow) & kHalfwordMask) |
-          (Word(element.y + kBoxShadow) << kHalfwordShift),
-      Word(element.w) | (Word(element.h) << kHalfwordShift),
-      kPolyG4Code | light,
-      left | top,
-      dark,
-      right | top,
-      light,
-      left | bottom,
-      dark,
-      right | bottom};
-  Submit(target, packet);
+  const Render::ScreenRect area{element.x, element.y, element.w, element.h};
+  auto shadow = area;
+  shadow.x += kBoxShadow;
+  shadow.y += kBoxShadow;
+  target.Submit(Render::SolidRectangle(shadow, 0));
+  target.Submit(Gradient(area, light, dark));
 }
 
 void DrawRun(TextTarget& target, std::span<const Content::TextToken> text,
@@ -537,37 +455,11 @@ void DrawSlotThumbnail(Context& ctx, const Element& element,
   } else if (location >= kLocationCount) {
     location = kThumbnailUnknown;
   }
-  const std::span<const std::uint16_t> palette = ctx.host.LocationPalette(
-      static_cast<std::size_t>(Word(location)) >= kLocationsPerPalette ? 1 : 0);
-  if (palette.size() < kClutRowColors) {
-    ctx.host.Refuse(
-        std::format("file menu location palette holds {} of {} colours",
-                    palette.size(), kClutRowColors));
-  } else {
-    ctx.host.UploadImage(kSlotClutPosition, palette, kClutRowSize);
-  }
-  const std::uint32_t dimming =
-      Word(static_cast<int>(kBlendSteps) - element.outer_blend)
-      << kDimmingShift;
-  SpriteWords sprite{.position = Word(element.x - kThumbnailWidth) |
-                                 (Word(element.y) << kHalfwordShift),
-                     .size = kThumbnailSize};
-  if (location < 0) {
-    sprite.uv_clut = (Word(~location) << kThumbnailRowShift) | kIconUvClut;
-    sprite.page = dimming | kRightBackgroundPage;
-  } else {
-    sprite.uv_clut =
-        (Word(location & kThumbnailColumnBit) * kThumbnailColumn) |
-        (Word(location & kThumbnailRowMask) << kThumbnailRowShift) |
-        kThumbnailUvClut;
-    sprite.page =
-        ((Word(((location & kThumbnailPageMask) * kThumbnailPageScale) +
-               kThumbnailPageX) &
-          kPageColumnMask) >>
-         kPageColumnShift) |
-        dimming | kThumbnailPage;
-  }
-  DimmedSprite(ctx.host, sprite);
+  ctx.host.Sprite(
+      Thumbnail(location,
+                {static_cast<std::int16_t>(element.x - kThumbnailWidth),
+                 element.y, kThumbnailWidth, kThumbnailHeight},
+                element.outer_blend));
 }
 
 // A used slot's summary: the location, map completion, saves, clears, the
@@ -601,10 +493,7 @@ void DrawSlotSummary(Context& ctx, const Element& element,
               kDecimalBase);
   y += kSummaryStatsDrop << kHalfwordShift;
   if (summary.clear_count != 0) {
-    DimmedSprite(host, {.position = y | kColumns.clear_star,
-                        .uv_clut = kClearStarUvClut,
-                        .size = kClearStarSize,
-                        .page = kInterfacePage});
+    DrawIcon(host, y | kColumns.clear_star, kStar);
   }
   DrawSummaryLabel(host, Packed(y | kColumns.time), Label::kTime);
   const std::uint32_t hours = Word(summary.hours);
@@ -664,11 +553,8 @@ void DrawSlotProgress(Context& ctx, const Element& element, std::uint32_t top) {
 void DrawSlot(Context& ctx, const Element& element) {
   Host& host = ctx.host;
   const int slot = element.slot_id;
-  std::array<std::uint16_t, kClutRowColors> saved{};
-  host.ReadImage(kSlotClutPosition, saved, kClutRowSize);
   const SlotSummary summary = host.Summary(slot);
   DrawSlotThumbnail(ctx, element, summary);
-  host.UploadImage(kSlotClutPosition, saved, kClutRowSize);
   const std::uint32_t top = Word(element.y) << kHalfwordShift;
   DrawSummaryLabel(
       host, Packed(Word(element.x - static_cast<int>(kColumns.number)) | top),
@@ -768,24 +654,18 @@ void AnimateElement(Element& element, ElementState state) {
   }
 }
 
-// The frame's top edge: three lines copied from the drawn buffer, each
-// dimmer.
-void DrawFrameEdges(Host& host, std::uint32_t buffer_x) {
+void DrawFrameEdges(Host& host) {
   for (int line = 1; line <= kEdgeLines; ++line) {
-    const int y = kEdgeTop - line;
-    const std::uint32_t dimming =
-        (Word(kEdgeLines + 1 - line) << kEdgeDimmingShift) | kEdgePage;
-    DimmedSprite(host, {.position = PackXy(0, y),
-                        .uv_clut = Word(y) << kByteShift,
-                        .size = PackXy(static_cast<int>(kEdgeLeftWidth), 1),
-                        .page = (buffer_x >> kPageColumnShift) | dimming});
-    DimmedSprite(
-        host, {.position = PackXy(static_cast<int>(kEdgeRightX), y),
-               .uv_clut = Word(y) << kByteShift,
-               .size = PackXy(kScreenWidth - static_cast<int>(kEdgeRightX), 1),
-               .page = Word(static_cast<int>(buffer_x + kEdgeRightX) >>
-                            kPageColumnShift) |
-                       dimming});
+    const auto y = static_cast<std::int16_t>(kEdgeTop - line);
+    const auto level =
+        Render::kInterfaceNeutral - (kEdgeLines + 1 - line) * kEdgeDimStep;
+    auto row = Render::SolidRectangle({0, y, kScreenWidth, 1}, Word(level));
+    row.material = {
+        .gouraud = true,
+        .textured = true,
+        .dither = false,
+        .picture = Render::PictureSample{Render::Picture::kShadeRow}};
+    host.Submit(row);
   }
 }
 
@@ -794,22 +674,14 @@ void DrawFrameEdges(Host& host, std::uint32_t buffer_x) {
 void DrawFrameFooter(Context& ctx) {
   Host& host = ctx.host;
   State& state = ctx.state;
-  DimmedSprite(host, {.position = kCautionPosition,
-                      .uv_clut = kCautionUvClut,
-                      .size = kCautionSize,
-                      .page = kInterfacePage});
-  std::array<std::uint32_t, kTilePacketWords> box{
-      0, kTileCode, kMessageBoxPosition, kMessageBoxSize};
-  Submit(host, box);
+  DrawIcon(host, kCautionPosition, kCaution);
+  host.Submit(Render::SolidRectangle(kMessageBox, 0));
   const std::int32_t cursor = host.CursorPosition();
   if (cursor != 0) {
     const int saturation = kSaturation[static_cast<std::size_t>(
         state.cursor_color & kCursorColorMask)];
-    DimmedSprite(
-        host, {.position = Word(cursor),
-               .uv_clut = kCursorUvClut,
-               .size = kCursorSize,
-               .page = (Word(saturation) << kHalfwordShift) | kInterfacePage});
+    DrawIcon(host, Word(cursor), kCursor,
+             static_cast<std::uint8_t>(Render::kInterfaceNeutral - saturation));
     state.cursor_color =
         static_cast<std::uint8_t>((state.cursor_color + 1) & kCursorColorMask);
     if ((host.Input().pressed & kPadTriangle) != 0) {
@@ -823,10 +695,10 @@ void DrawFrameFooter(Context& ctx) {
   }
   host.DrawFileOverlay();
   if (state.screen_fade != 0) {
-    std::array<std::uint32_t, kTileSemiPacketWords> fade{
-        0, kSubtractDrawMode,
-        kTileSemiCode | (state.screen_fade * kFadeColorStep), 0, kFullScreen};
-    Submit(host, fade);
+    Translucent(
+        host,
+        Render::SolidRectangle(kFullScreen, state.screen_fade * kFadeColorStep),
+        Render::BlendMode::kSubtract);
   }
 }
 
@@ -1046,19 +918,6 @@ constexpr std::int16_t kRaisedCardY = 50;
 constexpr std::uint8_t kLowerCard = 2;
 constexpr int kElementPairSum = 3;
 
-// _initGameOver: GAMEOVER.BIN at (832, 256) and the text CLUTs at (832, 384).
-constexpr std::int32_t kGameOverImagePosition = Packed(PackXy(832, 256));
-constexpr std::int32_t kGameOverImageSize = Packed(PackXy(24, 128));
-constexpr std::int32_t kChoiceClutPosition = Packed(PackXy(832, 384));
-constexpr std::int32_t kTextClutSize = Packed(PackXy(48, 1));
-constexpr std::size_t kTextClutUploadColors = 48;
-constexpr std::int32_t kChoiceClutSize = Packed(PackXy(32, 1));
-// vs_menu7_gameOver keeps the CLUT row at (640, 511) and loads it as row 3.
-constexpr std::int32_t kGameOverClutPosition = Packed(PackXy(640, 511));
-constexpr std::int32_t kGameOverClutSize = Packed(PackXy(256, 1));
-constexpr int kGameOverClutRow = 3;
-constexpr std::uint32_t kRetiredPageFirst = 0x1F;
-constexpr int kRetiredPageOwner = 6;
 constexpr int kGameOverMusicSlot = 1;
 constexpr int kMusicFadeFrames = 60;
 constexpr int kGameOverResetDelay = 16;
@@ -1070,21 +929,19 @@ constexpr int kTitleOption = 2;
 constexpr int kChoiceFadeStep = 8;
 constexpr int kChoiceBright = 128;
 constexpr std::uint32_t kFadeTileColorStep = 0x020202;
-constexpr std::uint32_t kFadeTileSize = PackXy(320, 240);
+constexpr Render::ScreenRect kFadeTile{0, 0, 320, 240};
 constexpr int kGlowSteps = 16;
 constexpr int kGlowColorStep = 16;
 constexpr int kGlowBlendStep = 4;
 constexpr int kGlowPulseFloor = 144;
 constexpr int kGlowRest = 128;
-constexpr int kSemiTransparentBrightness = 256;
-constexpr std::uint32_t kFirstChoicePosition = PackXy(112, 128);
-constexpr std::uint32_t kSecondChoicePosition = PackXy(112, 160);
-constexpr std::uint32_t kChoiceSize = PackXy(96, 32);
-constexpr std::uint32_t kContinueTexture = PackUvClut(0, 0, 832, 384);
-constexpr std::uint32_t kTitleTexture = PackUvClut(0, 32, 848, 384);
-constexpr std::uint32_t kContinueGlowTexture = PackUvClut(0, 64, 864, 384);
-constexpr std::uint32_t kTitleGlowTexture = PackUvClut(0, 96, 864, 384);
-
+constexpr std::int16_t kChoiceHeight = 32;
+constexpr std::array kChoices{
+    Render::ScreenRect{112, 128, 96, kChoiceHeight},
+    Render::ScreenRect{112, 160, 96, kChoiceHeight},
+};
+constexpr std::uint32_t kGrayChannels = 0x010101;
+constexpr std::uint32_t kGlowPalette = 2;
 constexpr std::size_t kGlowTextRow = 3;
 
 // _setMenuItemClut's channels, blended in 1/16 steps.
@@ -1139,10 +996,6 @@ constexpr int kDataMenuReturnMenu = 7;
 // The title screen's display, reminder cursor and exit fade.
 constexpr int kReminderCursorX = 180;
 constexpr int kReminderCursorRow = 7;
-constexpr std::uint32_t kExitPageBase = 0x140;
-constexpr int kExitRightX = 256;
-constexpr std::uint32_t kExitRightSize = PackXy(64, 224);
-constexpr std::uint32_t kExitLeftSize = PackXy(256, 224);
 // The list's page and cursor row for `slot`: the last slot is the third row
 // of the last page and the others from the second are the second row of the
 // page before them. A slot past the list is refused and the cursor starts at
@@ -1564,9 +1417,9 @@ void ScanCard(Context& ctx, CardPicker& picker, const CardScan& scan) {
   }
 }
 
-bool UploadGameOverAssets(Host& host, GameOverScreen& screen) {
+bool BindGameOverAssets(Host& host, GameOverScreen& screen) {
   if (!screen.pending_image) {
-    host.Refuse("Game Over upload without its image");
+    host.Refuse("Game Over binding without its image");
     return false;
   }
   const auto& image = *screen.pending_image;
@@ -1574,27 +1427,28 @@ bool UploadGameOverAssets(Host& host, GameOverScreen& screen) {
     host.Refuse("invalid Game Over choice image or palette");
     return false;
   }
+  auto texture = Render::TextureInstance::Create(
+      std::make_shared<Content::NativeImage>(image));
+  if (!texture) {
+    host.Refuse(texture.error());
+    return false;
+  }
+  screen.artwork =
+      std::make_shared<Render::TextureInstance>(*std::move(texture));
   std::ranges::copy(image.palettes[0], screen.continue_palette.begin());
   std::ranges::copy(image.palettes[1], screen.title_palette.begin());
   std::ranges::copy(image.palettes[kGlowTextRow], screen.glow_palette.begin());
-  const auto palette = Content::PaletteWords(image);
-  host.UploadImage(kGameOverImagePosition, Content::PackedWords(image),
-                   kGameOverImageSize);
-  host.UploadImage(kChoiceClutPosition,
-                   std::span(palette).first(kTextClutUploadColors),
-                   kTextClutSize);
   return true;
 }
 
 // The picked option: the screen darkens under a subtracted tile until it is
 // black, then the display is masked and the option returned (from 1).
 int FadeOutGameOver(Host& host, GameOverChoices& choices) {
-  std::array<std::uint32_t, kTileSemiPacketWords> packet{
-      0, kSubtractDrawMode,
-      kTileSemiCode |
-          (Word(choices.color1 + kChoiceBright) * kFadeTileColorStep),
-      0, kFadeTileSize};
-  Emit(host.OverlayQueue(), packet);
+  auto fade = Render::SolidRectangle(
+      kFadeTile, Word(choices.color1 + kChoiceBright) * kFadeTileColorStep);
+  fade.material.solid_blend = Render::BlendMode::kSubtract;
+  fade.material.semi_transparent = true;
+  host.GameOverOverlay(std::span(&fade, 1));
   choices.color1 += kChoiceFadeStep;
   if (choices.color1 == 0) {
     host.SetDisplayMask(false);
@@ -1642,34 +1496,33 @@ bool GameOverInput(Host& host, GameOverChoices& choices) {
   return false;
 }
 
-struct ChoiceSprite {
-  int brightness = 0;
-  std::uint32_t position = 0;
-  std::uint32_t texture = 0;
-};
-
-// _drawSprt's packet on GAMEOVER.BIN's page with the choice's CLUT.
-void QueueChoiceSprite(Render::PacketQueue& queue, const ChoiceSprite& sprite) {
-  Render::SpritePacket packet =
-      Render::BuildSpritePacket({.draw_mode = kGameOverDrawMode,
-                                 .brightness_transparency = sprite.brightness,
-                                 .packed_position = Packed(sprite.position),
-                                 .packed_size = Packed(kChoiceSize)},
-                                queue.ChainLink());
-  packet[Render::kSpriteTextureWord] = sprite.texture;
-  queue.Emit(packet);
-}
-
-// Both options, then their glows blended over them.
-void DrawChoices(Render::PacketQueue& queue, const GameOverChoices& choices) {
-  QueueChoiceSprite(queue,
-                    {choices.color1, kFirstChoicePosition, kContinueTexture});
-  QueueChoiceSprite(queue,
-                    {choices.color1, kSecondChoicePosition, kTitleTexture});
-  QueueChoiceSprite(queue, {choices.color2 | kSemiTransparentBrightness,
-                            kFirstChoicePosition, kContinueGlowTexture});
-  QueueChoiceSprite(queue, {choices.color3 | kSemiTransparentBrightness,
-                            kSecondChoicePosition, kTitleGlowTexture});
+void DrawChoices(Host& host, const GameOverScreen& screen) {
+  if (!screen.artwork) {
+    host.Refuse("Game Over choices without bound artwork");
+    return;
+  }
+  const auto& choices = screen.choices;
+  const std::array levels{choices.color1, choices.color1, choices.color2,
+                          choices.color3};
+  std::array<Render::DrawPolygon, levels.size()> draws;
+  for (std::size_t i = 0; i < draws.size(); ++i) {
+    const bool glow = i >= kChoices.size();
+    const auto row = glow ? kGlowPalette : static_cast<std::uint32_t>(i);
+    if (!glow) {
+      if (auto result =
+              screen.artwork->UpdatePalette(row, 0, choices.clut.at(i));
+          !result) {
+        host.Refuse(result.error());
+        return;
+      }
+    }
+    const auto area = kChoices.at(i % kChoices.size());
+    draws.at(i) = Render::TextureRectangle(
+        {screen.artwork, row}, area,
+        {.v = static_cast<std::uint16_t>(i * kChoiceHeight)},
+        Word(levels.at(i)) * kGrayChannels, glow);
+  }
+  host.GameOverOverlay(draws);
 }
 
 // The option once the screen is black: the title, the intro again while it
@@ -1679,6 +1532,7 @@ void GameOverChosen(Context& ctx, GameOverScreen& screen) {
   if (option == 0) {
     return;
   }
+  screen.artwork.reset();
   screen.delay = kGameOverResetDelay;
   if (option == kTitleOption) {
     screen.step = kGameOverToTitle;
@@ -1701,7 +1555,7 @@ void GameOverFileMenu(Context& ctx, GameOverScreen& screen) {
   const int option = host.UpdateDataLoadMenu(0);
   if (option == 0) {
     DrawBackground(host);
-    DrawFrame(ctx, host.FrameBuffer());
+    DrawFrame(ctx);
     return;
   }
   host.ReleaseMenuResources();
@@ -1845,7 +1699,7 @@ void DataMenuLoad(Context& ctx, std::uint8_t& step) {
     host.EnterBattle();
     return;
   }
-  DrawFrame(ctx, host.FrameBuffer());
+  DrawFrame(ctx);
 }
 
 // _saveScreenConfirmation's input: Cross is refused, Circle returns the
@@ -1880,9 +1734,6 @@ void ReminderInput(TitleHost& host, State& state) {
 
 // getTPage for the hidden buffer's 16-bit page at `x`, blended by
 // subtraction.
-[[nodiscard]] constexpr std::uint32_t ExitPage(int x) noexcept {
-  return kExitPageBase | ((Word(x) & kPageColumnMask) >> kPageColumnShift);
-}
 }  // namespace
 
 // decomp: MENU7.PRG drawSaveInfoUI (src/MENU/memcard.h:1123; was
@@ -1894,26 +1745,22 @@ void DrawSummaryLabel(Host& host, std::int32_t position, Label label) {
                             index, kLabelCount));
     return;
   }
-  DimmedSprite(host, {.position = Word(position),
-                      .uv_clut = kLabelUvClut[index],
-                      .size = kLabelSize[index],
-                      .page = kInterfacePage});
+  DrawIcon(host, Word(position), kLabels.at(index));
 }
 
 // decomp: MENU7.PRG drawInteger (src/MENU/memcard.h:1140; was _renderInteger)
 // decomp: TITLE.PRG drawInteger (src/MENU/memcard.h:1140; was _drawInteger)
 // A zero divisor draws nothing; the original divided by it.
-void DrawInteger(ImmediatePacketTarget& target, std::int32_t position,
-                 std::uint32_t value, std::uint32_t divisor) {
+void DrawInteger(DrawTarget& target, std::int32_t position, std::uint32_t value,
+                 std::uint32_t divisor) {
   if (divisor == 0) {
     return;
   }
   std::uint32_t xy = Word(position);
   do {
-    Sprite(target, {.position = xy,
-                    .uv_clut = ((value / divisor) * kDigitWidth) | kDigitClut,
-                    .size = kDigitSize,
-                    .page = kInterfacePage});
+    DrawIcon(target, xy,
+             {static_cast<std::uint16_t>((value / divisor) * kDigitWidth), 0,
+              kDigitWidth, kDigitHeight, kDigitPalette});
     value %= divisor;
     divisor /= kDecimalBase;
     xy += kDigitAdvance;
@@ -1961,12 +1808,10 @@ void DrawHpMpSummary(Host& host, std::int32_t position, Stat stat,
       Word(static_cast<int>(max_digits) * kMaxDigitPitch);
   std::uint32_t divisor = kDigitDivisors[current_digits];
   do {
-    DimmedSprite(host, {.position = xy - kLargeDigitRaise,
-                        .uv_clut = (((current / divisor) << kLargeDigitShift) +
-                                    kLargeDigitU) |
-                                   kDigitClut,
-                        .size = kLargeDigitSize,
-                        .page = kInterfacePage});
+    DrawIcon(host, xy - kLargeDigitRaise,
+             {static_cast<std::uint16_t>(
+                  ((current / divisor) << kLargeDigitShift) + kLargeDigitU),
+              0, kLargeDigitWidth, kLargeDigitHeight, kDigitPalette});
     current %= divisor;
     divisor /= kDecimalBase;
     xy += kLargeDigitAdvance;
@@ -1983,22 +1828,15 @@ void DrawTransferProgress(Context& context, std::int32_t x, std::int32_t y) {
   left = std::max(left, kTransferLeftLimit);
   std::uint32_t right = Word(x);
   const std::uint32_t top = Word(y);
-  const std::uint32_t bottom = top + kTransferHeight;
   std::uint32_t color1 = 0;
   std::uint32_t color2 = context.state.is_saving ? kSaveColor : kLoadColor;
   for (int band = 0; band < 2; ++band) {
-    std::array<std::uint32_t, kTransferPacketWords> packet{
-        0,
-        kDitheredAdd,
-        kPolyG4SemiCode | color1,
-        left | top,
-        color2,
-        right | top,
-        color1,
-        left | bottom,
-        color2,
-        right | bottom};
-    Submit(context.host, packet);
+    Translucent(
+        context.host,
+        Gradient(Area(left | top, Core::Math::WrapSigned16(right - left),
+                      kTransferHeight),
+                 color1, color2),
+        Render::BlendMode::kAdd);
     left = right;
     right += kTransferStep;
     color1 = color2;
@@ -2017,23 +1855,20 @@ void DrawTransferComplete(Context& context, std::int32_t colour,
           : (base - Word(colour >> kLoadColorShift)) + (base << kByteShift);
   std::uint32_t color1 = 0;
   std::uint32_t top = Word(y);
-  std::array<std::uint32_t, kCompleteTilePacketWords> tile{
-      0, kDitheredAdd, kTileSemiCode | color0, top | kCompleteLeft,
-      kCompleteSize};
-  Submit(context.host, tile);
+  Translucent(context.host,
+              Render::SolidRectangle(
+                  Area(top | kCompleteLeft, kCompleteRight - kCompleteLeft,
+                       kTransferHeight),
+                  color0),
+              Render::BlendMode::kAdd);
   for (int band = 0; band < 2; ++band) {
-    const std::uint32_t fade_top = top + kCompleteFadeHeight;
-    std::array<std::uint32_t, kCompleteGradientPacketWords> packet{
-        0,
-        kPolyG4SemiCode | color1,
-        fade_top | kCompleteLeft,
-        color1,
-        fade_top | kCompleteRight,
-        color0,
-        top | kCompleteLeft,
-        color0,
-        top | kCompleteRight};
-    Submit(context.host, packet);
+    const auto fade_top = top + PackXy(0, -kCompleteFadeHeight);
+    Translucent(
+        context.host,
+        Gradient(Area(fade_top | kCompleteLeft, kCompleteRight - kCompleteLeft,
+                      kCompleteFadeHeight),
+                 color1, color0, true),
+        Render::BlendMode::kAdd);
     top += kCompleteBandStep;
     color1 = color0;
     color0 = 0;
@@ -2106,16 +1941,12 @@ int DrawGlyph(TextTarget& target, std::uint32_t glyph, int x, int y, int clut) {
     return x;
   }
   if (glyph != kGlyphSpace) {
-    std::array<std::uint32_t, kGlyphPacketWords> packet{
-        0,
-        kGlyphDrawMode,
-        kGlyphColor,
-        (Word(x) & kHalfwordMask) | (Word(y) << kHalfwordShift),
-        PackUvClut(static_cast<int>(glyph % kGlyphColumns) * kGlyphCell,
-                   static_cast<int>(glyph / kGlyphColumns) * kGlyphCell,
-                   (clut * kGlyphClutStride) + kGlyphClutX, kGlyphClutY),
-        PackXy(kGlyphCell, kGlyphCell)};
-    Submit(target, packet);
+    target.Sprite(
+        {.sheet = FileSheet::kGlyphs,
+         .area = Area(PackXy(x, y), kGlyphCell, kGlyphCell),
+         .u = static_cast<std::uint16_t>((glyph % kGlyphColumns) * kGlyphCell),
+         .v = static_cast<std::uint16_t>((glyph / kGlyphColumns) * kGlyphCell),
+         .palette = kGlyphPalette + Word(clut)});
   }
   return x + widths[glyph];
 }
@@ -2231,17 +2062,12 @@ void DrawElement(Context& context, Element& element) {
 }
 
 // decomp: MENU7.PRG drawFileMenu (src/MENU/memcard.h:1854; was _drawFileMenu)
-void DrawFrame(Context& context, int frame_buffer) {
+void DrawFrame(Context& context) {
   Host& host = context.host;
-  const std::uint32_t buffer_x = frame_buffer != 0 ? Word(kScreenWidth) : 0;
-  DimmedSprite(host, {.position = kFrameRightPosition,
-                      .uv_clut = kFrameUvClut,
-                      .size = kFrameRightSize,
-                      .page = kRightBackgroundPage});
-  DimmedSprite(host, {.position = kFrameLeftPosition,
-                      .uv_clut = kFrameUvClut,
-                      .size = kFrameLeftSize,
-                      .page = kLeftBackgroundPage});
+  host.Sprite({.sheet = FileSheet::kBackground,
+               .area = kFooter,
+               .v = kFooter.y,
+               .palette = 0});
   for (Element& element : context.state.elements) {
     const auto state = static_cast<ElementState>(element.state);
     AnimateElement(element, state);
@@ -2249,22 +2075,28 @@ void DrawFrame(Context& context, int frame_buffer) {
       DrawElement(context, element);
     }
   }
-  DrawFrameEdges(host, buffer_x);
+  DrawFrameEdges(host);
   DrawFrameFooter(context);
+}
+
+FileSprite Thumbnail(int location, Render::ScreenRect area, int blend) {
+  const int column = location < 0 ? 0 : 1 + location / kImagesPerColumn;
+  const int row = location < 0 ? ~location : location % kImagesPerColumn;
+  return {.sheet = FileSheet::kLocations,
+          .area = area,
+          .u = static_cast<std::uint16_t>(column * kThumbnailWidth),
+          .v = static_cast<std::uint16_t>(row * kThumbnailHeight),
+          .palette = Word(location) < kLocationsPerPalette ? 0U : 1U,
+          .brightness = static_cast<std::uint8_t>(
+              Render::kInterfaceNeutral - (kBlendSteps - blend) * kDimStep)};
 }
 
 // decomp: MENU7.PRG drawFileMenuBg (src/MENU/memcard.h:1981; was
 // _drawFileMenuBg) decomp: TITLE.PRG drawFileMenuBg (src/MENU/memcard.h:1981;
 // was _drawFileMenuBg)
-void DrawBackground(ImmediatePacketTarget& target) {
-  Sprite(target, {.position = kBackgroundRightPosition,
-                  .uv_clut = kBackgroundUvClut,
-                  .size = kBackgroundRightSize,
-                  .page = kRightBackgroundPage});
-  Sprite(target, {.position = 0,
-                  .uv_clut = kBackgroundUvClut,
-                  .size = kBackgroundLeftSize,
-                  .page = kLeftBackgroundPage});
+void DrawBackground(DrawTarget& target) {
+  target.Sprite(
+      {.sheet = FileSheet::kBackground, .area = kBackground, .palette = 0});
 }
 
 // decomp: MENU7.PRG promptConfirm (src/MENU/promptConfirm.h:14; was
@@ -2620,6 +2452,7 @@ int LoadGameOverAssetsStep(Context& context, GameOverScreen& screen,
   Host& host = context.host;
   if (begin) {
     screen.pending_image.reset();
+    screen.artwork.reset();
     screen.load_step = Step::kRequested;
     return 0;
   }
@@ -2636,7 +2469,7 @@ int LoadGameOverAssetsStep(Context& context, GameOverScreen& screen,
       return 0;
     }
     case Step::kDecoded:
-      if (!UploadGameOverAssets(host, screen)) {
+      if (!BindGameOverAssets(host, screen)) {
         screen.pending_image.reset();
         screen.load_step = Step::kIdle;
         return -1;
@@ -2703,10 +2536,7 @@ int UpdateGameOverChoices(Context& context, GameOverScreen& screen, bool init) {
                         screen.continue_palette, screen.glow_palette);
   BlendGameOverTextClut(choices.clut[1], choices.blend2, screen.title_palette,
                         screen.glow_palette);
-  const auto cluts =
-      std::bit_cast<std::array<std::uint16_t, kClutColors * 2>>(choices.clut);
-  host.UploadImage(kChoiceClutPosition, cluts, kChoiceClutSize);
-  DrawChoices(host.OverlayQueue(), choices);
+  DrawChoices(host, screen);
   return 0;
 }
 
@@ -2715,7 +2545,6 @@ int UpdateGameOver(Context& context, GameOverScreen& screen) {
   Host& host = context.host;
   switch (screen.step) {
     case kGameOverInit:
-      host.RetireTexturePages(kRetiredPageFirst, 1, kRetiredPageOwner);
       host.SetFieldRendering(false);
       BackUpSettings(host, screen.settings);
       screen.difficulty = host.Flags().difficulty;
@@ -2740,8 +2569,6 @@ int UpdateGameOver(Context& context, GameOverScreen& screen) {
     case kGameOverOpenFiles:
       host.StepMenuResources(1);
       ResetElements(context);
-      host.StoreImage(kGameOverClutPosition, screen.clut, kGameOverClutSize);
-      host.LoadClutColors(screen.clut, kGameOverClutRow, 0);
       screen.step = kGameOverFilesWait;
       break;
     case kGameOverFilesWait:
@@ -2749,7 +2576,7 @@ int UpdateGameOver(Context& context, GameOverScreen& screen) {
         host.UpdateDataLoadMenu(2);
         screen.step = kGameOverSelectFile;
         DrawBackground(host);
-        DrawFrame(context, host.FrameBuffer());
+        DrawFrame(context);
       }
       break;
     case kGameOverSelectFile:
@@ -2906,7 +2733,7 @@ int UpdateDataMenu(Context& context, DataMenuScreen& screen) {
       if (host.UpdateDataSaveMenu(0) != 0) {
         step = kDataRows;
       }
-      DrawFrame(context, host.FrameBuffer());
+      DrawFrame(context);
       break;
     case kDataLoadOpen:
       if (host.RowsIdle()) {
@@ -2955,9 +2782,7 @@ int FindCurrentSaveStep(TitleContext& context, bool init) {
 // _initSaveScreen)
 void InitializeDisplay(TitleHost& host) {
   host.SetFrameBuffer(0);
-  host.PutDisplay(kScreenWidth, 0);
-  host.ClearScreen();
-  host.SetDisplayMask(true);
+  host.BeginDisplay();
 }
 
 // decomp: TITLE.PRG saveScreenSwapBuf (src/TITLE/TITLE.PRG/22C.c:99; was
@@ -2965,8 +2790,7 @@ void InitializeDisplay(TitleHost& host) {
 void SwapBuffers(TitleHost& host) {
   const auto buffer = static_cast<std::uint8_t>(1 - host.FrameBuffer());
   host.SetFrameBuffer(buffer);
-  const int offset = buffer * kScreenWidth;
-  host.PutDisplay(kScreenWidth - offset, offset);
+  host.SwapDisplay();
 }
 
 // decomp: TITLE.PRG saveScreenConfirmation (src/TITLE/TITLE.PRG/22C.c:237; was
@@ -3019,18 +2843,20 @@ int UpdateClearSaveReminder(TitleContext& context, bool init) {
 // decomp: TITLE.PRG saveScreenExitScreen (src/TITLE/TITLE.PRG/22C.c:310; was
 // _saveScreenExitScreen)
 void DrawExitFade(TitleHost& host) {
-  const int hidden = (1 - host.FrameBuffer()) * kScreenWidth;
-  DimmedSprite(host, {.position = PackXy(kExitRightX, 0),
-                      .uv_clut = 0,
-                      .size = kExitRightSize,
-                      .page = ExitPage(hidden + kExitRightX)});
-  DimmedSprite(host, {.position = 0,
-                      .uv_clut = 0,
-                      .size = kExitLeftSize,
-                      .page = ExitPage(hidden)});
-  std::array<std::uint32_t, kTilePacketWords> tile{
-      0, kTileSemiCode | kFadeColorStep, 0, kFullScreen};
-  Submit(host, tile);
+  auto previous =
+      Render::SolidRectangle(kFullScreen, Render::kInterfaceNeutralTint);
+  previous.material = {
+      .gouraud = true,
+      .textured = true,
+      .dither = false,
+      .picture = Render::PictureSample{Render::Picture::kDisplayed}};
+  for (auto& corner : previous.corners) {
+    corner.u = static_cast<std::uint16_t>(corner.x);
+    corner.v = static_cast<std::uint16_t>(corner.y);
+  }
+  host.Submit(previous);
+  Translucent(host, Render::SolidRectangle(kFullScreen, kFadeColorStep),
+              Render::BlendMode::kSubtract);
 }
 
 // MENU7.PRG's initialised statics this State holds; the tables are

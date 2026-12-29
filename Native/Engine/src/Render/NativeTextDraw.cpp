@@ -6,13 +6,12 @@
 #include <string>
 #include <vector>
 
+#include "Content/NativeImage.hpp"
+#include "Render/DisplayControl.hpp"
 #include "Render/TextureInstance.hpp"
-#include "Render/UiTexturedQuads.hpp"
 
 namespace VS::Render {
 namespace {
-constexpr int kPaletteBaseX = 832, kPaletteY = 222, kPaletteBaseSlot = 4;
-constexpr std::uint16_t kPage = 0x2D;
 constexpr int kAtlasWidth = 256, kAtlasHeight = 220;
 constexpr int kPaletteColors = 16, kLastTexel = 255;
 constexpr std::uint8_t kPaletteSlotCount = 4;
@@ -25,8 +24,7 @@ std::expected<void, std::string> PlaceGlyphs(
   if (atlas.width > kAtlasWidth || atlas.height > kAtlasHeight ||
       atlas.depth != Content::ImageDepth::kIndexed4 || atlas.palettes.empty() ||
       atlas.PaletteEntries() != kPaletteColors) {
-    return std::unexpected(
-        "native text backend: atlas exceeds save-page binding");
+    return std::unexpected("native text backend: invalid font atlas");
   }
   for (const auto& draw : draws) {
     if (draw.layout == nullptr) {
@@ -65,37 +63,6 @@ std::expected<void, std::string> PlaceGlyphs(
 }
 
 }  // namespace
-
-std::expected<void, std::string> DrawNativeText(
-    ImmediatePacketTarget& target, std::span<const NativeTextDraw> draws,
-    const Content::NativeImage& atlas) {
-  if (auto valid = Content::ValidateImage(atlas); !valid) {
-    return std::unexpected(valid.error());
-  }
-  std::vector<UiTexturedQuadPacket> packets;
-  auto result = PlaceGlyphs(
-      draws, atlas,
-      [&](const PlacedTextGlyph& glyph, ScreenVertex first, ScreenVertex last) {
-        const auto& source = glyph.source;
-        const int palette_x =
-            kPaletteBaseX + (kPaletteBaseSlot + glyph.palette) * kPaletteColors;
-        const auto palette =
-            static_cast<std::uint16_t>((kPaletteY << 6) | (palette_x >> 4));
-        const UiTexturedQuad quad{
-            .top_left = first,
-            .bottom_right = last,
-            .texture = {static_cast<std::uint8_t>(source.x),
-                        static_cast<std::uint8_t>(source.y),
-                        static_cast<std::uint8_t>(source.width),
-                        static_cast<std::uint8_t>(source.height), kPage,
-                        palette},
-            .translucent = true};
-        packets.push_back(BuildUiTexturedQuadPacket(quad, {}, kPacketLinkMask));
-      });
-  if (!result) return result;
-  for (const auto& packet : packets) target.Submit(packet);
-  return {};
-}
 
 std::expected<std::vector<DrawPolygon>, std::string> NativeTextGeometry(
     std::span<const NativeTextDraw> draws,

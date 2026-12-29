@@ -29,7 +29,6 @@
 #include "Input/Actions.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Input/Settings.hpp"
-#include "Menu/FileDisplayArt.hpp"
 #include "Menu/FilesLive.hpp"
 #include "Render/Display.hpp"
 #include "Save/FileMenuLive.hpp"
@@ -466,10 +465,17 @@ class FakeHost final : public title::Host,
   int InitialTitleSelection() override { return initial_selection; }
 
   void InitializeFileDisplay() override {
-    for (const auto& [image, area] : VS::Menu::Files::kFileDisplayArt) {
-      UploadImage(image, area);
-    }
-    for (auto area : VS::Menu::Files::kFileMargins) ClearImage(area);
+    // Original transfer layout retained only as the title import oracle.
+    using enum title::Image;
+    UploadImage(kSaveUiPageZero, {768, 0, 64, 224});
+    UploadImage(kSaveUiPageOne, {448, 256, 64, 256});
+    UploadImage(kSaveFontPageZero, {832, 0, 64, 224});
+    UploadImage(kSaveFontPageOne, {896, 0, 64, 224});
+    UploadImage(kDebugFont, {960, 66, 64, 158});
+    UploadImage(kSaveBackgroundPalette, {768, 227, 256, 1});
+    UploadImage(kSaveBackgroundPixels, {672, 256, 96, 240});
+    ClearImage({640, 256, 32, 240});
+    ClearImage({768, 256, 32, 240});
     Log("InitializeFileDisplay");
   }
   void SwapFileBuffers() override { ++file_swaps; }

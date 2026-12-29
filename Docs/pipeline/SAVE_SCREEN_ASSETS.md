@@ -20,8 +20,8 @@ The first 64 pixels of each row hold the slot placeholders, each 64 × 32 pixels
 unreadable, temporary and empty, from top to bottom. They use location palette 1. The next
 three 128-pixel banks hold the 48 location thumbnails. Each bank has eight rows in its left
 column, then eight in its right column. `NativeFilePresentation.cpp` and `Files.cpp` both
-sample 8-bit indices. The 224-word width at upload is not the authored width. The file-menu
-frame samples the adjacent background; its cursor and caution glyphs use the interface atlas.
+use the same image-local coordinates. Locations 1–32 use palette 0, the rest palette 1.
+The frame has its own background image; its cursor and caution glyphs use the interface atlas.
 
 Run `VS.Extract save-screen <datadir>` **without force** on a version 1 tree. The upgrade
 decodes the authored 16-bit image, including its STP mask, and splits each word into its low
@@ -54,7 +54,8 @@ not re-encode to its bytes. An output whose source and converter version are unc
 authored edits; a changed source over existing outputs needs `--force`.
 
 At run time `Save::MemoryCard::LiveSaveScreenAssets()` holds `Content::SaveScreenAssets`, loaded by ID from the open
-data store when a save screen opens and freed when it closes. The screen image is uploaded from the PNG. The
+data store when a save screen opens and freed when it closes. The screen binds both location
+palettes on its retained sheet, so drawing a slot cannot change another slot's colors. The
 title and Data screens select owned native messages by role. Their sliding elements copy
 tokens, not a 32-byte field. Labels must fit on one line; notices can include line breaks.
 The original 4 KiB limit applies to neither the messages nor the catalog. The file panel
