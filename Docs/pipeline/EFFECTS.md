@@ -37,6 +37,16 @@ mappings to update separate mod layers. Aliases are not additional packages.
 The original scene, track or action establishes an ID once; editing a script,
 display name or timeline does not reassign it.
 
+**Effect image identities (#520):** A bound page takes the package ID and its upload slot
+(`image.effect.ignis-wheel.page-3`), not its position in the page list. The package's single palette
+is `image.effect.ignis-wheel.palette`; the palette slot still sets the first row. `images` and `effects`
+derive the same names from original package bindings and action/scene roles, in either conversion order.
+For an existing complete extraction use `VS.Extract effect-image-authoring <datadir>` to migrate the
+manifest, sidecars, preview palettes, package bindings and sprite references together. The original
+physical paths stay stable. Both the previous filename ID and each shared page's logical ID point
+directly to the physical owner. Partial, isolated image imports without package naming inputs retain
+source IDs until the full binding context is available.
+
 `Content::EffectPackageNumber` keeps the disc number as provenance. Actions (`actions.csv` `effect_package`, §4.7)
 and event and room scripts (`play_actor_effect`'s `effect`, §6.10) name effects by these ids. The runtime still keys
 an effect by its package number (`Content::EffectIds`), which every published effect has.

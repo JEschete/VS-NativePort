@@ -147,6 +147,7 @@ int Usage() {
       "  VS.Extract event-authoring <datadir>\n"
       "  VS.Extract scene-set-authoring <datadir>\n"
       "  VS.Extract effect-authoring <datadir>\n"
+      "  VS.Extract effect-image-authoring <datadir>\n"
       "  VS.Extract weapon-shape-authoring <datadir>\n"
       "  VS.Extract actor-role-authoring <datadir>\n"
       "  VS.Extract archetype-authoring <datadir>\n"
@@ -1226,6 +1227,8 @@ struct RoleCommand {
   decltype(&Extract::UpgradeSceneSetIds) upgrade;
 };
 constexpr std::array kRoleCommands{
+    RoleCommand{"effect-image-authoring", "effect images",
+                &Extract::UpgradeEffectImages},
     RoleCommand{"enemy-role-authoring", "enemy roles",
                 &Extract::UpgradeEnemyRoles},
     RoleCommand{"action-role-authoring", "action roles",

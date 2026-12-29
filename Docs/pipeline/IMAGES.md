@@ -113,6 +113,8 @@ waits. Reset drops the set without revoking queued draws. The original packet
 comparison runs only in tests ([#209](https://github.com/JEschete/VS-NativePort/issues/209),
 [#636](https://github.com/JEschete/VS-NativePort/issues/636)).
 
+For package image IDs and the coordinated upgrade see [effect identities](EFFECTS.md).
+
 **Effect FBC palettes (#215):** `VS.Extract images` reads each raw FBC as rows of 256 little-endian 16-bit colour
 words and writes an editable direct-colour PNG (one row per CLUT row, in source order) plus the standard
 `.image.json` (and `.stp.png` mask when STP is mixed) under `textures/effect/palettes/`. The manifest records the

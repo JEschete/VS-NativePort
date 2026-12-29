@@ -2412,18 +2412,15 @@ class ExtractedEffectData {
   Content::SharedEffectPackages packages_;
 };
 
-// The FBT file `image` was converted from (EFFECT/ENNN_K.FBT for
-// image.effect.ennn_k), as its little-endian words.
+// Read the requested page's source, not the deduplicated physical owner's.
 std::vector<std::uint16_t> ExtractedPageWords(const ExtractedEffectData& data,
                                               std::string_view image) {
-  constexpr std::string_view kPrefix = "image.effect.";
-  REQUIRE(image.starts_with(kPrefix));
-  std::string path{"EFFECT/"};
-  for (const char c : image.substr(kPrefix.size())) {
-    path.push_back(
-        static_cast<char>(std::toupper(static_cast<unsigned char>(c))));
-  }
-  path.append(".FBT");
+  const auto* manifest = data.Store().Conversions();
+  if (!manifest) FAIL("missing page registrations");
+  const auto* registration = manifest->Find(image);
+  if (!registration) FAIL("missing page " << image);
+  const auto& path = registration->source;
+  REQUIRE(path.ends_with(".FBT"));
   INFO(path);
   const auto* entry = data.Store().Find(path);
   REQUIRE(entry != nullptr);
@@ -2509,6 +2506,15 @@ TEST_CASE("Effect packages load every extracted palette and page",
   std::size_t palettes = 0;
   for (const Content::EffectDocument& effect : data.Documents()) {
     INFO(effect.id);
+    const auto& binding = effect.package.texture_binding;
+    for (const auto& page : binding.pages) {
+      CHECK(page.image ==
+            std::format("image.{}.page-{}", effect.id, page.slot));
+    }
+    if (binding.palette) {
+      const auto& palette = *binding.palette;
+      CHECK(palette.image == "image." + effect.id + ".palette");
+    }
     pages += LoadExtractedTextures(data, effect.package);
     palettes += effect.package.texture_binding.palette ? 1 : 0;
   }

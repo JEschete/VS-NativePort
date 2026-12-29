@@ -26,13 +26,13 @@
       ]
     },
     {
-      "id": "image.effect.e017_1",
+      "id": "image.effect.curse-panel.page-1",
       "source": "EFFECT/E017_1.FBT",
       "source_sha256": "…",
       "converter": "fbt-texture-png",
       "files": [],
       "dependencies": [ … ],
-      "alias_of": "image.effect.e013_1"
+      "alias_of": "image.effect.poison-panel.page-1"
     }
   ]
 }

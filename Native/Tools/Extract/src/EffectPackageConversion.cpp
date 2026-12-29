@@ -23,6 +23,7 @@
 #include "Core/Log.hpp"
 #include "Extract/ActionConversion.hpp"
 #include "Extract/EffectTextureConversion.hpp"
+#include "Extract/ImageConversion.hpp"
 #include "Extract/SceneAuthoring.hpp"
 #include "Extract/ShpModelConversion.hpp"
 #include "Platform/Paths.hpp"
@@ -259,7 +260,40 @@ struct EffectInputs {
   EffectPackageBindings bindings;
   PackageNames names;
   std::vector<Content::SourceDependency> dependencies;
+  EffectImageRoles images;
 };
+
+Result<void> BindImageRoles(EffectInputs& inputs) {
+  std::set<std::string> used;
+  const auto assign = [&](std::string& image, std::string id) -> Result<void> {
+    if (!used.insert(id).second || !inputs.images.emplace(image, id).second) {
+      return std::unexpected(image + ": ambiguous effect image role " + id);
+    }
+    image = std::move(id);
+    return {};
+  };
+  for (auto& [source, binding] : inputs.bindings.packages) {
+    const auto number = Content::EffectPackageNumber(source);
+    if (!number || !inputs.names.contains(*number)) {
+      return std::unexpected(source + ": effect image has no package");
+    }
+    const auto& name = inputs.names.at(*number);
+    for (auto& page : binding.textures.pages) {
+      if (auto named = assign(page.image,
+                              std::format("image.{}.page-{}", name, page.slot));
+          !named) {
+        return named;
+      }
+    }
+    if (auto& palette = binding.textures.palette) {
+      if (auto named = assign(palette->image, "image." + name + ".palette");
+          !named) {
+        return named;
+      }
+    }
+  }
+  return {};
+}
 
 std::expected<EffectInputs, std::string> ReadEffectInputs(
     const std::filesystem::path& root, const RunStart& start,
@@ -274,8 +308,9 @@ std::expected<EffectInputs, std::string> ReadEffectInputs(
        .source_sha256 = bindings->purge_sha256}};
   // A disc without the executable has no action names to take.
   Content::EffectIds played;
-  if (std::ranges::contains(start.entries, Content::kActionSource,
-                            &Content::DataStore::Entry::path)) {
+  const bool has_actions = std::ranges::contains(
+      start.entries, Content::kActionSource, &Content::DataStore::Entry::path);
+  if (has_actions) {
     auto executable = ReadSource(root, Content::kActionSource);
     if (!executable) return std::unexpected(executable.error());
     auto original = DecodeDiscActions(*executable);
@@ -288,9 +323,16 @@ std::expected<EffectInputs, std::string> ReadEffectInputs(
   for (const auto& [number, path] : packages) numbers.push_back(number);
   auto names = NameEffectPackages(numbers, played);
   if (!names) return std::unexpected(names.error());
-  return EffectInputs{.bindings = std::move(*bindings),
+  EffectInputs inputs{.bindings = std::move(*bindings),
                       .names = std::move(*names),
-                      .dependencies = std::move(dependencies)};
+                      .dependencies = std::move(dependencies),
+                      .images = {}};
+  if (has_actions) {
+    if (auto roles = BindImageRoles(inputs); !roles) {
+      return std::unexpected(roles.error());
+    }
+  }
+  return inputs;
 }
 
 // A single manifest owner for the document, import, resident schema and all
@@ -494,10 +536,184 @@ void AddTotals(std::span<const Content::EffectBlockStats> blocks,
 }
 }  // namespace
 
+Result<EffectImageRoles> ReadEffectImageRoles(const std::filesystem::path& root,
+                                              const RunStart& start) {
+  using Entry = Content::DataStore::Entry;
+  if (!std::ranges::contains(start.entries, Content::kActionSource,
+                             &Entry::path) ||
+      !std::ranges::contains(start.entries, kEffectPurgePath, &Entry::path)) {
+    return EffectImageRoles{};
+  }
+  auto packages = ListPackages(start.entries);
+  if (!packages) return std::unexpected(packages.error());
+  if (packages->empty()) return EffectImageRoles{};
+  auto inputs = ReadEffectInputs(root, start, *packages);
+  if (!inputs) return std::unexpected(inputs.error());
+  return std::move(inputs->images);
+}
+
+namespace {
+bool RenameImageFields(Json& object, const EffectImageRoles& roles) {
+  bool changed = false;
+  for (auto& [field, value] : object.items()) {
+    if (value.is_structured()) {
+      if (RenameImageFields(value, roles)) changed = true;
+    } else if (field == "image" && value.is_string()) {
+      const auto it = roles.find(value.get<std::string>());
+      if (it != roles.end()) {
+        value = it->second;
+        changed = true;
+      }
+    }
+  }
+  return changed;
+}
+
+bool IsPreviousSurface(const Content::ConversionOutput& output) {
+  if (output.converter != kFbtTextureConverterName &&
+      output.converter != kFbcPaletteConverterName) {
+    return false;
+  }
+  const auto id = output.converter == kFbtTextureConverterName
+                      ? ImageIdForDiscPath(output.source)
+                      : FbcPaletteIdForDiscPath(output.source);
+  return id && output.id == *id;
+}
+}  // namespace
+
+Result<bool> NameEffectImages(Content::ImageFile& document,
+                              std::string_view owner,
+                              const EffectImageRoles& roles) {
+  auto json = Content::ParseJsonText(document.bytes, document.name);
+  if (!json) return std::unexpected(json.error());
+  if (!json->contains("id") || json->at("id") != std::string(owner)) {
+    return std::unexpected(document.name +
+                           ": mismatched image or package identity");
+  }
+  const auto name = roles.find(owner);
+  if (name != roles.end()) json->at("id") = name->second;
+  if (!RenameImageFields(*json, roles) && name == roles.end()) return false;
+  document = TextFile(document.name, Content::FormatJsonText(*json) + "\n");
+  return true;
+}
+
+Result<void> NameEffectOutputs(ConverterBatch& batch,
+                               const EffectImageRoles& roles) {
+  if (roles.empty()) return {};
+  std::vector<Content::ConversionOutput> aliases;
+  for (auto& output : batch.outputs) {
+    auto old = batch.name == kFbtTextureConverterName
+                   ? ImageIdForDiscPath(output.source)
+                   : FbcPaletteIdForDiscPath(output.source);
+    if (!old) return std::unexpected(old.error());
+    const auto named = roles.find(*old);
+    if (named == roles.end()) continue;
+    if (output.id != *old && output.id != named->second) {
+      return std::unexpected(output.id + ": conflicting surface identity");
+    }
+    output.id = named->second;
+    if (auto it = roles.find(output.alias_of); it != roles.end()) {
+      output.alias_of = it->second;
+    }
+    auto alias = AliasOutputOf(output, *old);
+    // A shared page has two names for the same source, not an alias chain.
+    if (!output.alias_of.empty()) {
+      alias.alias_of = output.alias_of;
+      alias.note = "Compatibility alias of " + alias.alias_of;
+    }
+    aliases.push_back(std::move(alias));
+  }
+  std::ranges::move(aliases, std::back_inserter(batch.outputs));
+  return {};
+}
+
+namespace {
+Result<void> StageSurfaces(const std::filesystem::path& root,
+                           const Content::ConversionManifest& previous,
+                           const EffectImageRoles& roles, ConverterBatch& batch,
+                           Files& pending) {
+  const bool effects = batch.name == Content::kEffectPackageConverter.name;
+  for (const auto& output : previous.outputs) {
+    if (output.converter != batch.name) continue;
+    if (!effects && IsPreviousSurface(output)) {
+      const auto named = roles.find(output.id);
+      if (named == roles.end()) {
+        return std::unexpected(output.id + ": no package binding for surface");
+      }
+      if (previous.Find(named->second)) {
+        return std::unexpected(output.id +
+                               ": surface destination already registered");
+      }
+    }
+    batch.outputs.push_back(output);
+    if (!output.alias_of.empty()) continue;
+    for (const auto& path : output.files) {
+      if (effects ? path != Content::EffectPath(output.id)
+                  : !path.ends_with(Content::kImageSidecarSuffix)) {
+        continue;
+      }
+      auto bytes = ReadFileBytes(root / Platform::Utf8Path(path));
+      if (!bytes) return std::unexpected(bytes.error());
+      Content::ImageFile doc{path, *std::move(bytes)};
+      auto changed = NameEffectImages(doc, output.id, roles);
+      if (!changed) return std::unexpected(changed.error());
+      if (!*changed) continue;
+      if (auto owned = CheckAuthoringOwnership(previous, root, output, false);
+          !owned) {
+        return owned;
+      }
+      pending.push_back(std::move(doc));
+    }
+  }
+  if (effects) return {};
+  return NameEffectOutputs(batch, roles);
+}
+}  // namespace
+
+Result<std::size_t> UpgradeEffectImages(const std::filesystem::path& root) {
+  auto previous = Content::LoadConversionManifest(root);
+  if (!previous) return std::unexpected(previous.error());
+  if (!*previous ||
+      std::ranges::none_of((**previous).outputs, [](const auto& output) {
+        return output.alias_of.empty() && IsPreviousSurface(output);
+      })) {
+    return 0;
+  }
+  auto start = StartRun(root);
+  if (!start) return std::unexpected(start.error());
+  auto names = ReadEffectImageRoles(root, *start);
+  if (!names) return std::unexpected(names.error());
+  if (names->empty()) return 0;
+  Files pending;
+  std::vector<ConverterBatch> batches;
+  for (const auto converter :
+       {kFbtTextureConverterName, kFbcPaletteConverterName,
+        Content::kEffectPackageConverter.name}) {
+    auto version = start->previous.converters.find(converter);
+    if (version == start->previous.converters.end()) continue;
+    auto& batch = batches.emplace_back(
+        StartBatch(start->previous, converter, version->second, false));
+    if (auto staged =
+            StageSurfaces(root, start->previous, *names, batch, pending);
+        !staged) {
+      return std::unexpected(staged.error());
+    }
+  }
+  std::vector<OutputBytes> files;
+  for (const auto& file : pending) files.push_back({file.name, file.bytes});
+  auto published =
+      PublishPreparedBatches(root, start->previous, batches, files);
+  if (!published) return std::unexpected(published.error());
+  return files.size() + 1;
+}
+
 std::expected<TableConversionReport, std::string> ConvertDiscEffects(
     const std::filesystem::path& root, bool force) {
   if (auto upgrade = UpgradeSceneEffectIds(root); !upgrade) {
     return std::unexpected(upgrade.error());
+  }
+  if (auto images = UpgradeEffectImages(root); !images) {
+    return std::unexpected(images.error());
   }
   auto start = StartRun(root);
   if (!start) return std::unexpected(start.error());

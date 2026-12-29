@@ -26,6 +26,7 @@
 #include "Extract/BackgroundAuthoring.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/DisConversion.hpp"
+#include "Extract/EffectPackageConversion.hpp"
 #include "Extract/EffectTextureConversion.hpp"
 #include "Extract/EndingArtConversion.hpp"
 #include "Extract/GimConversion.hpp"
@@ -380,9 +381,8 @@ const ConversionOutput* UnchangedOutput(const ConversionManifest& manifest,
 const ConversionOutput* UnchangedFbcOutput(const ConversionManifest& manifest,
                                            const fs::path& root,
                                            const SourceFile& source) {
-  const auto id = FbcPaletteIdForDiscPath(source.path);
-  if (!id) return nullptr;
-  const ConversionOutput* output = manifest.Find(*id);
+  const ConversionOutput* output =
+      manifest.FindSource(kFbcPaletteConverterName, source.path);
   if (output == nullptr || output->converter != kFbcPaletteConverterName ||
       output->source != source.path ||
       output->source_sha256 != HashOf(source) ||
@@ -447,6 +447,9 @@ const ConversionOutput* UnchangedFbtOutput(const ConversionManifest& manifest,
                                            const FbtConversion& conversion) {
   auto expected = FbtOutputOf(conversion);
   if (!expected) return nullptr;
+  const auto* owner =
+      manifest.FindSource(kFbtTextureConverterName, conversion.texture.path);
+  if (owner) expected->id = owner->id;
   return MatchingOutput(manifest, root, *expected);
 }
 
@@ -600,8 +603,9 @@ std::expected<void, std::string> RecordImageFile(
         auto image =
             Content::LoadConvertedImageById(root, previous, output->id);
         if (!image) return std::unexpected(image.error());
-        if (auto valid = CheckUiArtwork(output->id, *image); !valid)
+        if (auto valid = CheckUiArtwork(output->id, *image); !valid) {
           return valid;
+        }
       }
       kept.push_back(output);
     }
@@ -754,6 +758,30 @@ std::expected<std::array<ConverterBatch, 2>, std::string> MenuImages(
                         run.converted, run.report);
   if (!choices) return std::unexpected(choices.error());
   return std::array{std::move(*backgrounds), std::move(*choices)};
+}
+
+std::expected<void, std::string> NameSurfaces(const fs::path& root,
+                                              const RunStart& start,
+                                              ConverterBatch& textures,
+                                              ConverterBatch& palettes,
+                                              ConversionRun& run) {
+  auto names = ReadEffectImageRoles(root, start);
+  if (!names) return std::unexpected(names.error());
+  if (names->empty()) return {};
+  for (auto* batch : {&textures, &palettes}) {
+    if (auto named = NameEffectOutputs(*batch, *names); !named) {
+      return std::unexpected(named.error());
+    }
+  }
+  for (auto& image : run.converted) {
+    if (!names->contains(image.output.id)) continue;
+    for (auto& file : image.files) {
+      if (!file.name.ends_with(Content::kImageSidecarSuffix)) continue;
+      auto named = NameEffectImages(file, image.output.id, *names);
+      if (!named) return std::unexpected(named.error());
+    }
+  }
+  return {};
 }
 
 // Write all images before publishing their registrations.
@@ -1088,6 +1116,9 @@ std::expected<ImageConversionReport, std::string> ConvertDiscImages(
   if (auto migration = UpgradeBackgroundAuthoring(root); !migration) {
     return std::unexpected(migration.error());
   }
+  if (auto roles = UpgradeEffectImages(root); !roles) {
+    return std::unexpected(roles.error());
+  }
   auto start = StartRun(root);
   if (!start) return std::unexpected(start.error());
   const ConversionManifest& previous = start->previous;
@@ -1102,6 +1133,10 @@ std::expected<ImageConversionReport, std::string> ConvertDiscImages(
   if (!gims) return std::unexpected(gims.error());
   auto textures = ConvertFbtTextures(root, previous, entries, force, run);
   if (!textures) return std::unexpected(textures.error());
+  if (auto result = NameSurfaces(root, *start, *textures, *palettes, run);
+      !result) {
+    return std::unexpected(result.error());
+  }
   auto results = ConvertDisFiles(root, previous, entries, force, run);
   if (!results) return std::unexpected(results.error());
   auto help = ConvertHelpAtlases(root, previous, entries, force, run);

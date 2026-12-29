@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <span>
 #include <string>
@@ -46,6 +47,17 @@ struct ConvertedEffect {
 [[nodiscard]] std::expected<std::map<std::uint32_t, std::string>, std::string>
 NameEffectPackages(std::span<const std::uint32_t> numbers,
                    const Content::EffectIds& played);
+
+using EffectImageRoles = std::map<std::string, std::string, std::less<>>;
+[[nodiscard]] std::expected<EffectImageRoles, std::string> ReadEffectImageRoles(
+    const std::filesystem::path& root, const RunStart& start);
+[[nodiscard]] std::expected<bool, std::string> NameEffectImages(
+    Content::ImageFile& document, std::string_view owner,
+    const EffectImageRoles& roles);
+[[nodiscard]] std::expected<void, std::string> NameEffectOutputs(
+    ConverterBatch& batch, const EffectImageRoles& roles);
+[[nodiscard]] std::expected<std::size_t, std::string> UpgradeEffectImages(
+    const std::filesystem::path& root);
 
 [[nodiscard]] std::expected<TableConversionReport, std::string>
 ConvertDiscEffects(const std::filesystem::path& root, bool force);

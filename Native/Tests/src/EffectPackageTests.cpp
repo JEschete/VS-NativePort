@@ -870,6 +870,55 @@ TEST_CASE(
   CHECK(Required(extract::UpgradeSceneEffectIds(root.Root())) == 0);
 }
 
+TEST_CASE("Surface edits keep labels, authored bindings and preview references",
+          "[effect-package][effect-authoring]") {
+  const extract::EffectImageRoles roles{
+      {"image.effect.e000_0", "image.effect.resident.page-0"},
+      {"image.effect.e000_0.palette", "image.effect.resident.palette"},
+  };
+  const auto text = Bytes(R"({
+    "id":"image.effect.e000_0","display_name":"image.effect.e000_0",
+    "provenance":{"preview_palette":{"image":"image.effect.e000_0.palette"}}
+  })");
+  content::ImageFile file{"page.image.json", {text.begin(), text.end()}};
+  CHECK_FALSE(extract::NameEffectImages(file, "image.effect.other", roles));
+  REQUIRE(
+      Required(extract::NameEffectImages(file, "image.effect.e000_0", roles)));
+  const auto json = Required(content::ParseJsonText(file.bytes, file.name));
+  CHECK(json.at("display_name") == "image.effect.e000_0");
+  CHECK(json.at("provenance").at("preview_palette").at("image") ==
+        "image.effect.resident.palette");
+  CHECK_FALSE(Required(
+      extract::NameEffectImages(file, "image.effect.resident.page-0", roles)));
+  const auto sample = Document();
+  const auto bytes = Bytes(sample);
+  content::ImageFile edited{"sample.json", {bytes.begin(), bytes.end()}};
+  CHECK_FALSE(Required(extract::NameEffectImages(edited, Sample().id, roles)));
+}
+
+TEST_CASE("Shared effect pages keep both source names as direct aliases",
+          "[effect-package][effect-authoring]") {
+  extract::ConverterBatch batch{};
+  batch.name = extract::kFbtTextureConverterName;
+  auto& page = batch.outputs.emplace_back();
+  page.source = "EFFECT/E017_1.FBT";
+  page.id = "image.effect.e017_1";
+  page.alias_of = "image.effect.e013_1";
+  const extract::EffectImageRoles roles{
+      {"image.effect.e017_1", "image.effect.curse-panel.page-1"},
+      {"image.effect.e013_1", "image.effect.poison-panel.page-1"},
+  };
+  REQUIRE(extract::NameEffectOutputs(batch, roles));
+  REQUIRE(batch.outputs.size() == 2);
+  CHECK(batch.outputs.front().id == "image.effect.curse-panel.page-1");
+  CHECK(batch.outputs.back().id == "image.effect.e017_1");
+  for (const auto& output : batch.outputs) {
+    CHECK(output.alias_of == "image.effect.poison-panel.page-1");
+    CHECK(output.source == "EFFECT/E017_1.FBT");
+    CHECK(output.files.empty());
+  }
+}
+
 TEST_CASE("Effect conversion records a root without packages",
           "[effect-package]") {
   const VS::test_support::ScratchDataRoot root("effect-empty");
