@@ -50,7 +50,9 @@ constexpr float kLineShaderSelector = -2.0f;
 constexpr std::size_t kTriangleCorners = 3;
 constexpr std::size_t kQuadCorners = 4;
 constexpr std::size_t kColorComponents = 3;
-constexpr std::size_t kMaterialUniformBytes = 176;
+constexpr std::size_t kMaterialUniformBytes = 192;
+constexpr std::size_t kUniformLanes = 4;
+constexpr std::uint32_t kFullOpacity = 1U << 16;
 constexpr std::array<std::size_t, 6> kQuadIndices{0, 1, 2, 1, 2, 3};
 constexpr auto kColorFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 
@@ -395,6 +397,8 @@ struct MaterialUniforms {
   std::array<std::int32_t, 2> origin{};
   std::array<std::array<std::int32_t, kQuadCorners>, kQuadCorners> corners{};
   std::array<std::array<std::int32_t, kQuadCorners>, kQuadCorners> tints{};
+  std::int32_t opacity = -1;
+  std::array<std::uint32_t, kUniformLanes - 1> padding{};
 };
 static_assert(sizeof(MaterialUniforms) == kMaterialUniformBytes);
 
@@ -702,7 +706,10 @@ struct NativeRenderer::Impl {
         .target_size = {static_cast<float>(target.description.pixels.width),
                         static_cast<float>(target.description.pixels.height)},
         .origin = {static_cast<std::int32_t>(viewport.x),
-                   static_cast<std::int32_t>(viewport.y)}};
+                   static_cast<std::int32_t>(viewport.y)},
+        .opacity = material.opacity
+                       ? static_cast<std::int32_t>(*material.opacity)
+                       : -1};
     for (std::size_t i = 0; i < draw.count; ++i) {
       const auto& vertex = draw.vertices.at(i);
       const auto color = material.shading == NativeShading::kFlat
@@ -905,6 +912,11 @@ std::expected<NativeMaterialHandle, std::string> NativeRenderer::CreateMaterial(
   if (material.texture != NativeTextureHandle::kNone &&
       !impl_->textures.contains(material.texture)) {
     return std::unexpected("native material names a stale or foreign texture");
+  }
+  if (material.opacity &&
+      (!material.translucent || *material.opacity > kFullOpacity)) {
+    return std::unexpected(
+        "fixed opacity needs a translucent material and a weight in 0..65536");
   }
   if (static_cast<unsigned>(material.blend) >
           static_cast<unsigned>(BlendMode::kAddQuarter) ||

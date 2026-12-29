@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <vector>
 
 #include "Core/String/DialogText.hpp"
 #include "Render/DisplayControl.hpp"
@@ -17,8 +18,8 @@
 // progressive drawer that reveals a page a few glyphs a frame, the scaled
 // drawer used while a box opens or closes, and the framebuffer blend that
 // fades text into the screen. The drawers read a TextBoxText and the font
-// tables, draw through a VariableGlyphTarget, ScaledGlyphTarget or
-// VramPixelTarget and change the shared FontStyle as the text's font codes do,
+// tables, submit glyphs or place a fade run for the waiting field target
+// and change the shared FontStyle as the text's font codes do,
 // so they reach no global state (GameFontLive.hpp binds them).
 namespace VS::Render {
 struct TextLayout;
@@ -138,41 +139,32 @@ void BlendGlyphIntoPixels(std::span<std::uint16_t> pixels, std::size_t stride,
                           std::span<const std::uint16_t> pixel_expansion,
                           std::uint32_t alpha) noexcept;
 
-// VRAM areas read into, and written from, 15-bit pixels a row at a time.
-class VramPixelTarget {
- public:
-  virtual ~VramPixelTarget() = default;
-  // `pixels` holds area.width * area.height pixels.
-  virtual void Read(const ScreenRect& area,
-                    std::span<std::uint16_t> pixels) = 0;
-  virtual void Upload(const ScreenRect& area,
-                      std::span<const std::uint16_t> pixels) = 0;
-};
-
 struct FramebufferTextBlend {
   // 16.16; anything from 1.0 or below 0 is 1.0.
   int alpha = 0;
-  // The drawn framebuffer's x in VRAM.
-  int framebuffer_x = 0;
   // Circle is newly pressed: the box is skipped to its end.
   bool skip_pressed = false;
 };
 
-// The variable-width font sheet's widths and pixel colours.
-struct VariableFontTables {
-  std::span<const std::uint16_t> glyph_widths;
-  std::span<const std::uint16_t> pixel_expansion;
+struct FadingGlyph {
+  ScreenVertex position;
+  std::uint32_t cell = 0;
+  friend bool operator==(const FadingGlyph&, const FadingGlyph&) = default;
+};
+
+struct FadingText {
+  ScreenRect bounds;
+  std::uint32_t alpha = 0;
+  std::vector<FadingGlyph> glyphs;
 };
 
 // BATTLE.PRG _renderTextImmediate (5BF94.c:2236): blends the box's text into
-// its framebuffer area with BlendGlyphIntoPixels, using table 1 unless the
-// text selects another. Returns false, drawing nothing, when the box is off
+// its framebuffer area, using table 1 unless the text selects another.
+// Returns no run when the box is off
 // the 320x224 screen or has no area. A glyph whose cell would cross the
 // box's edge is skipped (the original wrote past its buffer for boxes under
 // 12 pixels).
-bool BlendTextBoxIntoFramebuffer(TextBoxText& box,
-                                 const FramebufferTextBlend& blend,
-                                 FontStyle& style,
-                                 const VariableFontTables& font,
-                                 VramPixelTarget& vram);
+[[nodiscard]] std::optional<FadingText> BlendTextBoxIntoFramebuffer(
+    TextBoxText& box, const FramebufferTextBlend& blend, FontStyle& style,
+    std::span<const std::uint16_t> widths);
 }  // namespace VS::Render

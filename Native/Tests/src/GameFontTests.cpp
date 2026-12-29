@@ -748,36 +748,17 @@ TEST_CASE("Glyph blending mixes the cell's colours into the pixels",
 }
 
 namespace {
-class FakeVram final : public Render::VramPixelTarget {
- public:
-  std::vector<Render::ScreenRect> reads;
-  std::vector<Render::ScreenRect> uploads;
-  std::vector<std::uint16_t> uploaded;
-
-  void Read(const Render::ScreenRect& area,
-            std::span<std::uint16_t> pixels) override {
-    reads.push_back(area);
-    std::ranges::fill(pixels, area.width == 3 ? 0x1111 : 0x1234);
-  }
-  void Upload(const Render::ScreenRect& area,
-              std::span<const std::uint16_t> pixels) override {
-    uploads.push_back(area);
-    uploaded.assign(pixels.begin(), pixels.end());
-  }
-};
-
-// One table-one glyph in a 4x2 box at (32, 32); the reads return 0x1111 for
-// a glyph cell and 0x1234 for the framebuffer. The tables and the box view
-// the fixture's members, so a fixture is never copied.
+// The fixed-point pixel reference operates on the same cells submitted to
+// the field. All nontransparent samples use expansion entry one.
 struct BlendFixture {
   std::array<std::uint16_t, Render::kVariableFontGlyphCount> widths =
       SixPixelWidths();
   std::array<std::uint16_t, Render::kGlyphPixelExpansionCount> expansion{};
-  Render::VariableFontTables font{widths, expansion};
   Bytes text{0, Render::kTextTerminator};
   Render::TextBoxText box;
   Render::FontStyle style;
-  FakeVram vram;
+  Render::FadingText run{};
+  std::vector<std::uint16_t> pixels;
 
   BlendFixture() {
     expansion[1] = 0x7C00;
@@ -790,21 +771,32 @@ struct BlendFixture {
   }
 
   bool Blend() {
-    return Render::BlendTextBoxIntoFramebuffer(
-        box, {.alpha = 0x10000, .framebuffer_x = 320, .skip_pressed = true},
-        style, font, vram);
+    auto result = Render::BlendTextBoxIntoFramebuffer(
+        box, {.alpha = 0x10000, .skip_pressed = true}, style, widths);
+    if (!result) return false;
+    run = *std::move(result);
+    const auto stride = static_cast<std::size_t>(run.bounds.width);
+    pixels.assign(stride * run.bounds.height, 0x1234);
+    std::array<std::uint16_t, Render::kGlyphCellPixels> cell{};
+    cell.fill(0x1111);
+    for (const auto& glyph : run.glyphs) {
+      const auto at = (glyph.position.y - run.bounds.y) * stride +
+                      (glyph.position.x - run.bounds.x);
+      Render::BlendGlyphIntoPixels(std::span(pixels).subspan(at), stride, cell,
+                                   expansion, run.alpha);
+    }
+    return true;
   }
 };
 }  // namespace
 
-TEST_CASE("Framebuffer text uploads the box once and finishes it on skip",
+TEST_CASE("Framebuffer text retains local bounds and finishes on skip",
           "[render-font]") {
   BlendFixture fixture;
   REQUIRE(fixture.Blend());
-  REQUIRE(fixture.vram.uploads.size() == 1);
-  CHECK(fixture.vram.uploads[0].x == 352);
-  CHECK(fixture.vram.uploads[0].width == 58);
-  CHECK(fixture.vram.uploads[0].height == 30);
+  REQUIRE(fixture.run.glyphs.size() == 1);
+  CHECK(fixture.run.bounds == Render::ScreenRect{32, 32, 58, 30});
+  CHECK(fixture.run.alpha == Render::kFullGlyphAlpha);
   CHECK(fixture.style.table_select == 1);
   CHECK(fixture.box.speed == Render::kTextBoxSkipSpeed);
 }
@@ -816,10 +808,9 @@ TEST_CASE(
   const Bytes line{0xC1, 0, Render::kTextTerminator};
   fixture.box.text = line;
   REQUIRE(fixture.Blend());
-  REQUIRE(fixture.vram.reads.size() == 2);
-  CHECK(fixture.vram.reads.back().x == 832);
-  CHECK(fixture.vram.reads.back().y == 108);
-  CHECK(fixture.vram.uploaded.front() == 0x7C00);
+  REQUIRE(fixture.run.glyphs.size() == 1);
+  CHECK(fixture.run.glyphs.front() == Render::FadingGlyph{{32, 32}, 189});
+  CHECK(fixture.pixels.front() == 0x7C00);
 }
 
 TEST_CASE("Framebuffer text blends table-one glyph cells into the box",
@@ -827,20 +818,17 @@ TEST_CASE("Framebuffer text blends table-one glyph cells into the box",
   BlendFixture fixture;
   REQUIRE(fixture.Blend());
   // Glyph 189 is the first cell of table one.
-  REQUIRE(fixture.vram.reads.size() == 2);
-  CHECK(fixture.vram.reads[1].x == 832);
-  CHECK(fixture.vram.reads[1].y == 108);
-  CHECK(fixture.vram.uploaded[0] == 0x7C00);
-  CHECK(fixture.vram.uploaded[12] == 0x1234);
+  REQUIRE(fixture.run.glyphs.size() == 1);
+  CHECK(fixture.run.glyphs.front() == Render::FadingGlyph{{32, 32}, 189});
+  CHECK(fixture.pixels[0] == 0x7C00);
+  CHECK(fixture.pixels[12] == 0x1234);
 }
 
 TEST_CASE("Framebuffer text refuses a box off the screen", "[render-font]") {
   BlendFixture fixture;
   fixture.box.x = -1;
-  CHECK_FALSE(Render::BlendTextBoxIntoFramebuffer(
-      fixture.box, {.alpha = 0x10000}, fixture.style, fixture.font,
-      fixture.vram));
-  CHECK(fixture.vram.uploads.empty());
+  CHECK_FALSE(fixture.Blend());
+  CHECK(fixture.pixels.empty());
 }
 
 namespace {
@@ -1025,10 +1013,11 @@ void CompareBlendedDialog(const ProgressiveFixture& typed,
   pixels.widths = reference.widths = typed.widths;
   REQUIRE(reference.Blend());
   REQUIRE(pixels.Blend());
-  CHECK(pixels.vram.uploaded == reference.vram.uploaded);
-  REQUIRE(pixels.vram.reads.size() == 4);
-  CHECK(pixels.vram.reads.at(1).y == 108);
-  CHECK(pixels.vram.reads.back().y == 0);
+  CHECK(pixels.pixels == reference.pixels);
+  CHECK(pixels.run.glyphs == reference.run.glyphs);
+  REQUIRE(pixels.run.glyphs.size() == 3);
+  CHECK(pixels.run.glyphs.front().cell / 21 * 12 == 108);
+  CHECK(pixels.run.glyphs.back().cell / 21 * 12 == 0);
   CHECK(pixels.style.palette_offset == 0);
   CHECK(pixels.box.speed == Render::kTextBoxSkipSpeed);
 }
@@ -1089,8 +1078,8 @@ void CheckWideDialogLayout(ProgressiveFixture& fixture) {
   BlendFixture pixels;
   pixels.box = fixture.box;
   REQUIRE(pixels.Blend());
-  REQUIRE(pixels.vram.reads.size() == 3);
-  CHECK(pixels.vram.uploaded.at(266) == 0x7C00);
+  REQUIRE(pixels.run.glyphs.size() == 2);
+  CHECK(pixels.pixels.at(266) == 0x7C00);
 }
 }  // namespace
 
@@ -1160,6 +1149,6 @@ TEST_CASE("An empty dialog suppresses stale text in all three readers",
   BlendFixture pixels;
   pixels.box.dialog.emplace();
   REQUIRE(pixels.Blend());
-  CHECK(pixels.vram.reads.size() == 1);
+  CHECK(pixels.run.glyphs.empty());
   CHECK(pixels.box.speed == Render::kTextBoxSkipSpeed);
 }

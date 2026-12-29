@@ -47,6 +47,8 @@ cbuffer Material : register(b0, space3) {
     int2 origin;
     int4 corners[4];
     int4 tints[4];
+    int opacity;
+    uint3 padding;
 };
 struct Input {
     float4 position : SV_Position;
@@ -108,7 +110,8 @@ float4 main(Input input) : SV_Target0 {
         float4 old = previous.SampleLevel(
             previousSampler, input.position.xy / targetSize, 0);
         int3 destination = int3(floor(old.rgb * 255.0 + 0.5)) >> 3;
-        if (blend == 0) color = (destination + color) >> 1;
+        if (opacity >= 0) color = (destination * (65536 - opacity) + color * opacity) >> 16;
+        else if (blend == 0) color = (destination + color) >> 1;
         else if (blend == 1) color = min(31, destination + color);
         else if (blend == 2) color = max(0, destination - color);
         else color = min(31, destination + color / 4);

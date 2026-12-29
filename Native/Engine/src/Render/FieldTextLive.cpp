@@ -31,6 +31,8 @@
 #include "Render/NativeTextLayout.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/ScreenOverlay.hpp"
+#include "Render/Text/VariableFont.hpp"
+#include "Render/TextBoxText.hpp"
 
 namespace VS::Render {
 namespace {
@@ -120,10 +122,20 @@ struct Resources {
 
 using Palettes = std::array<NativeMaterialHandle, kPalettes>;
 struct Font {
-  explicit Font(NativeRenderer& gpu) : assets(gpu, kPalettes, 2 * kPalettes) {}
+  explicit Font(NativeRenderer& gpu)
+      : assets(gpu, kPalettes + 1, 2 * kPalettes) {}
   Resources assets;
+  std::optional<Content::NativeImage> pending_coverage;
+  NativeTextureHandle coverage = NativeTextureHandle::kNone;
   Palettes rows{};
   Palettes help{};
+
+  void PrepareCoverage() {
+    if (!pending_coverage) return;
+    coverage = assets.textures.emplace_back(
+        Checked(assets.gpu.CreateTexture(*pending_coverage, 0)));
+    pending_coverage.reset();
+  }
 };
 
 struct Run {
@@ -220,6 +232,19 @@ void DrawHistory(NativeRenderer& gpu, NativeMaterialHandle material,
       }
     }
     Checked(gpu.Submit(material, CaptureUVs(vertices, scale), key));
+  }
+}
+
+void DrawFadingText(NativeRenderer& gpu, NativeMaterialHandle material,
+                    const FadingText& text, NativeSortKey key) {
+  for (const auto& glyph : text.glyphs) {
+    const NativeRect cell{
+        (glyph.cell % kVariableFontGlyphsPerRow) * kVariableFontCellSize,
+        (glyph.cell / kVariableFontGlyphsPerRow) * kVariableFontCellSize,
+        kVariableFontCellSize, kVariableFontCellSize};
+    const auto vertices = SpriteVertices(
+        cell, glyph.position.x, glyph.position.y, TextModulation::kNeutral);
+    Checked(gpu.Submit(material, vertices, key));
   }
 }
 
@@ -342,6 +367,8 @@ class Layers final : public PageSpace::FragmentObserver {
     draws_.emplace_back(std::move(run));
     pages.ObserveFragments(this);
   }
+
+  void Add(FadingText text) { draws_.emplace_back(std::move(text)); }
 
   void Add(Feedback feedback) {
     if (!frozen_) {
@@ -534,38 +561,48 @@ class Layers final : public PageSpace::FragmentObserver {
     frozen_ = true;
   }
 
-  void Draw(NativeRenderer& gpu, NativeTargetHandle target,
-            NativeTargetHandle previous, const Font* font) {
-    if (!frozen_) FreezeUnderlay();
-    PackForeground();
-    Resources assets(gpu, 1, draws_.size());
+  struct LayerMaterials {
+    std::vector<NativeMaterialHandle> overlays;
+    NativeMaterialHandle displayed = NativeMaterialHandle::kNone;
+    NativeMaterialHandle averaged = NativeMaterialHandle::kNone;
+    unsigned displayed_scale = 1;
+  };
+
+  LayerMaterials PrepareMaterials(Resources& assets,
+                                  NativeTargetHandle previous,
+                                  const Font* font) const {
+    auto& gpu = assets.gpu;
+    LayerMaterials result;
     const NativeExtent size{kWidth,
                             static_cast<std::uint32_t>(sheet_.size() / kWidth)};
     const auto texture = assets.textures.emplace_back(
         Checked(gpu.CreateTexture({size, sheet_, {}})));
-    std::vector<NativeMaterialHandle> planes;
-    const auto scale = TargetScale(gpu, target);
-    const auto view = Physical(kView, scale);
-    auto displayed = NativeMaterialHandle::kNone;
-    auto averaged = NativeMaterialHandle::kNone;
     auto history = NativeTextureHandle::kNone;
-    unsigned displayed_scale = 1;
     for (const auto& draw : draws_) {
       if (const auto* layer = std::get_if<Plane>(&draw)) {
-        planes.push_back(assets.Material(
+        result.overlays.push_back(assets.Material(
             {.texture = texture,
              .blend = layer->blend.value_or(BlendMode::kAverage),
              .blend_coverage = NativeBlendCoverage::kAll,
              .translucent = layer->blend.has_value(),
              .raw_texture = true}));
+      } else if (const auto* text = std::get_if<FadingText>(&draw)) {
+        if (!font) throw std::logic_error("text fade has no bound coverage");
+        result.overlays.push_back(
+            assets.Material({.texture = font->coverage,
+                             .blend_coverage = NativeBlendCoverage::kAll,
+                             .translucent = true,
+                             .raw_texture = true,
+                             .opacity = text->alpha}));
       } else if (const auto* item = std::get_if<Geometry>(&draw);
                  item && item->picture == Picture::kDisplayed) {
-        auto& material = item->average_picture ? averaged : displayed;
+        auto& material =
+            item->average_picture ? result.averaged : result.displayed;
         if (material != NativeMaterialHandle::kNone) continue;
         if (history == NativeTextureHandle::kNone) {
-          displayed_scale = TargetScale(gpu, previous);
-          history = assets.textures.emplace_back(
-              Checked(gpu.Capture(previous, Physical(kView, displayed_scale))));
+          result.displayed_scale = TargetScale(gpu, previous);
+          history = assets.textures.emplace_back(Checked(
+              gpu.Capture(previous, Physical(kView, result.displayed_scale))));
         }
         material = assets.Material({.texture = history,
                                     .blend = BlendMode::kAverage,
@@ -574,6 +611,17 @@ class Layers final : public PageSpace::FragmentObserver {
                                     .translucent = item->average_picture});
       }
     }
+    return result;
+  }
+
+  void Draw(NativeRenderer& gpu, NativeTargetHandle target,
+            NativeTargetHandle previous, const Font* font) {
+    if (!frozen_) FreezeUnderlay();
+    PackForeground();
+    Resources assets(gpu, 2, draws_.size());
+    const auto materials = PrepareMaterials(assets, previous, font);
+    const auto scale = TargetScale(gpu, target);
+    const auto view = Physical(kView, scale);
     Checked(gpu.BeginFrame(
         target,
         {.viewport = view, .clip = view, .transparent_clear = isolated_}));
@@ -587,10 +635,12 @@ class Layers final : public PageSpace::FragmentObserver {
     NativeSortKey key;
     for (const auto& draw : draws_) {
       if (const auto* layer = std::get_if<Plane>(&draw)) {
-        Checked(gpu.Submit(planes.at(next++),
+        Checked(gpu.Submit(materials.overlays.at(next++),
                            SpriteVertices(layer->source, layer->left,
                                           layer->top, TextModulation::kNeutral),
                            key));
+      } else if (const auto* text = std::get_if<FadingText>(&draw)) {
+        DrawFadingText(gpu, materials.overlays.at(next++), *text, key);
       } else if (const auto* feedback = std::get_if<Feedback>(&draw)) {
         DrawFeedback(assets, target, previous, *feedback, key);
       } else if (const auto* item = std::get_if<Geometry>(&draw)) {
@@ -606,10 +656,11 @@ class Layers final : public PageSpace::FragmentObserver {
           Checked(gpu.Submit(material, std::span(vertices).first(item->count),
                              key, clip));
         } else if (item->picture == Picture::kDisplayed) {
-          const auto vertices = CaptureUVs(item->vertices, displayed_scale);
-          Checked(gpu.Submit(item->average_picture ? averaged : displayed,
-                             std::span(vertices).first(item->count), key,
-                             clip));
+          const auto vertices =
+              CaptureUVs(item->vertices, materials.displayed_scale);
+          Checked(gpu.Submit(
+              item->average_picture ? materials.averaged : materials.displayed,
+              std::span(vertices).first(item->count), key, clip));
         } else {
           Checked(gpu.Submit(item->material,
                              std::span(item->vertices).first(item->count), key,
@@ -662,7 +713,7 @@ class Layers final : public PageSpace::FragmentObserver {
   PageSpace::Rect area_;
   std::vector<std::uint32_t> sheet_;
   std::vector<std::size_t> last_plane_;
-  std::vector<std::variant<Run, Plane, Geometry, Feedback>> draws_;
+  std::vector<std::variant<Run, Plane, Geometry, Feedback, FadingText>> draws_;
   std::vector<std::unique_ptr<NativeScene>> captures_;
   bool frozen_ = false;
   bool isolated_ = false;
@@ -685,7 +736,7 @@ struct FieldText::Impl {
   struct WaitingBuffer {
     std::size_t index;
     std::unique_ptr<Layers> layers;
-    std::shared_ptr<const Font> font;
+    std::shared_ptr<Font> font;
   };
   std::optional<WaitingBuffer> waiting;
   using Operation = std::variant<Run, Feedback, CaptureBoundary>;
@@ -894,6 +945,14 @@ void FieldText::BindFont(const Content::NativeImage& glyphs,
   Checked(Content::ValidateImage(colors));
   auto next = std::make_shared<Font>(impl_->gpu);
   auto atlas = glyphs;
+  // Only index zero leaves the destination untouched. A nonzero index
+  // whose expansion is black still covers the previous picture.
+  std::vector<std::uint16_t> coverage(kGlyphPixelExpansion.begin(),
+                                      kGlyphPixelExpansion.end());
+  coverage.front() = 0;
+  constexpr std::uint16_t kCoveredBlack = 0x8000;
+  std::replace(coverage.begin() + 1, coverage.end(), std::uint16_t{0},
+               kCoveredBlack);
   atlas.palettes = colors.palettes;
   for (std::size_t slot = 0; slot < kPalettes; ++slot) {
     const auto texture =
@@ -906,6 +965,9 @@ void FieldText::BindFont(const Content::NativeImage& glyphs,
                                .translucent = true});
     next->help.at(slot) = next->assets.Material({.texture = texture});
   }
+  atlas.palettes.clear();
+  atlas.palettes.push_back(std::move(coverage));
+  next->pending_coverage = std::move(atlas);
   impl_->font = std::move(next);
 }
 void QueueRowGlyphs(const void* boundary, const TextLayout& text, int x, int y,
@@ -998,6 +1060,14 @@ void VisitFieldPolygon(const DrawPolygon& polygon) {
     return;
   }
   session->layers->Add(polygon, session->geometry);
+}
+
+bool BlendWaitingText(FadingText text) {
+  if (text.glyphs.empty() || !text.alpha) return true;
+  if (!session || !session->waiting || !session->waiting->font) return false;
+  session->waiting->font->PrepareCoverage();
+  session->waiting->layers->Add(std::move(text));
+  return true;
 }
 
 void ReplaceFieldTextOverlay(std::vector<DrawPolygon> draws) {

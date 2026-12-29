@@ -13,34 +13,27 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "Core/Diagnostics.hpp"
-#include "Legacy/Psx.hpp"
-#include "Render/Display.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/EncodedTextLive.hpp"
 #include "Render/FieldDraws.hpp"
 #include "Render/FieldText.hpp"
+#include "Render/FieldTextLive.hpp"
 #include "Render/Frame.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/InterfaceArt.hpp"
 #include "Render/Render.hpp"
 #include "Render/ScaledFontLive.hpp"
-#include "Render/Text/VariableFont.hpp"
 #include "Render/TextBoxText.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "Render/UiPrimitives.hpp"
 
-using VS::Legacy::LoadImage;
-using VS::Legacy::RECT;
-using VS::Legacy::setRECT;
-using VS::Legacy::StoreImage;
-
 namespace VS::Render {
 namespace {
 constexpr std::size_t kTrustedCompactTextBytes = 0x1000;
-constexpr int kFramebufferWidth = 320;
 
 FontStyle fontStyle;
 const Content::CompactFont* compactFont = nullptr;
@@ -68,38 +61,6 @@ std::string_view CompactText(const char* text) {
                                : kTrustedCompactTextBytes};
 }
 
-[[nodiscard]] bool Covers(const ScreenRect& area, std::size_t pixels) {
-  return area.width >= 0 && area.height >= 0 &&
-         pixels >= static_cast<std::size_t>(area.width) *
-                       static_cast<std::size_t>(area.height);
-}
-
-// The framebuffer area around a text box, read and written through the GPU.
-class LiveVramPixels final : public VramPixelTarget {
- public:
-  void Read(const ScreenRect& area, std::span<std::uint16_t> pixels) override {
-    if (!Covers(area, pixels.size())) {
-      RefuseText("framebuffer read has too few pixels");
-      return;
-    }
-    RECT rect{};
-    setRECT(&rect, area.x, area.y, area.width, area.height);
-    StoreImage(&rect, reinterpret_cast<std::uint32_t*>(pixels.data()));
-  }
-
-  void Upload(const ScreenRect& area,
-              std::span<const std::uint16_t> pixels) override {
-    if (!Covers(area, pixels.size())) {
-      RefuseText("framebuffer upload has too few pixels");
-      return;
-    }
-    RECT rect{};
-    setRECT(&rect, area.x, area.y, area.width, area.height);
-    // LoadImage only reads the pixels.
-    LoadImage(&rect, reinterpret_cast<std::uint32_t*>(
-                         const_cast<std::uint16_t*>(pixels.data())));
-  }
-};
 }  // namespace
 
 ScopedLiveCompactFont::ScopedLiveCompactFont(
@@ -236,13 +197,13 @@ void DrawLiveScaledText(const TextBoxText& box, int scale,
 
 void BlendLiveTextIntoFramebuffer(TextBoxText& box, int glyph_alpha,
                                   bool skip_pressed) {
-  const FramebufferTextBlend blend{
-      .alpha = glyph_alpha,
-      .framebuffer_x = frameBuf * kFramebufferWidth,
-      .skip_pressed = skip_pressed};
-  const VariableFontTables font{.glyph_widths = LiveVariableFontGlyphWidths(),
-                                .pixel_expansion = kGlyphPixelExpansion};
-  LiveVramPixels vram;
-  BlendTextBoxIntoFramebuffer(box, blend, fontStyle, font, vram);
+  auto text = BlendTextBoxIntoFramebuffer(
+      box, {.alpha = glyph_alpha, .skip_pressed = skip_pressed}, fontStyle,
+      LiveVariableFontGlyphWidths());
+  if (!text) {
+    RefuseText("text fade outside its logical picture");
+  } else if (!BlendWaitingText(*std::move(text))) {
+    RefuseText("text fade has no waiting field picture or font");
+  }
 }
 }  // namespace VS::Render

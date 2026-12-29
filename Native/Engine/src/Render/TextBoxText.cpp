@@ -51,7 +51,6 @@ constexpr int kScreenHeight = 224;
 constexpr int kGlyphSize = 12;
 constexpr int kBoxWidthMargin = 10;
 constexpr int kBoxHeightMargin = 4;
-constexpr std::uint32_t kGlyphSheetX = 832;
 constexpr std::size_t kPixelsPerCellWord = 4;
 constexpr std::uint32_t kCellNibbleBits = 4;
 constexpr std::uint32_t kCellNibbleMask = 0xF;
@@ -814,13 +813,11 @@ class FramebufferTextBlender {
  public:
   // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the public entry's.
   FramebufferTextBlender(TextBoxText& box, const FramebufferTextBlend& blend,
-                         FontStyle& style, const VariableFontTables& font,
-                         VramPixelTarget& vram) noexcept
+                         FontStyle& style, Advances widths) noexcept
       : box_(box),
         blend_(blend),
         style_(style),
-        font_(font),
-        vram_(vram),
+        widths_(widths),
         width_((box.chars_per_line * kGlyphSize) + kBoxWidthMargin),
         height_((box.line_count * kLineHeight) + kBoxHeightMargin),
         alpha_((static_cast<std::uint32_t>(blend.alpha) >> kFixedPointShift) !=
@@ -830,25 +827,19 @@ class FramebufferTextBlender {
         x_(box.x_indent - box.x),
         y_(box.y_indent - box.y) {}
 
-  bool Blend() {
+  std::optional<FadingText> Blend() {
     if (box_.x < 0 || box_.y < 0 || width_ <= 0 || height_ <= 0 ||
         box_.x + width_ >= kScreenWidth || box_.y + height_ >= kScreenHeight) {
-      return false;
+      return std::nullopt;
     }
-    const ScreenRect area{
-        .x = static_cast<std::int16_t>(box_.x + blend_.framebuffer_x),
-        .y = box_.y,
-        .width = static_cast<std::int16_t>(width_),
-        .height = static_cast<std::int16_t>(height_)};
-    pixels_.assign(
-        static_cast<std::size_t>(width_) * static_cast<std::size_t>(height_),
-        0);
-    vram_.Read(area, pixels_);
+    const ScreenRect area{.x = box_.x,
+                          .y = box_.y,
+                          .width = static_cast<std::int16_t>(width_),
+                          .height = static_cast<std::int16_t>(height_)};
     style_.table_select = 1;
     DrawStaticText(*this, box_, style_, false, at_);
     if (blend_.skip_pressed) box_.speed = kTextBoxSkipSpeed;
-    vram_.Upload(area, pixels_);
-    return true;
+    return FadingText{area, alpha_, std::move(glyphs_)};
   }
 
   void Spacing(int pixels) noexcept { x_ += pixels; }
@@ -871,12 +862,12 @@ class FramebufferTextBlender {
     std::uint32_t glyph = code;
     if (code != kTextSpaceGlyph) {
       glyph += std::uint32_t{style_.table_select} * kVariableFontGlyphsPerTable;
-      if (glyph < font_.glyph_widths.size()) {
+      if (glyph < widths_.size()) {
         BlendGlyph(glyph);
       }
     }
-    if (glyph < font_.glyph_widths.size()) {
-      x_ += font_.glyph_widths[glyph];
+    if (glyph < widths_.size()) {
+      x_ += widths_[glyph];
     }
   }
 
@@ -887,9 +878,9 @@ class FramebufferTextBlender {
  private:
   [[nodiscard]] std::int64_t LineStart() const {
     const int origin = box_.x_indent - box_.x;
-    return justify_ ? origin + JustifyUnits(box_, at_, font_.glyph_widths) *
-                                   kJustifyHalfUnit
-                    : origin;
+    return justify_
+               ? origin + JustifyUnits(box_, at_, widths_) * kJustifyHalfUnit
+               : origin;
   }
 
   void BlendGlyph(std::uint32_t glyph) {
@@ -897,34 +888,21 @@ class FramebufferTextBlender {
         y_ > height_ - kGlyphSize) {
       return;
     }
-    std::array<std::uint16_t, kGlyphCellPixels> cell{};
-    vram_.Read(
-        ScreenRect{.x = static_cast<std::int16_t>(
-                       ((glyph % kVariableFontGlyphsPerRow) * kGlyphCellWidth) +
-                       kGlyphSheetX),
-                   .y = static_cast<std::int16_t>(
-                       (glyph / kVariableFontGlyphsPerRow) * kGlyphCellHeight),
-                   .width = kGlyphCellWidth,
-                   .height = kGlyphCellHeight},
-        cell);
-    const std::size_t stride = static_cast<std::size_t>(width_);
-    const auto offset =
-        static_cast<std::size_t>(x_) + static_cast<std::size_t>(y_) * stride;
-    BlendGlyphIntoPixels(std::span(pixels_).subspan(offset), stride, cell,
-                         font_.pixel_expansion, alpha_);
+    glyphs_.push_back({{static_cast<std::int16_t>(box_.x + x_),
+                        static_cast<std::int16_t>(box_.y + y_)},
+                       glyph});
   }
 
   TextBoxText& box_;
   const FramebufferTextBlend& blend_;
   FontStyle& style_;
-  const VariableFontTables& font_;
-  VramPixelTarget& vram_;
+  Advances widths_;
   int width_;
   int height_;
   std::uint32_t alpha_;
   std::int64_t x_;
   std::int64_t y_;
-  std::vector<std::uint16_t> pixels_;
+  std::vector<FadingGlyph> glyphs_;
   std::size_t at_ = 0;
   bool justify_ = false;
 };
@@ -979,11 +957,9 @@ void BlendGlyphIntoPixels(std::span<std::uint16_t> pixels, std::size_t stride,
   }
 }
 
-bool BlendTextBoxIntoFramebuffer(TextBoxText& box,
-                                 const FramebufferTextBlend& blend,
-                                 FontStyle& style,
-                                 const VariableFontTables& font,
-                                 VramPixelTarget& vram) {
-  return FramebufferTextBlender(box, blend, style, font, vram).Blend();
+std::optional<FadingText> BlendTextBoxIntoFramebuffer(
+    TextBoxText& box, const FramebufferTextBlend& blend, FontStyle& style,
+    Advances widths) {
+  return FramebufferTextBlender(box, blend, style, widths).Blend();
 }
 }  // namespace VS::Render

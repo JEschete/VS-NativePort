@@ -5781,7 +5781,7 @@
       "Framebuffer feedback mask packets set and clear the stored blend bit",
       "Framebuffer text blends table-one glyph cells into the box",
       "Framebuffer text refuses a box off the screen",
-      "Framebuffer text uploads the box once and finishes it on skip",
+      "Framebuffer text retains local bounds and finishes on skip",
       "Framebuffer transition newlines use the encoded control range",
       "Framebuffer transitions advance encoded spaces without a glyph",
       "Framebuffer transitions draw encoded letters beyond ASCII controls",

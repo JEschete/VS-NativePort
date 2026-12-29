@@ -75,6 +75,8 @@ struct NativeMaterial {
   bool translucent = false;
   bool raw_texture = false;
   bool dither = false;
+  // Optional 16.16 source weight instead of a fixed blend mode.
+  std::optional<std::uint32_t> opacity = std::nullopt;
 };
 
 struct NativeVertex {

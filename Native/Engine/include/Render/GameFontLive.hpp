@@ -76,12 +76,11 @@ void SetLiveMenuFontStyle(int palette_offset);
 // BATTLE.PRG _printFixedWidthFont through DrawScaledTextBoxText.
 void DrawLiveScaledText(const TextBoxText& box, int scale,
                         std::vector<DrawPolygon>* layer);
-// BATTLE.PRG _renderTextImmediate through BlendTextBoxIntoFramebuffer, into
-// the drawn framebuffer (frameBuf) in VRAM.
+// BATTLE.PRG _renderTextImmediate through BlendTextBoxIntoFramebuffer. The
+// waiting target still accepts immediate draws until the next field swap.
 void BlendLiveTextIntoFramebuffer(TextBoxText& box, int glyph_alpha,
                                   bool skip_pressed);
 
-// Text draws refused since start-up: null layers, or a VRAM area larger than
-// its pixels.
+// Text draws refused since start-up.
 [[nodiscard]] std::uint64_t RefusedLiveTextCount() noexcept;
 }  // namespace VS::Render
