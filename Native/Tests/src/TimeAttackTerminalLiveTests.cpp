@@ -27,7 +27,6 @@
 #include "Menu/Results/TimeAttackTerminalLive.hpp"
 #include "Menu/TimeAttackTerminalLiveFixture.hpp"
 #include "Render/ScreenOverlayLive.hpp"
-#include "Render/TexturePagesLive.hpp"
 #include "State/Progress.hpp"
 #include "State/SceneTimerLive.hpp"
 #include "State/StateFlags.hpp"
@@ -41,37 +40,13 @@ namespace render = VS::Render;
 using Asset = r::TimeAttackAsset;
 using LiveFixture = time_attack_terminal_live_tests::Fixture;
 using game_clear_live_tests::LoadedImage;
-using game_clear_live_tests::PagesHoldPalette;
-using game_clear_live_tests::PagesHoldRows;
 using time_attack_terminal_live_tests::Initialize;
 constexpr std::array kAssets{Asset::kResults, Asset::kStart};
-// TIME.DIS's image, or ATTACK.DIS's two in 64-halfword columns, upload their
-// first 255 rows from (832, 256); the first image's 160 colours fill row 511
-// from x 768.
-constexpr int kImageX = 832;
-constexpr int kImageStride = 64;
-constexpr int kImageY = 256;
-constexpr int kImageRows = 255;
-constexpr int kPaletteX = 768;
-constexpr int kPaletteY = 511;
 constexpr std::size_t kPaletteColors = 160;
-
-// Retired pages become free after two frames.
-void SettleRetirements() {
-  render::AdvanceLiveTexturePageRetirements();
-  render::AdvanceLiveTexturePageRetirements();
-}
-
-void TransferPageOwner(std::uint32_t count, int before, int after) {
-  REQUIRE(render::RetireLiveTexturePageRange(29, count, before) == 1);
-  SettleRetirements();
-  REQUIRE(render::ReserveLiveTexturePageRange(29, count, after) == 29);
-}
 
 void* AllocateForeignResources() {
   auto* const foreign = memory::AllocateLiveFromLowEnd(64);
   REQUIRE(foreign != nullptr);
-  REQUIRE(render::ReserveLiveTexturePageRange(25, 1, 9) == 25);
   return foreign;
 }
 
@@ -80,7 +55,7 @@ void CheckImagesReleased(const r::ResultsLiveResources& resources,
   const auto status = r::InspectLiveTimeAttackLoad(resources, asset);
   CHECK_FALSE(status.loading);
   CHECK_FALSE(status.owns_images);
-  CHECK(status.owns_pages);
+  CHECK(status.owns_artwork);
 }
 void CheckEffectSettings(render::FramebufferEffectPair scale,
                          render::FramebufferEffectTint tint, int blend) {
@@ -125,7 +100,7 @@ void AdvanceCountdownToExit(LiveFixture& fixture) {
 }
 }  // namespace
 
-TEST_CASE("Time-attack Live cleanup releases only its images and page loan",
+TEST_CASE("Time-attack Live cleanup releases only its staged and bound images",
           "[time-attack-terminal-live][F03011][F03012][ownership]") {
   for (const auto asset : kAssets) {
     LiveFixture fixture;
@@ -138,33 +113,37 @@ TEST_CASE("Time-attack Live cleanup releases only its images and page loan",
         r::InspectLiveTimeAttackLoad(fixture.screen.resources, asset);
     CHECK_FALSE(status.loading);
     CHECK_FALSE(status.owns_images);
-    CHECK_FALSE(status.owns_pages);
+    CHECK_FALSE(status.owns_artwork);
     CHECK(memory::LivePayloadCapacity(foreign).has_value());
-    CHECK(render::LiveTexturePages()[25] ==
-          render::TexturePage{render::TexturePageState::kOwned, 9});
-    CHECK(render::LiveTexturePages()[29].state ==
-          render::TexturePageState::kRetiring);
     memory::FreeLiveFromLowEnd(foreign);
   }
 }
 
-TEST_CASE(
-    "Time-attack Live retirement refusal retains the outstanding page loan",
-    "[time-attack-terminal-live][F03011][F03012][ownership]") {
-  for (const auto asset : kAssets) {
-    LiveFixture fixture;
-    REQUIRE(Initialize(fixture.screen, asset) == 0);
-    const std::uint32_t count = asset == Asset::kResults ? 1 : 2;
-    TransferPageOwner(count, 5, 9);
-    CHECK_FALSE(r::CleanupLiveTimeAttackOwnedState(fixture.screen.resources));
-    CHECK(r::InspectLiveTimeAttackLoad(fixture.screen.resources, asset)
-              .owns_pages);
-    CHECK_FALSE(r::InspectLiveTimeAttackLoad(fixture.screen.resources, asset)
-                    .owns_images);
-    CHECK(render::LiveTexturePages()[29].owner == 9);
-    TransferPageOwner(count, 9, 5);
-    CHECK(r::CleanupLiveTimeAttackOwnedState(fixture.screen.resources));
-  }
+namespace {
+void BindResults(r::ResultsScreen& other) {
+  VS::Battle::submenuState = 0;
+  REQUIRE(Initialize(other, Asset::kResults) == 0);
+  REQUIRE(Initialize(other, Asset::kResults) == 0);
+}
+}  // namespace
+
+TEST_CASE("Time-attack cleanup cannot retire another screen or its palette",
+          "[time-attack-terminal-live][F03011][F03012][ownership]") {
+  LiveFixture fixture;
+  fixture.LoadThroughTextures(Asset::kStart);
+  const auto& start = fixture.screen.resources.time_attack.at(1).art;
+  REQUIRE(start.sheets.size() == 2);
+  r::ResultsScreen other{};
+  BindResults(other);
+  const auto& result = other.resources.time_attack.front().art;
+  REQUIRE(result.sheets.size() == 1);
+  const auto colors = content::PaletteWords(result.sheets.front()->Image());
+  CHECK(start.sheets.front() != result.sheets.front());
+  REQUIRE(r::CleanupLiveTimeAttackOwnedState(fixture.screen.resources));
+  CHECK(start.sheets.empty());
+  REQUIRE(result.sheets.size() == 1);
+  CHECK(content::PaletteWords(result.sheets.front()->Image()) == colors);
+  CHECK(r::CleanupLiveTimeAttackOwnedState(other.resources));
 }
 
 TEST_CASE("Time-attack Live load poll without a load stays pending",
@@ -177,11 +156,11 @@ TEST_CASE("Time-attack Live load poll without a load stays pending",
     const auto status =
         r::InspectLiveTimeAttackLoad(fixture.screen.resources, asset);
     CHECK_FALSE(status.owns_images);
-    CHECK_FALSE(status.owns_pages);
+    CHECK_FALSE(status.owns_artwork);
   }
 }
 
-TEST_CASE("Time-attack Live without converted images holds only its pages",
+TEST_CASE("Time-attack Live without converted images permits a clean retry",
           "[time-attack-terminal-live][F03011][F03012][ownership]") {
   for (const auto asset : kAssets) {
     LiveFixture fixture;
@@ -195,9 +174,8 @@ TEST_CASE("Time-attack Live without converted images holds only its pages",
         r::InspectLiveTimeAttackLoad(fixture.screen.resources, asset);
     CHECK_FALSE(status.loading);
     CHECK_FALSE(status.owns_images);
-    CHECK(status.owns_pages);
+    CHECK_FALSE(status.owns_artwork);
     CHECK(r::CleanupLiveTimeAttackOwnedState(fixture.screen.resources));
-    SettleRetirements();
     CHECK(Initialize(fixture.screen, asset) == 0);
     CHECK(VS::Battle::submenuState == 1);
   }
@@ -215,9 +193,8 @@ TEST_CASE("Time-attack Live interrupted load requires cleanup before restart",
         r::InspectLiveTimeAttackLoad(fixture.screen.resources, asset);
     CHECK(status.loading);
     CHECK(status.owns_images);
-    CHECK(status.owns_pages);
+    CHECK_FALSE(status.owns_artwork);
     CHECK(r::CleanupLiveTimeAttackOwnedState(fixture.screen.resources));
-    SettleRetirements();
     CHECK(Initialize(fixture.screen, asset) == 0);
     CHECK(VS::Battle::submenuState == 1);
   }
@@ -226,8 +203,6 @@ TEST_CASE("Time-attack Live interrupted load requires cleanup before restart",
 namespace {
 void CheckTimeArtwork(const LiveFixture& fixture) {
   const auto time = LoadedImage("image.time-attack.result-labels");
-  CHECK(PagesHoldRows(time, kImageX, kImageY, kImageRows));
-  CHECK(PagesHoldPalette(time, kPaletteX, kPaletteY, kPaletteColors));
   std::vector<std::uint16_t> colors = content::PaletteWords(time);
   REQUIRE(colors.size() >= kPaletteColors);
   colors[0] = 0;
@@ -237,10 +212,13 @@ void CheckTimeArtwork(const LiveFixture& fixture) {
   const auto& bound = fixture.screen.resources.time_attack.front().art;
   if (bound.sheets.size() != 1) FAIL("Missing TIME image");
   CHECK(content::PaletteWords(bound.sheets.front()->Image()) == colors);
+  CHECK(std::ranges::equal(
+      bound.sheets.front()->Image().indices,
+      std::span(time.indices).first(std::size_t{255} * 256)));
 }
 }  // namespace
 
-TEST_CASE("F03011 Live uploads TIME's image and copies its cleared palette",
+TEST_CASE("F03011 Live binds TIME's image and copies its cleared palette",
           "[time-attack-terminal-live][F03011]") {
   LiveFixture fixture;
   fixture.LoadThroughTextures(Asset::kResults);
@@ -253,7 +231,7 @@ TEST_CASE("F03011 Live uploads TIME's image and copies its cleared palette",
 }
 
 TEST_CASE(
-    "F03012 Live uploads ATTACK's images without overwriting the results "
+    "F03012 Live binds ATTACK's images without overwriting the results "
     "palette",
     "[time-attack-terminal-live][F03012]") {
   LiveFixture fixture;
@@ -270,12 +248,13 @@ TEST_CASE(
     CHECK(std::ranges::equal(
         art.sheets.at(index)->Image().indices,
         std::span(source.indices).first(std::size_t{255} * 256)));
-    CHECK(PagesHoldRows(LoadedImage(kAttack.at(index)),
-                        kImageX + (static_cast<int>(index) * kImageStride),
-                        kImageY, kImageRows));
   }
-  CHECK(PagesHoldPalette(LoadedImage(kAttack[0]), kPaletteX, kPaletteY,
-                         kPaletteColors));
+  auto expected = content::PaletteWords(LoadedImage(kAttack[0]));
+  expected.resize(kPaletteColors);
+  expected[0] = expected[1] = 0;
+  for (const auto& sheet : art.sheets) {
+    CHECK(content::PaletteWords(sheet->Image()) == expected);
+  }
   CHECK(std::ranges::all_of(fixture.screen.record.clut,
                             [](std::uint16_t word) { return word == 0x1234; }));
   CHECK(VS::Audio::LivePollMusicLoads() == VS::Audio::kLoadIdle);
@@ -341,7 +320,7 @@ TEST_CASE("F03012 Live explicit initialization preserves unrelated counters",
 }
 
 TEST_CASE(
-    "F03016 Live completion retires its page but remains directly repeatable",
+    "F03016 Live completion releases its image but remains directly repeatable",
     "[time-attack-terminal-live][F03016]") {
   LiveFixture fixture;
   fixture.LoadThroughTextures(Asset::kResults);
@@ -352,9 +331,7 @@ TEST_CASE(
   CHECK(r::LiveUpdateTimeAttackResultsFor(fixture.screen) == 1);
   CHECK_FALSE(
       r::InspectLiveTimeAttackLoad(fixture.screen.resources, Asset::kResults)
-          .owns_pages);
-  CHECK(render::LiveTexturePages()[29].state ==
-        render::TexturePageState::kRetiring);
+          .owns_artwork);
   CHECK(r::LiveUpdateTimeAttackResultsFor(fixture.screen) == 1);
   CHECK(fixture.screen.record.screen.phase == 3);
   CHECK(fixture.screen.record.screen.reel.speed == 128);
@@ -458,7 +435,6 @@ void SelectStrengthAward(LiveFixture& fixture) {
   screen.record.screen.reel.selection = 0xC8;
   fixture.screen.record.screen.phase = 3;
   fixture.BindClosingArt();
-  REQUIRE(render::ReserveLiveTexturePageRange(29, 3, 5) == 29);
   for (int tick = 0; tick < 8; ++tick) {
     fixture.BeginFrame();
     REQUIRE(r::LiveUpdateGameClearFor(fixture.screen) == 0);
@@ -511,7 +487,7 @@ TEST_CASE("Results Live dispatch refuses unknown unsigned selectors",
 }
 
 TEST_CASE(
-    "F03017 Live complete countdown retires both pages and stops its effect",
+    "F03017 Live complete countdown releases both images and stops its effect",
     "[time-attack-terminal-live][F03017]") {
   LiveFixture fixture;
   AdvanceCountdownToExit(fixture);
@@ -519,11 +495,7 @@ TEST_CASE(
   CheckStoppedCountdown(fixture.screen.resources);
   CHECK_FALSE(
       r::InspectLiveTimeAttackLoad(fixture.screen.resources, Asset::kStart)
-          .owns_pages);
-  CHECK(render::LiveTexturePages()[29].state ==
-        render::TexturePageState::kRetiring);
-  CHECK(render::LiveTexturePages()[30].state ==
-        render::TexturePageState::kRetiring);
+          .owns_artwork);
   CHECK(r::LiveUpdateTimeAttackStartFor(fixture.screen) == 1);
   CHECK(render::HasLiveFramebufferEffectWorkspace());
   fixture.DrainEffect();
@@ -581,8 +553,6 @@ TEST_CASE("Time-attack production fixture restores its caller resources",
   CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
         outer.frame.storage.data());
   CHECK(memory::LivePayloadCapacity(allocation).has_value());
-  CHECK(render::LiveTexturePages()[25] ==
-        render::TexturePage{render::TexturePageState::kOwned, 9});
   CHECK(memory::RefusedLiveHeapRequestCount() == refusals);
   memory::FreeLiveFromLowEnd(allocation);
 }

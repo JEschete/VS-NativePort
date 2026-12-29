@@ -14,8 +14,8 @@
 #include "Audio/SfxLive.hpp"
 #include "Battle/StatusEffects.hpp"
 #include "Core/Diagnostics.hpp"
+#include "Core/Math/Records.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Results/CubePuzzleLifecycleLive.hpp"
 #include "Menu/Results/GameClearLifecycleLive.hpp"
@@ -25,7 +25,6 @@
 #include "Menu/Results/TimeAttackRatingLive.hpp"
 #include "Render/FramebufferEffects.hpp"
 #include "Render/ScreenOverlayLive.hpp"
-#include "Render/SpritesLive.hpp"
 #include "State/Progress.hpp"
 #include "State/SceneTimerLive.hpp"
 #include "State/StateFlags.hpp"
@@ -115,32 +114,21 @@ class LiveLoad final : public TimeAttackLoadHost {
         owner_(Owner(screen.resources, asset)),
         record_(screen.record) {}
 
-  bool ReserveTexturePages(const TexturePageLoan& loan) override {
-    return ReserveOwnedPages(owner_, loan);
-  }
   bool BeginImageLoad(TimeAttackAsset asset) override {
     return LoadOwnedImages(owner_, ImageIds(asset));
   }
   bool ImagesLoaded() override { return OwnedImagesLoaded(owner_); }
-  std::optional<ResultsImageAreas> ImageAreas(std::size_t index) override {
-    return OwnedImageAreas(owner_, index);
+  bool BindArtwork() override {
+    return BindOwnedArtwork(owner_, ImageIds(asset_).size(), kResultsClutWords);
   }
-  bool UploadPixels(std::size_t index,
-                    const Render::ScreenRect& area) override {
-    return UploadOwnedPixels(owner_, index, area);
-  }
-  bool UploadPalette(const Render::ScreenRect& area) override {
-    return UploadOwnedPalette(owner_, 0, area);
-  }
-  // Copies the palette after UploadPalette cleared its first two colours, as
-  // the original copied its buffer.
   bool CopyResultPalette() override {
-    const auto colors = OwnedPaletteWords(owner_, 0);
-    if (!colors.has_value() || colors->size() < record_.clut.size()) {
-      Refuse("result palette shorter than the results CLUT");
+    const auto colors =
+        Content::PaletteWords(owner_.art.sheets.front()->Image());
+    if (colors.size() != record_.clut.size()) {
+      Refuse("incomplete result palette");
       return false;
     }
-    std::copy_n(colors->begin(), record_.clut.size(), record_.clut.begin());
+    std::ranges::copy(colors, record_.clut.begin());
     return true;
   }
   void EndImageLoad() override { EndOwnedLoad(owner_); }
@@ -181,8 +169,8 @@ class LiveLoad final : public TimeAttackLoadHost {
     }
   }
   bool CompletionReady() override {
-    if (owner_.images.empty() || owner_.loading) {
-      Refuse("completion without uploaded images; retaining ownership");
+    if (owner_.images.empty() || owner_.loading || owner_.art.sheets.empty()) {
+      Refuse("completion without bound images; retaining ownership");
       return false;
     }
     return asset_ != TimeAttackAsset::kResults || ValidCourse();
@@ -258,6 +246,10 @@ class LiveScreen final : public TimeAttackScreenHost {
         clut_(screen.record.clut) {}
   void PulsePalette(std::int32_t weight) override {
     LivePulseTimeAttackClutWith(clut_, weight);
+    // Direct completion calls still advance the clock and record after exit.
+    if (state_.phase > kResultsClosingPhase && owner_.art.sheets.empty()) {
+      return;
+    }
     if (auto updated = owner_.art.SetColors(clut_); !updated) {
       Refuse(updated.error().c_str());
     }
@@ -316,11 +308,7 @@ class LiveScreen final : public TimeAttackScreenHost {
     Refuse("countdown framebuffer allocation refused");
     return false;
   }
-  void RetireTexturePages(const TexturePageLoan& loan) override {
-    // Completion remains the caller's responsibility, even on a repeated
-    // direct call. Failed retirement retains the native loan for cleanup.
-    static_cast<void>(RetireOwnedPages(owner_, loan));
-  }
+  void ReleaseArtwork() override { owner_.art.sheets.clear(); }
 
  private:
   TimeAttackState& state_;
@@ -498,11 +486,8 @@ bool CleanupLiveTimeAttackOwnedState(ResultsLiveResources& resources) {
     Render::SetLiveFramebufferEffectEnabled(0);
     resources.countdown_controls = false;
   }
-  const bool results = CleanupOwnedLoad(
-      Owner(resources, TimeAttackAsset::kResults), kTimeAttackResultPages);
-  const bool start = CleanupOwnedLoad(Owner(resources, TimeAttackAsset::kStart),
-                                      kTimeAttackStartPages);
-  return results && start;
+  resources.time_attack = {};
+  return true;
 }
 
 LiveTimeAttackLoadStatus InspectLiveTimeAttackLoad(
@@ -514,7 +499,7 @@ LiveTimeAttackLoadStatus InspectLiveTimeAttackLoad(
   const auto& owner = resources.time_attack.at(static_cast<std::size_t>(asset));
   return {.loading = owner.loading,
           .owns_images = !owner.images.empty(),
-          .owns_pages = owner.pages};
+          .owns_artwork = !owner.art.sheets.empty()};
 }
 
 bool LiveTimeAttackOwnsCountdownControls(

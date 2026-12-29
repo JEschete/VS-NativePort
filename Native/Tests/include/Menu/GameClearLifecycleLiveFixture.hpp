@@ -48,8 +48,6 @@
 #include "Menu/Results/GameClearLifecycleLive.hpp"
 #include "Menu/Results/ResultsScreenLive.hpp"
 #include "Menu/Score/ScoreScreen.hpp"
-#include "Render/PageSpace.hpp"
-#include "Render/TexturePagesLive.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
 #include "TestSupport/TimeAttackDrawRecorder.hpp"
@@ -130,11 +128,7 @@ class SavedModuleData {
 struct SavedRuntime {
   unsigned random = VS::Core::BiosRand().State();
   std::uint32_t pressed = VS::Input::LiveControllerState().buttons.pressed;
-  render::TexturePageTable pages = render::LiveTexturePages();
-  render::PageSpace image = render::GamePages();
   ~SavedRuntime() {
-    render::LiveTexturePages() = pages;
-    render::GamePages() = std::move(image);
     VS::Core::SeedBiosRand(random);
     VS::Input::LiveControllerState().buttons.pressed = pressed;
   }
@@ -154,40 +148,6 @@ inline VS::Content::NativeImage LoadedImage(std::string_view id) {
     return {};
   }
   return std::move(document->image);
-}
-
-// Whether the game's pages hold the first `rows` rows of `image` at (x, y).
-inline bool PagesHoldRows(const VS::Content::NativeImage& image, int x, int y,
-                          int rows) {
-  const std::vector<std::uint16_t> words = content::PackedWords(image);
-  const std::size_t width = words.size() / image.height;
-  for (int row = 0; row < rows; ++row) {
-    for (std::size_t column = 0; column < width; ++column) {
-      const std::size_t at = (static_cast<std::size_t>(row) * width) + column;
-      if (render::GamePages().At(x + static_cast<int>(column), y + row) !=
-          words.at(at)) {
-        return false;
-      }
-    }
-  }
-  return true;
-}
-
-// Whether the game's pages hold the first `colors` of `image`'s palette at
-// (x, y), with the first two cleared as the results loaders clear them.
-inline bool PagesHoldPalette(const VS::Content::NativeImage& image, int x,
-                             int y, std::size_t colors) {
-  std::vector<std::uint16_t> words = content::PaletteWords(image);
-  if (words.size() < colors || colors < 2) return false;
-  words[0] = 0;
-  words[1] = 0;
-  for (std::size_t index = 0; index < colors; ++index) {
-    if (render::GamePages().At(x + static_cast<int>(index), y) !=
-        words[index]) {
-      return false;
-    }
-  }
-  return true;
 }
 
 // Requires an idle game-clear owner and an unused disc queue. All services are
@@ -244,7 +204,6 @@ class Fixture {
                  content::LiveDiscRequestGeneration(&slot) == 0;
         }));
     content::InitializeLiveDiscQueue();
-    render::InitializeLiveTexturePages();
     VS::Battle::submenuState = 0;
     VS::Input::LiveControllerState().buttons.pressed = 0;
     VS::State::scoreData = {};

@@ -7,7 +7,6 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "Legacy/Psx.hpp"
 #include "Menu/Results/ResultsDrawing.hpp"
 #include "Menu/Results/ResultsDrawingLive.hpp"
 #include "Menu/Results/ResultsPalette.hpp"
@@ -25,10 +24,6 @@
 #include "State/StateFlags.hpp"
 #include "TestSupport/TimeAttackDrawRecorder.hpp"
 
-using VS::Legacy::LoadImage;
-using VS::Legacy::RECT;
-using VS::Legacy::StoreImage;
-
 namespace {
 namespace r = VS::Menu::Results;
 namespace render = VS::Render;
@@ -36,18 +31,6 @@ using VS::test_support::time_attack::Kind;
 using VS::test_support::time_attack::LiveTimeAttackFixture;
 using VS::test_support::time_attack::RecordHost;
 using VS::test_support::time_attack::Replay;
-
-class RecordClut final : public r::ResultsClutTarget {
- public:
-  std::vector<render::ScreenRect> areas;
-  std::vector<std::uint16_t> uploaded;
-
-  void Upload(const render::ScreenRect& area,
-              std::span<const std::uint16_t> colors) override {
-    areas.push_back(area);
-    uploaded.assign(colors.begin(), colors.end());
-  }
-};
 
 // Every entry is 16 wide and 16 high except the ones the layouts centre on.
 std::vector<render::TextureRegion> Atlas() {
@@ -320,11 +303,10 @@ TEST_CASE("F03023 pulse at full and zero weight copies one row with the mask",
   clut[96] = 0x0421;
   clut[33] = 0x0000;
   clut[97] = 0xFFFF;
-  RecordClut target;
-  r::PulseTimeAttackClut(clut, 16, target);
+  r::PulseTimeAttackClut(clut, 16);
   CHECK(clut[128] == 0xFFFF);
   CHECK(clut[129] == 0x0000);
-  r::PulseTimeAttackClut(clut, 0, target);
+  r::PulseTimeAttackClut(clut, 0);
   CHECK(clut[128] == 0x8421);
   // The fourth row's mask bit never reaches the fifth.
   CHECK(clut[129] == 0x7FFF);
@@ -337,8 +319,7 @@ TEST_CASE("F03023 pulse mixes each component and leaves the other rows",
   // Red 31, green 0, blue 16 against red 1, green 31, blue 0.
   clut[40] = 0x401F;
   clut[104] = 0x03E1;
-  RecordClut target;
-  r::PulseTimeAttackClut(clut, 4, target);
+  r::PulseTimeAttackClut(clut, 4);
   // Red (31*4 + 1*12) / 16 = 8, green (31*12) / 16 = 23, blue (16*4) / 16 = 4.
   CHECK(clut[136] == (8 | (23 << 5) | (4 << 10)));
   for (std::size_t i = 0; i < r::kTimeAttackPulseTargetRow; ++i) {
@@ -346,9 +327,6 @@ TEST_CASE("F03023 pulse mixes each component and leaves the other rows",
       CHECK(clut.at(i) == before.at(i));
     }
   }
-  REQUIRE(target.areas.size() == 1);
-  CHECK(target.areas[0] == r::kResultsClutArea);
-  CHECK(std::ranges::equal(target.uploaded, clut));
 }
 
 TEST_CASE("F03023 pulse truncates a negative weighted sum toward zero",
@@ -358,10 +336,9 @@ TEST_CASE("F03023 pulse truncates a negative weighted sum toward zero",
   clut[96] = 0x0000;
   clut[33] = 0x0000;
   clut[97] = 0x0001;
-  RecordClut target;
   // Red 31 * -1 = -31: -31 / 16 is -1, so all five bits; a floor shift
   // would give 0x1E.
-  r::PulseTimeAttackClut(clut, -1, target);
+  r::PulseTimeAttackClut(clut, -1);
   CHECK(clut[128] == 0x001F);
   // Red 1 * 17 = 17 / 16 = 1.
   CHECK(clut[129] == 0x0001);
@@ -469,24 +446,18 @@ TEST_CASE("F03022 live countdown draws the number and refuses past the atlas",
   CHECK(frame.Empty());
 }
 
-TEST_CASE(
-    "F03023 live pulse blends the screen's palette and uploads it to the "
-    "palette row",
-    "[timeattack-heading-live]") {
-  RECT area{768, 511, 160, 1};
-  std::array<std::uint16_t, r::kResultsClutWords> saved_vram{};
-  StoreImage(&area, reinterpret_cast<std::uint32_t*>(saved_vram.data()));
-
+TEST_CASE("F03023 live pulse blends the screen palette in place",
+          "[timeattack-heading-live]") {
   auto clut = PulseClut();
   clut[32] = 0x001F;
   clut[96] = 0x7C00;
   r::LivePulseTimeAttackClutWith(clut, 8);
   // Red 31 * 8 / 16 = 15, blue 31 * 8 / 16 = 15.
   CHECK(clut[128] == (15 | (15 << 10)));
-  std::array<std::uint16_t, r::kResultsClutWords> vram{};
-  StoreImage(&area, reinterpret_cast<std::uint32_t*>(vram.data()));
-  CHECK(vram == clut);
-
-  LoadImage(&area, reinterpret_cast<std::uint32_t*>(saved_vram.data()));
+  auto art = VS::test_support::time_attack::Artwork();
+  REQUIRE(art.SetColors(clut));
+  for (const auto& sheet : art.sheets) {
+    CHECK(std::ranges::equal(VS::Content::PaletteWords(sheet->Image()), clut));
+  }
 }
 }  // namespace

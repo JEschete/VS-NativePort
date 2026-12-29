@@ -80,13 +80,7 @@ void CheckReleased(const results::ResultsLiveResources& resources,
   const auto status = results::InspectLiveTimeAttackLoad(resources, asset);
   CHECK_FALSE(status.loading);
   CHECK_FALSE(status.owns_images);
-  CHECK_FALSE(status.owns_pages);
-}
-
-// An ended screen released its page loan.
-void CheckEndedOwners() {
-  CHECK(render::LiveTexturePages()[29].state ==
-        render::TexturePageState::kRetiring);
+  CHECK_FALSE(status.owns_artwork);
 }
 
 struct ReloadFixture : tests::OwnedResultsFixture {
@@ -139,8 +133,6 @@ struct ReloadFixture : tests::OwnedResultsFixture {
 
   // A re-entry creates a fresh record and loads again.
   void Reenter(Asset asset) {
-    render::AdvanceLiveTexturePageRetirements();
-    render::AdvanceLiveTexturePageRetirements();
     VS::Battle::submenuState = 0;
     phase = 1;
     REQUIRE(Frame() == 0);
@@ -153,7 +145,7 @@ struct ReloadFixture : tests::OwnedResultsFixture {
         results::InspectLiveTimeAttackLoad(fresh.resources, asset);
     CHECK(status.loading);
     CHECK(status.owns_images);
-    CHECK(status.owns_pages);
+    CHECK_FALSE(status.owns_artwork);
   }
 };
 
@@ -369,7 +361,6 @@ TEST_CASE(
     const auto& owned = fixture.Prime();
     ReloadFixture::Reload(owned, asset);
     fixture.CheckResident();
-    CheckEndedOwners();
     fixture.Reenter(asset);
   }
 }
@@ -381,15 +372,11 @@ TEST_CASE("Cold sessions release time-attack images and permit fresh entry",
     static_cast<void>(fixture.Prime());
     void* const foreign = memory::AllocateLiveFromLowEnd(64);
     REQUIRE(foreign != nullptr);
-    REQUIRE(render::ReserveLiveTexturePageRange(25, 1, 9) == 25);
     const auto entry = +[] { return 0; };
     REQUIRE(VS::Boot::RunLiveSessionLoop(entry, entry) == 0);
     CHECK(fw::LiveResultsScreen() == nullptr);
-    CheckEndedOwners();
     fixture.CheckResident();
     CHECK(memory::LivePayloadCapacity(foreign).has_value());
-    CHECK(render::LiveTexturePages()[25] ==
-          render::TexturePage{render::TexturePageState::kOwned, 9});
     memory::FreeLiveFromLowEnd(foreign);
     fixture.Reenter(asset);
   }

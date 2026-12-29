@@ -19,9 +19,7 @@ void LiveDrawBonusReelWith(int x, int y, int timer, int screen_state,
 void LiveDrawBonusReelTexture(int x, int y, int texture_index);
 void LiveApplyHealingScoreBonus();
 
-// Call on interrupted screen exit and before cold heap/page resets. Releases
-// this screen's images and retires only its page loan. Failure retains the
-// loan for retry.
+// Release staged and bound images on interruption or reset.
 [[nodiscard]] bool CleanupLiveGameClearOwnedState(
     ResultsLiveResources& resources);
 
@@ -29,7 +27,7 @@ struct LiveGameClearStatus {
   std::int32_t state_timer = 0;
   bool loading = false;
   bool owns_images = false;
-  bool owns_pages = false;
+  bool owns_artwork = false;
 };
 [[nodiscard]] LiveGameClearStatus InspectLiveGameClear(
     const ResultsScreen& screen);

@@ -1,9 +1,8 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 // The original MENUF.PRG draw signatures bound to the results atlas (kDisMap)
-// and the current frame's primitive buffer and ordering table. A texture index
-// outside the atlas, a missing ordering entry or a full primitive buffer draws
-// nothing for that quad and logs a throttled warning.
+// and the current presentation's sheets. An invalid region, missing binding
+// or full field layer refuses the quad and logs a throttled warning.
 
 #include <array>
 #include <cstddef>

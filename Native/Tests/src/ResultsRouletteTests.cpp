@@ -17,11 +17,9 @@
 #include "Core/RandomLive.hpp"
 #include "Input/Actions.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/Results/GameClearLifecycleLive.hpp"
 #include "Menu/Results/Results.hpp"
 #include "Menu/Results/ResultsScreenLive.hpp"
-#include "Render/TexturePagesLive.hpp"
 
 namespace {
 void IgnoreAudio(VS::Audio::CommandParams*) {}
@@ -33,7 +31,6 @@ struct RouletteFixture {
   unsigned saved_random = VS::Core::BiosRand().State();
   decltype(VS::Input::LiveControllerState().buttons.pressed) saved_input =
       VS::Input::LiveControllerState().buttons.pressed;
-  VS::Render::TexturePageTable saved_pages = VS::Render::LiveTexturePages();
   decltype(std::to_array(VS::Audio::Mixer::kCommandHandlers)) saved_handlers =
       std::to_array(VS::Audio::Mixer::kCommandHandlers);
   VS::Audio::DriverArguments saved_arguments =
@@ -64,7 +61,6 @@ struct RouletteFixture {
     VS::Battle::characterState = saved_actor;
     VS::Core::SeedBiosRand(saved_random);
     VS::Input::LiveControllerState().buttons.pressed = saved_input;
-    VS::Render::LiveTexturePages() = saved_pages;
     std::copy(saved_handlers.begin(), saved_handlers.end(),
               VS::Audio::Mixer::kCommandHandlers);
     VS::Audio::Driver::commandArguments = saved_arguments;

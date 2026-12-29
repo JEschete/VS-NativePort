@@ -2,14 +2,14 @@
 
 ## Current work
 
-`main` revision `233a116c5`: [immediate text fades](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8172370027)
-use the waiting picture. [Shared UI](https://github.com/JEschete/VS-NativePort/issues/636)
-now draws MENUF results with retained per-screen artwork and a local reel clip.
+`main` revision `d12da93d3`: [MENUF results](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8173297410)
+draw retained per-screen artwork. The current slice removes the upload mirrors
+and page loans; screen cleanup releases the sheets independently of pending draws.
 
 ## Next step
 
 Continue [EC-01](plan/EC_REGISTER.md#ec-01-gpu-packet-interpreter-and-page-image-renderer)
-by removing the results upload mirrors and migrating file screens before
+by migrating shared [file presentation](https://github.com/JEschete/VS-NativePort/issues/636) before
 [host integration and retirement](https://github.com/JEschete/VS-NativePort/issues/637).
 
 ## Open limits

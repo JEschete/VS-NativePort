@@ -79,7 +79,7 @@ class TimeAttackFixture : public game_clear_live_tests::Fixture {
     render::DrawLiveFramebufferEffect();
   }
 
-  // Loads the asset's images, then uploads them.
+  // Loads the asset's images, then binds them.
   void LoadThroughTextures(Asset asset) {
     REQUIRE(Initialize(screen, asset) == 0);
     REQUIRE(VS::Battle::submenuState == 1);

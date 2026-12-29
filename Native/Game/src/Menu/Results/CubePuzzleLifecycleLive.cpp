@@ -1,7 +1,7 @@
 // Hand-maintained (tools/port/owned.csv).
 // Binds the typed cube-puzzle start, results and quit screens
 // (CubePuzzleLifecycle.cpp) to converted images, the owned results screen,
-// LoadImage, the texture pages, the sound effects and the live draws.
+// the sound effects and the live draws.
 #include "Menu/Results/CubePuzzleLifecycleLive.hpp"
 
 #include <array>
@@ -26,7 +26,6 @@
 #include "Field/MinimapSceneLive.hpp"
 #include "Input/Actions.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/Results/CubePuzzleLifecycle.hpp"
 #include "Menu/Results/CubePuzzleText.hpp"
 #include "Menu/Results/CubePuzzleTextLive.hpp"
@@ -36,14 +35,8 @@
 #include "Menu/Results/ResultsDrawingLive.hpp"
 #include "Menu/Results/ResultsPalette.hpp"
 #include "Menu/Results/ResultsScreenLive.hpp"
-#include "Render/DisplayControl.hpp"
-#include "Render/TexturePagesLive.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
-
-using VS::Legacy::LoadImage;
-using VS::Legacy::RECT;
-using VS::Legacy::setRECT;
 
 namespace VS::Menu::Results {
 namespace {
@@ -71,7 +64,7 @@ void RefuseCall(std::string_view call, std::string_view reason) {
   return "an unknown refusal";
 }
 
-// The native images held while the initializer uploads them.
+// The native images held while the initializer binds them.
 using AssetLoad = CubePuzzleAssetLoad;
 
 std::span<const std::string_view> ImageIds(CubePuzzleAsset asset) {
@@ -91,10 +84,6 @@ class LiveCubePuzzleLoad final : public CubePuzzleLoadHost {
   LiveCubePuzzleLoad(std::string_view call, AssetLoad& load)
       : call_(call), load_(load) {}
 
-  void ReserveTexturePages(std::uint32_t first_page, std::uint32_t page_count,
-                           std::int32_t owner) override {
-    Render::ReserveLiveTexturePageRange(first_page, page_count, owner);
-  }
   void BeginAssetLoad(CubePuzzleAsset asset) override {
     load_.images.clear();
     load_.art.sheets.clear();
@@ -143,21 +132,12 @@ class LiveCubePuzzleLoad final : public CubePuzzleLoadHost {
   std::span<const VS::Content::NativeImage> LoadedImages() override {
     return load_.images;
   }
-  void UploadImage(const Render::ScreenRect& area,
-                   std::span<const std::uint16_t> pixels) override {
-    if (area == kResultsClutArea) {
-      if (auto bound = load_.art.Bind(load_.images, kResultsClutWords);
-          !bound) {
-        RefuseCall(call_, bound.error());
-        return;
-      }
+  bool BindArtwork() override {
+    if (auto bound = load_.art.Bind(load_.images, kResultsClutWords); !bound) {
+      RefuseCall(call_, bound.error());
+      return false;
     }
-    RECT rect{};
-    setRECT(&rect, area.x, area.y, area.width, area.height);
-    // LoadImage only reads the pixels.
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-    LoadImage(&rect, reinterpret_cast<std::uint32_t*>(
-                         const_cast<std::uint16_t*>(pixels.data())));
+    return true;
   }
   // The original read the scene's first room without checking the scene.
   std::optional<CubePuzzleRoom> CurrentRoom() override {
@@ -202,25 +182,11 @@ class LiveCubePuzzleLoad final : public CubePuzzleLoadHost {
   AssetLoad& load_;
 };
 
-class LiveClutTarget final : public ResultsClutTarget {
- public:
-  void Upload(const Render::ScreenRect& area,
-              std::span<const std::uint16_t> colors) override {
-    RECT rect{};
-    setRECT(&rect, area.x, area.y, area.width, area.height);
-    // LoadImage only reads the colors.
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-    LoadImage(&rect, reinterpret_cast<std::uint32_t*>(
-                         const_cast<std::uint16_t*>(colors.data())));
-  }
-};
-
 // decomp: MENUF.PRG pulseCubePuzzleEnd (src/MENU/MENUF.PRG/3B8.c:1307; was
 // _pulseCubePuzzleEnd), 0x80104A50
 void PulseClut(std::span<std::uint16_t, kResultsClutWords> clut,
                int blend_weight) {
-  LiveClutTarget target;
-  PulseCubePuzzleClut(clut, blend_weight, target);
+  PulseCubePuzzleClut(clut, blend_weight);
 }
 
 // Draws and pulses the record the update runs on.
@@ -234,11 +200,7 @@ class LiveCubePuzzleScreen final : public CubePuzzleScreenHost {
   void StopSfx(std::int32_t group, std::int32_t effect) override {
     Audio::LiveStopSfx(group, effect);
   }
-  void RetireTexturePages(std::uint32_t first_page, std::uint32_t page_count,
-                          std::int32_t owner) override {
-    Render::RetireLiveTexturePageRange(first_page, page_count, owner);
-    art_.sheets.clear();
-  }
+  void ReleaseArtwork() override { art_.sheets.clear(); }
   void PulsePalette(std::int32_t blend_weight) override {
     PulseClut(record_.clut, blend_weight);
     if (auto updated = art_.SetColors(record_.clut); !updated) {

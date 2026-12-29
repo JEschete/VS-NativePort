@@ -34,35 +34,30 @@ r::TimeAttackState SentinelState() {
 }
 }  // namespace
 
-TEST_CASE("F03011 reserves and enqueues once before polling",
+TEST_CASE("F03011 starts the image load once before polling",
           "[time-attack-terminal][F03011]") {
   fixture::Load host;
   r::TimeAttackState state;
   CHECK(r::InitializeTimeAttackResults(state, host) == Step::kPending);
   CHECK(state.init_phase == 1);
   CHECK(host.calls.Tags() ==
-        Tags({Tag::kReserve, Tag::kAllocate, Tag::kRequest, Tag::kEnqueue}));
-  CHECK(host.calls.rows.front().at(2) == 1);
+        Tags({Tag::kAllocate, Tag::kRequest, Tag::kEnqueue}));
+  CHECK(host.calls.rows.at(1).at(1) == 1);
   host.loaded = false;
   CHECK(r::InitializeTimeAttackResults(state, host) == Step::kPending);
   CHECK(host.calls.Count(Tag::kAllocate) == 1);
   CHECK(state.init_phase == 1);
 }
 
-TEST_CASE(
-    "F03011 uploads then saves all palette colors after clearing one word",
-    "[time-attack-terminal][F03011]") {
+TEST_CASE("F03011 binds then saves all palette colors after clearing one word",
+          "[time-attack-terminal][F03011]") {
   fixture::Load host;
   host.palette.fill(0x7FFF);
-  host.rectangles.front().width = 61;
   r::TimeAttackState state{.init_phase = 1};
   CHECK(r::InitializeTimeAttackResults(state, host) == Step::kPending);
   CHECK(state.init_phase == 2);
   CHECK(host.calls.Tags() ==
-        Tags({Tag::kParse, Tag::kPixels, Tag::kPalette, Tag::kCopyPalette,
-              Tag::kRelease, Tag::kQueueMusic}));
-  CHECK(host.rectangles.front() == VS::Render::ScreenRect{832, 256, 61, 255});
-  CHECK(host.rectangles.at(1) == VS::Render::ScreenRect{768, 511, 160, 1});
+        Tags({Tag::kBind, Tag::kCopyPalette, Tag::kRelease, Tag::kQueueMusic}));
   CHECK(host.saved_palette.at(0) == 0);
   CHECK(host.saved_palette.at(1) == 0);
   CHECK(host.saved_palette.at(2) == 0x7FFF);
@@ -145,12 +140,10 @@ TEST_CASE("F03012 loads both images but only the first palette and no music",
   host.palette.fill(0x1234);
   host.saved_palette.fill(0x5678);
   r::TimeAttackState state{.init_phase = 1};
-  const auto second_palette = host.rectangles.at(3);
   CHECK(r::InitializeTimeAttackStart(state, host) == Step::kPending);
-  CHECK(host.calls.Tags() == Tags({Tag::kParse, Tag::kPixels, Tag::kPalette,
-                                   Tag::kParse, Tag::kPixels, Tag::kRelease}));
-  CHECK(host.rectangles.at(2) == VS::Render::ScreenRect{896, 256, 64, 255});
-  CHECK(host.rectangles.at(3) == second_palette);
+  CHECK(host.calls.Tags() == Tags({Tag::kBind, Tag::kRelease}));
+  CHECK(host.palette[0] == 0);
+  CHECK(host.palette[1] == 0);
   CHECK(host.saved_palette.front() == 0x5678);
   CHECK(state.init_phase == 2);
 }
@@ -171,20 +164,24 @@ TEST_CASE("F03012 frees before explicit resets and retains result-only fields",
   CHECK(host.calls.Tags() == Tags({Tag::kFree}));
 }
 
-TEST_CASE("F03011 and F03012 refuse malformed uploads without releasing owners",
-          "[time-attack-terminal][F03011][F03012]") {
+TEST_CASE(
+    "F03011 and F03012 refuse incomplete artwork without releasing owners",
+    "[time-attack-terminal][F03011][F03012]") {
   using Initialize = Step (*)(r::TimeAttackState&, r::TimeAttackLoadHost&);
   for (const Initialize initialize :
        {r::InitializeTimeAttackResults, r::InitializeTimeAttackStart}) {
     fixture::Load host;
     r::TimeAttackState state{.init_phase = 1};
-    host.parse_ok = false;
+    host.bind_ok = false;
     CHECK(initialize(state, host) == Step::kRefused);
     CHECK(state.init_phase == 1);
     CHECK(host.calls.Count(Tag::kRelease) == 0);
-    host.parse_ok = true;
-    host.upload_ok = false;
-    CHECK(initialize(state, host) == Step::kRefused);
+    host.bind_ok = true;
+    host.copy_ok = false;
+    if (initialize == r::InitializeTimeAttackResults) {
+      CHECK(initialize(state, host) == Step::kRefused);
+      CHECK(host.calls.Count(Tag::kRelease) == 0);
+    }
     CHECK(host.calls.Count(Tag::kQueueMusic) == 0);
   }
 }
@@ -199,9 +196,9 @@ TEST_CASE("F03011 and F03012 preflight phases allocation and completion owners",
     CHECK(initialize(state, host) == Step::kRefused);
     CHECK(host.calls.rows.empty());
     state.init_phase = 0;
-    host.reserve_ok = false;
+    host.begin_ok = false;
     CHECK(initialize(state, host) == Step::kRefused);
-    CHECK(host.calls.Count(Tag::kAllocate) == 0);
+    CHECK(state.init_phase == 0);
     state.init_phase = 2;
     host.ready = false;
     CHECK(initialize(state, host) == Step::kRefused);

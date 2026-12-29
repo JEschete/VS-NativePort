@@ -81,16 +81,6 @@ constexpr GameClearColors kReelColors = {
     Render::RegionColor{.r = 128, .g = 96, .b = 64, .step = 0},
     Render::RegionColor{.r = 200, .g = 180, .b = 160, .step = 0},
 };
-constexpr std::int32_t kTimPixelX = 832;
-constexpr std::int32_t kTimPixelStride = 64;
-constexpr std::int16_t kTimPixelY = 256;
-constexpr std::int16_t kTimHeight = 255;
-constexpr Render::ScreenRect kPaletteArea = {
-    .x = 768,
-    .y = 511,
-    .width = 128,
-    .height = 1,
-};
 constexpr std::size_t kAliasWord = 1;
 constexpr std::uint32_t kAliasSource = 0x800000;
 constexpr std::uint32_t kAliasTarget = 0x400000;
@@ -208,26 +198,6 @@ bool DrawRow(const Render::TextureRegion& texture, ResultsPoint at,
   quad.texture.texture_page = texture.texture_page | kSubtractive;
   const bool subtracted = target.DrawQuad(quad);
   return added && subtracted;
-}
-
-bool UploadTextures(GameClearInitHost& host) {
-  for (std::size_t index = 0; index < kGameClearImageCount; ++index) {
-    const auto blocks = host.ImageAreas(index);
-    if (!blocks.has_value()) return false;
-    if (blocks->pixels.has_value()) {
-      auto area = *blocks->pixels;
-      area.x =
-          Half(kTimPixelX + static_cast<std::int32_t>(index) * kTimPixelStride);
-      area.y = kTimPixelY;
-      area.height = kTimHeight;
-      if (!host.UploadPixels(index, area)) return false;
-    }
-    if (index == 0 && blocks->palette.has_value() &&
-        !host.UploadPalette(index, kPaletteArea)) {
-      return false;
-    }
-  }
-  return true;
 }
 
 std::int32_t ChooseReel(const GameClearWorld& world) {
@@ -446,8 +416,7 @@ GameClearStep InitializeGameClear(GameClearState& game,
     return GameClearStep::kRefused;
   }
   if (game.init_phase == 0) {
-    if (!host.ReserveTexturePages(kGameClearTexturePages) ||
-        !host.BeginImageLoad()) {
+    if (!host.BeginImageLoad()) {
       return GameClearStep::kRefused;
     }
     ++game.init_phase;
@@ -455,7 +424,7 @@ GameClearStep InitializeGameClear(GameClearState& game,
   }
   if (game.init_phase == 1) {
     if (!host.ImagesLoaded()) return GameClearStep::kPending;
-    if (!UploadTextures(host)) return GameClearStep::kRefused;
+    if (!host.BindArtwork()) return GameClearStep::kRefused;
     host.EndImageLoad();
     host.QueueMusic();
     ++game.init_phase;
@@ -522,7 +491,7 @@ GameClearStep UpdateGameClear(GameClearScreen& screen,
           entry.stat <= static_cast<std::int16_t>(BonusReelStat::kMp)) {
         host.Award(static_cast<BonusReelStat>(entry.stat), entry.amount);
       }
-      host.RetireTexturePages(kGameClearTexturePages);
+      host.ReleaseArtwork();
       host.FinishScreen();
       return GameClearStep::kComplete;
     }

@@ -14,9 +14,6 @@
 namespace VS::Menu::Results {
 enum class TimeAttackAsset : std::uint8_t { kResults, kStart };
 inline constexpr std::size_t kTimeAttackStartImages = 2;
-inline constexpr TexturePageLoan kTimeAttackResultPages{29, 1, 5};
-inline constexpr TexturePageLoan kTimeAttackStartPages{29, 2, 5};
-
 struct TimeAttackState {
   // BATTLE owns init_phase; MENUF reload does not reset it.
   std::int32_t init_phase = 0;
@@ -54,15 +51,10 @@ class TimeAttackLoadHost {
   TimeAttackLoadHost& operator=(TimeAttackLoadHost&&) = delete;
   virtual ~TimeAttackLoadHost() = default;
 
-  virtual bool ReserveTexturePages(const TexturePageLoan& loan) = 0;
   // Loads the asset's images; false refuses the step.
   virtual bool BeginImageLoad(TimeAttackAsset asset) = 0;
   virtual bool ImagesLoaded() = 0;
-  virtual std::optional<ResultsImageAreas> ImageAreas(std::size_t index) = 0;
-  virtual bool UploadPixels(std::size_t index,
-                            const Render::ScreenRect& area) = 0;
-  // Clears the first word, not just the first color, before uploading.
-  virtual bool UploadPalette(const Render::ScreenRect& area) = 0;
+  virtual bool BindArtwork() = 0;
   virtual bool CopyResultPalette() = 0;
   virtual void EndImageLoad() = 0;
   virtual void QueueMusic() = 0;
@@ -127,7 +119,7 @@ class TimeAttackScreenHost {
   virtual void SetEffectDepth(std::uint32_t depth) = 0;
   virtual void SetPreviousFrame(bool previous) = 0;
   virtual bool EnableEffect(bool enabled) = 0;
-  virtual void RetireTexturePages(const TexturePageLoan& loan) = 0;
+  virtual void ReleaseArtwork() = 0;
 };
 
 // decomp: renderTimeAttackEnd, src/MENU/MENUF.PRG/3B8.c:918; was

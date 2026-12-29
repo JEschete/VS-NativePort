@@ -89,49 +89,26 @@ struct Screen final : results::GameClearScreenHost {
   void Award(results::BonusReelStat stat, std::int32_t amount) override {
     awards.emplace_back(stat, amount);
   }
-  void RetireTexturePages(const results::TexturePageLoan& loan) override {
-    CHECK(loan.first_page == 0x1D);
-    CHECK(loan.page_count == 3);
-    CHECK(loan.owner_tag == 5);
-    ++retired;
-  }
+  void ReleaseArtwork() override { ++retired; }
   void FinishScreen() override { ++finished; }
 };
 
 struct Initializer final : results::GameClearInitHost {
   results::GameClearWorld world{};
   std::vector<std::string> events;
-  std::vector<render::ScreenRect> pixels;
-  std::vector<render::ScreenRect> palettes;
-  bool reserve = true;
   bool allocate = true;
   bool loaded = false;
   bool valid_tim = true;
   bool music_loading = false;
   std::uint32_t random = 0xFFFF'FFF8U;
-  bool ReserveTexturePages(const results::TexturePageLoan&) override {
-    events.emplace_back("reserve");
-    return reserve;
-  }
   bool BeginImageLoad() override {
     events.emplace_back("read");
     return allocate;
   }
   bool ImagesLoaded() override { return loaded; }
-  std::optional<results::ResultsImageAreas> ImageAreas(std::size_t) override {
-    if (!valid_tim) return std::nullopt;
-    return results::ResultsImageAreas{
-        .pixels =
-            render::ScreenRect{.x = 0, .y = 0, .width = 64, .height = 256},
-        .palette =
-            render::ScreenRect{.x = 0, .y = 0, .width = 128, .height = 1}};
-  }
-  bool UploadPixels(std::size_t, const render::ScreenRect& area) override {
-    pixels.push_back(area);
-    return true;
-  }
-  bool UploadPalette(std::size_t, const render::ScreenRect& area) override {
-    palettes.push_back(area);
+  bool BindArtwork() override {
+    if (!valid_tim) return false;
+    events.emplace_back("bind");
     return true;
   }
   void EndImageLoad() override { events.emplace_back("release"); }
@@ -218,28 +195,26 @@ TEST_CASE(
   CHECK(results::InitializeGameClear(game, host) ==
         results::GameClearStep::kPending);
   CHECK(game.init_phase == 1);
-  CHECK(host.events == std::vector<std::string>{"reserve", "read"});
+  CHECK(host.events == std::vector<std::string>{"read"});
   for (int poll = 0; poll < 4; ++poll) {
     CHECK(results::InitializeGameClear(game, host) ==
           results::GameClearStep::kPending);
   }
   CHECK(game.init_phase == 1);
-  CHECK(host.events.size() == 2);
+  CHECK(host.events.size() == 1);
 }
 
-TEST_CASE("F03010 loaded TIMs retain width and replace destination rectangles",
-          "[game-clear][F03010]") {
+TEST_CASE(
+    "F03010 binds the whole image set before ending the load and queuing music",
+    "[game-clear][F03010]") {
   Initializer host;
   host.loaded = true;
   results::GameClearState game{.init_phase = 1};
   CHECK(results::InitializeGameClear(game, host) ==
         results::GameClearStep::kPending);
   CHECK(game.init_phase == 2);
-  REQUIRE(host.pixels.size() == 3);
-  CHECK(host.pixels[0] == render::ScreenRect{832, 256, 64, 255});
-  CHECK(host.pixels[2] == render::ScreenRect{960, 256, 64, 255});
-  CHECK(host.palettes == std::vector<render::ScreenRect>{{768, 511, 128, 1}});
-  CHECK(host.events == std::vector<std::string>{"release", "queue-music"});
+  CHECK(host.events ==
+        std::vector<std::string>{"bind", "release", "queue-music"});
 }
 
 TEST_CASE(

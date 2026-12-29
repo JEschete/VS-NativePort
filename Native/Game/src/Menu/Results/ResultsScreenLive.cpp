@@ -22,9 +22,6 @@
 #include "Menu/Results/GameClearLifecycleLive.hpp"
 #include "Menu/Results/ResultsPalette.hpp"
 #include "Menu/Results/TimeAttackTerminalLive.hpp"
-#include "Render/TexturePagesLive.hpp"
-#include "Render/UiPackets.hpp"
-#include "Render/UiPacketsLive.hpp"
 
 namespace VS::Menu::Results {
 namespace {
@@ -35,7 +32,6 @@ constexpr std::size_t kMostLoadImages = 3;
 constexpr std::uint32_t kImageSide = 256;
 constexpr std::uint32_t kDrawnRows = 255;
 constexpr std::size_t kPaletteSize = 16;
-constexpr std::size_t kRankColors = 128;
 
 std::uint64_t refusals = 0;
 
@@ -46,32 +42,6 @@ void Refuse(std::string_view reason) {
   }
 }
 
-const VS::Content::NativeImage* OwnedImage(const ResultsLoadOwner& owner,
-                                           std::size_t index) {
-  if (index >= owner.images.size()) {
-    Refuse("an image outside the loaded file");
-    return nullptr;
-  }
-  return &owner.images[index];
-}
-
-std::size_t RowWords(const VS::Content::NativeImage& image) {
-  return image.width / VS::Content::PixelsPerHalfword(image.depth);
-}
-
-std::size_t AreaWords(const Render::ScreenRect& area) {
-  return area.width > 0 && area.height > 0
-             ? static_cast<std::size_t>(area.width) *
-                   static_cast<std::size_t>(area.height)
-             : 0;
-}
-
-void Upload(const Render::ScreenRect& area,
-            std::span<const std::uint16_t> words) {
-  Render::UploadLiveImageRectangle(
-      Render::PackScreenWord(area.x, area.y), words.data(),
-      Render::PackScreenWord(area.width, area.height));
-}
 }  // namespace
 
 std::optional<Render::NativeTextureMaterial> ResultsArtwork::Material(
@@ -159,32 +129,12 @@ std::expected<void, std::string> ResultsArtwork::SetColors(
   return {};
 }
 
-bool ReserveOwnedPages(ResultsLoadOwner& owner, const TexturePageLoan& loan) {
-  if (owner.pages || !owner.images.empty() || owner.loading) {
+bool LoadOwnedImages(ResultsLoadOwner& owner,
+                     std::span<const std::string_view> ids) {
+  if (owner.loading || !owner.images.empty() || !owner.art.sheets.empty()) {
     Refuse("new load before the previous owner was cleaned up");
     return false;
   }
-  owner.pages = Render::ReserveLiveTexturePageRange(
-                    loan.first_page, loan.page_count, loan.owner_tag) != 0;
-  return owner.pages;
-}
-
-bool RetireOwnedPages(ResultsLoadOwner& owner, const TexturePageLoan& loan) {
-  if (Render::RetireLiveTexturePageRange(loan.first_page, loan.page_count,
-                                         loan.owner_tag) == 0) {
-    Refuse("texture page retirement failed; retaining the outstanding loan");
-    return false;
-  }
-  owner.pages = false;
-  owner.art.sheets.clear();
-  return true;
-}
-
-bool LoadOwnedImages(ResultsLoadOwner& owner,
-                     std::span<const std::string_view> ids) {
-  owner.images.clear();
-  owner.art.sheets.clear();
-  owner.loading = false;
   if (ids.empty() || ids.size() > kMostLoadImages) {
     Refuse("an image list outside the results files");
     return false;
@@ -236,90 +186,26 @@ bool OwnedImagesLoaded(const ResultsLoadOwner& owner) {
 
 void EndOwnedLoad(ResultsLoadOwner& owner) { owner.loading = false; }
 
-std::optional<ResultsImageAreas> OwnedImageAreas(const ResultsLoadOwner& owner,
-                                                 std::size_t index) {
-  const VS::Content::NativeImage* const image = OwnedImage(owner, index);
-  if (image == nullptr) return std::nullopt;
-  ResultsImageAreas areas{
-      .pixels =
-          Render::ScreenRect{0, 0, static_cast<std::int16_t>(RowWords(*image)),
-                             static_cast<std::int16_t>(image->height)},
-      .palette = std::nullopt};
-  if (VS::Content::IsIndexed(image->depth) && !image->palettes.empty()) {
-    areas.palette = Render::ScreenRect{
-        0, 0, static_cast<std::int16_t>(image->PaletteEntries()),
-        static_cast<std::int16_t>(image->palettes.size())};
-  }
-  return areas;
-}
-
-bool UploadOwnedPixels(const ResultsLoadOwner& owner, std::size_t index,
-                       const Render::ScreenRect& area) {
-  const VS::Content::NativeImage* const image = OwnedImage(owner, index);
-  if (image == nullptr) return false;
-  if (area.width <= 0 || area.height <= 0 ||
-      static_cast<std::size_t>(area.width) != RowWords(*image) ||
-      static_cast<std::uint32_t>(area.height) > image->height) {
-    Refuse("an image upload outside the image's rows");
+bool BindOwnedArtwork(ResultsLoadOwner& owner, std::size_t count,
+                      std::size_t colors) {
+  if (!owner.loading || owner.images.size() != count) {
+    Refuse("incomplete results image set");
     return false;
   }
-  const std::vector<std::uint16_t> words = VS::Content::PackedWords(*image);
-  if (words.size() < AreaWords(area)) {
-    Refuse("an image upload past the image's pixels");
+  if (const auto result = owner.art.Bind(owner.images, colors); !result) {
+    Refuse(result.error());
     return false;
   }
-  Upload(area, std::span(words).first(AreaWords(area)));
   return true;
-}
-
-bool UploadOwnedPalette(ResultsLoadOwner& owner, std::size_t index,
-                        const Render::ScreenRect& area) {
-  if (index >= owner.images.size()) {
-    Refuse("a palette outside the loaded file");
-    return false;
-  }
-  VS::Content::NativeImage& image = owner.images[index];
-  const std::vector<std::uint16_t> colors = VS::Content::PaletteWords(image);
-  if (image.palettes.empty() ||
-      image.palettes.front().size() < kPaletteClearedColors ||
-      area.height <= 0 || AreaWords(area) < kPaletteClearedColors ||
-      colors.size() < AreaWords(area)) {
-    Refuse("a palette upload past the image's colours");
-    return false;
-  }
-  std::fill_n(image.palettes.front().begin(), kPaletteClearedColors,
-              std::uint16_t{0});
-  if (auto bound = owner.art.Bind(owner.images, AreaWords(area)); !bound) {
-    Refuse(bound.error());
-    return false;
-  }
-  std::vector<std::uint16_t> cleared = VS::Content::PaletteWords(image);
-  cleared.resize(AreaWords(area));
-  Upload(area, cleared);
-  return true;
-}
-
-std::optional<std::vector<std::uint16_t>> OwnedPaletteWords(
-    const ResultsLoadOwner& owner, std::size_t index) {
-  const VS::Content::NativeImage* const image = OwnedImage(owner, index);
-  if (image == nullptr) return std::nullopt;
-  return VS::Content::PaletteWords(*image);
 }
 
 bool ReleaseOwnedImages(ResultsLoadOwner& owner) {
-  if (owner.images.empty() || owner.loading) {
-    Refuse("a release without uploaded images");
+  if (owner.images.empty() || owner.loading || owner.art.sheets.empty()) {
+    Refuse("a release without bound images");
     return false;
   }
   owner.images.clear();
   return true;
-}
-
-bool CleanupOwnedLoad(ResultsLoadOwner& owner, const TexturePageLoan& loan) {
-  owner.images.clear();
-  owner.art.sheets.clear();
-  owner.loading = false;
-  return !owner.pages || RetireOwnedPages(owner, loan);
 }
 
 bool CleanupLiveResultsResources(ResultsLiveResources& resources) {

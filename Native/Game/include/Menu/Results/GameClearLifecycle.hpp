@@ -97,17 +97,6 @@ ResultsDrawResult DrawBonusReelTexture(
     std::span<const Render::TextureRegion> atlas, ResultsPoint origin,
     std::int32_t texture_index, ResultsDrawTarget& target);
 
-struct TexturePageLoan {
-  std::uint32_t first_page = 0;
-  std::uint32_t page_count = 0;
-  std::int32_t owner_tag = 0;
-};
-inline constexpr TexturePageLoan kGameClearTexturePages = {
-    .first_page = 0x1D,
-    .page_count = 3,
-    .owner_tag = 5,
-};
-
 struct GameClearReadouts {
   CountingReadout score{};
   CountingReadout map{};
@@ -145,13 +134,6 @@ struct GameClearWorld {
   std::int32_t agility = 0;
 };
 
-// The halfword areas one image covers in VRAM: its pixels and, when it is
-// indexed, its palette rows. Uploads place them; only the sizes are read.
-struct ResultsImageAreas {
-  std::optional<Render::ScreenRect> pixels;
-  std::optional<Render::ScreenRect> palette;
-};
-
 enum class GameClearStep : std::uint8_t { kPending, kComplete, kRefused };
 
 // The original read RANK.DIS's three TIMs into a heap buffer through the CD
@@ -165,18 +147,12 @@ class GameClearInitHost {
   GameClearInitHost(GameClearInitHost&&) = delete;
   GameClearInitHost& operator=(GameClearInitHost&&) = delete;
   virtual ~GameClearInitHost() = default;
-  virtual bool ReserveTexturePages(const TexturePageLoan& loan) = 0;
   // Loads the screen's kGameClearImageCount images; false refuses the step.
   virtual bool BeginImageLoad() = 0;
   // Only loaded images advance. A refused load holds no images, so the step
   // waits until cleanup releases the screen's owners.
   virtual bool ImagesLoaded() = 0;
-  virtual std::optional<ResultsImageAreas> ImageAreas(std::size_t index) = 0;
-  virtual bool UploadPixels(std::size_t index,
-                            const Render::ScreenRect& area) = 0;
-  // Clears the first 32-bit palette word before uploading.
-  virtual bool UploadPalette(std::size_t index,
-                             const Render::ScreenRect& area) = 0;
+  virtual bool BindArtwork() = 0;
   virtual void EndImageLoad() = 0;
   virtual void QueueMusic() = 0;
   virtual bool MusicLoading() = 0;
@@ -223,7 +199,7 @@ class GameClearScreenHost {
   virtual void Sound(GameClearSound action, std::int32_t effect,
                      std::int32_t value, std::int32_t ticks) = 0;
   virtual void Award(BonusReelStat stat, std::int32_t amount) = 0;
-  virtual void RetireTexturePages(const TexturePageLoan& loan) = 0;
+  virtual void ReleaseArtwork() = 0;
   virtual void FinishScreen() = 0;
 };
 

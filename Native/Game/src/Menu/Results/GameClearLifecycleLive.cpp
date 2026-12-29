@@ -144,23 +144,12 @@ class LiveInit final : public GameClearInitHost {
  public:
   explicit LiveInit(ResultsLoadOwner& owner) : owner_(owner) {}
 
-  bool ReserveTexturePages(const TexturePageLoan& loan) override {
-    return ReserveOwnedPages(owner_, loan);
-  }
   bool BeginImageLoad() override {
     return LoadOwnedImages(owner_, RankImages());
   }
   bool ImagesLoaded() override { return OwnedImagesLoaded(owner_); }
-  std::optional<ResultsImageAreas> ImageAreas(std::size_t index) override {
-    return OwnedImageAreas(owner_, index);
-  }
-  bool UploadPixels(std::size_t index,
-                    const Render::ScreenRect& area) override {
-    return UploadOwnedPixels(owner_, index, area);
-  }
-  bool UploadPalette(std::size_t index,
-                     const Render::ScreenRect& area) override {
-    return UploadOwnedPalette(owner_, index, area);
+  bool BindArtwork() override {
+    return BindOwnedArtwork(owner_, kGameClearImageCount, kRankColors);
   }
   void EndImageLoad() override { EndOwnedLoad(owner_); }
   void QueueMusic() override { LiveQueueResultsMusic(); }
@@ -295,9 +284,7 @@ class LiveScreen final : public GameClearScreenHost {
         break;
     }
   }
-  void RetireTexturePages(const TexturePageLoan& loan) override {
-    static_cast<void>(RetireOwnedPages(owner_, loan));
-  }
+  void ReleaseArtwork() override { owner_.art.sheets.clear(); }
   void FinishScreen() override { Framework::NoOperation(); }
 
  private:
@@ -386,7 +373,8 @@ void LiveApplyHealingScoreBonus() {
 }
 
 bool CleanupLiveGameClearOwnedState(ResultsLiveResources& resources) {
-  return CleanupOwnedLoad(resources.game_clear, kGameClearTexturePages);
+  resources.game_clear = {};
+  return true;
 }
 
 LiveGameClearStatus InspectLiveGameClear(const ResultsScreen& screen) {
@@ -394,6 +382,6 @@ LiveGameClearStatus InspectLiveGameClear(const ResultsScreen& screen) {
   return {.state_timer = screen.record.screen.state_timer,
           .loading = owner.loading,
           .owns_images = !owner.images.empty(),
-          .owns_pages = owner.pages};
+          .owns_artwork = !owner.art.sheets.empty()};
 }
 }  // namespace VS::Menu::Results

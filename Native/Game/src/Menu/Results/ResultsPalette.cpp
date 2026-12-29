@@ -34,24 +34,23 @@ constexpr std::int32_t kMaskBit = 0x8000;
 // decomp: MENUF.PRG pulseTimeAttackEnd (src/MENU/MENUF.PRG/3B8.c:1269; was
 // _pulseTimeAttackEnd), 0x80104914
 void PulseTimeAttackClut(std::span<std::uint16_t, kResultsClutWords> clut,
-                         std::int32_t blend_weight, ResultsClutTarget& target) {
+                         std::int32_t blend_weight) {
   PulseResultsClut(clut,
                    {.weighted = kTimeAttackPulseFirstRow,
                     .complement = kTimeAttackPulseSecondRow,
                     .target = kTimeAttackPulseTargetRow},
-                   blend_weight, target);
+                   blend_weight);
 }
 
 // decomp: MENUF.PRG pulseCubePuzzleEnd (src/MENU/MENUF.PRG/3B8.c:1307; was
 // _pulseCubePuzzleEnd), 0x80104A50
 void PulseCubePuzzleClut(std::span<std::uint16_t, kResultsClutWords> clut,
-                         std::int32_t blend_weight, ResultsClutTarget& target) {
-  PulseResultsClut(clut, kCubePuzzlePulseRows, blend_weight, target);
+                         std::int32_t blend_weight) {
+  PulseResultsClut(clut, kCubePuzzlePulseRows, blend_weight);
 }
 
 bool PulseResultsClut(std::span<std::uint16_t, kResultsClutWords> clut,
-                      ResultsClutPulseRows rows, std::int32_t blend_weight,
-                      ResultsClutTarget& target) {
+                      ResultsClutPulseRows rows, std::int32_t blend_weight) {
   constexpr std::size_t kLastRowStart =
       kResultsClutWords - kResultsClutRowColors;
   if (rows.weighted > kLastRowStart || rows.complement > kLastRowStart ||
@@ -67,7 +66,6 @@ bool PulseResultsClut(std::span<std::uint16_t, kResultsClutWords> clut,
         MixComponent(first, second, blend_weight, kBlueMask) |
         (first & kMaskBit));
   }
-  target.Upload(kResultsClutArea, clut);
   return true;
 }
 }  // namespace VS::Menu::Results

@@ -1,7 +1,7 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 // The framework-owned MENUF.PRG results screen: the presentation record the
-// game-clear, time-attack and cube-puzzle screens share, and the texture-page,
+// game-clear, time-attack and cube-puzzle screens share, and the
 // native-image and countdown resources their loads hold while the screen is
 // owned. A MENUF reload or teardown cleans the resources up before it destroys
 // the screen.
@@ -34,19 +34,19 @@ struct ResultsArtwork final : Render::RegionImageSource {
       const Render::TextureRegion& region) const override;
 };
 
-// One game-clear or time-attack image load: the converted images (dis-png)
-// in the original file's TIM order, held from the load until the screen's
-// initializer releases them, and the texture pages the screen borrows.
+inline constexpr std::size_t kRankColors = 128;
+
+// The staging copy is released after initialization. Draws retain their own
+// texture references when the presentation releases its artwork.
 struct ResultsLoadOwner {
   std::vector<VS::Content::NativeImage> images;
-  bool pages = false;
   // Between BeginImageLoad and EndImageLoad, where the original held its
   // disc request.
   bool loading = false;
   ResultsArtwork art;
 };
 
-// The native images held while a cube-puzzle screen uploads them.
+// The native images held until a cube-puzzle screen binds them.
 struct CubePuzzleAssetLoad {
   std::vector<VS::Content::NativeImage> images;
   bool started = false;
@@ -69,45 +69,18 @@ struct ResultsScreen {
   ResultsLiveResources resources{};
 };
 
-// The steps every game-clear and time-attack image load shares. A refused
-// step is logged and keeps whatever it could not release for a later cleanup.
-[[nodiscard]] bool ReserveOwnedPages(ResultsLoadOwner& owner,
-                                     const TexturePageLoan& loan);
-[[nodiscard]] bool RetireOwnedPages(ResultsLoadOwner& owner,
-                                    const TexturePageLoan& loan);
 // Loads the converted images `ids` names from the open data store, in order,
 // after verifying their dis-png outputs. A missing store, conversion or image
 // refuses the load and holds nothing. Loads complete in the call, so the
 // original's CD read time is not emulated.
 [[nodiscard]] bool LoadOwnedImages(ResultsLoadOwner& owner,
                                    std::span<const std::string_view> ids);
-// Whether the owner's images are loaded and not yet uploaded.
+// Whether the owner's images are loaded and not yet bound.
 [[nodiscard]] bool OwnedImagesLoaded(const ResultsLoadOwner& owner);
 void EndOwnedLoad(ResultsLoadOwner& owner);
-// The halfword areas image `index` covers: its pixels and, when it is
-// indexed, its palette rows.
-[[nodiscard]] std::optional<ResultsImageAreas> OwnedImageAreas(
-    const ResultsLoadOwner& owner, std::size_t index);
-// Uploads the first `area.height` rows of image `index`; `area.width` must be
-// the image's row in halfwords.
-[[nodiscard]] bool UploadOwnedPixels(const ResultsLoadOwner& owner,
-                                     std::size_t index,
-                                     const Render::ScreenRect& area);
-// Clears the image's first two colours in place, as the original cleared its
-// buffer, then uploads the area's first colours.
-[[nodiscard]] bool UploadOwnedPalette(ResultsLoadOwner& owner,
-                                      std::size_t index,
-                                      const Render::ScreenRect& area);
-// The image's colours, every palette row in order.
-[[nodiscard]] std::optional<std::vector<std::uint16_t>> OwnedPaletteWords(
-    const ResultsLoadOwner& owner, std::size_t index);
+[[nodiscard]] bool BindOwnedArtwork(ResultsLoadOwner& owner, std::size_t count,
+                                    std::size_t colors);
 [[nodiscard]] bool ReleaseOwnedImages(ResultsLoadOwner& owner);
-// Releases the images and retires the page loan.
-[[nodiscard]] bool CleanupOwnedLoad(ResultsLoadOwner& owner,
-                                    const TexturePageLoan& loan);
-
-// Releases the game-clear and time-attack owners and stops the countdown
-// controls; failure retains what could not be released for a retry. Cube
-// puzzle image data is released with the screen resources.
+// Releases all results artwork and stops any owned countdown effect.
 [[nodiscard]] bool CleanupLiveResultsResources(ResultsLiveResources& resources);
 }  // namespace VS::Menu::Results

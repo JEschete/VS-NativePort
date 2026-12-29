@@ -9,7 +9,7 @@
 #include <cstdint>
 
 #include "Core/Log.hpp"
-#include "Legacy/Psx.hpp"
+#include "Core/Math/Records.hpp"
 #include "Menu/Results/CubePuzzleText.hpp"
 #include "Menu/Results/Results.hpp"
 #include "Menu/Results/ResultsDrawing.hpp"

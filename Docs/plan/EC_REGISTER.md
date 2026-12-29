@@ -135,8 +135,8 @@ Setup, transfer, loot and Break Arts labels use retained interface art.
 The encyclopedia owns its text atlas; the field retains its foreground glyphs
 until composition or reset. Manual uses retained topic images, local clips and
 native fades. Text boxes stage backdrops, frames and glyphs by box and submit
-at depth -6. Text fades use the waiting target. MENUF draws retained images at
-depth -7 with a local reel clip. Results uploads and file screens remain.
+at depth -6. Text fades use the waiting target. MENUF draws retained sheets at
+depth -7 with local reel clipping and per-screen palette animation. File screens remain.
 
 **Remaining production ownership:**
 

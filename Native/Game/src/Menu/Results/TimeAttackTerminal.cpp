@@ -17,11 +17,6 @@ constexpr std::int32_t kLoadedPhase = 2;
 constexpr std::int32_t kClosingPhase = 2;
 constexpr std::int32_t kResultDone = 3;
 constexpr std::int32_t kStartDone = 4;
-constexpr std::int16_t kImageX = 832;
-constexpr std::int16_t kImageY = 256;
-constexpr std::int16_t kImageHeight = 255;
-constexpr std::int16_t kImageStride = 64;
-constexpr Render::ScreenRect kPaletteArea{768, 511, 160, 1};
 constexpr unsigned kMinuteShift = 16;
 constexpr unsigned kSecondShift = 8;
 constexpr unsigned kRoundShift = 24;
@@ -70,42 +65,18 @@ constexpr Render::FramebufferEffectPair kGoScale{0x107A, 0x107A};
 constexpr Render::FramebufferEffectTint kCountdownTint{64, 128, 220};
 constexpr Render::FramebufferEffectTint kGoTint{220, 80, 64};
 
-bool UploadTimeAttackTextures(TimeAttackAsset asset, TimeAttackLoadHost& host) {
-  const std::size_t count =
-      asset == TimeAttackAsset::kStart ? kTimeAttackStartImages : 1;
-  for (std::size_t index = 0; index < count; ++index) {
-    const auto blocks = host.ImageAreas(index);
-    if (!blocks.has_value()) return false;
-    if (blocks->pixels.has_value()) {
-      auto area = *blocks->pixels;
-      area.x = static_cast<std::int16_t>(
-          kImageX + static_cast<std::int32_t>(index) * kImageStride);
-      area.y = kImageY;
-      area.height = kImageHeight;
-      if (!host.UploadPixels(index, area)) return false;
-    }
-    if (index == 0 && blocks->palette.has_value()) {
-      if (!host.UploadPalette(kPaletteArea)) return false;
-      if (asset == TimeAttackAsset::kResults && !host.CopyResultPalette()) {
-        return false;
-      }
-    }
-  }
-  return true;
-}
-
 GameClearStep LoadTextures(TimeAttackState& state, TimeAttackAsset asset,
                            TimeAttackLoadHost& host) {
   if (state.init_phase == 0) {
-    const auto& pages = asset == TimeAttackAsset::kStart
-                            ? kTimeAttackStartPages
-                            : kTimeAttackResultPages;
-    if (!host.ReserveTexturePages(pages) || !host.BeginImageLoad(asset)) {
+    if (!host.BeginImageLoad(asset)) {
       return GameClearStep::kRefused;
     }
     state.init_phase = math::WrappingAdd(state.init_phase, 1);
   } else if (host.ImagesLoaded()) {
-    if (!UploadTimeAttackTextures(asset, host)) return GameClearStep::kRefused;
+    if (!host.BindArtwork() ||
+        (asset == TimeAttackAsset::kResults && !host.CopyResultPalette())) {
+      return GameClearStep::kRefused;
+    }
     host.EndImageLoad();
     if (asset == TimeAttackAsset::kResults) host.QueueMusic();
     state.init_phase = math::WrappingAdd(state.init_phase, 1);
@@ -357,7 +328,7 @@ GameClearStep UpdateTimeAttackResults(TimeAttackState& state, bool confirm,
       state.phase = math::WrappingAdd(state.phase, 1);
     }
   } else {
-    host.RetireTexturePages(kTimeAttackResultPages);
+    host.ReleaseArtwork();
     return GameClearStep::kComplete;
   }
   return GameClearStep::kPending;
@@ -401,7 +372,7 @@ GameClearStep UpdateTimeAttackStart(TimeAttackState& state, bool confirm,
       host.SetTickSpeed(kNormalTickSpeed);
       host.SetEffectScale({});
       static_cast<void>(host.EnableEffect(false));
-      host.RetireTexturePages(kTimeAttackStartPages);
+      host.ReleaseArtwork();
       return GameClearStep::kComplete;
     default:
       break;

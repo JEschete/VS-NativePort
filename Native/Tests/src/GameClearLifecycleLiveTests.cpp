@@ -29,8 +29,6 @@
 #include "Menu/Results/TimeAttackTerminalLive.hpp"
 #include "Menu/Score/ScoreRank.hpp"
 #include "Menu/Score/ScoreRankLive.hpp"
-#include "Render/PageSpace.hpp"
-#include "Render/TexturePagesLive.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
 
@@ -41,16 +39,6 @@ namespace content = VS::Content;
 namespace render = VS::Render;
 using LiveFixture = game_clear_live_tests::Fixture;
 using game_clear_live_tests::LoadedImage;
-using game_clear_live_tests::PagesHoldPalette;
-using game_clear_live_tests::PagesHoldRows;
-// RANK.DIS's images upload their first 255 rows from (832, 256) in 64-halfword
-// columns; the first image's 128 colours fill row 511 from x 768.
-constexpr int kRankX = 832;
-constexpr int kRankStride = 64;
-constexpr int kRankY = 256;
-constexpr int kRankRows = 255;
-constexpr int kPaletteX = 768;
-constexpr int kPaletteY = 511;
 constexpr std::size_t kPaletteColors = 128;
 // RANK.DIS's converted images, in TIM order.
 std::string_view RankImage(std::size_t index) {
@@ -70,7 +58,6 @@ void PrimeClosing(LiveFixture& fixture) {
   view.reel.selection = 0xFFFF'FFC8;
   view.phase = 3;
   fixture.BindClosingArt();
-  REQUIRE(render::ReserveLiveTexturePageRange(29, 3, 5) == 29);
   for (int tick = 0; tick < 8; ++tick) {
     fixture.BeginFrame();
     REQUIRE(results::LiveUpdateGameClearFor(fixture.screen) == 0);
@@ -78,7 +65,7 @@ void PrimeClosing(LiveFixture& fixture) {
   }
 }
 
-// Loads RANK.DIS's images, then uploads them and queues the music.
+// Loads and binds RANK's images and queues the music.
 void QueueGameClearMusic(results::ResultsScreen& screen) {
   REQUIRE(results::LiveInitializeGameClearFor(screen) == 0);
   REQUIRE(VS::Battle::submenuState == 1);
@@ -146,7 +133,6 @@ void CheckRealReelFrame(LiveFixture& fixture) {
   QueueGameClearMusic(fixture.screen);
   fixture.CompleteMusicLoad();
   REQUIRE(results::LiveInitializeGameClearFor(fixture.screen) == 1);
-  CHECK(PagesHoldRows(LoadedImage(RankImage(0)), kRankX, kRankY, 1));
   const auto& art = fixture.screen.resources.game_clear.art;
   CheckRankSheets(art);
   fixture.BeginFrame();
@@ -212,36 +198,10 @@ TEST_CASE(
   CHECK(art.sheets == retained);
 }
 
-// Retired pages become free after two frames.
-void SettleRetirements() {
-  render::AdvanceLiveTexturePageRetirements();
-  render::AdvanceLiveTexturePageRetirements();
-}
-
-void TransferPageOwner(int previous, int next) {
-  REQUIRE(render::RetireLiveTexturePageRange(29, 3, previous) == 1);
-  SettleRetirements();
-  REQUIRE(render::ReserveLiveTexturePageRange(29, 3, next) == 29);
-}
-
-// Row 511 to the right of the first palette, which no game-clear upload covers.
-void FillUncoveredPaletteRow(std::uint16_t word) {
-  const std::vector<std::uint16_t> row(128, word);
-  render::GamePages().Upload({896, kPaletteY, 128, 1}, row.data());
-}
-
-bool UncoveredPaletteRowHolds(std::uint16_t word) {
-  for (int x = 896; x < render::PageSpace::Width; ++x) {
-    if (render::GamePages().At(x, kPaletteY) != word) return false;
-  }
-  return true;
-}
-
-// The game-clear owner's load, image and page state.
 struct OwnerState {
   bool loading = false;
   bool images = false;
-  bool pages = false;
+  bool bound = false;
   bool operator==(const OwnerState&) const = default;
 };
 
@@ -249,29 +209,20 @@ OwnerState Owner(const results::ResultsScreen& screen) {
   const auto status = results::InspectLiveGameClear(screen);
   return {.loading = status.loading,
           .images = status.owns_images,
-          .pages = status.owns_pages};
+          .bound = status.owns_artwork};
 }
 
-// Whether every RANK image's rows sit in its page column.
-bool PagesHoldRankImages() {
-  for (std::size_t index = 0; index < results::kGameClearImageCount; ++index) {
-    if (!PagesHoldRows(LoadedImage(RankImage(index)),
-                       kRankX + (static_cast<int>(index) * kRankStride), kRankY,
-                       kRankRows)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-// The RANK images and only the first image's cleared palette are in VRAM.
-void CheckRankUploads(std::uint16_t uncovered) {
-  CHECK(PagesHoldRankImages());
+void CheckRankPalette(const results::ResultsArtwork& art) {
   const auto first = LoadedImage(RankImage(0));
-  REQUIRE(content::PaletteWords(first).size() >= kPaletteColors);
-  CHECK(content::PaletteWords(first)[1] != 0);
-  CHECK(PagesHoldPalette(first, kPaletteX, kPaletteY, kPaletteColors));
-  CHECK(UncoveredPaletteRowHolds(uncovered));
+  auto colors = content::PaletteWords(first);
+  REQUIRE(colors.size() >= kPaletteColors);
+  CHECK(colors[1] != 0);
+  colors.resize(kPaletteColors);
+  colors[0] = colors[1] = 0;
+  REQUIRE(art.sheets.size() == 3);
+  for (const auto& sheet : art.sheets) {
+    CHECK(content::PaletteWords(sheet->Image()) == colors);
+  }
 }
 
 // One MENUF frame of the owned results screen; returns the submenu state.
@@ -281,38 +232,39 @@ std::int32_t StepResults(std::uint8_t& outer, results::ResultsScreen& screen) {
 }
 }  // namespace
 
-TEST_CASE("Game-clear Live cold cleanup releases only its images and page loan",
-          "[game-clear-live][F03010][ownership]") {
+TEST_CASE(
+    "Game-clear Live cold cleanup releases only its staged and bound images",
+    "[game-clear-live][F03010][ownership]") {
   LiveFixture fixture;
   void* const other = memory::AllocateLiveFromLowEnd(64);
   REQUIRE(other != nullptr);
-  REQUIRE(render::ReserveLiveTexturePageRange(25, 1, 9) == 25);
   CHECK(results::LiveInitializeGameClearFor(fixture.screen) == 0);
   CHECK(results::InspectLiveGameClear(fixture.screen).loading);
   CHECK(results::CleanupLiveGameClearOwnedState(fixture.screen.resources));
   CHECK(Owner(fixture.screen) == OwnerState{});
   CHECK(memory::LivePayloadCapacity(other).has_value());
-  CHECK(render::LiveTexturePages()[25] ==
-        render::TexturePage{render::TexturePageState::kOwned, 9});
-  CHECK(render::LiveTexturePages()[29].state ==
-        render::TexturePageState::kRetiring);
   memory::FreeLiveFromLowEnd(other);
 }
 
-TEST_CASE("Game-clear Live retains a page loan when retirement is refused",
+TEST_CASE("Game-clear submitted sheets outlive cleanup until frame abandonment",
           "[game-clear-live][F03010][ownership]") {
   LiveFixture fixture;
-  REQUIRE(results::LiveInitializeGameClearFor(fixture.screen) == 0);
-  TransferPageOwner(5, 9);
-  CHECK_FALSE(
-      results::CleanupLiveGameClearOwnedState(fixture.screen.resources));
-  CHECK_FALSE(results::InspectLiveGameClear(fixture.screen).owns_images);
-  CHECK(results::InspectLiveGameClear(fixture.screen).owns_pages);
-  CHECK(render::LiveTexturePages()[29].owner == 9);
-  TransferPageOwner(9, 5);
-  CHECK(results::CleanupLiveGameClearOwnedState(fixture.screen.resources));
-  CHECK(render::LiveTexturePages()[29].state ==
-        render::TexturePageState::kRetiring);
+  fixture.BindClosingArt();
+  auto& art = fixture.screen.resources.game_clear.art;
+  const std::weak_ptr<const render::TextureInstance> original =
+      art.sheets.front();
+  {
+    const render::ScopedRegionImages images(art);
+    results::LiveDrawBonusReelTexture(10, 190, 0);
+  }
+  REQUIRE_FALSE(fixture.frame.Empty());
+  REQUIRE(results::CleanupLiveGameClearOwnedState(fixture.screen.resources));
+  CHECK(art.sheets.empty());
+  CHECK_FALSE(original.expired());
+  fixture.BindClosingArt();
+  CHECK(art.sheets.front() != original.lock());
+  fixture.BeginFrame();
+  CHECK(original.expired());
 }
 
 TEST_CASE("Game-clear Live interrupted load requires cleanup before restart",
@@ -325,14 +277,13 @@ TEST_CASE("Game-clear Live interrupted load requires cleanup before restart",
   const auto status = results::InspectLiveGameClear(fixture.screen);
   CHECK(status.loading);
   CHECK(status.owns_images);
-  CHECK(status.owns_pages);
+  CHECK_FALSE(status.owns_artwork);
   CHECK(results::CleanupLiveGameClearOwnedState(fixture.screen.resources));
-  SettleRetirements();
   CHECK(results::LiveInitializeGameClearFor(fixture.screen) == 0);
   CHECK(VS::Battle::submenuState == 1);
 }
 
-TEST_CASE("Game-clear Live without converted images holds only its pages",
+TEST_CASE("Game-clear Live without converted images permits a clean retry",
           "[game-clear-live][F03010][ownership]") {
   LiveFixture fixture;
   {
@@ -341,11 +292,7 @@ TEST_CASE("Game-clear Live without converted images holds only its pages",
     CHECK(results::LiveInitializeGameClearFor(fixture.screen) == 0);
   }
   CHECK(VS::Battle::submenuState == 0);
-  CHECK(Owner(fixture.screen) == OwnerState{.pages = true});
-  CHECK(results::LiveInitializeGameClearFor(fixture.screen) == 0);
-  CHECK(VS::Battle::submenuState == 0);
-  CHECK(results::CleanupLiveGameClearOwnedState(fixture.screen.resources));
-  SettleRetirements();
+  CHECK(Owner(fixture.screen) == OwnerState{});
   CHECK(results::LiveInitializeGameClearFor(fixture.screen) == 0);
   CHECK(VS::Battle::submenuState == 1);
 }
@@ -358,24 +305,22 @@ TEST_CASE("Game-clear Live load poll without a load stays pending",
   CHECK(VS::Battle::submenuState == 1);
   const auto status = results::InspectLiveGameClear(fixture.screen);
   CHECK_FALSE(status.owns_images);
-  CHECK_FALSE(status.owns_pages);
+  CHECK_FALSE(status.owns_artwork);
 }
 
-TEST_CASE(
-    "Game-clear Live uploads RANK images and only the first palette, cleared",
-    "[game-clear-live][F03010]") {
-  constexpr std::uint16_t kUncovered = 0x5A5A;
+TEST_CASE("Game-clear Live binds RANK images with the cleared labels palette",
+          "[game-clear-live][F03010]") {
   LiveFixture fixture;
-  FillUncoveredPaletteRow(kUncovered);
   REQUIRE(results::LiveInitializeGameClearFor(fixture.screen) == 0);
   CHECK(VS::Battle::submenuState == 1);
   CHECK(results::LiveInitializeGameClearFor(fixture.screen) == 0);
   CHECK(VS::Battle::submenuState == 2);
-  CheckRankUploads(kUncovered);
-  CHECK(Owner(fixture.screen) == OwnerState{.images = true, .pages = true});
+  CheckRankSheets(fixture.screen.resources.game_clear.art);
+  CheckRankPalette(fixture.screen.resources.game_clear.art);
+  CHECK(Owner(fixture.screen) == OwnerState{.images = true, .bound = true});
 }
 
-TEST_CASE("Game-clear Live MENUF screen loads and uploads its native images",
+TEST_CASE("Game-clear Live MENUF screen loads and binds its native images",
           "[game-clear-live][F03010][F03008]") {
   LiveFixture fixture;
   std::uint8_t outer = 0;
@@ -383,9 +328,8 @@ TEST_CASE("Game-clear Live MENUF screen loads and uploads its native images",
   CHECK(outer == 1);
   CHECK(results::InspectLiveGameClear(fixture.screen).loading);
   CHECK(StepResults(outer, fixture.screen) == 2);
-  CHECK(Owner(fixture.screen) == OwnerState{.images = true, .pages = true});
-  CHECK(PagesHoldRows(LoadedImage(RankImage(2)), kRankX + (2 * kRankStride),
-                      kRankY, kRankRows));
+  CHECK(Owner(fixture.screen) == OwnerState{.images = true, .bound = true});
+  CheckRankSheets(fixture.screen.resources.game_clear.art);
   CHECK(VS::Audio::LivePollMusicLoads() == VS::Audio::kLoadInFlight);
   CHECK(StepResults(outer, fixture.screen) == 2);
   CHECK(outer == 1);
@@ -403,7 +347,7 @@ TEST_CASE("Results image loads refuse requests outside the converted images",
   CHECK_FALSE(owner.loading);
 }
 
-TEST_CASE("Results image uploads and releases refuse out-of-image requests",
+TEST_CASE("Results image binding and release refuse incomplete loads",
           "[game-clear-live][F03010]") {
   const LiveFixture fixture;
   results::ResultsLoadOwner owner;
@@ -411,8 +355,10 @@ TEST_CASE("Results image uploads and releases refuse out-of-image requests",
   REQUIRE(results::LoadOwnedImages(owner, first));
   CHECK(results::OwnedImagesLoaded(owner));
   CHECK_FALSE(results::ReleaseOwnedImages(owner));
-  CHECK_FALSE(results::UploadOwnedPixels(owner, 0, {kRankX, kRankY, 32, 1}));
-  CHECK_FALSE(results::UploadOwnedPixels(owner, 1, {kRankX, kRankY, 64, 1}));
+  CHECK_FALSE(results::BindOwnedArtwork(owner, 3, 128));
+  CHECK_FALSE(results::BindOwnedArtwork(owner, 1, 192));
+  CHECK(owner.art.sheets.empty());
+  REQUIRE(results::BindOwnedArtwork(owner, 1, 128));
   results::EndOwnedLoad(owner);
   CHECK(results::ReleaseOwnedImages(owner));
   CHECK_FALSE(results::ReleaseOwnedImages(owner));
@@ -462,13 +408,10 @@ TEST_CASE("Game-clear Live missing actor cannot complete a reward",
   CHECK(results::LiveUpdateGameClearFor(fixture.screen) == 0);
   CHECK(fixture.stats.strength == 100);
   CHECK(results::InspectLiveGameClear(fixture.screen).state_timer == 8);
-  CHECK(render::LiveTexturePages()[29].state ==
-        render::TexturePageState::kOwned);
+  CHECK(results::InspectLiveGameClear(fixture.screen).owns_artwork);
   VS::Battle::characterState = &fixture.actor;
   CHECK(results::LiveUpdateGameClearFor(fixture.screen) == 1);
   CHECK(fixture.stats.strength == 103);
-  CHECK(render::LiveTexturePages()[29].state ==
-        render::TexturePageState::kRetiring);
 }
 
 TEST_CASE(
@@ -492,7 +435,7 @@ TEST_CASE("Game-clear Live no-frame and invalid glyph calls preserve owners",
   results::LiveDrawBonusReelTexture(0, 0, -1);
   results::LiveDrawBonusReelWith(130, 190, 64, 2, {.reel_index = -1});
   CHECK(memory::GameHeap().Empty());
-  CHECK_FALSE(results::InspectLiveGameClear(fixture.screen).owns_pages);
+  CHECK_FALSE(results::InspectLiveGameClear(fixture.screen).owns_artwork);
 }
 
 TEST_CASE("Game-clear Live healing touches only its score and heal count",
@@ -534,15 +477,15 @@ TEST_CASE("Game-clear fixture restores production services and real frames",
   void* const other = memory::AllocateLiveFromLowEnd(64);
   REQUIRE(other != nullptr);
   const SavedServiceViews views;
-  constexpr std::uint16_t kPixel = 0x1234;
-  render::GamePages().Upload({832, 256, 1, 1}, &kPixel);
+  const auto independent = VS::test_support::time_attack::Artwork();
+  const auto original = independent.sheets.front()->Image().indices;
   {
     LiveFixture fixture;
     CheckRealReelFrame(fixture);
   }
   CHECK(modules.Unchanged());
   views.CheckRestored();
-  CHECK(render::GamePages().At(832, 256) == kPixel);
+  CHECK(independent.sheets.front()->Image().indices == original);
   CHECK(memory::LivePayloadCapacity(other).has_value());
   memory::FreeLiveFromLowEnd(other);
 }
@@ -564,7 +507,7 @@ TEST_CASE("Game-clear fixture teardown accepts an already reset game heap",
     const auto status = results::InspectLiveGameClear(fixture.screen);
     CHECK_FALSE(status.loading);
     CHECK_FALSE(status.owns_images);
-    CHECK_FALSE(status.owns_pages);
+    CHECK_FALSE(status.owns_artwork);
   }
   CHECK(memory::RefusedLiveHeapRequestCount() == refused);
 }

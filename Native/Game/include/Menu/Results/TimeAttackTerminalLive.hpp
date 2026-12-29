@@ -27,19 +27,15 @@ int RunLiveResultsScreen(Framework::Context& ctx,
                          Framework::OwnedScreen<ResultsScreen>& screen,
                          int state_index);
 
-// Releases this screen's images and texture-page loans, retaining a loan
-// whose retirement is refused. Also stops countdown controls it enabled;
-// Render still owns deferred effect-packet retirement.
-// Boot::ResetLiveSessionHeap abandons the stopped frame producer's bindings
-// and frees those packets before replacing the heap. Call before any
-// heap/page/effect identity reuse.
+// Releases staged and bound artwork and stops owned countdown controls.
+// Render owns the deferred framebuffer workspace until frame abandonment.
 [[nodiscard]] bool CleanupLiveTimeAttackOwnedState(
     ResultsLiveResources& resources);
 
 struct LiveTimeAttackLoadStatus {
   bool loading = false;
   bool owns_images = false;
-  bool owns_pages = false;
+  bool owns_artwork = false;
 };
 [[nodiscard]] LiveTimeAttackLoadStatus InspectLiveTimeAttackLoad(
     const ResultsLiveResources& resources, TimeAttackAsset asset);

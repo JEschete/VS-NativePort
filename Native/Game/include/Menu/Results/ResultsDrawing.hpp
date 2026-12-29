@@ -60,7 +60,7 @@ enum class ResultsDrawResult : std::uint8_t {
   kHidden,
   // The texture index lies outside the atlas; nothing was drawn.
   kInvalidTexture,
-  // The primitive buffer refused at least one quad.
+  // The target refused at least one quad.
   kFull,
 };
 
@@ -73,11 +73,9 @@ class ResultsDrawTarget {
   ResultsDrawTarget(ResultsDrawTarget&&) = delete;
   ResultsDrawTarget& operator=(ResultsDrawTarget&&) = delete;
   virtual ~ResultsDrawTarget() = default;
-  // Queues the quad seven entries before the frame's ordering table; false
-  // when the primitive buffer has no room for it.
+  // Submit to the results layer at scene depth -7.
   virtual bool DrawQuad(const Render::UiTexturedQuad& quad) = 0;
-  // Draws compact text at the packed x | y << 16 position in front of the
-  // overlay ordering table.
+  // Draw compact text at the packed x | y << 16 position on the front layer.
   virtual void DrawText(std::string_view text, std::int32_t xy,
                         std::uint32_t color) = 0;
 };

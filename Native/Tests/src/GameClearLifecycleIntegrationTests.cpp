@@ -88,10 +88,7 @@ struct ReloadFixture : tests::OwnedResultsFixture {
     CHECK(fresh.record.clear_count == 0);
   }
 
-  // A re-entry loads again once the released pages retire.
   results::ResultsScreen& Reenter() {
-    render::AdvanceLiveTexturePageRetirements();
-    render::AdvanceLiveTexturePageRetirements();
     VS::Battle::submenuState = 0;
     phase = 1;
     REQUIRE(Frame() == 0);
@@ -100,19 +97,17 @@ struct ReloadFixture : tests::OwnedResultsFixture {
     const auto status = results::InspectLiveGameClear(owned);
     CHECK(status.loading);
     CHECK(status.owns_images);
-    CHECK(status.owns_pages);
+    CHECK_FALSE(status.owns_artwork);
     return owned;
   }
 };
 
-// An ended or cleaned screen released its images and page loan.
+// An ended or cleaned screen released its staging and bound sheets.
 void CheckReleasedOwner(const results::ResultsScreen& screen) {
   const auto status = results::InspectLiveGameClear(screen);
   CHECK_FALSE(status.loading);
   CHECK_FALSE(status.owns_images);
-  CHECK_FALSE(status.owns_pages);
-  CHECK(render::LiveTexturePages()[29].state ==
-        render::TexturePageState::kRetiring);
+  CHECK_FALSE(status.owns_artwork);
 }
 }  // namespace
 
@@ -185,8 +180,6 @@ TEST_CASE(
   }
   CHECK(fw::LiveResultsScreen() == nullptr);
   fixture.CheckResidentOwners();
-  CHECK(render::LiveTexturePages()[29].state ==
-        render::TexturePageState::kRetiring);
   ReloadFixture::CheckFreshRecord(fixture.Reenter());
 }
 
@@ -196,16 +189,11 @@ TEST_CASE("Cold sessions release game-clear images before fresh entry",
   static_cast<void>(fixture.Prime());
   void* const foreign = memory::AllocateLiveFromLowEnd(64);
   REQUIRE(foreign != nullptr);
-  REQUIRE(render::ReserveLiveTexturePageRange(25, 1, 9) == 25);
   const auto entry = +[] { return 0; };
   REQUIRE(VS::Boot::RunLiveSessionLoop(entry, entry) == 0);
   CHECK(fw::LiveResultsScreen() == nullptr);
   fixture.CheckResidentOwners();
-  CHECK(render::LiveTexturePages()[29].state ==
-        render::TexturePageState::kRetiring);
   CHECK(memory::LivePayloadCapacity(foreign).has_value());
-  CHECK(render::LiveTexturePages()[25] ==
-        render::TexturePage{render::TexturePageState::kOwned, 9});
   memory::FreeLiveFromLowEnd(foreign);
   ReloadFixture::CheckFreshRecord(fixture.Reenter());
 }

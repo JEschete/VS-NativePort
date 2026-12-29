@@ -1,8 +1,8 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 // MENUF.PRG cube-puzzle start, results and quit screens (F03046-F03051). The
-// initializers load native images through a CubePuzzleLoadHost, upload their
-// pixels and palette and get the room's typed challenge rating; the updates
+// initializers bind native images through a CubePuzzleLoadHost and get the
+// room's typed challenge rating; the updates
 // time the banners, sounds and prompt, pulse the palette (F03024, in
 // ResultsPalette.hpp) and finish on Circle through a CubePuzzleScreenHost. The
 // cores reach no global state.
@@ -17,7 +17,6 @@
 #include "Menu/Results/CubePuzzleText.hpp"
 #include "Menu/Results/ResultsDrawing.hpp"
 #include "Menu/Results/ResultsPalette.hpp"
-#include "Render/DisplayControl.hpp"
 
 namespace VS::Menu::Results {
 // The native image group each initializer loads.
@@ -25,14 +24,6 @@ enum class CubePuzzleAsset : std::uint8_t { kIq, kEsc };
 
 inline constexpr std::size_t kCubePuzzleStartImages = 2;
 inline constexpr std::size_t kCubePuzzleQuitImages = 1;
-// Each image goes to (832 + 64 * image, 256), 255 rows high, at its own width.
-inline constexpr std::int16_t kCubePuzzleImageX = 0x340;
-inline constexpr std::int16_t kCubePuzzleImageStep = 0x40;
-inline constexpr std::int16_t kCubePuzzleImageY = 0x100;
-inline constexpr std::int16_t kCubePuzzleImageRows = 0xFF;
-// The first native image's palette goes to the results palette area as 160
-// colors, its first two colors cleared.
-inline constexpr std::size_t kCubePuzzleClearedColors = 2;
 
 // The room the puzzle was played in (the minimap scene's first room).
 struct CubePuzzleRoom {
@@ -71,13 +62,6 @@ struct CubePuzzleScreen {
   std::uint32_t buff_reel_selection = 0;
 };
 
-// Texture pages 29 onwards, lent to owner 5: two for the start and results
-// screens, one for the quit screen.
-inline constexpr std::uint32_t kCubePuzzleFirstPage = 0x1D;
-inline constexpr std::uint32_t kCubePuzzleStartPages = 2;
-inline constexpr std::uint32_t kCubePuzzleQuitPages = 1;
-inline constexpr std::int32_t kCubePuzzlePageOwner = 5;
-
 // What an initializer could not use; the original read or wrote outside the
 // data instead.
 enum class CubePuzzleRefusal : std::uint8_t {
@@ -99,16 +83,11 @@ class CubePuzzleLoadHost {
   CubePuzzleLoadHost(CubePuzzleLoadHost&&) = delete;
   CubePuzzleLoadHost& operator=(CubePuzzleLoadHost&&) = delete;
   virtual ~CubePuzzleLoadHost() = default;
-  // func_8007DFF0.
-  virtual void ReserveTexturePages(std::uint32_t first_page,
-                                   std::uint32_t page_count,
-                                   std::int32_t owner) = 0;
   virtual void BeginAssetLoad(CubePuzzleAsset asset) = 0;
   [[nodiscard]] virtual bool AssetLoadReady() = 0;
   [[nodiscard]] virtual std::span<const Content::NativeImage>
   LoadedImages() = 0;
-  virtual void UploadImage(const Render::ScreenRect& area,
-                           std::span<const std::uint16_t> pixels) = 0;
+  [[nodiscard]] virtual bool BindArtwork() = 0;
   [[nodiscard]] virtual std::optional<CubePuzzleRoom> CurrentRoom() = 0;
   [[nodiscard]] virtual std::optional<CubePuzzleRating> RatingForRoom(
       CubePuzzleRoom room) = 0;
@@ -118,8 +97,8 @@ class CubePuzzleLoadHost {
 
 enum class CubePuzzleLoad : std::uint8_t { kLoading, kFinished };
 
-// Load step 0 reserves two pages and starts loading the native IQ images; step
-// 1 waits for them, uploads both images and the palette (also copied into
+// Load step 0 starts loading the native IQ images; step
+// 1 waits for them, binds both images and the palette (also copied into
 // `clut`), gets the room's rating from the typed challenge catalog and
 // releases the images; any other step clears the screen state and finishes.
 // The original's call to _nop0 (0x80108E38, an immediate return) is left out.
@@ -133,7 +112,7 @@ CubePuzzleLoad InitializeCubePuzzleResults(
     CubePuzzleScreen& screen, CubePuzzleRating& rating, CubePuzzleTimer& timer,
     std::span<std::uint16_t, kResultsClutWords> clut, CubePuzzleLoadHost& host);
 
-// As InitializeCubePuzzleStart with one page, the escape image and no records.
+// As InitializeCubePuzzleStart with the escape image and no records.
 CubePuzzleLoad InitializeCubePuzzleQuit(
     CubePuzzleScreen& screen, std::span<std::uint16_t, kResultsClutWords> clut,
     CubePuzzleLoadHost& host);
@@ -176,10 +155,7 @@ class CubePuzzleScreenHost {
   virtual void PlaySfx(std::int32_t group, std::int32_t effect) = 0;
   // func_80045D64.
   virtual void StopSfx(std::int32_t group, std::int32_t effect) = 0;
-  // func_8007E0A8.
-  virtual void RetireTexturePages(std::uint32_t first_page,
-                                  std::uint32_t page_count,
-                                  std::int32_t owner) = 0;
+  virtual void ReleaseArtwork() = 0;
   // _pulseCubePuzzleEnd.
   virtual void PulsePalette(std::int32_t blend_weight) = 0;
   // The giving-up and chicken messages ignore the x coordinate.

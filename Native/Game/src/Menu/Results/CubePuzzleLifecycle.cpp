@@ -14,15 +14,12 @@
 #include "Menu/Results/CubePuzzleText.hpp"
 #include "Menu/Results/ResultsDrawing.hpp"
 #include "Menu/Results/ResultsPalette.hpp"
-#include "Render/DisplayControl.hpp"
 
 namespace VS::Menu::Results {
 namespace {
 namespace math = Core::Math;
 
-constexpr std::uint32_t kPuzzleImageWidth = 256;
-constexpr std::uint32_t kPuzzleImageHeight = 256;
-constexpr std::size_t kPuzzleTextureWords = 64;
+constexpr std::size_t kClearedColors = 2;
 
 // The rsin result divided by 512 (rounding toward zero), then centred on 8.
 constexpr std::int32_t kPulseDivisor = 512;
@@ -63,54 +60,33 @@ constexpr std::int32_t kResultsFoodChainDelay = 75;
 constexpr std::int32_t kResultsRankDelay = 90;
 constexpr std::int32_t kQuitChickenDelay = 15;
 
-// Uploads image `index` and, for the first, its palette from native image data.
-void UploadImage(const Content::NativeImage& image, std::size_t index,
-                 std::span<std::uint16_t, kResultsClutWords> clut,
-                 CubePuzzleLoadHost& host) {
-  if (image.depth != Content::ImageDepth::kIndexed4 ||
-      image.width != kPuzzleImageWidth || image.height != kPuzzleImageHeight ||
-      !Content::ValidateImage(image)) {
+void BindImages(std::size_t count,
+                std::span<std::uint16_t, kResultsClutWords> clut,
+                CubePuzzleLoadHost& host) {
+  const auto images = host.LoadedImages();
+  if (images.size() != count) {
     host.Refuse(CubePuzzleRefusal::kImage);
     return;
   }
-  const std::vector<std::uint16_t> pixels = Content::PackedWords(image);
-  const std::size_t image_words =
-      kPuzzleTextureWords * static_cast<std::size_t>(kCubePuzzleImageRows);
-  if (pixels.size() < image_words) {
-    host.Refuse(CubePuzzleRefusal::kImage);
-    return;
-  }
-  const Render::ScreenRect area{
-      .x = static_cast<std::int16_t>(
-          kCubePuzzleImageX +
-          (static_cast<std::int32_t>(index) * kCubePuzzleImageStep)),
-      .y = kCubePuzzleImageY,
-      .width = static_cast<std::int16_t>(kPuzzleTextureWords),
-      .height = kCubePuzzleImageRows};
-  host.UploadImage(area, std::span(pixels).first(image_words));
-  if (index != 0) {
-    return;
-  }
-  std::vector<std::uint16_t> palette = Content::PaletteWords(image);
+  const auto palette = Content::PaletteWords(images.front());
   if (palette.size() < kResultsClutWords) {
     host.Refuse(CubePuzzleRefusal::kPalette);
     return;
   }
-  std::span palette_words(palette);
-  std::ranges::fill(palette_words.first(kCubePuzzleClearedColors),
-                    std::uint16_t{0});
-  host.UploadImage(kResultsClutArea, palette_words.first(kResultsClutWords));
-  std::ranges::copy(palette_words.first(kResultsClutWords), clut.begin());
+  if (!host.BindArtwork()) {
+    host.Refuse(CubePuzzleRefusal::kImage);
+    return;
+  }
+  std::copy_n(palette.begin(), clut.size(), clut.begin());
+  std::ranges::fill(clut.first(kClearedColors), std::uint16_t{0});
 }
 
 // The shared steps of _initCubePuzzleStart and _initCubePuzzleQuit.
 CubePuzzleLoad InitializeScreen(
-    CubePuzzleScreen& screen, CubePuzzleAsset asset, std::uint32_t pages,
-    std::size_t images, CubePuzzleRating* rating,
-    std::span<std::uint16_t, kResultsClutWords> clut,
+    CubePuzzleScreen& screen, CubePuzzleAsset asset, std::size_t images,
+    CubePuzzleRating* rating, std::span<std::uint16_t, kResultsClutWords> clut,
     CubePuzzleLoadHost& host) {
   if (screen.load_step == 0) {
-    host.ReserveTexturePages(kCubePuzzleFirstPage, pages, kCubePuzzlePageOwner);
     host.BeginAssetLoad(asset);
     screen.load_step = 1;
     return CubePuzzleLoad::kLoading;
@@ -119,12 +95,7 @@ CubePuzzleLoad InitializeScreen(
     if (!host.AssetLoadReady()) {
       return CubePuzzleLoad::kLoading;
     }
-    const std::span<const Content::NativeImage> loaded = host.LoadedImages();
-    if (loaded.size() != images) host.Refuse(CubePuzzleRefusal::kImage);
-    for (std::size_t index = 0; index < std::min(images, loaded.size());
-         ++index) {
-      UploadImage(loaded[index], index, clut, host);
-    }
+    BindImages(images, clut, host);
     if (rating != nullptr) {
       *rating = {};
       if (const std::optional<CubePuzzleRoom> room = host.CurrentRoom();
@@ -177,8 +148,8 @@ CubePuzzleLoad InitializeCubePuzzleStart(
     CubePuzzleScreen& screen, CubePuzzleRating& rating,
     std::span<std::uint16_t, kResultsClutWords> clut,
     CubePuzzleLoadHost& host) {
-  return InitializeScreen(screen, CubePuzzleAsset::kIq, kCubePuzzleStartPages,
-                          kCubePuzzleStartImages, &rating, clut, host);
+  return InitializeScreen(screen, CubePuzzleAsset::kIq, kCubePuzzleStartImages,
+                          &rating, clut, host);
 }
 
 // decomp: MENUF.PRG initCubePuzzleEnd (src/MENU/MENUF.PRG/3B8.c:2359; was
@@ -201,8 +172,8 @@ CubePuzzleLoad InitializeCubePuzzleResults(
 CubePuzzleLoad InitializeCubePuzzleQuit(
     CubePuzzleScreen& screen, std::span<std::uint16_t, kResultsClutWords> clut,
     CubePuzzleLoadHost& host) {
-  return InitializeScreen(screen, CubePuzzleAsset::kEsc, kCubePuzzleQuitPages,
-                          kCubePuzzleQuitImages, nullptr, clut, host);
+  return InitializeScreen(screen, CubePuzzleAsset::kEsc, kCubePuzzleQuitImages,
+                          nullptr, clut, host);
 }
 
 std::int32_t CubePuzzlePulseWeight(std::uint32_t animation) {
@@ -243,8 +214,7 @@ CubePuzzleScreenStep UpdateCubePuzzleStart(CubePuzzleScreen& screen,
   if (!ConfirmFinishes(screen, confirm_pressed, kCubePuzzleStartEnd, host)) {
     return CubePuzzleScreenStep::kShowing;
   }
-  host.RetireTexturePages(kCubePuzzleFirstPage, kCubePuzzleStartPages,
-                          kCubePuzzlePageOwner);
+  host.ReleaseArtwork();
   return CubePuzzleScreenStep::kFinished;
 }
 
@@ -283,8 +253,7 @@ CubePuzzleScreenStep UpdateCubePuzzleResults(CubePuzzleScreen& screen,
   if (!ConfirmFinishes(screen, confirm_pressed, kCubePuzzleResultsEnd, host)) {
     return CubePuzzleScreenStep::kShowing;
   }
-  host.RetireTexturePages(kCubePuzzleFirstPage, kCubePuzzleStartPages,
-                          kCubePuzzlePageOwner);
+  host.ReleaseArtwork();
   // Issue #409: the original adds _puzzleModeRankPoints[rank] unchecked; an
   // at-par rank from a cap outside 0-15 would read past the table.
   if (rank < 0 || std::cmp_greater_equal(rank, kCubePuzzleRankPoints.size())) {
@@ -314,8 +283,7 @@ CubePuzzleScreenStep UpdateCubePuzzleQuit(CubePuzzleScreen& screen,
   if (!ConfirmFinishes(screen, confirm_pressed, kCubePuzzleQuitEnd, host)) {
     return CubePuzzleScreenStep::kShowing;
   }
-  host.RetireTexturePages(kCubePuzzleFirstPage, kCubePuzzleQuitPages,
-                          kCubePuzzlePageOwner);
+  host.ReleaseArtwork();
   return CubePuzzleScreenStep::kFinished;
 }
 }  // namespace VS::Menu::Results

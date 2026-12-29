@@ -34,7 +34,6 @@
 #include "Extract/ImageFilesWriter.hpp"
 #include "Extract/PuzzleChallengeConversion.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/Results/CubePuzzleLifecycle.hpp"
 #include "Menu/Results/CubePuzzleLifecycleLive.hpp"
 #include "Menu/Results/CubePuzzleText.hpp"
@@ -42,14 +41,9 @@
 #include "Menu/Results/ResultsDrawing.hpp"
 #include "Menu/Results/ResultsPalette.hpp"
 #include "Render/DisplayControl.hpp"
-#include "Render/TexturePagesLive.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
 #include "TestSupport/RoomInstances.hpp"
-
-using VS::Legacy::LoadImage;
-using VS::Legacy::RECT;
-using VS::Legacy::StoreImage;
 
 namespace {
 namespace r = VS::Menu::Results;
@@ -479,26 +473,16 @@ std::expected<void, std::string> ChangePuzzleZoneDependency(
   return image;
 }
 
-struct Upload {
-  render::ScreenRect area;
-  std::vector<std::uint16_t> pixels;
-};
-
 class FakeLoad final : public r::CubePuzzleLoadHost {
  public:
   std::vector<std::string> calls;
-  std::vector<Upload> uploads;
+  r::ResultsArtwork art;
   std::vector<r::CubePuzzleRefusal> refusals;
   std::vector<content::NativeImage> images;
   bool ready = false;
   std::optional<r::CubePuzzleRoom> room;
   std::optional<r::CubePuzzleRating> room_rating;
 
-  void ReserveTexturePages(std::uint32_t first_page, std::uint32_t page_count,
-                           std::int32_t owner) override {
-    calls.push_back(
-        std::format("reserve {} {} {}", first_page, page_count, owner));
-  }
   void BeginAssetLoad(r::CubePuzzleAsset read) override {
     calls.push_back(read == r::CubePuzzleAsset::kIq ? "load iq" : "load esc");
   }
@@ -509,11 +493,9 @@ class FakeLoad final : public r::CubePuzzleLoadHost {
   std::span<const content::NativeImage> LoadedImages() override {
     return images;
   }
-  void UploadImage(const render::ScreenRect& area,
-                   std::span<const std::uint16_t> pixels) override {
-    calls.push_back(std::format("upload {} {} {} {}", area.x, area.y,
-                                area.width, area.height));
-    uploads.push_back({.area = area, .pixels = {pixels.begin(), pixels.end()}});
+  bool BindArtwork() override {
+    calls.emplace_back("bind");
+    return art.Bind(images, r::kResultsClutWords).has_value();
   }
   std::optional<r::CubePuzzleRoom> CurrentRoom() override {
     calls.emplace_back("room");
@@ -539,11 +521,7 @@ class FakeScreen final : public r::CubePuzzleScreenHost {
   void StopSfx(std::int32_t group, std::int32_t effect) override {
     calls.push_back(std::format("stop {:x} {:x}", group, effect));
   }
-  void RetireTexturePages(std::uint32_t first_page, std::uint32_t page_count,
-                          std::int32_t owner) override {
-    calls.push_back(
-        std::format("retire {} {} {}", first_page, page_count, owner));
-  }
+  void ReleaseArtwork() override { calls.emplace_back("release art"); }
   void PulsePalette(std::int32_t blend_weight) override {
     calls.push_back(std::format("pulse {}", blend_weight));
   }
@@ -574,17 +552,6 @@ class FakeScreen final : public r::CubePuzzleScreenHost {
   }
 };
 
-class RecordClut final : public r::ResultsClutTarget {
- public:
-  std::vector<render::ScreenRect> areas;
-  std::vector<std::uint16_t> colors;
-  void Upload(const render::ScreenRect& area,
-              std::span<const std::uint16_t> uploaded) override {
-    areas.push_back(area);
-    colors.assign(uploaded.begin(), uploaded.end());
-  }
-};
-
 [[nodiscard]] Clut PulseClut() {
   Clut clut{};
   for (std::size_t i = 0; i < clut.size(); ++i) {
@@ -600,32 +567,21 @@ class RecordClut final : public r::ResultsClutTarget {
   return (((a * weight) + (b * (16 - weight))) / 16) & mask;
 }
 
-[[nodiscard]] bool SameArea(const render::ScreenRect& area, std::int16_t x,
-                            std::int16_t y, std::int16_t width,
-                            std::int16_t height) {
-  return area.x == x && area.y == y && area.width == width &&
-         area.height == height;
-}
-
-// Both converted IQ images upload 255 rows; the first palette is copied to
-// the CLUT with its first two entries cleared.
-void CheckIqUploads(const FakeLoad& host,
-                    std::span<const content::NativeImage> images,
-                    const Clut& clut) {
-  REQUIRE(host.uploads.size() == 3);
-  const std::size_t image_words = std::size_t{64} * r::kCubePuzzleImageRows;
-  const auto first = content::PackedWords(images[0]);
-  const auto second = content::PackedWords(images[1]);
-  CHECK(std::ranges::equal(host.uploads[0].pixels,
-                           std::span(first).first(image_words)));
-  CHECK(std::ranges::equal(host.uploads[2].pixels,
-                           std::span(second).first(image_words)));
-  std::vector<std::uint16_t> palette = content::PaletteWords(images[0]);
-  std::ranges::fill_n(palette.begin(), r::kCubePuzzleClearedColors, 0);
-  CHECK(std::ranges::equal(host.uploads[1].pixels,
-                           std::span(palette).first(r::kResultsClutWords)));
-  CHECK(
-      std::ranges::equal(clut, std::span(palette).first(r::kResultsClutWords)));
+void CheckIqSheets(const r::ResultsArtwork& art,
+                   std::span<const content::NativeImage> images,
+                   const Clut& clut) {
+  REQUIRE(art.sheets.size() == 2);
+  for (std::size_t i = 0; i < art.sheets.size(); ++i) {
+    const auto& sheet = art.sheets.at(i)->Image();
+    CHECK(sheet.height == 255);
+    CHECK(std::ranges::equal(
+        sheet.indices,
+        std::span(images[i].indices).first(std::size_t{255} * 256)));
+    CHECK(std::ranges::equal(content::PaletteWords(sheet), clut));
+  }
+  auto palette = content::PaletteWords(images.front());
+  palette[0] = palette[1] = 0;
+  CHECK(std::ranges::equal(clut, std::span(palette).first(clut.size())));
   CHECK(clut[2] == 0x102);
   CHECK(clut[159] == 0x100 + 159);
 }
@@ -918,8 +874,7 @@ TEST_CASE("F03024 pulse mixes the fourth row over the third into the fifth",
           "[cube-lifecycle]") {
   Clut clut = PulseClut();
   const Clut before = clut;
-  RecordClut target;
-  r::PulseCubePuzzleClut(clut, 5, target);
+  r::PulseCubePuzzleClut(clut, 5);
   for (std::size_t i = 0; i < 32; ++i) {
     const std::uint16_t weighted = before.at(96 + i);
     const std::uint16_t other = before.at(64 + i);
@@ -930,73 +885,44 @@ TEST_CASE("F03024 pulse mixes the fourth row over the third into the fifth",
   }
   CHECK(std::ranges::equal(std::span(clut).first(128),
                            std::span(before).first(128)));
-  REQUIRE(target.areas.size() == 1);
-  CHECK(SameArea(target.areas[0], 768, 511, 160, 1));
-  CHECK(std::ranges::equal(target.colors, clut));
 }
 
 TEST_CASE("F03024 pulse at full and zero weight keeps the fourth row's mask",
           "[cube-lifecycle]") {
   Clut clut = PulseClut();
   const Clut before = clut;
-  RecordClut target;
-  r::PulseCubePuzzleClut(clut, 16, target);
+  r::PulseCubePuzzleClut(clut, 16);
   for (std::size_t i = 0; i < 32; ++i) {
     CHECK(clut.at(128 + i) == before.at(96 + i));
   }
-  r::PulseCubePuzzleClut(clut, 0, target);
+  r::PulseCubePuzzleClut(clut, 0);
   for (std::size_t i = 0; i < 32; ++i) {
     CHECK(clut.at(128 + i) ==
           ((before.at(64 + i) & 0x7FFF) | (before.at(96 + i) & 0x8000)));
   }
-  CHECK(target.areas.size() == 2);
 }
 
 TEST_CASE("F03024 shared pulse refuses rows outside the palette",
           "[cube-lifecycle]") {
   Clut clut = PulseClut();
   const Clut before = clut;
-  RecordClut target;
   CHECK_FALSE(r::PulseResultsClut(
-      clut, {.weighted = 96, .complement = 64, .target = 129}, 8, target));
+      clut, {.weighted = 96, .complement = 64, .target = 129}, 8));
   CHECK_FALSE(r::PulseResultsClut(
-      clut, {.weighted = 200, .complement = 64, .target = 128}, 8, target));
+      clut, {.weighted = 200, .complement = 64, .target = 128}, 8));
   CHECK(clut == before);
-  CHECK(target.areas.empty());
 }
-
-// Restores the results palette row in VRAM.
-struct LiveClutFixture {
-  Clut saved_vram{};
-  RECT area{768, 511, 160, 1};
-  LiveClutFixture() {
-    StoreImage(&area, reinterpret_cast<std::uint32_t*>(saved_vram.data()));
-  }
-  ~LiveClutFixture() {
-    LoadImage(&area, reinterpret_cast<std::uint32_t*>(saved_vram.data()));
-  }
-  LiveClutFixture(const LiveClutFixture&) = delete;
-  LiveClutFixture& operator=(const LiveClutFixture&) = delete;
-  LiveClutFixture(LiveClutFixture&&) = delete;
-  LiveClutFixture& operator=(LiveClutFixture&&) = delete;
-  [[nodiscard]] Clut Vram() {
-    Clut vram{};
-    StoreImage(&area, reinterpret_cast<std::uint32_t*>(vram.data()));
-    return vram;
-  }
-};
 
 // ----- F03046 -----
 
-TEST_CASE("F03046 first step reserves two pages and starts loading IQ images",
-          "[cube-lifecycle]") {
+TEST_CASE("F03046 first step starts loading IQ images", "[cube-lifecycle]") {
   r::CubePuzzleScreen screen{.timer = 9};
   r::CubePuzzleRating rating{.par_seconds = 3, .rank_cap = 4};
   Clut clut{};
   FakeLoad host;
   CHECK(r::InitializeCubePuzzleStart(screen, rating, clut, host) ==
         r::CubePuzzleLoad::kLoading);
-  CHECK(host.calls == std::vector<std::string>{"reserve 29 2 5", "load iq"});
+  CHECK(host.calls == std::vector<std::string>{"load iq"});
   CHECK(screen.load_step == 1);
   CHECK(screen.timer == 9);
   // Still loading: nothing more happens.
@@ -1020,12 +946,10 @@ TEST_CASE("F03046 loaded native IQ images use the typed room rating",
   host.room_rating = r::CubePuzzleRating{.par_seconds = 45, .rank_cap = -3};
   CHECK(r::InitializeCubePuzzleStart(screen, rating, clut, host) ==
         r::CubePuzzleLoad::kLoading);
-  CHECK(host.calls == std::vector<std::string>{"poll", "upload 832 256 64 255",
-                                               "upload 768 511 160 1",
-                                               "upload 896 256 64 255", "room",
-                                               "rating", "release"});
+  CHECK(host.calls ==
+        std::vector<std::string>{"poll", "bind", "room", "rating", "release"});
   CHECK(host.refusals.empty());
-  CheckIqUploads(host, host.images, clut);
+  CheckIqSheets(host.art, host.images, clut);
   CHECK(rating.par_seconds == 45);
   CHECK(rating.rank_cap == -3);
   CHECK(screen.load_step == 2);
@@ -1070,7 +994,7 @@ TEST_CASE("F03046 refuses the second image when the converted group is short",
   host.ready = true;
   host.room = r::CubePuzzleRoom{};
   (void)r::InitializeCubePuzzleStart(screen, rating, clut, host);
-  CHECK(host.uploads.size() == 2);
+  CHECK(host.art.sheets.empty());
   CHECK(host.refusals ==
         std::vector<r::CubePuzzleRefusal>{r::CubePuzzleRefusal::kImage});
   CHECK(rating.par_seconds == 600);
@@ -1100,7 +1024,7 @@ TEST_CASE("F03046 last step releases native images, clears and restarts",
   host.calls.clear();
   CHECK(r::InitializeCubePuzzleStart(screen, rating, clut, host) ==
         r::CubePuzzleLoad::kLoading);
-  CHECK(host.calls == std::vector<std::string>{"reserve 29 2 5", "load iq"});
+  CHECK(host.calls == std::vector<std::string>{"load iq"});
   // Any step past the first two releases, as the original's else branch did.
   screen.load_step = -4;
   host.calls.clear();
@@ -1115,7 +1039,6 @@ struct LiveScreenFixture {
   int saved_step = VS::Battle::submenuState;
   VS::State::StateFlags saved_flags = VS::State::stateFlags;
   std::uint32_t saved_misc = VS::State::scoreData.misc_score;
-  LiveClutFixture clut;
   r::ResultsScreen owned{};
 
   LiveScreenFixture() = default;
@@ -1147,68 +1070,21 @@ TEST_CASE(
   CHECK(fixture.owned.record.screen.timer == 0);
 }
 
-constexpr std::int16_t kImageAreaWidth = 128;
-constexpr std::size_t kImageAreaColumns{kImageAreaWidth};
-constexpr std::size_t kImageRows{r::kCubePuzzleImageRows};
-constexpr std::size_t kImageAreaPixels = kImageAreaColumns * kImageRows;
-
-// Swaps in fresh texture pages and a room whose minimap names only itself;
-// restores them and the image VRAM.
 struct LiveReadFixture {
-  render::TexturePageTable saved_pages = render::LiveTexturePages();
-  RECT images{r::kCubePuzzleImageX, r::kCubePuzzleImageY, kImageAreaWidth,
-              r::kCubePuzzleImageRows};
-  std::vector<std::uint16_t> saved_vram =
-      std::vector<std::uint16_t>(kImageAreaPixels);
   std::optional<VS::test_support::ScopedRoomInstance> room;
-
-  LiveReadFixture() {
-    render::InitializeLiveTexturePages();
-    StoreImage(&images, reinterpret_cast<std::uint32_t*>(saved_vram.data()));
-  }
-  ~LiveReadFixture() {
-    LoadImage(&images, reinterpret_cast<std::uint32_t*>(saved_vram.data()));
-    render::LiveTexturePages() = saved_pages;
-  }
-  LiveReadFixture(const LiveReadFixture&) = delete;
-  LiveReadFixture& operator=(const LiveReadFixture&) = delete;
-  LiveReadFixture(LiveReadFixture&&) = delete;
-  LiveReadFixture& operator=(LiveReadFixture&&) = delete;
-
   VS::test_support::ScopedRoomInstance& UseRoom(std::uint32_t zone_id,
                                                 std::int32_t map_id) {
     return room.emplace(VS::test_support::MinimapRoomAt(zone_id, map_id - 1));
   }
-  [[nodiscard]] std::vector<std::uint16_t> ImageRow(std::int16_t x) const {
-    RECT row{x, r::kCubePuzzleImageY, 64, 1};
-    std::vector<std::uint16_t> pixels(64);
-    StoreImage(&row, reinterpret_cast<std::uint32_t*>(pixels.data()));
-    return pixels;
-  }
 };
 
-// The record and image VRAM hold the converted palette and both native images.
-void CheckLiveIqUploads(LiveScreenFixture& screen,
-                        const LiveReadFixture& read) {
-  const Clut& clut = screen.owned.record.clut;
-  CHECK(clut[0] == 0);
-  CHECK(clut[1] == 0);
-  CHECK(clut[2] == 0x102);
-  CHECK(clut[159] == 0x100 + 159);
-  CHECK(screen.clut.Vram() == clut);
-  const auto& art = screen.owned.resources.iq.art;
-  REQUIRE(art.sheets.size() == 2);
-  for (const auto& sheet : art.sheets) {
-    CHECK(std::ranges::equal(content::PaletteWords(sheet->Image()), clut));
-  }
-  const std::vector<std::uint16_t> first =
-      content::PackedWords(PuzzleImage(0x100));
-  const std::vector<std::uint16_t> second =
-      content::PackedWords(PuzzleImage(0x2000));
-  CHECK(read.ImageRow(r::kCubePuzzleImageX) ==
-        std::vector<std::uint16_t>(first.begin(), first.begin() + 64));
-  CHECK(read.ImageRow(r::kCubePuzzleImageX + r::kCubePuzzleImageStep) ==
-        std::vector<std::uint16_t>(second.begin(), second.begin() + 64));
+void CheckLiveIqSheets(const LiveScreenFixture& screen) {
+  const auto& record = screen.owned.record;
+  CHECK(record.clut[0] == 0);
+  CHECK(record.clut[1] == 0);
+  CheckIqSheets(screen.owned.resources.iq.art,
+                std::array{PuzzleImage(0x100), PuzzleImage(0x2000)},
+                record.clut);
 }
 
 void StartLiveCubePuzzle(LiveScreenFixture& screen, LiveReadFixture& read,
@@ -1222,7 +1098,7 @@ void StartLiveCubePuzzle(LiveScreenFixture& screen, LiveReadFixture& read,
   REQUIRE(VS::Battle::submenuState == 2);
 }
 
-TEST_CASE("F03046 live start uploads native images and uses the room rating",
+TEST_CASE("F03046 live start binds native images and uses the room rating",
           "[cube-lifecycle-live]") {
   PuzzleChallengeStore store;
   const auto opened = store.Open();
@@ -1233,7 +1109,7 @@ TEST_CASE("F03046 live start uploads native images and uses the room rating",
   StartLiveCubePuzzle(screen, read);
   CHECK(screen.owned.record.par_seconds == 45);
   CHECK(screen.owned.record.rank_cap == 3);
-  CheckLiveIqUploads(screen, read);
+  CheckLiveIqSheets(screen);
   CHECK(screen.owned.record.screen.timer == 7);
 }
 
@@ -1365,11 +1241,13 @@ TEST_CASE("F03046 live start reloads converted data on reentry",
   LiveReadFixture read;
   StartLiveCubePuzzle(screen, read);
   CHECK(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 1);
-  render::InitializeLiveTexturePages();
-  // Reentry loads the converted images again without a disc read.
+  const auto previous = screen.owned.resources.iq.art.sheets;
+  REQUIRE(previous.size() == 2);
   CHECK(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 0);
   CHECK(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 0);
   CHECK(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 1);
+  CHECK(previous != screen.owned.resources.iq.art.sheets);
+  CheckLiveIqSheets(screen);
 }
 
 TEST_CASE(
@@ -1406,7 +1284,7 @@ TEST_CASE("F03046 live converted images do not need game heap or disc queue",
   CHECK(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 0);
   CHECK(VS::Battle::submenuState == 2);
   CHECK(screen.owned.record.par_seconds == 45);
-  CheckLiveIqUploads(screen, read);
+  CheckLiveIqSheets(screen);
 }
 
 // ----- F03047 -----
@@ -1426,7 +1304,7 @@ TEST_CASE("F03047 results set the maximum clock and clear the flag first",
   CHECK(timer.clock.seconds == 59);
   CHECK(timer.clock.hundredths == 99);
   CHECK(timer.show_maximum == 0);
-  CHECK(host.calls == std::vector<std::string>{"reserve 29 2 5", "load iq"});
+  CHECK(host.calls == std::vector<std::string>{"load iq"});
 }
 
 TEST_CASE("F03047 results keep the clock while the flag is clear",
@@ -1477,18 +1355,17 @@ TEST_CASE("F03047 live results write the maximum clock to the state flags",
 
 // ----- F03048 -----
 
-TEST_CASE("F03048 quit reserves one page and loads the escape image",
-          "[cube-lifecycle]") {
+TEST_CASE("F03048 quit loads the escape image", "[cube-lifecycle]") {
   r::CubePuzzleScreen screen{};
   Clut clut{};
   FakeLoad host;
   CHECK(r::InitializeCubePuzzleQuit(screen, clut, host) ==
         r::CubePuzzleLoad::kLoading);
-  CHECK(host.calls == std::vector<std::string>{"reserve 29 1 5", "load esc"});
+  CHECK(host.calls == std::vector<std::string>{"load esc"});
   CHECK(screen.load_step == 1);
 }
 
-TEST_CASE("F03048 loaded escape image uploads pixels and palette",
+TEST_CASE("F03048 loaded escape image binds pixels and palette",
           "[cube-lifecycle]") {
   r::CubePuzzleScreen screen{.load_step = 1};
   Clut clut{};
@@ -1497,9 +1374,7 @@ TEST_CASE("F03048 loaded escape image uploads pixels and palette",
   host.ready = true;
   CHECK(r::InitializeCubePuzzleQuit(screen, clut, host) ==
         r::CubePuzzleLoad::kLoading);
-  CHECK(host.calls == std::vector<std::string>{"poll", "upload 832 256 64 255",
-                                               "upload 768 511 160 1",
-                                               "release"});
+  CHECK(host.calls == std::vector<std::string>{"poll", "bind", "release"});
   CHECK(host.refusals.empty());
   CHECK(clut[1] == 0);
   CHECK(clut[2] == 0x302);
@@ -1520,7 +1395,7 @@ TEST_CASE("F03048 quit refuses a short palette and invalid image data",
     (void)r::InitializeCubePuzzleQuit(screen, clut, host);
     CHECK(host.refusals ==
           std::vector<r::CubePuzzleRefusal>{r::CubePuzzleRefusal::kPalette});
-    CHECK(host.uploads.size() == 1);
+    CHECK(host.art.sheets.empty());
     CHECK(clut == Clut{});
   }
   SECTION("unparsable image") {
@@ -1533,7 +1408,7 @@ TEST_CASE("F03048 quit refuses a short palette and invalid image data",
     (void)r::InitializeCubePuzzleQuit(screen, clut, host);
     CHECK(host.refusals ==
           std::vector<r::CubePuzzleRefusal>{r::CubePuzzleRefusal::kImage});
-    CHECK(host.uploads.empty());
+    CHECK(host.art.sheets.empty());
     CHECK(screen.load_step == 2);
   }
 }
@@ -1606,7 +1481,7 @@ TEST_CASE("F03049 start skips to its end on Circle then finishes",
   screen.timer = 77;
   CHECK(r::UpdateCubePuzzleStart(screen, true, host) ==
         r::CubePuzzleScreenStep::kFinished);
-  CHECK(host.calls.back() == "retire 29 2 5");
+  CHECK(host.calls.back() == "release art");
   CHECK(host.Count("stop 7e 0") == 1);
 }
 
@@ -1698,7 +1573,7 @@ TEST_CASE("F03050 results add the rank's points when Circle finishes",
         r::CubePuzzleScreenStep::kFinished);
   // 20000 points for rank 15, wrapping as the original word did.
   CHECK(score == 20000U - 16U);
-  CHECK(host.calls.back() == "retire 29 2 5");
+  CHECK(host.calls.back() == "release art");
 }
 
 // Issue #409: at or under par the original indexes the 16-entry points table
@@ -1717,7 +1592,7 @@ TEST_CASE("F03050 results refuse at-par ranks outside the table",
               screen, {.par_seconds = 30, .rank_cap = cap}, {}, true, score,
               host) == r::CubePuzzleScreenStep::kFinishedRankOutsideTable);
     CHECK(host.Has(std::format("rank 160 124 50 {}", 15 - cap)));
-    CHECK(host.calls.back() == "retire 29 2 5");
+    CHECK(host.calls.back() == "release art");
     CHECK(score == 50);
   }
 }
@@ -1737,10 +1612,8 @@ TEST_CASE(
   REQUIRE(art.Bind(std::array{PuzzleImage(0x100), PuzzleImage(0x2000)},
                    r::kResultsClutWords));
   CHECK(r::LiveUpdateCubePuzzleResultsFor(fixture.owned) == 0);
-  RecordClut target;
-  r::PulseCubePuzzleClut(expected, 16, target);
+  r::PulseCubePuzzleClut(expected, 16);
   CHECK(std::ranges::equal(fixture.owned.record.clut, expected));
-  CHECK(fixture.clut.Vram() == expected);
   for (const auto& sheet : art.sheets) {
     CHECK(std::ranges::equal(content::PaletteWords(sheet->Image()), expected));
   }
@@ -1789,7 +1662,7 @@ TEST_CASE("F03051 quit skips to its end on Circle then finishes",
   screen.timer = 62;
   CHECK(r::UpdateCubePuzzleQuit(screen, true, host) ==
         r::CubePuzzleScreenStep::kFinished);
-  CHECK(host.calls.back() == "retire 29 1 5");
+  CHECK(host.calls.back() == "release art");
 }
 
 TEST_CASE(
@@ -1805,8 +1678,7 @@ TEST_CASE(
   auto& art = fixture.owned.resources.esc.art;
   REQUIRE(art.Bind(std::array{PuzzleImage(0x300)}, r::kResultsClutWords));
   CHECK(r::LiveUpdateCubePuzzleQuitFor(fixture.owned) == 0);
-  RecordClut target;
-  r::PulseCubePuzzleClut(expected, r::CubePuzzlePulseWeight(0xFFF), target);
+  r::PulseCubePuzzleClut(expected, r::CubePuzzlePulseWeight(0xFFF));
   CHECK(std::ranges::equal(fixture.owned.record.clut, expected));
   CHECK(std::ranges::equal(content::PaletteWords(art.sheets.front()->Image()),
                            expected));

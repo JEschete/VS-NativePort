@@ -1,7 +1,7 @@
 // Hand-maintained (tools/port/owned.csv).
 // Binds the typed time-attack heading, countdown and palette pulse
 // (TimeAttackHeading.cpp) to kDisMap, the time-attack course and
-// best times, the live atlas draws and LoadImage.
+// best times and the live atlas draws.
 #include "Menu/Results/TimeAttackHeadingLive.hpp"
 
 #include <algorithm>
@@ -12,23 +12,17 @@
 #include <span>
 
 #include "Core/Log.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/Results/Results.hpp"
 #include "Menu/Results/ResultsDrawing.hpp"
 #include "Menu/Results/ResultsDrawingLive.hpp"
 #include "Menu/Results/ResultsPalette.hpp"
 #include "Menu/Results/TimeAttackHeading.hpp"
-#include "Render/DisplayControl.hpp"
 #include "Render/Images.hpp"
 #include "Render/TextureRegionDrawLive.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
 
 using VS::Core::Math::CVECTOR;
-
-using VS::Legacy::LoadImage;
-using VS::Legacy::RECT;
-using VS::Legacy::setRECT;
 
 namespace VS::Menu::Results {
 namespace {
@@ -74,18 +68,6 @@ class LiveTimeAttackHost final : public TimeAttackDrawHost {
   void DrawTime(ResultsPoint origin, std::int32_t timer,
                 std::int32_t time) override {
     LiveDrawTime(origin.x, origin.y, timer, time, 0);
-  }
-};
-
-class LiveClutTarget final : public ResultsClutTarget {
- public:
-  void Upload(const Render::ScreenRect& area,
-              std::span<const std::uint16_t> colors) override {
-    RECT rect{};
-    setRECT(&rect, area.x, area.y, area.width, area.height);
-    // LoadImage only reads the colors; the core passes the whole buffer.
-    LoadImage(&rect, reinterpret_cast<std::uint32_t*>(
-                         const_cast<std::uint16_t*>(colors.data())));
   }
 };
 
@@ -152,7 +134,6 @@ void LiveDrawStartCountdown(int x, int y, int timer) {
 // _pulseTimeAttackEnd), 0x80104914
 void LivePulseTimeAttackClutWith(
     std::span<std::uint16_t, kResultsClutWords> clut, int blend_weight) {
-  LiveClutTarget target;
-  PulseTimeAttackClut(clut, blend_weight, target);
+  PulseTimeAttackClut(clut, blend_weight);
 }
 }  // namespace VS::Menu::Results
