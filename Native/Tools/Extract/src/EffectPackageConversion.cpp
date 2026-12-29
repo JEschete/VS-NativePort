@@ -23,6 +23,8 @@
 #include "Core/Log.hpp"
 #include "Extract/ActionConversion.hpp"
 #include "Extract/EffectTextureConversion.hpp"
+#include "Extract/SceneAuthoring.hpp"
+#include "Extract/ShpModelConversion.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Extract {
@@ -494,6 +496,9 @@ void AddTotals(std::span<const Content::EffectBlockStats> blocks,
 
 std::expected<TableConversionReport, std::string> ConvertDiscEffects(
     const std::filesystem::path& root, bool force) {
+  if (auto upgrade = UpgradeSceneEffectIds(root); !upgrade) {
+    return std::unexpected(upgrade.error());
+  }
   auto start = StartRun(root);
   if (!start) return std::unexpected(start.error());
   auto packages = ListPackages(start->entries);
@@ -511,6 +516,7 @@ std::expected<TableConversionReport, std::string> ConvertDiscEffects(
   if (!inputs) return std::unexpected(inputs.error());
   TableConversionReport report;
   Files pending;
+  const auto roles = ImportedEffectRenames();
   std::map<std::uint8_t, BlockTotals> totals;
   for (const auto& [number, path] : *packages) {
     auto file = ReadSource(root, path);
@@ -529,6 +535,12 @@ std::expected<TableConversionReport, std::string> ConvertDiscEffects(
     auto write = PrepareEffect(root, start->previous, batch, std::move(output),
                                *effect, files, force);
     if (!write) return std::unexpected(write.error());
+    auto legacy = std::format("effect.untitled-{:03}", number);
+    if (const auto found = roles.find(legacy);
+        found != roles.end() && found->second == effect->document.id) {
+      batch.outputs.push_back(
+          AliasOutputOf(batch.outputs.back(), std::move(legacy)));
+    }
     if (!*write) {
       ++report.unchanged;
       continue;

@@ -14,6 +14,7 @@
 #include "Content/SourceBytes.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/EffectTemplateSources.hpp"
+#include "Extract/SceneAuthoring.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Extract {
@@ -445,6 +446,11 @@ Content::ConversionOutput TemplateOutput(const Inputs& inputs) {
 
 Result<TableConversionReport> ConvertEffectTemplates(
     const std::filesystem::path& root, bool force) {
+  if (!force) {
+    if (auto upgrade = UpgradeSceneEffectIds(root); !upgrade) {
+      return std::unexpected(upgrade.error());
+    }
+  }
   auto start = StartRun(root);
   if (!start) return std::unexpected(start.error());
   auto inputs = ReadInputs(root, *start);

@@ -5,7 +5,6 @@
 #include <filesystem>
 #include <functional>
 #include <map>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -78,12 +77,6 @@ UpgradeAnimationSetBindings(const std::filesystem::path& root);
 // ids. Edits are kept; a run interrupted after moving files resumes.
 [[nodiscard]] std::expected<AnimationAuthoringReport, std::string>
 UpgradeAnimationSetIds(const std::filesystem::path& root);
-
-// Stage one reference column without publishing until all owners are ready.
-[[nodiscard]] std::expected<std::optional<std::string>, std::string>
-RenameRequestIds(
-    std::string_view text, std::string_view column,
-    const std::map<std::string, std::string, std::less<>>& renamed);
 
 // Replaces every id `renamed` maps in `column` of the animation set request
 // table under `root`; whether it rewrote the table (false without one).

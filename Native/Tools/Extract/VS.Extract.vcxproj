@@ -104,6 +104,7 @@
     <ClCompile Include="src\RoomNaming.cpp" />
     <ClCompile Include="src\SaveScreenConversion.cpp" />
     <ClCompile Include="src\SaveTextConversion.cpp" />
+    <ClCompile Include="src\SceneAuthoring.cpp" />
     <ClCompile Include="src\ShpModelConversion.cpp" />
     <ClCompile Include="src\StatusConversion.cpp" />
     <ClCompile Include="src\SystemImageConversion.cpp" />
@@ -176,6 +177,7 @@
     <ClInclude Include="include\Extract\RoomNaming.hpp" />
     <ClInclude Include="include\Extract\SaveScreenConversion.hpp" />
     <ClInclude Include="include\Extract\SaveTextConversion.hpp" />
+    <ClInclude Include="include\Extract\SceneAuthoring.hpp" />
     <ClInclude Include="include\Extract\SequenceNames.hpp" />
     <ClInclude Include="include\Extract\ShpModelConversion.hpp" />
     <ClInclude Include="include\Extract\StatusConversion.hpp" />

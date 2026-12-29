@@ -617,6 +617,7 @@
     <ClCompile Include="..\Tools\Extract\src\ModelAuthoring.cpp" />
     <ClCompile Include="..\Tools\Extract\src\ModelNaming.cpp" />
     <ClCompile Include="..\Tools\Extract\src\NamedSources.cpp" />
+    <ClCompile Include="..\Tools\Extract\src\SceneAuthoring.cpp" />
     <ClCompile Include="..\Tools\Extract\src\ShpModelConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\TimImage.cpp" />
     <ClCompile Include="..\Tools\Extract\src\TitleImageConversion.cpp" />

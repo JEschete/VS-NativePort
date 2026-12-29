@@ -89,6 +89,9 @@ ReadAnimationSetIdentities(const std::filesystem::path& root,
     const std::filesystem::path& root);
 
 // Keep both previous identities on fresh and repeated set/sheet conversions.
+[[nodiscard]] std::expected<std::string, std::string> PreviousSetSlug(
+    std::string_view set_path);
+
 [[nodiscard]] std::expected<std::vector<std::string>, std::string>
 SceneSetAliases(std::string_view set_path, std::string_view id,
                 std::string legacy);

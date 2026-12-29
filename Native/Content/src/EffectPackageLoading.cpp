@@ -116,7 +116,8 @@ LoadEffectPackages(const DataStore& store) {
   }
   std::vector<ConversionRequirement> required;
   for (const ConversionOutput& output : manifest->outputs) {
-    if (output.converter == kEffectPackageConverter.name) {
+    if (output.converter == kEffectPackageConverter.name &&
+        output.alias_of.empty()) {
       required.push_back(
           {.id = output.id, .converter = kEffectPackageConverter});
     }
@@ -168,7 +169,10 @@ std::expected<EffectIds, std::string> PublishedEffectIds(
     const ConversionManifest& manifest) {
   EffectIds ids;
   for (const ConversionOutput& output : manifest.outputs) {
-    if (output.converter != kEffectPackageConverter.name) continue;
+    if (output.converter != kEffectPackageConverter.name ||
+        !output.alias_of.empty()) {
+      continue;
+    }
     const std::optional<std::uint32_t> number =
         EffectPackageNumber(output.source);
     if (!number) {
@@ -188,7 +192,8 @@ CatalogIdentitySource EffectCatalogIdentity(
   CatalogIdentitySource identity{.table = std::string(kEffectCatalogTable),
                                  .ids = {}};
   for (const ConversionOutput& output : manifest.outputs) {
-    if (output.converter == kEffectPackageConverter.name) {
+    if (output.converter == kEffectPackageConverter.name &&
+        output.alias_of.empty()) {
       identity.ids.push_back(output.id);
     }
   }

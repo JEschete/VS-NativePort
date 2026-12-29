@@ -40,8 +40,8 @@ struct ConvertedEffect {
 
 // Each package's effect id by number: effect.resident for E000 (the package
 // the battle code keeps loaded), else its id among `played`, the effects the
-// action table plays (ActionEffectIds), else effect.untitled-NNN. The actions
-// come from SLUS_010.40 when the disc lists it, which each output then
+// action table plays (ActionEffectIds), else its scene or timeline role. The
+// actions come from SLUS_010.40 when the disc lists it, which each output then
 // depends on.
 [[nodiscard]] std::expected<std::map<std::uint32_t, std::string>, std::string>
 NameEffectPackages(std::span<const std::uint32_t> numbers,

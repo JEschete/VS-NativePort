@@ -50,13 +50,13 @@ struct ImportedActions {
 };
 // The effect id of each package number an action record plays (0 plays
 // none): effect.<slug> of the first titled action (by index) that plays it,
-// else effect.untitled-NNN. The effect conversion names its packages by it
-// (NameEffectPackages), so the ids the action table names are the ones it
+// else its scene or timeline role. The effect conversion names its packages by
+// it (NameEffectPackages), so the ids the action table names are the ones it
 // publishes.
 [[nodiscard]] std::expected<Content::EffectIds, std::string> ActionEffectIds(
     const PerAction<std::uint8_t>& numbers, const Content::ActionIds& ids);
 // The id ActionEffectIds gives package `number` among `played`, the effects
-// an action table plays: effect.untitled-NNN for a package no action plays.
+// an action table plays. Only unknown imports fall back to effect.untitled-NNN.
 [[nodiscard]] std::string PlayedEffectId(const Content::EffectIds& played,
                                          std::uint32_t number);
 [[nodiscard]] std::expected<ImportedActions, std::string> DecodeActions(

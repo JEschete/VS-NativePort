@@ -1695,14 +1695,18 @@ EXTRACTED_SETS = ROOT / "Native" / "data" / "models" / "animation-sets"
 SET_COLD_READ_FAMILIES = ("binding", "motion")
 
 
-def sampled_set_paths(sets: Path) -> list[Path]:
-    """Sort by the IDs at sampling time, before scene roles replaced untitled IDs."""
-    outputs = load(sets.parents[1] / "manifest.json")["outputs"]
-    previous = {
+def sampled_ids(root: Path, prefix: str) -> dict[str, str]:
+    """Recover IDs at sampling time, before scene roles replaced untitled IDs."""
+    outputs = load(root / "manifest.json")["outputs"]
+    return {
         output["alias_of"]: output["id"]
         for output in outputs
-        if output["id"].startswith("animation-set.untitled-") and output.get("alias_of")
+        if output["id"].startswith(prefix) and output.get("alias_of")
     }
+
+
+def sampled_set_paths(sets: Path) -> list[Path]:
+    previous = sampled_ids(sets.parents[1], "animation-set.untitled-")
 
     def key(path: Path) -> str:
         identity = f"animation-set.{path.stem}"
@@ -2311,7 +2315,8 @@ def effect_cold_read_pools(
     documents = [
         each for each in documents if each.get("schema") == "vs.effect-package"
     ]
-    documents.sort(key=lambda document: document["id"])
+    previous = sampled_ids(effects.parent, "effect.untitled-")
+    documents.sort(key=lambda doc: previous.get(doc["id"], doc["id"]))
     for document in documents:
         effect = document["id"]
         package = document["package"]

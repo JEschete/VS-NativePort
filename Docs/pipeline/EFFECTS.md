@@ -25,7 +25,17 @@ Ids:
 - `effect.<action>`: named after the first action in the executable's action table that plays the package.
   `action.bear-claw` gives `effect.bear-claw`.
 - `effect.resident`: package 0.
-- `effect.untitled-NNN`: a package no named action plays.
+- `effect.scene-<role>`: a package selected by a scene without a titled action.
+  Other stock packages take their timeline or signal role. Distinct packages
+  with the same role keep distinct IDs, even when their bytes match.
+
+`VS.Extract effect-authoring <datadir>` upgrades the old `effect.untitled-NNN`
+owners, including their imports and sound slots, action references, event and
+room programs, and renderer template keys. It refuses collisions and publishes
+the registered changes together. Use the manifest's fileless `alias_of`
+mappings to update separate mod layers. Aliases are not additional packages.
+The original scene, track or action establishes an ID once; editing a script,
+display name or timeline does not reassign it.
 
 `Content::EffectPackageNumber` keeps the disc number as provenance. Actions (`actions.csv` `effect_package`, §4.7)
 and event and room scripts (`play_actor_effect`'s `effect`, §6.10) name effects by these ids. The runtime still keys
@@ -62,8 +72,8 @@ Identical initial values aren't a reason to combine independent tables. Existing
 shared bindings remain shared: the Demonscale, Riskbreak, Sunder, Death Wail
 and HP Up renderers use the corresponding Meteor, Thunderbolt, Acid Flow,
 Judgment and Iron Ripper palettes. `meteor-1.unbound-ring` preserves the
-additional original palette with no registered reader. `untitled-*` uses the
-same unnamed parent as the package. An invalid or missing binding rejects the
+additional original palette with no registered reader. Scene templates use the
+same role as the package. An invalid or missing binding rejects the
 library before changing any renderer. The independent emission cursors reset
 to zero at boot; they aren't palette or mesh data.
 
@@ -149,8 +159,8 @@ when block 10 is absent.
   attraction when the emitter attracts to a transform, positioned sound keys)
 
 A block the package lacks is the previous package's, as in the runtime, so references into it are aliases and are not
-checked. The converter lists the originals' dangling references: 9 pointers in `trap-clear`, `untitled-241` and
-`untitled-264`. A listed pointer that is not dangling, or is listed twice, is refused. Loading and conversion both run
+checked. The converter lists the originals' dangling references: 9 pointers in `trap-clear`, `scene-gemsword-blackmarket` and
+`scene-merlose-appeal`. A listed pointer that is not dangling, or is listed twice, is refused. Loading and conversion both run
 it, so the game never publishes a refused package.
 
 #### Corpus

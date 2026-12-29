@@ -14,7 +14,8 @@ The cold read covers the 290 typed effect documents in `effects\` (`vs.effect-pa
   `transforms`, `vibrations`) or a package's `parameters`. The kinds are the blocks (7 of them, 26,213 records).
 
 For each family, Python `random.Random("216:effect-<family>:1")` put the kinds in a seeded order. It then picked one
-record of each kind in that order over the documents sorted by id, five records per family
+record of each kind in that order over the documents sorted by ID at sampling time
+(the manifest retains the earlier IDs as aliases), five records per family
 (`effect_cold_read_sample`, `tools\test\test_content_schemas.py`).
 
 Each table row gives:
@@ -34,7 +35,7 @@ the two consumer views. The meanings come from the schema, the opcode table (`Fi
 | resident (E000) `/package/script/391` `attach_renderer` | `renderer` 0, `parameter` 268439552 (0x10001000) | Attaches script renderer 0, the bone trail, with its parameter; instruction 54 (effect 54, `kBoneTrailEffectId`) jumps here. The operand applies only when the instance has no parameter of its own (`AttachScriptRenderer`). Unpacked (`BoneTrailConfig`), it is actor 0, bone 16, colour 0, texture 0, life 16. Make the default trail last twice as long: `parameter` 536875008 (life 32). | attach renderer 0 parameter 0x10001000 → 0x20001000 |
 | resident (E000) `/package/script/83` `branch_if_register_equal` | `register` 0, `value` 0, `target` label-123 | Instruction 80 sets register 0 to 1, so the script falls through to instruction 84, which jumps to 89 when register 0 is 1. Send register value 1 straight to `tick_particles` at 123, skipping 84 to 122: `value` 1. | for register values 0, 1, 2, 3 the script continues at 123 84 84 84 → 84 123 84 84 |
 | resident (E000) `/package/script/307` `set_particle_color_curves` | `particle` 2, `red` 3, `green` 3, `blue` 1 | Particle emitter 2 takes its red and green from curve 3 and its blue from curve 1. The JSON names the curve; the stored operand is curve + 1, 0 being none. Make blue follow curve 3 too: `blue` 3. | particle 2 curves 4 4 2 → 4 4 4 |
-| untitled-207 (E207) `/package/script/3` `set_register` | `register` 1, `value` 0 | Entries 0, 1 and 2 (instructions 0 to 2) set register 1 to 0, 1 and 2; instruction 10, `load_register_timeline`, then loads the timeline the register picks through `parameters.timeline_map` [0, 1, 2, null]. Make entry 0 play timeline 1: `value` 1. | register 1 = 0; load timeline 0 → register 1 = 1; load timeline 1 |
+| scene-hostage-report-actions (E207) `/package/script/3` `set_register` | `register` 1, `value` 0 | Entries 0, 1 and 2 (instructions 0 to 2) set register 1 to 0, 1 and 2; instruction 10, `load_register_timeline`, then loads the timeline the register picks through `parameters.timeline_map` [0, 1, 2, null]. Make entry 0 play timeline 1: `value` 1. | register 1 = 0; load timeline 0 → register 1 = 1; load timeline 1 |
 | resident (E000) `/package/script/155` `load_timeline_and_loop` | `timeline` 28 | Loads timeline 28 and returns to the shared loop at instruction 61 (the fixed target at byte 0xB7, which the JSON leaves out). Play the next timeline instead: `timeline` 29. | load timeline 28; next 61 → load timeline 29; next 61 |
 
 #### Key
@@ -44,7 +45,7 @@ the two consumer views. The meanings come from the schema, the opcode table (`Fi
 | clearance (E038) `/package/timelines/0/tracks/3/keys/0` (vibrations) | `due` 3, `pattern` 0, `audience` `target_is_player` | The only vibration key: on frame 3, vibration pattern 0 plays if an endpoint is the player (`IsPlayer`: an actor-part endpoint, actor 0). Vibrate whoever the effect targets: `audience` `all`. | with no player endpoint: nothing → on frame 3, vibrate pattern 0 |
 | lotus-palm (E167) `/package/timelines/0/tracks/10/keys/2` (actions) | `due` 32, `command` `resume_transform_motion`, `transform` 3 | The last action key resumes transform 3's motion on frame 32. Resume it 2 frames later: `due` 34. | frame 32: resume transform 3 → frame 34 |
 | heavy-shot (E022) `/package/timelines/0/tracks/12/keys/1` (sounds) | `due` 5, `sound` 1, `source` `room`, `position` `transform`, `transform` 0 | On frame 5, sound 1 of the room's SFX bank plays at transform 0's position. Play it unpositioned, at the centre: `position` `centre`. | frame 5: room sound 1 at transform 0 (16, 32, 48 in the trace) → frame 5: room sound 1 |
-| untitled-291 (E291) `/package/timelines/0/tracks/5/keys/1` (renderers) | `due` 172, `renderer` 0, `parameter` 1310 | On frame 172, renderer 0 (the package's trail emitter, `PlanTrailEmitter`) starts with parameter 1310 = particle 5 × 256 + lifetime 30. Double the trail's lifetime: `parameter` 1340. | frame 172: trail, lifetime 30, particle 5 → lifetime 60 |
+| scene-prisoner-summoning (E291) `/package/timelines/0/tracks/5/keys/1` (renderers) | `due` 172, `renderer` 0, `parameter` 1310 | On frame 172, renderer 0 (the package's trail emitter, `PlanTrailEmitter`) starts with parameter 1310 = particle 5 × 256 + lifetime 30. Double the trail's lifetime: `parameter` 1340. | frame 172: trail, lifetime 30, particle 5 → lifetime 60 |
 | explosion-3 (E055) `/package/timelines/0/tracks/17/keys/0` (shakes) | `due` 4, `channels` 3, `curve` 0, `amplitude` 12, `step` 60, `random` 26 | On frame 4, the camera shakes on channels 3 with amplitude 12, stepping 60 and a random 26. The track takes its channels from its first key. Shake twice as hard: `amplitude` 24. | frame 4: shake channels 3 curve 0 amplitude 12 step 60 random 26 → amplitude 24 |
 
 #### Definition

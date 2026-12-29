@@ -7,6 +7,8 @@
 #include <charconv>
 #include <cstdint>
 #include <format>
+#include <functional>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -22,6 +24,7 @@
 #include "Content/GameTextCodec.hpp"
 #include "Content/JsonText.hpp"
 #include "Extract/ConverterBatch.hpp"
+#include "Extract/SceneAuthoring.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Extract {
@@ -45,6 +48,110 @@ constexpr std::uint32_t kLastRecordEffect = UINT8_MAX;
 constexpr std::string_view kEffectAssetPrefix = "asset.effect.e";
 constexpr std::string_view kEffectAssetSuffix = ".p";
 constexpr std::string_view kEffectColumn = "effect_package";
+
+// Imported packages with no titled action. The roles are stable even when an
+// author edits the producing scene or its timeline. Equal tracks stay distinct.
+struct EffectRole {
+  std::uint32_t number;
+  std::string_view slug;
+};
+constexpr auto kEffectRoles = std::to_array<EffectRole>({
+    {33, "idle-timeline"},
+    {36, "target-gimmick-particles"},
+    {89, "scene-lich-spirit-particles"},
+    {97, "item-idle-timeline"},
+    {113, "item-child-impact"},
+    {122, "item-signal-source"},
+    {123, "item-signal-source-2"},
+    {130, "item-child-impact-2"},
+    {203, "scene-publisher-briefing"},
+    {204, "scene-good-luck-caption"},
+    {205, "scene-demo-standoff"},
+    {206, "scene-hostage-report-particles"},
+    {207, "scene-hostage-report-actions"},
+    {208, "scene-dragon-summons"},
+    {209, "scene-demo-escape"},
+    {210, "scene-manor-escape"},
+    {211, "scene-cellar-transition"},
+    {212, "scene-executive-producers-credit"},
+    {213, "scene-publisher-briefing-2"},
+    {214, "scene-cellar-transition-2"},
+    {215, "scene-gallows-timer"},
+    {216, "scene-executive-producers-colours"},
+    {217, "scene-chamber-of-fear"},
+    {218, "scene-secondary-residence-dawn-particles"},
+    {219, "scene-secondary-residence-dawn-colours"},
+    {220, "scene-wine-cellar-camera-shake"},
+    {221, "scene-heros-winehall-camera-roll"},
+    {222, "scene-the-gallows"},
+    {223, "scene-hall-of-sacrilege-door"},
+    {224, "scene-heros-winehall-timer"},
+    {225, "scene-entrance-to-darkness"},
+    {226, "scene-wine-magnates-chambers"},
+    {227, "scene-shrine-to-the-martyrs"},
+    {228, "scene-the-cleansing-chantry"},
+    {229, "scene-headquarters-night"},
+    {230, "scene-cleansing-chantry-transition"},
+    {231, "scene-battles-beginning"},
+    {232, "scene-room-of-cheap-red-wine"},
+    {233, "scene-return-to-the-land"},
+    {234, "scene-live-long-and-prosper"},
+    {235, "scene-forest-winds"},
+    {236, "scene-smeltry-camera-roll"},
+    {237, "scene-smeltry-zone-music"},
+    {238, "scene-traitors-parting"},
+    {239, "scene-burial"},
+    {240, "scene-distant-merlose"},
+    {241, "scene-gemsword-blackmarket"},
+    {242, "scene-fear-of-the-fall-flag"},
+    {243, "scene-fear-of-the-fall-zone-music"},
+    {244, "scene-lich-spirit-colours"},
+    {245, "scene-underdark-fishmarket"},
+    {246, "scene-the-miners-end"},
+    {247, "scene-the-miners-end-2"},
+    {248, "scene-miners-end-vibration"},
+    {249, "scene-tomb-of-the-reborn"},
+    {250, "scene-dream-of-the-holy-land-room"},
+    {251, "scene-dream-of-the-holy-land"},
+    {253, "scene-torture-without-end"},
+    {254, "scene-hall-of-the-wage-paying"},
+    {255, "scene-chamber-of-reason"},
+    {258, "scene-truth-and-lies"},
+    {259, "scene-sanity-and-madness"},
+    {260, "scene-order-and-chaos-room"},
+    {261, "scene-order-and-chaos"},
+    {263, "scene-hopes-of-the-idealist"},
+    {264, "scene-merlose-appeal"},
+    {265, "scene-the-flayed-confessional"},
+    {266, "scene-flayed-confessional"},
+    {269, "scene-what-ails-you-kills-you"},
+    {271, "scene-iron-maiden"},
+    {272, "scene-battle-mode-transition"},
+    {273, "scene-low-sun-transition"},
+    {280, "scene-gallows-chase"},
+    {281, "scene-city-offer"},
+    {282, "scene-joshua-transition"},
+    {283, "scene-camera-shake-pair"},
+    {284, "scene-three-sliding-actors"},
+    {285, "scene-dragon-and-dullahan"},
+    {286, "scene-city-low-sun"},
+    {287, "scene-city-low-sun-2"},
+    {288, "scene-city-low-sun-3"},
+    {289, "scene-neesa-and-tieger"},
+    {290, "scene-smokebarrel-stair"},
+    {291, "scene-prisoner-summoning"},
+    {292, "scene-secondary-residence-one-week-later"},
+    {293, "scene-tircolas-flow"},
+    {294, "scene-hewn-from-nature-vibration"},
+    {295, "scene-hewn-from-nature-particles"},
+    {296, "scene-hewn-from-nature-colours"},
+    {297, "scene-hewn-from-nature-surface"},
+    {298, "scene-knight-withdrawal"},
+    {299, "scene-blood-sin-theft"},
+    {300, "scene-family-farewell-mirror"},
+    {301, "scene-family-farewell-transition"},
+    {302, "scene-family-farewell"},
+});
 
 // Source record layout; see G01904.
 constexpr std::size_t kIdOffset = 0;
@@ -383,9 +490,24 @@ std::expected<std::optional<std::string>, std::string> ReadOptionalText(
 }
 }  // namespace
 
+std::map<std::string, std::string, std::less<>> ImportedEffectRenames() {
+  std::map<std::string, std::string, std::less<>> ids;
+  for (const auto& [number, slug] : kEffectRoles) {
+    ids.emplace(
+        std::format("{}untitled-{:03}", Content::kEffectIdPrefix, number),
+        std::format("{}{}", Content::kEffectIdPrefix, slug));
+  }
+  return ids;
+}
+
 std::string PlayedEffectId(const Content::EffectIds& played,
                            std::uint32_t number) {
   if (const std::string* id = played.IdOf(number)) return *id;
+  const auto role =
+      std::ranges::find(kEffectRoles, number, &EffectRole::number);
+  if (role != kEffectRoles.end()) {
+    return std::format("{}{}", Content::kEffectIdPrefix, role->slug);
+  }
   return std::format("{}untitled-{:03}", Content::kEffectIdPrefix, number);
 }
 

@@ -663,9 +663,10 @@ void EditTemplates(content::JsonDocument& doc) {
                            "scythe-wind.tiled-ring"}) {
     doc.at("ring_palettes").at(name).at(0).at("inner") = 192;
   }
-  for (const auto* name : {"untitled-272.surface", "last-ascension.surface",
-                           "untitled-297.mirror-surface", "retribution.surface",
-                           "meteor-1.surface"}) {
+  for (const auto* name :
+       {"scene-battle-mode-transition.surface", "last-ascension.surface",
+        "scene-hewn-from-nature-surface.mirror-surface", "retribution.surface",
+        "meteor-1.surface"}) {
     doc.at("surface_profiles").at(name).at(1).at(2).at("y_q12") = 2048;
   }
   for (const auto* name :

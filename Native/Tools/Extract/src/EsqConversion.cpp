@@ -37,6 +37,7 @@
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ImageConversion.hpp"
 #include "Extract/ModelNaming.hpp"
+#include "Extract/SceneAuthoring.hpp"
 #include "Extract/ShpModelConversion.hpp"
 #include "Platform/Paths.hpp"
 
@@ -597,35 +598,6 @@ Result<bool> UpgradeBindingDocument(Content::JsonDocument& json,
 constexpr std::uint32_t kBindingVersion = 7;
 }  // namespace
 
-// The request table `text` with every id `renamed` maps replaced in its
-// `column`; nothing when no row names one.
-Result<std::optional<std::string>> RenameRequestIds(
-    std::string_view text, std::string_view column_name,
-    const std::map<std::string, std::string, std::less<>>& renamed) {
-  auto records = Content::ParseCsv(text, Content::kAnimationSetRequestsPath);
-  if (!records) return std::unexpected(records.error());
-  if (records->empty()) return std::nullopt;
-  const std::vector<std::string>& header = records->front().fields;
-  const auto column = std::ranges::find(header, column_name);
-  if (column == header.end()) return std::nullopt;
-  const auto at = static_cast<std::size_t>(column - header.begin());
-  bool changed = false;
-  for (Content::CsvRecord& record : *records | std::views::drop(1)) {
-    if (record.fields.size() <= at) continue;
-    const auto found = renamed.find(record.fields[at]);
-    if (found == renamed.end()) continue;
-    record.fields[at] = found->second;
-    changed = true;
-  }
-  if (!changed) return std::nullopt;
-  std::vector<std::vector<std::string>> fields;
-  fields.reserve(records->size());
-  for (Content::CsvRecord& record : *records) {
-    fields.push_back(std::move(record.fields));
-  }
-  return Content::FormatCsv(fields);
-}
-
 std::expected<bool, std::string> RenameAnimationSetRequestIds(
     const fs::path& root, std::string_view column,
     const std::map<std::string, std::string, std::less<>>& renamed) {
@@ -642,7 +614,8 @@ std::expected<bool, std::string> RenameAnimationSetRequestIds(
   if (!bytes) return std::unexpected(bytes.error());
   const std::string text(reinterpret_cast<const char*>(bytes->data()),
                          bytes->size());
-  auto renamed_text = RenameRequestIds(text, column, renamed);
+  auto renamed_text = RenameColumnIds(text, Content::kAnimationSetRequestsPath,
+                                      column, renamed);
   if (!renamed_text) return std::unexpected(renamed_text.error());
   if (!*renamed_text) return false;
   const std::array files{

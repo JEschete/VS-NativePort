@@ -119,6 +119,7 @@ PROJECTS = [
                 r"Tools\Extract\src\ModelAuthoring.cpp",
                 r"Tools\Extract\src\ModelNaming.cpp",
                 r"Tools\Extract\src\NamedSources.cpp",
+                r"Tools\Extract\src\SceneAuthoring.cpp",
                 r"Tools\Extract\src\ShpModelConversion.cpp",
                 r"Tools\Extract\src\TimImage.cpp",
                 r"Tools\Extract\src\TitleImageConversion.cpp",

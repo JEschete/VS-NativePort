@@ -29,6 +29,7 @@
 #include "Extract/EffectBehaviorNaming.hpp"
 #include "Extract/EffectPackageConversion.hpp"
 #include "Extract/EffectTextureConversion.hpp"
+#include "Extract/SceneAuthoring.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
 
@@ -54,15 +55,15 @@ constexpr std::size_t kTransformCountAt = 0x15;
 constexpr std::uint32_t kRecoverPackage = 171;
 // The originals' own dangling references (effect id, then the pointer).
 constexpr auto kOriginalDangling = std::to_array<std::string_view>({
+    "effect.scene-gemsword-blackmarket/timelines/2/tracks/8/keys/1/particle",
+    "effect.scene-merlose-appeal/particles/0/blue_curve",
+    "effect.scene-merlose-appeal/particles/0/green_curve",
+    "effect.scene-merlose-appeal/particles/0/red_curve",
+    "effect.scene-merlose-appeal/particles/7/blue_curve",
+    "effect.scene-merlose-appeal/particles/7/green_curve",
+    "effect.scene-merlose-appeal/particles/7/red_curve",
     "effect.trap-clear/particles/0/sprite_channel",
     "effect.trap-clear/particles/0/sprite_program",
-    "effect.untitled-241/timelines/2/tracks/8/keys/1/particle",
-    "effect.untitled-264/particles/0/blue_curve",
-    "effect.untitled-264/particles/0/green_curve",
-    "effect.untitled-264/particles/0/red_curve",
-    "effect.untitled-264/particles/7/blue_curve",
-    "effect.untitled-264/particles/7/green_curve",
-    "effect.untitled-264/particles/7/red_curve",
 });
 
 // The native writer's form of a synthetic package (the schema tests'
@@ -812,6 +813,61 @@ TEST_CASE("Effect package catalogs refuse two effects from one file",
   CHECK(catalog->FindPackage(900) == &catalog->Effects()[1]);
   CHECK(catalog->Find("effect.missing") == nullptr);
   CHECK_FALSE(content::EffectPackageCatalog::Build({sample, sample}));
+}
+
+namespace {
+constexpr std::string_view kPreviousReport = "effect.untitled-207";
+constexpr std::string_view kReport = "effect.scene-hostage-report-actions";
+
+void WriteReportEffect(const ScratchDataRoot& root) {
+  content::ConversionManifest manifest;
+  constexpr auto kConverter = content::kEffectPackageConverter;
+  manifest.converters.emplace(kConverter.name, kConverter.version);
+  auto& owner = manifest.outputs.emplace_back();
+  owner.id = kPreviousReport;
+  owner.source = "EFFECT/E207.P";
+  owner.source_sha256 = std::string(64, '0');
+  owner.converter = kConverter.name;
+  owner.files = {content::EffectPath(owner.id),
+                 content::EffectImportPath(owner.id)};
+  auto doc = Required(content::ParseJsonText(Bytes(Document()), "report"));
+  doc["id"] = owner.id;
+  doc["source"] = owner.source;
+  doc["display_name"] = "Edited effect.untitled-207";
+  root.Write(owner.files.front(), content::FormatJsonText(doc) + "\n");
+  root.Write(owner.files.back(), content::FormatEffectImport(owner.id, {}));
+  REQUIRE(extract::WriteConversionManifest(root.Root(), manifest));
+}
+}  // namespace
+
+TEST_CASE("Scene effect migration refuses unregistered destinations",
+          "[effect-package][effect-authoring]") {
+  const ScratchDataRoot root("scene-effect");
+  WriteReportEffect(root);
+  const auto target = content::EffectPath(kReport);
+  root.Write(target, "unregistered");
+  const auto before = ReadTestFile(root.Root() / "manifest.json");
+  CHECK_FALSE(extract::UpgradeSceneEffectIds(root.Root()));
+  CHECK(ReadTestFile(root.Root() / "manifest.json") == before);
+  CHECK(ReadTestFile(root.Root() / target) == "unregistered");
+}
+
+TEST_CASE(
+    "Scene effect migration keeps labels and never publishes a second package",
+    "[effect-package][effect-authoring]") {
+  const ScratchDataRoot root("scene-effect");
+  WriteReportEffect(root);
+  REQUIRE(Required(extract::UpgradeSceneEffectIds(root.Root())) > 0);
+  const auto target = content::EffectPath(kReport);
+  const auto text = ReadTestFile(root.Root() / target);
+  CHECK(Required(content::ParseJsonText(Bytes(text), target))
+            .at("display_name") == "Edited effect.untitled-207");
+  const auto manifest = Required(content::LoadConversionManifest(root.Root()));
+  if (!manifest) FAIL("missing scene effect manifest");
+  const auto ids = Required(content::PublishedEffectIds(*manifest));
+  CHECK(ids.NumberOf(kReport) == 207);
+  CHECK_FALSE(ids.NumberOf(kPreviousReport));
+  CHECK(Required(extract::UpgradeSceneEffectIds(root.Root())) == 0);
 }
 
 TEST_CASE("Effect conversion records a root without packages",

@@ -34,7 +34,7 @@
     {
       "family": "instruction",
       "kind": "set_register",
-      "effect": "effect.untitled-207",
+      "effect": "effect.scene-hostage-report-actions",
       "record": "/package/script/3",
       "edits": [
         {"pointer": "/package/script/3/value", "from": 0, "to": 1}
@@ -84,7 +84,7 @@
     {
       "family": "key",
       "kind": "renderers",
-      "effect": "effect.untitled-291",
+      "effect": "effect.scene-prisoner-summoning",
       "record": "/package/timelines/0/tracks/5/keys/1",
       "edits": [
         {"pointer": "/package/timelines/0/tracks/5/keys/1/parameter", "from": 1310, "to": 1340}

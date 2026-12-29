@@ -63,6 +63,7 @@
 #include "Extract/RoomConversion.hpp"
 #include "Extract/SaveScreenConversion.hpp"
 #include "Extract/SaveTextConversion.hpp"
+#include "Extract/SceneAuthoring.hpp"
 #include "Extract/ShpModelConversion.hpp"
 #include "Extract/StatusConversion.hpp"
 #include "Extract/SystemImageConversion.hpp"
@@ -144,6 +145,7 @@ int Usage() {
       "  VS.Extract ui-authoring <datadir>\n"
       "  VS.Extract event-authoring <datadir>\n"
       "  VS.Extract scene-set-authoring <datadir>\n"
+      "  VS.Extract effect-authoring <datadir>\n"
       "  VS.Extract workshop-authoring <datadir>\n"
       "      Form 1 files are copied as they are; movies (*.STR) are converted "
       "to Matroska (AV1 + FLAC)\n"
@@ -1346,15 +1348,18 @@ int Run(int argc, char** argv) {
     if (!result) VS::Core::LogError("extract", "{}", result.error());
     return result ? 0 : 1;
   }
-  if (cmd == "scene-set-authoring") {
+  if (cmd == "scene-set-authoring" || cmd == "effect-authoring") {
     if (argc != kCatalogArguments) return Usage();
-    const auto result =
-        Extract::UpgradeSceneSetIds(Platform::Utf8Path(argv[2]));
+    const bool sets = cmd == "scene-set-authoring";
+    const auto upgrade =
+        sets ? Extract::UpgradeSceneSetIds : Extract::UpgradeSceneEffectIds;
+    const auto result = upgrade(Platform::Utf8Path(argv[2]));
+    const auto label = sets ? "scene sets" : "scene effects";
     if (!result) {
-      VS::Core::LogError("extract", "scene sets: {}", result.error());
+      VS::Core::LogError("extract", "{}: {}", label, result.error());
       return 1;
     }
-    VS::Core::LogInfo("extract", "scene sets: {} files updated", *result);
+    VS::Core::LogInfo("extract", "{}: {} files updated", label, *result);
     return 0;
   }
   if (cmd == "event-authoring") {
