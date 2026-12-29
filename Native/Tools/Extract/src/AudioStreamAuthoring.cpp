@@ -115,7 +115,9 @@ Result<Content::AudioStreamInfo> NumberedStreamOf(const Json& json,
       !named) {
     return std::unexpected(named.error());
   }
-  if (Content::AudioStreamHeaderOf(*info) != *header) {
+  const auto rebuilt = Content::AudioStreamHeaderOf(*info);
+  if (!rebuilt) return std::unexpected(where + ": " + rebuilt.error());
+  if (*rebuilt != *header) {
     return std::unexpected(
         std::format("{} does not rebuild from the values it holds", where));
   }

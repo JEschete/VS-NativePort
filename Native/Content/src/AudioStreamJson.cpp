@@ -19,10 +19,6 @@ using Result = std::expected<T, std::string>;
 
 constexpr std::int64_t kWordLimit = std::numeric_limits<std::uint32_t>::max();
 constexpr std::size_t kIdDigits = 16;
-constexpr std::uint32_t kBlockFrames{PsxAdpcmDecoder::kBlockFrames};
-// A stereo loop starts a whole chunk of each channel.
-constexpr auto kStereoLoopFrames = static_cast<std::uint32_t>(
-    kAudioStreamChunkBytes / PsxAdpcmDecoder::kBlockBytes * kBlockFrames);
 constexpr std::string_view kVersionMember = "version";
 constexpr std::array<std::string_view, 10> kStreamMembers{
     "schema",      "schema_version", "id",     "channels",   "frames",
@@ -44,7 +40,7 @@ struct WordMember {
   std::uint32_t* value = nullptr;
 };
 
-// The members' values, before checking that a header holds them together.
+// The members' values, before checking the loop and sample rate.
 Result<AudioStreamInfo> MembersOf(const JsonMembers& members) {
   AudioStreamInfo info;
   auto id = members.String("id");
@@ -73,37 +69,19 @@ Result<AudioStreamInfo> MembersOf(const JsonMembers& members) {
   return info;
 }
 
-// Nothing when a stream header holds `info`'s values together.
-Result<void> CheckHeld(const JsonMembers& members, std::string_view where,
-                       const AudioStreamInfo& info) {
-  if (info.frames % kBlockFrames != 0) {
-    return std::unexpected(
-        std::format("{} must be a whole number of {}-frame ADPCM blocks",
-                    members.Where("frames"), kBlockFrames));
-  }
-  const std::uint32_t alignment =
-      info.channels == 2 ? kStereoLoopFrames : kBlockFrames;
-  if (info.repeat
-          ? info.loop_frame >= info.frames || info.loop_frame % alignment != 0
-          : info.loop_frame != 0) {
+Result<void> CheckPlayback(const JsonMembers& members,
+                           const AudioStreamInfo& info) {
+  if (info.repeat ? info.loop_frame >= info.frames : info.loop_frame != 0) {
     return std::unexpected(
         std::format("{} must be 0 for a stream that does not repeat, and "
-                    "otherwise before frames and a multiple of {}",
-                    members.Where("loop_frame"), alignment));
+                    "otherwise before frames",
+                    members.Where("loop_frame")));
   }
-  auto read = ReadAudioStreamHeader(AudioStreamHeaderOf(info));
-  if (!read) {
-    return std::unexpected(std::format("{}: {}", where, read.error()));
-  }
-  read->id = info.id;
-  if (read->sample_rate != info.sample_rate) {
+  const auto rate = AudioStreamSampleRate(info.source_pitch);
+  if (rate != info.sample_rate) {
     return std::unexpected(std::format(
         "{} must be {}, spu_pitch * 44100 / 4096 rounded to the nearest hertz",
-        members.Where("sample_rate"), read->sample_rate));
-  }
-  if (*read != info) {
-    return std::unexpected(
-        std::format("{} does not read back from its header", where));
+        members.Where("sample_rate"), rate));
   }
   return {};
 }
@@ -148,8 +126,8 @@ std::expected<AudioStreamInfo, std::string> AudioStreamInfoOf(
   }
   auto info = MembersOf(members);
   if (!info) return info;
-  if (auto held = CheckHeld(members, where, *info); !held) {
-    return std::unexpected(held.error());
+  if (auto valid = CheckPlayback(members, *info); !valid) {
+    return std::unexpected(valid.error());
   }
   return info;
 }

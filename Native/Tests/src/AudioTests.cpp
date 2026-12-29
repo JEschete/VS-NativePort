@@ -650,7 +650,9 @@ void CheckStreamMetadata(const Content::AudioStreamInfo& info, bool stereo,
   CHECK(info.frames == 3640);
   CHECK_FALSE(info.repeat);
   CHECK(info.start_page == 2048);
-  CHECK(std::ranges::equal(Content::AudioStreamHeaderOf(info),
+  const auto header = Content::AudioStreamHeaderOf(info);
+  if (!header) FAIL(header.error());
+  CHECK(std::ranges::equal(*header,
                            source.first(Content::kAudioStreamHeaderBytes)));
 }
 
@@ -1097,19 +1099,19 @@ TEST_CASE("Effect stream documents name the member a header cannot hold",
     json["id"] = "0123456789ABCDEF";
     reason = "stream.id must be 16 lowercase hexadecimal digits";
   }
-  SECTION("frames that end inside an ADPCM block") {
-    json["frames"] = 3641;
-    reason = "stream.frames must be a whole number of 28-frame ADPCM blocks";
+  SECTION("empty stream") {
+    json["frames"] = 0;
+    reason = "stream.frames must be";
   }
   SECTION("a rate its pitch does not play") {
     json["sample_rate"] = 22051;
     reason = "stream.sample_rate must be 22050";
   }
-  SECTION("a stereo loop inside a chunk") {
-    json["loop_frame"] = 28;
+  SECTION("a loop past the final frame") {
+    json["loop_frame"] = json["frames"];
     reason =
         "stream.loop_frame must be 0 for a stream that does not repeat, "
-        "and otherwise before frames and a multiple of 3584";
+        "and otherwise before frames";
   }
   SECTION("a loop on a stream that does not repeat") {
     json["repeat"] = false;
@@ -1123,6 +1125,41 @@ TEST_CASE("Effect stream documents name the member a header cannot hold",
   REQUIRE_FALSE(read);
   CAPTURE(read.error());
   CHECK(read.error().contains(reason));
+}
+
+void AuthorNativeLoop(StreamFixture& fixture, bool stereo) {
+  auto stream = Content::DecodeAudioStream(StreamBytes(stereo));
+  if (!stream) FAIL(stream.error());
+  ++stream->info.frames;
+  stream->info.repeat = true;
+  stream->info.loop_frame = stereo ? 28 : 14;
+  for (auto& sample : stream->channels) {
+    sample.pcm.push_back(0);
+    sample.repeat = true;
+    sample.loop_frame = stream->info.loop_frame;
+  }
+  CHECK_FALSE(Content::AudioStreamHeaderOf(stream->info));
+  REQUIRE(Content::ExportAudioStream(*stream, fixture.files.root));
+  const auto loaded =
+      Content::LoadAudioStreamInfo(fixture.files.root, stream->info.id);
+  if (!loaded) FAIL(loaded.error());
+  CHECK(*loaded == stream->info);
+  fixture.info = *loaded;
+}
+
+TEST_CASE("Native stream loops play across partial ADPCM blocks and chunks",
+          "[audio][stream-playback][stream-native]") {
+  for (const bool stereo : {false, true}) {
+    StreamFixture fixture(stereo);
+    AuthorNativeLoop(fixture, stereo);
+    fixture.BindAndPlay();
+    StreamFixture::Tick(100);
+    CHECK(VS::Audio::Driver::OutputVoiceActive(22));
+    CHECK(VS::Audio::Driver::OutputVoiceActive(23));
+    CHECK(VS::Audio::UnbindLiveRoomCutsceneStream() == 1);
+    CHECK(TestsStreamSlotIsEmpty());
+    fixture.BindAndPlay();
+  }
 }
 
 TEST_CASE("Native voice pause freezes the first sample and envelope",

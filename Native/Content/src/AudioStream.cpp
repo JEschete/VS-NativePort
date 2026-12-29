@@ -23,8 +23,6 @@ constexpr usize kChunkBytes = kAudioStreamChunkBytes;
 constexpr u32 kMagic = 0x4F414B41;
 constexpr u32 kStereo = 1;
 constexpr u32 kRepeat = 2;
-constexpr u32 kPitchUnity = 4096;
-constexpr u32 kSourceRate = 44100;
 constexpr u32 kMaximumPitch = kAudioStreamMaximumPitch;
 constexpr unsigned kBitsPerByte = 8;
 constexpr u64 kFnvOffsetBasis = 14695981039346656037ULL;
@@ -134,7 +132,7 @@ std::expected<AudioStreamInfo, std::string> ReadAudioStreamHeader(
   }
   info.frames = static_cast<u32>(frames);
   info.source_pitch = pitch;
-  info.sample_rate = (pitch * kSourceRate + kPitchUnity / 2) / kPitchUnity;
+  info.sample_rate = AudioStreamSampleRate(pitch);
   if (info.repeat) {
     const u32 loop = Word(header, kLoopWord);
     const usize alignment = info.channels == 2 ? kChunkBytes * info.channels
@@ -149,8 +147,8 @@ std::expected<AudioStreamInfo, std::string> ReadAudioStreamHeader(
   return info;
 }
 
-std::array<u8, kAudioStreamHeaderBytes> AudioStreamHeaderOf(
-    const AudioStreamInfo& info) {
+std::expected<std::array<u8, kAudioStreamHeaderBytes>, std::string>
+AudioStreamHeaderOf(const AudioStreamInfo& info) {
   std::array<u8, kAudioStreamHeaderBytes> header{};
   PutWord(header, 0, kMagic);
   PutWord(header, kChannelBytesWord,
@@ -166,6 +164,13 @@ std::array<u8, kAudioStreamHeaderBytes> AudioStreamHeaderOf(
           (info.channels == 2 ? kStereo : 0) | (info.repeat ? kRepeat : 0));
   PutWord(header, kPitchWord, info.source_pitch);
   PutWord(header, kStartPageWord, info.start_page);
+  auto restored = ReadAudioStreamHeader(header);
+  if (!restored) return std::unexpected(restored.error());
+  restored->id = info.id;
+  if (*restored != info) {
+    return std::unexpected(
+        "stream metadata cannot be represented by an AKAO header");
+  }
   return header;
 }
 

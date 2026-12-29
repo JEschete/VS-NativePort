@@ -77,13 +77,12 @@ The game plays music and sound effects by sequencing sampled instruments at runt
 - **Effect streams:** `VS.Extract streams disks\SLUS-01040.cue Native\data` imports block 13 from every
   stream-bearing effect package (mono or stereo). `stream.json` (`vs.audio-stream` 2, `audio-stream.schema.json`)
   names each header word `Sound_Cutscene_StartStream` reads: `channels`, `frames` per channel, `spu_pitch`
-  (4096 = 44,100 Hz) with its derived `sample_rate`, `repeat`, `loop_frame` (whole 0x800-byte chunks when stereo)
-  and the stored but unread `start_page`. The reader refuses any other nonzero header word. The file is a derived
-  check record: binding reads the header from the effect package and refuses a `stream.json` that differs, so
-  stream edits wait for production to play converted effect packages (#216). The ID is a stable FNV content
-  identity, not an authenticity check. Stereo uses separate predictor histories and 0x800-byte source-channel chunks.
-  Buffer-end ADPCM flags are not treated as logical sample endpoints. Runtime binding validates the bounded source and
-  native assets, uses canonical room slot 3, and preserves native command-pointer width. The existing sfizz engine
+  (4096 = 44,100 Hz) with its derived `sample_rate`, `repeat`, `loop_frame` and unread `start_page`.
+  The effect names a shared sample directory by its original FNV identity, not an authenticity check.
+  Keep the WAV lengths and SFZ loops consistent with the metadata. Native lengths and loop starts are in
+  PCM frames. Only disc import and offline reconstruction require 28-frame blocks and stereo loops at
+  0x800-byte channel boundaries. Binding checks the selected metadata and channel files at room slot 3.
+  The existing sfizz engine
   supplies the original reserved voice pair, controls, pause/resume, fades, completion and cleanup. A paused voice
   remains active even before its first rendered sample.
 - **Stream upgrade:** `VS.Extract authoring <datadir>` rewrites each version 1 `stream.json` (64 numbered

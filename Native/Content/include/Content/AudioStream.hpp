@@ -20,6 +20,10 @@ inline constexpr usize kAudioStreamHeaderBytes = 64;
 inline constexpr usize kAudioStreamChunkBytes = 0x800;
 // The highest stream SPU pitch; 4096 plays 44,100 frames a second.
 inline constexpr u32 kAudioStreamMaximumPitch = 16384;
+[[nodiscard]] constexpr u32 AudioStreamSampleRate(u32 pitch) noexcept {
+  constexpr u32 kPitchUnity = 4096;
+  return (pitch * kAudioBankSampleRate + kPitchUnity / 2) / kPitchUnity;
+}
 
 // The xa-flac converter (ASSET_PIPELINE.md §6.6, #504): an XA file's selected
 // sectors become audio\streams\xa\<path>.flac, decoded losslessly. XA files
@@ -65,9 +69,9 @@ FindEffectAudioStreams(std::span<const u8> package);
 // decomp: Sound_Cutscene_StartStream (src/SLUS_010.40/25AC.c:6432)
 std::expected<AudioStreamInfo, std::string> ReadAudioStreamHeader(
     std::span<const u8> header);
-// The header ReadAudioStreamHeader reads as `info`.
-std::array<u8, kAudioStreamHeaderBytes> AudioStreamHeaderOf(
-    const AudioStreamInfo& info);
+// Offline reconstruction only. Native PCM lengths and loops need not fit.
+std::expected<std::array<u8, kAudioStreamHeaderBytes>, std::string>
+AudioStreamHeaderOf(const AudioStreamInfo& info);
 // The header values and id of the stream `bytes` holds, once its channel
 // payload fits. Interleave: SLUS_010.40/25AC.c:6294-6499.
 std::expected<AudioStreamInfo, std::string> InspectAudioStream(

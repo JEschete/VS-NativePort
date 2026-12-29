@@ -498,6 +498,12 @@ class AudioStreamSchemaTests(SchemaChecks, unittest.TestCase):
     fixture_directory = "audio"
     fixture = "sample-audio-stream.json"
 
+    def test_native_loops_use_pcm_frames(self) -> None:
+        for channels, loop in ((1, 14), (2, 28)):
+            with self.subTest(channels=channels):
+                document = dict(self.sample, channels=channels, frames=3641, loop_frame=loop)
+                self.assertEqual(self.errors(document), [])
+
     def edits(self) -> dict:
         return {
             "a newer version": lambda d: d.update(schema_version=3),
@@ -506,14 +512,14 @@ class AudioStreamSchemaTests(SchemaChecks, unittest.TestCase):
             "an uppercase id": lambda d: d.update(id="04D33B9AC03EF31E"),
             "a short id": lambda d: d.update(id="04d33b9a"),
             "three channels": lambda d: d.update(channels=3),
-            "frames inside a block": lambda d: d.update(frames=3641),
+            "empty stream": lambda d: d.update(frames=0),
             "a pitch past 16384": lambda d: d.update(spu_pitch=16385),
             "a zero pitch": lambda d: d.update(spu_pitch=0),
             "a numbered repeat": lambda d: d.update(repeat=1),
-            "a stereo loop inside a chunk": lambda d: d.update(loop_frame=28),
+            "a fractional stereo loop": lambda d: d.update(loop_frame=28.5),
             "a loop without repeat": lambda d: d.update(repeat=False),
-            "a mono loop inside a block": lambda d: d.update(
-                channels=1, loop_frame=14
+            "a negative mono loop": lambda d: d.update(
+                channels=1, loop_frame=-1
             ),
             "no start page": lambda d: d.pop("start_page"),
         }

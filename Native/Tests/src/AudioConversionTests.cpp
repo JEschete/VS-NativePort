@@ -437,10 +437,17 @@ void NameNativeBank(const AudioRoot& root) {
 }
 
 void CheckNativeBankResource(const Content::DataStore& store,
-                             std::string_view id) {
-  const auto bank = Content::LoadAudioBankResource(store, id);
+                             const Content::ConversionOutput& output) {
+  const auto bank = Content::LoadAudioBankResource(store, output.id);
   if (!bank) FAIL(bank.error());
-  CHECK(bank->id == id);
+  CHECK(bank->id == output.id);
+  if (output.alias_of.empty()) {
+    CHECK_FALSE(output.id.starts_with("audio.bank.wave"));
+  } else {
+    const auto* owner = store.Conversions()->Find(output.alias_of);
+    if (!owner) FAIL("unregistered bank target");
+    CHECK(owner->source == output.source);
+  }
   CHECK(bank->instrument_files.size() == bank->bank.instruments.size());
   for (std::size_t index = 0; index < bank->instrument_files.size(); ++index) {
     CHECK(bank->instrument_files[index].has_value() ==
@@ -503,9 +510,10 @@ void CheckNamedHeader(const Content::JsonDocument& named) {
   INFO((info ? std::string{} : info.error()));
   REQUIRE(info.has_value());
   const auto header = Content::AudioStreamHeaderOf(*info);
+  if (!header) FAIL(header.error());
   const Content::JsonDocument numbered = NumberedStreamJson();
   CHECK(std::ranges::equal(
-      header, numbered.at("source_header"),
+      *header, numbered.at("source_header"),
       [](std::uint8_t byte, const auto& value) { return value == byte; }));
 }
 
@@ -1602,6 +1610,9 @@ std::size_t CheckPackageStreams(const fs::path& root, const fs::path& package) {
       FAIL(info.error());
       continue;
     }
+    const auto header = Content::AudioStreamHeaderOf(*info);
+    if (!header) FAIL(header.error());
+    CHECK(std::ranges::equal(*header, stream.bytes.first(header->size())));
     const auto checked = Content::ValidateAudioStreamAssets(*info, root);
     CHECK((checked ? std::string{} : checked.error()).empty());
   }
@@ -1648,15 +1659,8 @@ TEST_CASE(
   for (const auto& output : store->Conversions()->outputs) {
     if (output.converter != Content::kWaveBankConverterName) continue;
     CAPTURE(output.id);
-    CheckNativeBankResource(*store, output.id);
-    if (!output.alias_of.empty()) {
-      const auto* owner = store->Conversions()->Find(output.alias_of);
-      if (!owner) FAIL("unregistered bank target");
-      CHECK(owner->source == output.source);
-      continue;
-    }
-    CHECK_FALSE(output.id.starts_with("audio.bank.wave"));
-    ++count;
+    CheckNativeBankResource(*store, output);
+    if (output.alias_of.empty()) ++count;
   }
   CHECK(count == 83);
 }
