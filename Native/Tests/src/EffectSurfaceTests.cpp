@@ -3,10 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <format>
 #include <limits>
 #include <optional>
-#include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -36,6 +34,7 @@
 #include "TestSupport/ChannelWarnings.hpp"
 #include "TestSupport/EffectBehaviors.hpp"
 #include "TestSupport/EffectDrawReference.hpp"
+#include "TestSupport/EffectTemplateSources.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
 
 namespace {
@@ -710,25 +709,6 @@ void DrawAuthoredMesh() {
   CHECK(Word(host.packets.back(), 4) == Word(host.packets.front(), 4));
 }
 
-void WriteTemplateSources(const VS::test_support::ScratchDataRoot& root) {
-  std::string listing = "lba\tsize\tform\tpath\n";
-  std::size_t sector = 1;
-  const auto add = [&](std::string_view name, std::size_t size) {
-    root.Write(std::format("disc/{}", name), std::string(size, '\0'));
-    listing += std::format("{}\t{}\traw\t{}\n", sector, size, name);
-    sector += (size + 2047) / 2048;
-  };
-  add(content::kEffectStylesSource,
-      VS::Extract::kScriptStyleOffset + VS::Extract::kScriptStyleBytes);
-  std::set<std::string_view> modules;
-  for (const auto& source : VS::Extract::EffectTemplateSources()) {
-    if (modules.insert(source.module).second) {
-      add(source.module, std::size_t{32} * 1024);
-    }
-  }
-  root.Write("files.tsv", listing);
-}
-
 void CheckSchemaRepair(const std::filesystem::path& dir) {
   using VS::test_support::ReadTestFile;
   auto repaired = VS::Extract::ConvertEffectTemplates(dir, false);
@@ -760,7 +740,7 @@ TEST_CASE(
   using VS::Extract::ConvertEffectTemplates;
   using VS::test_support::ReadTestFile;
   const VS::test_support::ScratchDataRoot root("effect-templates");
-  WriteTemplateSources(root);
+  VS::test_support::WriteTemplateSources(root);
   const auto& dir = root.Root();
   auto first = ConvertEffectTemplates(dir, false);
   if (!first) FAIL(first.error());

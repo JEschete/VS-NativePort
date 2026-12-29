@@ -1920,6 +1920,9 @@
     <ClInclude Include="include\TestSupport\EffectProgramScope.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>
+    <ClInclude Include="include\TestSupport\EffectTemplateSources.hpp">
+      <Filter>include\TestSupport</Filter>
+    </ClInclude>
     <ClInclude Include="include\TestSupport\EndingDisplayRecorder.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>

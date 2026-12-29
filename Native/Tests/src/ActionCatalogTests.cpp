@@ -26,9 +26,15 @@
 #include "Content/EffectPackages.hpp"
 #include "Content/LearningCatalog.hpp"
 #include "Content/ModuleData.hpp"
+#include "Effects/BoneTrailLiveState.hpp"
+#include "Effects/EffectScriptLive.hpp"
+#include "Effects/Particles.hpp"
+#include "Effects/Plugins/PluginData.hpp"
+#include "Effects/Runtime.hpp"
 #include "Extract/ActionConversion.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "TestSupport/ActionRoot.hpp"
+#include "TestSupport/EffectTemplateSources.hpp"
 
 namespace {
 namespace content = VS::Content;
@@ -657,13 +663,38 @@ TEST_CASE("An action layer adds a third hit without replacing the first two",
   CHECK(content::HitAt(*rule, 2).stat_factor == 37);
 }
 
-TEST_CASE("Action layer reaches the live table and a missing catalog",
-          "[action-catalog][live]") {
-  support::ActionRoot root;
+namespace {
+void CheckActionStartup() {
+  namespace effects = VS::Effects;
+  auto saved = effects::plugins::BoundTemplates();
+  const content::EffectStyles styles{
+      effects::trailAdditiveColors, effects::trailColors,
+      effects::actionVariantValues, effects::pairedParticleColorPresets,
+      effects::particleColorPresetTable};
+  const auto failed =
+      content::LoadCatalogBackedGlobals(*content::DataStore::Get());
+  effects::BindLiveEffectStyles(styles);
+  REQUIRE(effects::plugins::BindTemplates(std::move(saved)));
+  CHECK(failed == 0);
+}
+
+void PublishStartupEffects(const support::ActionRoot& root) {
+  support::WriteTemplateSources(root);
+  const auto published_effects =
+      extract::ConvertEffectTemplates(root.Root(), false);
+  if (!published_effects) FAIL(published_effects.error());
+  root.Open();
   const auto* published = content::DataStore::Get()->Actions();
   REQUIRE(published != nullptr);
   CHECK(*published == root.definitions);
-  CHECK(content::LoadCatalogBackedGlobals(*content::DataStore::Get()) == 0);
+}
+}  // namespace
+
+TEST_CASE("Action layer reaches the live table and a missing catalog",
+          "[action-catalog][live]") {
+  support::ActionRoot root;
+  PublishStartupEffects(root);
+  CheckActionStartup();
 
   root.Write(
       "catalog-layers.json",
@@ -673,13 +704,14 @@ TEST_CASE("Action layer reaches the live table and a missing catalog",
   root.Write("mods/tweak/catalogs/battle/action-hits.csv",
              "action,slot,stat_factor\naction.move-ab,first,31\n");
   root.Open();
-  CHECK(content::LoadCatalogBackedGlobals(*content::DataStore::Get()) == 0);
+  CheckActionStartup();
   const auto* layered = battle::LiveActionRule(kFirstWithHit);
   REQUIRE(layered != nullptr);
   if (layered == nullptr) return;
   CHECK(layered->cost == 99);
-  REQUIRE(layered->hits[0].has_value());
-  if (layered->hits[0]) CHECK(layered->hits[0]->stat_factor == 31);
+  const auto& first = layered->hits[0];
+  REQUIRE(first.has_value());
+  if (first) CHECK(first->stat_factor == 31);
   const auto* other = battle::LiveActionRule(2);
   REQUIRE(other != nullptr);
   if (other != nullptr) CHECK(other->cost == root.definitions.actions[2].cost);
