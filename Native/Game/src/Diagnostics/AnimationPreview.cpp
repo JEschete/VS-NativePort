@@ -207,7 +207,7 @@ std::expected<BoundBank, std::string> SharedBank(
     const Content::DataStore& store,
     const std::shared_ptr<const Content::ShpModelDocument>& model,
     std::string_view id) {
-  auto set = Content::LoadAnimationSetDefinition(store, id);
+  auto set = Content::LoadPlayableAnimationSet(store, id);
   if (!set) return std::unexpected(set.error());
   const std::shared_ptr<const Content::AnimationSetDocument>& document = *set;
   std::optional<std::uint16_t> legacy;

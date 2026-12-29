@@ -67,6 +67,12 @@ LoadCharacterAnimationDefinition(const DataStore& store, std::string_view id);
 std::expected<std::shared_ptr<const AnimationSetDocument>, std::string>
 LoadAnimationSetDefinition(const DataStore& store, std::string_view id);
 
+// Gameplay and previews include proven playback aliases. Authoring and
+// reconstruction use LoadAnimationSetDefinition's unmodified maps.
+[[nodiscard]]
+std::expected<std::shared_ptr<const AnimationSetDocument>, std::string>
+LoadPlayableAnimationSet(const DataStore& store, std::string_view id);
+
 // Region dimensions are native image properties. ETM's packed sheet layout
 // is checked only by the explicit reconstruction reader.
 [[nodiscard]]

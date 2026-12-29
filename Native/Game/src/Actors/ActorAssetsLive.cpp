@@ -1150,7 +1150,7 @@ bool ResolveNativeSharedSetRequest(ActorAssetHost& host,
       return false;
     }
   } else {
-    auto loaded = LoadAnimationSetDefinition(*store, row->animation_set);
+    auto loaded = LoadPlayableAnimationSet(*store, row->animation_set);
     if (!loaded) {
       Core::LogError("content", "shared set {}: {}", row->animation_set,
                      loaded.error());

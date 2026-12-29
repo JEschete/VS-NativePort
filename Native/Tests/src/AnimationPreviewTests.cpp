@@ -217,6 +217,21 @@ TEST_CASE("Animation preview rotations are the actor Euler matrices",
   CHECK(worst <= kTolerance);
 }
 
+TEST_CASE("The ending preview exposes both requests on one authored clip",
+          "[animation-preview][ending-animation][extract]") {
+  const auto models = VS::test_support::ExtractedModels();
+  if (!models) SKIP("Extracted Native/data is unavailable");
+  content::DataStore::ScopedOverride restore;
+  const auto& store = VS::test_support::ExtractedSharedStore(*models);
+  const auto preview = Required(game::SampleAnimationPreview(
+      store, {.model = "model.character.untitled-113",
+              .animation = "animation-set.untitled-071"}));
+  REQUIRE(preview.clips.size() == 1);
+  CHECK(preview.clips.front().animations == std::vector<std::size_t>{0, 1});
+  CHECK(preview.clips.front().frames.size() == 151);
+  CHECK(preview.unplayable.empty());
+}
+
 TEST_CASE("Animation previews pose as production and catch edited exports",
           "[animation-preview][extract]") {
   const auto models = VS::test_support::ExtractedModels();

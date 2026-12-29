@@ -99,6 +99,14 @@ outputs, changed dependencies, provenance mismatches, duplicate selectors and
 invalid bank references fail explicitly. Earlier owners survive edits and
 store teardown. `ValidateAnimationSetDefinition` never invokes an encoder.
 
+Gameplay and previews use `LoadPlayableAnimationSet`. In the MAP138 ending,
+`animation-set.untitled-071` binds `model.character.untitled-113` to one clip.
+Its original play request at index 1 and later seek at index 0 both select
+that clip ([#725](https://github.com/JEschete/VS-NativePort/issues/725)).
+Only this single-model, single-clip binding with map `[0]` gets a second
+playback index. An explicit index 1, including `null`, takes precedence.
+Authoring and offline reconstruction keep the declared map.
+
 Production stages and validates the set before binding any actor. Every bound
 actor must have the declared bone count and exact normalized
 joint-parent layout from its owned native model, including actors initialized

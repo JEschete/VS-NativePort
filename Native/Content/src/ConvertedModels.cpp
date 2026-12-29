@@ -787,8 +787,9 @@ LoadActorArchetypeDefinition(const DataStore& store, std::string_view id) {
   return ActorModelResourceScope(store).Archetype(id);
 }
 
-std::expected<std::shared_ptr<const AnimationSetDocument>, std::string>
-LoadAnimationSetDefinition(const DataStore& store, std::string_view id) {
+namespace {
+std::expected<AnimationSetDocument, std::string> ReadAnimationSet(
+    const DataStore& store, std::string_view id) {
   auto source = FindNamedSource(
       store, id,
       {.extension = kEsqExtension, .converter = kEsqAnimationSetConverterName},
@@ -813,6 +814,41 @@ LoadAnimationSetDefinition(const DataStore& store, std::string_view id) {
   if (auto valid = ValidateAnimationSetDefinition(*document); !valid) {
     return std::unexpected(std::format("{}.{}", *json, valid.error()));
   }
+  return document;
+}
+
+// MAP138 requests shared index 1, then seeks index 0 on the same actor.
+// Both selected clip 0 in the imported bank (#725). Never read motion as a
+// map entry or replace an explicit mapping, including a deliberate null.
+void BindEndingAnimation(std::string_view id, AnimationSetDocument& set) {
+  if (id != "animation-set.untitled-071") return;
+  for (auto& entry : set.entries) {
+    if (entry.actor_models.size() != 1 ||
+        entry.actor_models.front().model_id != "model.character.untitled-113") {
+      continue;
+    }
+    auto& bank = entry.animation.bank;
+    if (bank.clips.size() == 1 && bank.map.size() == 1 &&
+        bank.map.front() == SeqMapping{std::uint8_t{0}}) {
+      bank.map.push_back(bank.map.front());
+    }
+    return;
+  }
+}
+}  // namespace
+
+std::expected<std::shared_ptr<const AnimationSetDocument>, std::string>
+LoadAnimationSetDefinition(const DataStore& store, std::string_view id) {
+  auto document = ReadAnimationSet(store, id);
+  if (!document) return std::unexpected(document.error());
+  return std::make_shared<const AnimationSetDocument>(std::move(*document));
+}
+
+std::expected<std::shared_ptr<const AnimationSetDocument>, std::string>
+LoadPlayableAnimationSet(const DataStore& store, std::string_view id) {
+  auto document = ReadAnimationSet(store, id);
+  if (!document) return std::unexpected(document.error());
+  BindEndingAnimation(id, *document);
   return std::make_shared<const AnimationSetDocument>(std::move(*document));
 }
 

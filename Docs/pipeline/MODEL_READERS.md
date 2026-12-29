@@ -127,7 +127,9 @@ Archetype assembly uses this validator for inline and referenced banks.
 
 ### Shared-set definitions and publication
 
-`LoadAnimationSetDefinition` returns immutable native sets without ESQ encoding.
+`LoadAnimationSetDefinition` returns the authored set without ESQ encoding.
+`LoadPlayableAnimationSet` applies the [ending playback alias](https://github.com/JEschete/VS-NativePort/issues/725)
+before publishing the immutable set for gameplay and previews.
 The [shared-set contract](SHARED_ANIMATION_SETS.md#shared-set-definitions-and-publication)
 defines binding order, skeleton checks, actor-local playback and transactional
 publication/retirement.

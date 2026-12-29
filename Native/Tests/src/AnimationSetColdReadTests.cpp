@@ -177,6 +177,30 @@ void CheckColdReadEdit(const content::DataStore& store,
 
 }  // namespace
 
+TEST_CASE("The MAP138 shared animation plays the same clip as its frame seek",
+          "[content-models][esq][ending-animation][extract]") {
+  const auto models = VS::test_support::ExtractedModels();
+  if (!models) SKIP("Extracted Native/data is unavailable");
+  content::DataStore::ScopedOverride restore;
+  const auto& store = VS::test_support::ExtractedSharedStore(*models);
+  const std::string id = "animation-set.untitled-071";
+  const auto original =
+      Required(content::LoadAnimationSetDefinition(store, id));
+  const auto* entry = content::FindAnimationSetEntry(*original, 113);
+  if (!entry) FAIL("missing MAP138 actor");
+  const auto index = static_cast<std::size_t>(entry - original->entries.data());
+  const auto source = CheckBinds(store, id, original, index);
+  CHECK_FALSE(content::ResolveSeqMapping(*source, 1));
+  const auto playback = Required(content::LoadPlayableAnimationSet(store, id));
+  const auto bound = CheckBinds(store, id, playback, index);
+  const auto selected = Required(content::ResolveSeqMapping(*bound, 1));
+  if (!selected) FAIL("missing opening pose");
+  CHECK(selected == Required(content::ResolveSeqMapping(*bound, 0)));
+  CHECK(PlayClip(bound, *selected, entry->animation.bones) ==
+        PlayClip(source, 0, entry->animation.bones));
+  CHECK_FALSE(content::ResolveSeqMapping(*bound, 2));
+}
+
 TEST_CASE("Each seeded animation set cold-read edit reads back and binds",
           "[content-models][esq][esq-cold-read][extract]") {
   const auto models = VS::test_support::ExtractedModels();
