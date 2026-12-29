@@ -48,7 +48,10 @@ class LiveUpdateHost final : public TextBoxUpdateHost {
   }
   std::int32_t TickSpeed() const override { return VS::State::tickSpeed; }
   void BlendText(std::size_t index, std::int32_t scale) override {
-    BlendLiveTextBoxIntoFramebuffer(&std::span(textBoxes)[index], scale);
+    auto& box = std::span(textBoxes)[index];
+    // Map and Score release their native page before the closing ticks finish.
+    if (box.state < 0 && !box.text && !box.dialog.line) return;
+    BlendLiveTextBoxIntoFramebuffer(&box, scale);
   }
   void DrawInformationBackdrop(std::size_t index) override {
     DrawLiveInformationBoxBackdrop(static_cast<std::int32_t>(index));

@@ -101,16 +101,16 @@ and never draws into PageSpace. Its comparison renderer lives only in test fixtu
 **Title and ending ([#556](https://github.com/JEschete/VS-NativePort/issues/556)):** `MenuScene` and
 `EndingScene` own native targets, image-local materials and ordered draws through the title fade,
 credits and clear results. `TitleMenuLive` and `EndingLive` no longer consume the EC-01 bridges.
-The shared file picker belongs to #636 and the gameplay display handoff to #637.
+The shared file picker uses #636's native layers; the gameplay display handoff belongs to #637.
 
 **Field item text ([#648](https://github.com/JEschete/VS-NativePort/issues/648)):** catalog rows, inline
-item names and information layouts use ordered GPU text in both hosts. `FieldText` still consumes
-the remaining software layers at their existing draw boundaries; #636 and #637 own their replacement.
+item names and information layouts use ordered GPU text in both hosts. `FieldText` still uses
+the shared frame scheduler for draw boundaries until #637.
 
 **Models ([#638](https://github.com/JEschete/VS-NativePort/issues/638)):** room actors, attached and
 secondary bodies, per-hand equipment, gimmicks, shadows and menu previews use native field draws.
 Model passes carry their own depth bias. [Resource bindings](../pipeline/MODEL_GEOMETRY.md)
-retain image-local texels and animated palettes. Shared UI around the previews belongs to #636.
+retain image-local texels and animated palettes. Native UI surrounds the previews.
 
 **Effects and transitions ([#639](https://github.com/JEschete/VS-NativePort/issues/639)):**
 weather, particles, rings, surfaces, grids, trails and distortion use native field draws.

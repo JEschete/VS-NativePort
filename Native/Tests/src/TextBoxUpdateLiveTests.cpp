@@ -19,11 +19,14 @@
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Menu/TextBoxTextLive.hpp"
 #include "Menu/TextBoxUpdate.hpp"
 #include "Menu/TextBoxUpdateLive.hpp"
 #include "Menu/TextBoxUpdateLiveRestore.hpp"
 #include "Render/FrameDrawListProbe.hpp"
+#include "Render/GameFontLive.hpp"
 #include "Render/InterfaceArt.hpp"
+#include "Render/NativeTextLayout.hpp"
 #include "State/Timers.hpp"
 
 namespace {
@@ -119,6 +122,24 @@ TEST_CASE(
   CHECK(menu::ReadLiveTextBox(0) == box);
   CHECK(fixture.ordering == ordering);
   CHECK(VS::Core::interfaceRandomState == kRandomSeed);
+}
+
+TEST_CASE(
+    "Dismissing a native page advances the box without fading released text",
+    "[text-box-update-live][text-transition]") {
+  LiveUpdateFixture fixture;
+  hud_rendering_fixture::InterfaceScene scene;
+  scene.Open(fixture.ordering);
+  menu::InitLiveTextBox(0, 0, 60, 224, 16, 1, 60, 224);
+  menu::StartLivePageText({}, menu::PageTextSource::kMapRoom);
+  REQUIRE(menu::LivePageText() != nullptr);
+  REQUIRE(menu::DismissLiveTextBox(0) == -1);
+  CHECK(menu::LivePageText() == nullptr);
+  const auto refused = VS::Render::RefusedLiveTextCount();
+  menu::UpdateLiveTextBoxes();
+  CHECK(menu::textBoxes[0].state == -2);
+  CHECK(VS::Render::RefusedLiveTextCount() == refused);
+  CHECK(render_tests::ListedItems().empty());
 }
 
 TEST_CASE("Text-box ordering refuses a fourth buffer and keeps the bound one",

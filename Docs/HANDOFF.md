@@ -2,16 +2,15 @@
 
 ## Current work
 
-`main` revision `4a1ef9f4d`: [shared image and scanline work](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8176533136)
-preserves the loading strip on ordinary room entry and continuing event imagery
-on matching layouts. The current slice isolates the remaining UI packet encoders
-in the comparison suite.
+`main` revision `99ea6ba50`: [shared UI presentation](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8177573009)
+uses native draws; packet encoders are test-only. The current slice addresses
+[released page text during dismissal](https://github.com/JEschete/VS-NativePort/issues/720).
 
 ## Next step
 
 Continue [EC-01](plan/EC_REGISTER.md#ec-01-gpu-packet-interpreter-and-page-image-renderer)
-with [host integration and frame retirement](https://github.com/JEschete/VS-NativePort/issues/637)
-after [UI family acceptance](https://github.com/JEschete/VS-NativePort/issues/636).
+with [host integration and frame retirement](https://github.com/JEschete/VS-NativePort/issues/637).
+Preserve the [ordinary loading strip and continuing event handoff](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8176533136).
 
 ## Open limits
 
