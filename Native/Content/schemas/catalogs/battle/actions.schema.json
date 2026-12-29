@@ -74,7 +74,7 @@
         "3": "hold"
       },
       "legacy_numeric_aliases": true,
-      "description": "How the combat camera frames the action."
+      "description": "Camera mode, not a distance. Zoom-in becomes follow at 449 world units or more from the source root to the first target. Zoom-in and zoom-out move the camera by up to 192 units per update toward 1536 and 2304 respectively."
     },
     {
       "name": "effect_package",

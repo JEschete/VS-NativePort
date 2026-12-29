@@ -44,7 +44,7 @@
         "clips": { "type": "array", "items": { "$ref": "#/$defs/clip" } },
         "map": {
           "type": "array",
-          "description": "Animation index to a clip, intentional no-clip slot, or unavailable import. Unavailable source clip numbers are provenance only; native selection reports an error.",
+          "description": "Zero-based slot to a clip, intentional no-clip slot, or unavailable import. The slot is not a clip ID. After stance selection, common IDs 1-99 use the ID, battle 100-201 subtract 100, material 202-219 subtract 202 and shared 220-253 subtract 220. ID 0 and special 254/255 use separate selectors. See Actors/AnimationPose.cpp SelectAnimationEntry and Docs/pipeline/ACTOR_ANIMATION.md. Unavailable source clip numbers are provenance only; native selection reports an error.",
           "items": {
             "oneOf": [
               { "type": "null" },
@@ -324,7 +324,7 @@
           "if": { "properties": { "op": { "enum": ["play-animation"] } } },
           "then": {
             "properties": {
-              "animation": { "$ref": "#/$defs/byte", "description": "The animation (bank map slot) the actor plays next (Actors/AnimationEvents.cpp PlayScriptAnimation)." }
+              "animation": { "$ref": "#/$defs/byte", "description": "Animation request ID, not a clip number. Stance and bank selection apply (Actors/AnimationEvents.cpp PlayScriptAnimation)." }
             },
             "if": { "required": ["bytes"] },
             "then": { "maxProperties": 3 },
@@ -335,7 +335,7 @@
           "if": { "properties": { "op": { "enum": ["play-blended-animation"] } } },
           "then": {
             "properties": {
-              "animation": { "$ref": "#/$defs/byte", "description": "The animation (bank map slot) the actor plays next (Actors/AnimationEvents.cpp PlayScriptAnimation)." },
+              "animation": { "$ref": "#/$defs/byte", "description": "Animation request ID, not a clip number. Stance and bank selection apply (Actors/AnimationEvents.cpp PlayScriptAnimation)." },
               "blend_frames": { "$ref": "#/$defs/byte", "description": "Frames the actor blends from its current pose into the animation (Actors/AnimationEvents.cpp PlayBlendedAnimation)." }
             },
             "if": { "required": ["bytes"] },

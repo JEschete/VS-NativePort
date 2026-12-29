@@ -242,7 +242,7 @@ not direct MAP415 or a substituted actor/bank. A component request does not
 establish earned combat/campaign progression
 ([#608](https://github.com/JEschete/VS-NativePort/issues/608)).
 
-## Remaining adoption
+## Production use
 
 The [production inspector and exact texture exports](../CHARACTER_INSPECTION.md)
 use the shared native playback state. The [seeded cold read](ANIMATION_SETS_COLD_READ.md)
@@ -253,5 +253,5 @@ Entries are keyed by their actor models; source selectors and rows are
 offline provenance, and EC-04-T-ESQ is retired. Two explicit compatibility
 mappings remain with actor identity (#48, #200): `legacy_model_id`, the model
 number live actors carry, and the request catalog's `legacy_request`, the set
-number event scripts name. Clip identities stay source positions. Authoring
-readability and closure evidence remain open in #206.
+number event scripts name. Clip indexes are local to the bank; [pose requests](ACTOR_ANIMATION.md#reading-a-pose-request)
+select map entries, not global clip identities.

@@ -139,19 +139,14 @@ publication/retirement.
 The [source-verified upgrade](SHARED_ANIMATION_SETS.md#shared-set-source-mapping-upgrade)
 preserves authored edits and rejects unproven aliases.
 
-## Open adoption limits
+## Reader and runtime boundaries
 
 These readers neither reconstruct a container nor use a legacy encoder for
 geometry or animation validation. Explicit offline reconstruction retains its
-format limits. The current model fields/readers still constrain bone counts,
-polygon counts, vertex numbers, UVs and texture dimensions; this change does not
-widen those domains or complete production geometry/playback adoption.
-The native geometry and inline/named/embedded-bank capacity fixtures are producer
-evidence, not production beyond-limit gameplay evidence.
-The new APIs do not retire the SHP, SEQ or ZUD compatibility bridges or complete
-[#200](https://github.com/JEschete/VS-NativePort/issues/200),
-[#203](https://github.com/JEschete/VS-NativePort/issues/203) or
-[#205](https://github.com/JEschete/VS-NativePort/issues/205).
+format limits. Native model fields still bound bones, polygons, vertex numbers,
+UVs and texture dimensions. See [EC-04](../plan/EC_REGISTER_2.md) for the retired
+SHP, SEQ and ZUD load paths and [model geometry](MODEL_GEOMETRY.md) for the
+separate live mesh and instance constraints.
 
 ### Native skeletal track core
 
@@ -209,11 +204,10 @@ Root pose and actor travel remain separate tracks. This does not establish
 standard glTF animation interchange or matched-reference bone transforms.
 
 Room-enemy producers submit typed common/battle banks through
-[native room assembly](MODEL_GEOMETRY.md#native-room-assembly). Shared ESQ and
-explicit compatibility paths remain byte-backed. The native map count is not
-narrowed to the old container byte, but existing animation-ID, clip-map and frame-clock domains remain.
-Native live fixtures beyond motion-offset and map-count capacity do not establish
-authored enemy combat or body adoption. The SEQ compatibility bridge remains open.
+[native room assembly](MODEL_GEOMETRY.md#native-room-assembly). [Shared sets](SHARED_ANIMATION_SETS.md)
+bind typed banks to actor models. The native map count is not narrowed to the old
+container byte, but the [animation-ID](ACTOR_ANIMATION.md#reading-a-pose-request),
+clip-map and frame-clock domains remain.
 
 ## Native geometry consumers
 

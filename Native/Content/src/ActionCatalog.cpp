@@ -370,7 +370,10 @@ constexpr std::array kActionColumns{
             "its recovery bonus) * 256 / 35 battle updates. 255 means the "
             "equipped weapon's delay; actions 22-53 add no delay."),
     EnumColumn("camera_zoom", kZooms,
-               "How the combat camera frames the action."),
+               "Camera mode, not a distance. Zoom-in becomes follow at 449 "
+               "world units or more from the source root to the first target. "
+               "Zoom-in and zoom-out move the camera by up to 192 units per "
+               "update toward 1536 and 2304 respectively."),
     // decomp: func_8007138C (src/BATTLE/BATTLE.PRG/146C.c:3618)
     // decomp: func_80073D30 (src/BATTLE/BATTLE.PRG/146C.c:4639)
     // Chest targets are tagged 0x20 | index (func_80071F68) and the swap

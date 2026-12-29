@@ -4,6 +4,48 @@
 
 Character model conversion (§6.2, §6.2.1) is in [CHARACTER_MODELS.md](CHARACTER_MODELS.md).
 
+### Reading a pose request
+
+An animation request, a bank's `map` index and an index into `clips` are different numbers.
+To change one use, edit its map entry, not a clip shared by other entries. To change the
+motion everywhere that clip plays, edit its tracks and check which other clips share them.
+
+`Actors/AnimationControl.cpp::StanceAnimation` resolves requests below 100. A motion lock
+changes idle or neutral to 8. Airborne idle becomes 35 when jumping, otherwise 48;
+an ordinary jump changes idle to 31 and walk to 32. A drawn weapon then adds 100.
+When carrying with the weapon sheathed, idle becomes 75 and walk becomes 84.
+Request 0 does not start a new animation; a missing requested clip can select the
+owned pose via the separate lookup of 0. An unavailable import is an error, not a missing clip.
+
+| Resolved ID | Bank and zero-based map index (`Actors/AnimationPose.cpp::SelectAnimationEntry`) |
+|---|---|
+| 0 | Embedded bank, index 0 |
+| 1-99 | Common bank, index equals ID |
+| 100-201 | Equipped battle bank, ID minus 100 |
+| 202-219 | Material work bank, ID minus 202 |
+| 220-253 | Selected shared set's actor binding, ID minus 220 |
+| 254 | Special slot 3, `(sequence_model_id - 1) * 3 + 31` |
+| 255 | Special slot 3, `(sequence_model_id - 1) * 3 + pitch`; actor slot 0 and model 2 use just `pitch` |
+
+The formulas using `sequence_model_id` require a nonzero value. Bank selection is
+independent of which [weapon or special bank the model loads](SHP_FIELDS.md).
+For example, a drawn walk request 13 selects battle map entry 13 via ID 113.
+The same index in a shared set has no universal walk meaning.
+
+| Use in `AnimationControl.cpp` | Request or tested animation IDs |
+|---|---|
+| Idle, neutral, locked idle | 1, 6, 8 |
+| Draw and sheathe | 9/10 and 11/12 by mode |
+| Forward and backward strides | 13/14 and 15/16 |
+| Turn right and left; run strides | 17/18; 19/20 |
+| Ready, guard, brace | 28, 29, 30 |
+| Climb and turn; hang and turn | 36/39; 41/59 |
+| Knock-back tile release for actor slot 0 (`ReleaseReactionTile`) | 71-74 and 76 release one tile back; 79-82 release two |
+
+Reaction IDs here describe the observed movement rule, not names for every hit clip.
+An individual clip can serve multiple requests. [Seeded bank examples](SEQ_COLD_READ.md)
+show how to trace the map, track and event references before editing.
+
 #### 6.2.2 Event and facial texture animation contract
 
 Treat skeletal pose, texture overlays and event synchronization as related but separate data. A correct ESQ bone pose alone does not prove facial playback, and texture-based expressions do not prove that every facial movement excludes bone animation.

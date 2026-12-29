@@ -4,8 +4,7 @@
 
 ### 4.7.1 Action hit values (#520)
 
-This section explains what each `catalogs\battle\action-hits.csv` value makes the battle code do (§4.7). The
-schema descriptions give the short form. The formulas come from the native battle code, which cites the decomp:
+`catalogs\battle\action-hits.csv` (§4.7) follows the native formulas in
 `Battle/ActionPreview.cpp`, `AttackPrerequisites.cpp`, `HitCalculations.cpp`, `HitModifiers.cpp`,
 `StatFactors.cpp`, `DamageCalculations.cpp`, `DamagePolicies.cpp`, `BasicActionEffects.cpp`,
 `DamageRecoveryEffects.cpp`, `StatusQueue.cpp`, `Items/Recovery.cpp` and `Field/Traps.cpp`. Integer division
@@ -223,16 +222,20 @@ target. The AI's `shaped-area` reach
 
 `camera_zoom` selects the combat camera transition: `follow` tracks the action midpoint, `zoom-in` moves toward
 the near distance while increasing projection, `zoom-out` moves toward the far distance, and `hold` keeps the
-current framing. A `zoom-in` action at a target distance of 449 or more falls back to `follow`.
+current framing. The mode is not itself a distance.
 
-`recovery_delay` is the action's base delay before its actor can act again. The actor's recovery bonus is added;
-255 uses the equipped weapon's delay. Actions 22–53 add no delay. The timer advances by
-`(base delay + recovery bonus) × 256 / 35` battle updates.
+`ActionPresentation.cpp` substitutes `follow` for `zoom-in` at **449 world units** or more.
+`ActionCameraSelection.cpp::ActionTargetDistance` measures from the acting model's root to the first target's
+specified position, limb or root (zero distance without a target). It takes the integer square root in XZ first,
+then combines that result with Y and takes another integer square root. This is not the action's range scale.
+The camera's own distance steps by at most 192 units per update toward 1536 for zoom-in or 2304 for zoom-out.
+Zoom-in also raises projection by 64 per update up to 768.
 
-The visible `effect_package` is presentation, not the hit's `effect`. It is dispatched for the action before its
-animation and effect track start; required actor assets and effect resources gate that start. The first and second
-hit rows are applied separately during hit resolution, following §4.7.1's prerequisite and roll rules. There is no
-fixed frame number in the catalog for when a hit lands.
+`recovery_delay` adds `(base delay + recovery bonus) × 256 / 35` battle updates.
+255 uses weapon delay. Actions 22–53 add none.
+
+The visible `effect_package` precedes animation and track start, which wait for actor and effect resources.
+Resolve each hit's `effect` separately (§4.7.1); no catalog frame fixes when a hit lands.
 
 The `category` also selects how damage is assigned to limbs:
 
@@ -243,11 +246,7 @@ The `category` also selects how damage is assigned to limbs:
 | Selected limb | `ground-area-limb-including-user`, `ground-area-limb`, `source-area-limb-including-user`, `source-area-limb` | The selected limb receives the full amount. |
 | None | `cloudstone`, `treasure-chest`, `trap`, `unused` | No limb damage is assigned. |
 
-This is the damage-distribution policy after a hit amount is calculated; it does not change target selection or
-the `effect` field.
-
-The seeded cold reads, including values, references and edit intent, are recorded in
-[ACTION_HITS_COLD_READ](ACTION_HITS_COLD_READ.md).
+Distribution follows hit calculation, not target selection. See [seeded edits](ACTION_HITS_COLD_READ.md).
 
 Sources: `Battle/ActionPresentation.cpp`, `ActionCameraSelection.cpp`, `ActionCosts.cpp`, `ActionSequence.cpp`,
 `ActionEffectDispatch.cpp` and `DamagePolicies.cpp`.
