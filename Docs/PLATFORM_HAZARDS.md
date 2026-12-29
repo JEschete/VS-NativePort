@@ -55,7 +55,7 @@ there would have hidden the defect and left the wrong behavior in place.
 | `NULL-RETURN` | Lookup result read without a check | 0 | 0 | 0 | 0 | 0 | 0 |
 | `GUARD-AFTER-READ` | Null check that follows the read it protects | 1 | 0 | 0 | 1 | 0 | 1 |
 | `ALWAYS-TRUE-GUARD` | Null check that can never fail | 0 | 0 | 0 | 0 | 0 | 0 |
-| `DIV-ZERO` | Division by a value that was not checked | 134 | 0 | 0 | 119 | 15 | 89 |
+| `DIV-ZERO` | Division by a value that was not checked | 133 | 0 | 0 | 118 | 15 | 88 |
 | `UNINITIALIZED` | Read of a variable that may never have been set | 0 | 0 | 0 | 0 | 0 | 0 |
 | `RETURN-FALLOFF` | Non-void function that can end without returning | 0 | 0 | 0 | 0 | 0 | 0 |
 | `POINTER-INT` | Pointer and integer converted to each other | 5 | 5 | 5 | 0 | 0 | 4 |
@@ -68,7 +68,7 @@ there would have hidden the defect and left the wrong behavior in place.
 | `CAPACITY` | Fixed storage capacity | 68 | 0 | 0 | 68 | 0 | 8 |
 | `CAPACITY-LITERAL` | Capacity repeated as a literal in code | 0 | 0 | 0 | 0 | 0 | 0 |
 | `NARROW-ID` | Identity or index stored in one byte | 31 | 0 | 0 | 31 | 0 | 0 |
-| **Total** | | 245 | 5 | 5 | 225 | 15 | 107 |
+| **Total** | | 244 | 5 | 5 | 224 | 15 | 106 |
 
 | Class | On PS1 | Here | Modern C++ replacement |
 | --- | --- | --- | --- |
@@ -100,8 +100,8 @@ there would have hidden the defect and left the wrong behavior in place.
 | #61 | 15 |
 | #253 | 14 |
 | #60 | 11 |
-| #48 | 9 |
 | #50 | 9 |
+| #48 | 8 |
 | #57 | 4 |
 | #54 | 3 |
 | no roadmap issue | 2 |

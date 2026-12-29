@@ -1,5 +1,5 @@
 key,class,confidence,evidence,function,symbol,path,line,detail,issue,imp_step,status,notes
-cd16e365a329,CAPACITY,medium,pattern,,voiceOwners,Native/Engine/src/Audio/Mixer/VoiceMixer.hpp,112,voiceOwners[kVoiceCount],253,30A,open,
+cd16e365a329,CAPACITY,medium,pattern,,voiceOwners,Native/Engine/src/Audio/Mixer/VoiceMixer.hpp,114,voiceOwners[kVoiceCount],253,30A,open,
 ca8657ad084b,CAPACITY,medium,pattern,,Part,Native/Game/include/Items/EquipmentRecords.hpp,40,Part.classes[kPartClassSlots],58,15,accepted,#542: fixed ZND equipment import layout decoded by Items::records; separate native loadouts own live values and handles.
 fd16a2de2412,CAPACITY,medium,pattern,,Part,Native/Game/include/Items/EquipmentRecords.hpp,41,Part.affinities[kPartAffinitySlots],58,15,accepted,#542: fixed ZND equipment import layout decoded by Items::records; separate native loadouts own live values and handles.
 317dc11be461,CAPACITY,medium,pattern,,Weapon,Native/Game/include/Items/EquipmentRecords.hpp,47,Weapon.gems[kWeaponGemCount],58,15,accepted,#542: fixed ZND equipment import layout decoded by Items::records; separate native loadouts own live values and handles.
@@ -66,27 +66,26 @@ c33dc5caae90,CAPACITY,medium,pattern,,BattleLoot,Native/Game/include/Items/LootR
 1f67a5a4c900,CAPACITY,medium,pattern,,weaponModels,Native/Game/src/Actors/SkeletonLiveState.hpp,25,weaponModels[kWeaponModelCount],55,14,open,
 a8d3fd050cf6,CAPACITY,medium,pattern,,actors,Native/Game/src/Battle/Damage.hpp,34,actors[kBattleActorSlotCount],56,24,open,
 99a9739f33e9,CAPACITY,medium,pattern,,previewWeaponModelAliases,Native/Game/src/Battle/StatusEffects.hpp,38,previewWeaponModelAliases[1],56,24,open,
-dcf910f6416b,CAPACITY,medium,pattern,,gimmickInstances,Native/Game/src/Field/Gimmicks.hpp,396,gimmickInstances[kGimmickInstanceCount],45,3,open,
+dcf910f6416b,CAPACITY,medium,pattern,,gimmickInstances,Native/Game/src/Field/Gimmicks.hpp,398,gimmickInstances[kGimmickInstanceCount],45,3,open,
 91a34b31447e,DIV-ZERO,medium,pattern,,LoadAnimationSetRequests,Native/Content/src/AnimationSetRequests.cpp,151,Platform,47,6,open,
 db231c069227,DIV-ZERO,medium,pattern,,BindInstruments,Native/Content/src/AudioBankLoading.cpp,65,Platform,47,6,false-positive,store.Root() and Platform::Utf8Path return std::filesystem::path; operator/ joins paths and performs no arithmetic division.
-a8828e4c93ef,DIV-ZERO,medium,pattern,,ReadAudioStreamHeader,Native/Content/src/AudioStream.cpp,113,PsxAdpcmDecoder,48,7,open,
-137073879d3c,DIV-ZERO,medium,pattern,,ReadAudioStreamHeader,Native/Content/src/AudioStream.cpp,129,PsxAdpcmDecoder,48,7,open,
-cae9bcf9b871,DIV-ZERO,medium,pattern,,ReadAudioStreamHeader,Native/Content/src/AudioStream.cpp,142,alignment,48,7,open,
-966f29931243,DIV-ZERO,medium,pattern,,ReadAudioStreamHeader,Native/Content/src/AudioStream.cpp,145,PsxAdpcmDecoder,48,7,open,
-61eb409c63c2,DIV-ZERO,medium,pattern,,AudioStreamHeaderOf,Native/Content/src/AudioStream.cpp,157,PsxAdpcmDecoder,48,7,open,
-ef88ea80574d,DIV-ZERO,medium,pattern,,AudioStreamHeaderOf,Native/Content/src/AudioStream.cpp,161,PsxAdpcmDecoder,48,7,open,
-1cd5c7d3e6d3,DIV-ZERO,medium,pattern,,SelectXaAudioSectors,Native/Content/src/AudioStream.cpp,408,sample_rate,48,7,open,
-981ecc802501,DIV-ZERO,medium,pattern,,SelectXaAudioSectors,Native/Content/src/AudioStream.cpp,408,channels,48,7,open,
-59bfe4c48379,DIV-ZERO,medium,pattern,,CheckHeld,Native/Content/src/AudioStreamJson.cpp,87,alignment,48,7,open,
+a8828e4c93ef,DIV-ZERO,medium,pattern,,ReadAudioStreamHeader,Native/Content/src/AudioStream.cpp,111,PsxAdpcmDecoder,48,7,open,
+137073879d3c,DIV-ZERO,medium,pattern,,ReadAudioStreamHeader,Native/Content/src/AudioStream.cpp,127,PsxAdpcmDecoder,48,7,open,
+cae9bcf9b871,DIV-ZERO,medium,pattern,,ReadAudioStreamHeader,Native/Content/src/AudioStream.cpp,140,alignment,48,7,open,
+966f29931243,DIV-ZERO,medium,pattern,,ReadAudioStreamHeader,Native/Content/src/AudioStream.cpp,143,PsxAdpcmDecoder,48,7,open,
+61eb409c63c2,DIV-ZERO,medium,pattern,,AudioStreamHeaderOf,Native/Content/src/AudioStream.cpp,155,PsxAdpcmDecoder,48,7,open,
+ef88ea80574d,DIV-ZERO,medium,pattern,,AudioStreamHeaderOf,Native/Content/src/AudioStream.cpp,159,PsxAdpcmDecoder,48,7,open,
+1cd5c7d3e6d3,DIV-ZERO,medium,pattern,,SelectXaAudioSectors,Native/Content/src/AudioStream.cpp,413,sample_rate,48,7,open,
+981ecc802501,DIV-ZERO,medium,pattern,,SelectXaAudioSectors,Native/Content/src/AudioStream.cpp,413,channels,48,7,open,
 80d59d31d807,DIV-ZERO,medium,pattern,,InputFingerprint,Native/Content/src/CatalogDatabase.cpp,623,table,47,6,false-positive,inputs.root and table are std::filesystem::path values; operator/ concatenates paths
 92372f9ff159,DIV-ZERO,medium,pattern,,InputFingerprint,Native/Content/src/CatalogDatabase.cpp,627,schema,47,6,false-positive,inputs.root and schema are std::filesystem::path values; operator/ concatenates paths
 ba8c710664d3,DIV-ZERO,medium,pattern,,InputFingerprint,Native/Content/src/CatalogDatabase.cpp,639,relative,47,6,false-positive,layer and relative are std::filesystem::path values; operator/ concatenates paths
-90ecabd60bf4,DIV-ZERO,medium,pattern,,LoadArchetypeDocument,Native/Content/src/ConvertedModels.cpp,482,Platform,47,6,false-positive,store.Root() and Platform::Utf8Path(file) are std::filesystem::path values; operator/ concatenates paths
+90ecabd60bf4,DIV-ZERO,medium,pattern,,LoadArchetypeDocument,Native/Content/src/ConvertedModels.cpp,512,Platform,47,6,false-positive,store.Root() and Platform::Utf8Path(file) are std::filesystem::path values; operator/ concatenates paths
 91dcdfd863d7,DIV-ZERO,medium,pattern,,ReadRoomJson,Native/Content/src/ConvertedRooms.cpp,240,Platform,47,6,false-positive,"store.Root() / Platform::Utf8Path(location->directory) is std::filesystem::path concatenation, not arithmetic division"
-778a03cd52a1,DIV-ZERO,medium,pattern,,CheckedZoneTexture,Native/Content/src/ConvertedZones.cpp,242,Platform,47,6,false-positive,"store.Root() / Platform::Utf8Path(location->directory) is std::filesystem::path concatenation, not arithmetic division"
-3c37761904cc,DIV-ZERO,medium,pattern,,RequireCatalog,Native/Content/src/DataStore.cpp,122,Platform,47,6,false-positive,"root / Platform::Utf8Path(kCatalogDirectory) is std::filesystem::path concatenation, not arithmetic division"
-d25802fb7286,DIV-ZERO,medium,pattern,,RequireEnemyCatalog,Native/Content/src/DataStore.cpp,1370,Platform,47,6,open,
-7ebd1fbcb521,DIV-ZERO,medium,pattern,,RequireConversions,Native/Content/src/DataStore.cpp,1387,Platform,47,6,false-positive,"m_root_ / Platform::Utf8Path(kConversionManifestName) is std::filesystem::path concatenation, not arithmetic division"
+778a03cd52a1,DIV-ZERO,medium,pattern,,CheckedZoneTexture,Native/Content/src/ConvertedZones.cpp,309,Platform,47,6,false-positive,"store.Root() / Platform::Utf8Path(location->directory) is std::filesystem::path concatenation, not arithmetic division"
+3c37761904cc,DIV-ZERO,medium,pattern,,RequireCatalog,Native/Content/src/DataStore.cpp,123,Platform,47,6,false-positive,"root / Platform::Utf8Path(kCatalogDirectory) is std::filesystem::path concatenation, not arithmetic division"
+d25802fb7286,DIV-ZERO,medium,pattern,,RequireEnemyCatalog,Native/Content/src/DataStore.cpp,1371,Platform,47,6,open,
+7ebd1fbcb521,DIV-ZERO,medium,pattern,,RequireConversions,Native/Content/src/DataStore.cpp,1388,Platform,47,6,false-positive,"m_root_ / Platform::Utf8Path(kConversionManifestName) is std::filesystem::path concatenation, not arithmetic division"
 dcfa1cca0973,DIV-ZERO,medium,pattern,,CellJson,Native/Content/src/GimComposition.cpp,54,columns,47,6,guarded,WriteGimComposition calls ValidateGimComposition before LayerJson; validation rejects columns == 0 so both CellJson divisions receive nonzero columns
 e2d1dd0561e8,DIV-ZERO,medium,pattern,,CellJson,Native/Content/src/GimComposition.cpp,54,columns,47,6,guarded,WriteGimComposition calls ValidateGimComposition before LayerJson; validation rejects columns == 0 so both CellJson divisions receive nonzero columns
 4926e679acbe,DIV-ZERO,medium,pattern,,ReadCell,Native/Content/src/GimComposition.cpp,154,columns,47,6,guarded,ReadCells calls ReadCell only for indices below columns * rows; so columns is nonzero there
@@ -101,26 +100,26 @@ db9dd7cd1329,DIV-ZERO,medium,pattern,,ValidateImage,Native/Content/src/NativeIma
 43165d411bbb,DIV-ZERO,medium,pattern,,PackedWords,Native/Content/src/NativeImage.cpp,122,per_halfword,47,6,guarded,"divisor is PixelsPerHalfword(depth), 4, 2 or 1 for every depth value because BitsPerPixel counts an unknown depth as 16; NativeImageTests ""An image of an unknown depth is rejected, not divided by"" checks the unknown case"
 76ab692b974a,DIV-ZERO,medium,pattern,,TimFromImage,Native/Content/src/NativeImage.cpp,158,PixelsPerHalfword(image.depth),47,6,guarded,"divisor is PixelsPerHalfword(depth), 4, 2 or 1 for every depth value because BitsPerPixel counts an unknown depth as 16, and ValidateImage rejects an unknown depth before the division; NativeImageTests round-trips every depth through TimFromImage"
 7502769398ff,DIV-ZERO,medium,pattern,,ReadLayout,Native/Content/src/SeqFile.cpp,676,header_bytes,47,6,false-positive,"divisor is ClipHeaderBytes(bones_), kClipFixedBytes (10) plus 4 bytes per bone, so it is at least 10 for every bone count"
-308612fd6071,DIV-ZERO,medium,pattern,,PlaceAccessor,Native/Content/src/ShpModelFiles.cpp,1498,component,47,6,guarded,"divisor is ComponentBytes(layout.component_type), which returns 1, 2 or 4 for every input (the default case is 4 bytes); ShpFileTests round-trips every accessor"
-7fcea28132d7,DIV-ZERO,medium,pattern,,ShpTextureOf,Native/Content/src/ShpModelFiles.cpp,2657,per_unit,47,6,guarded,"divisor per_unit is k8BitPixelsPerUnit or k4BitPixelsPerUnit, both nonzero constants chosen by the image depth"
-f0bf7958c037,DIV-ZERO,medium,pattern,,PixelHalfwords,Native/Content/src/TitleImages.cpp,157,PixelsPerHalfword(identity.depth),47,6,guarded,"divisor is PixelsPerHalfword(depth), 4, 2 or 1 for every depth value because BitsPerPixel counts an unknown depth as 16; every TitleImageIdentity names a 4-bit or 8-bit depth (#62)"
+308612fd6071,DIV-ZERO,medium,pattern,,PlaceAccessor,Native/Content/src/ShpModelFiles.cpp,1515,component,47,6,guarded,"divisor is ComponentBytes(layout.component_type), which returns 1, 2 or 4 for every input (the default case is 4 bytes); ShpFileTests round-trips every accessor"
+7fcea28132d7,DIV-ZERO,medium,pattern,,ShpTextureOf,Native/Content/src/ShpModelFiles.cpp,2658,per_unit,47,6,guarded,"divisor per_unit is k8BitPixelsPerUnit or k4BitPixelsPerUnit, both nonzero constants chosen by the image depth"
+f0bf7958c037,DIV-ZERO,medium,pattern,,PixelHalfwords,Native/Content/src/TitleImages.cpp,156,PixelsPerHalfword(identity.depth),47,6,guarded,"divisor is PixelsPerHalfword(depth), 4, 2 or 1 for every depth value because BitsPerPixel counts an unknown depth as 16; every TitleImageIdentity names a 4-bit or 8-bit depth (#62)"
 bca3b9ef41b4,DIV-ZERO,medium,pattern,F03395,SlideStreamVolume,Native/Engine/src/Audio/Cutscene/StreamControl.cpp,159,static_cast,253,30A,guarded,"divisor is std::max(1, ticks); StreamControlTests.cpp ""Stream fades take at least one tick and clamp loud sources"" covers the zero-tick fade"
 c5292d7cba16,DIV-ZERO,medium,pattern,,AdvanceLogicalTick,Native/Engine/src/Audio/Driver/TickTimer.cpp,82,Core,253,30A,open,
 2fdbeda37c56,DIV-ZERO,medium,pattern,,AdvanceLogicalTick,Native/Engine/src/Audio/Driver/TickTimer.cpp,83,Core,253,30A,open,
 f0c00d1abc4b,DIV-ZERO,medium,pattern,,SlideEffectPitch,Native/Engine/src/Audio/Mixer/MixControl.cpp,92,std,253,30A,open,
-983dcf6f825b,DIV-ZERO,medium,pattern,,Aligned,Native/Engine/src/Audio/Playback/SoundPlaybackLive.cpp,78,alignof(Element),253,30A,false-positive,"alignof yields a positive power of two for every complete type, so the modulus never divides by zero"
-ff924b350363,DIV-ZERO,medium,pattern,,Divide,Native/Engine/src/Audio/Seq/MusicSequence.cpp,79,divisor,253,30A,open,
-57329d1cf05c,DIV-ZERO,medium,pattern,F03215,CrossfadeMusicLayers,Native/Engine/src/Audio/Seq/MusicSequence.cpp,505,static_cast,253,30A,open,
-33d40a9c12bb,DIV-ZERO,medium,pattern,F03274,CalculateNotePitch,Native/Engine/src/Audio/Seq/SequencerCore.cpp,306,static_cast,253,30A,open,
-ba6e06a3f7b1,DIV-ZERO,medium,pattern,F03274,CalculateNotePitch,Native/Engine/src/Audio/Seq/SequencerCore.cpp,324,static_cast,253,30A,open,
-0cb29ee9d49b,DIV-ZERO,medium,pattern,,StartPitchBend,Native/Engine/src/Audio/Seq/SequencerCore.cpp,969,std,253,30A,open,
+983dcf6f825b,DIV-ZERO,medium,pattern,,Aligned,Native/Engine/src/Audio/Playback/SoundPlaybackLive.cpp,80,alignof(Element),253,30A,false-positive,"alignof yields a positive power of two for every complete type, so the modulus never divides by zero"
+ff924b350363,DIV-ZERO,medium,pattern,,Divide,Native/Engine/src/Audio/Seq/MusicSequence.cpp,80,divisor,253,30A,open,
+57329d1cf05c,DIV-ZERO,medium,pattern,F03215,CrossfadeMusicLayers,Native/Engine/src/Audio/Seq/MusicSequence.cpp,550,static_cast,253,30A,open,
+33d40a9c12bb,DIV-ZERO,medium,pattern,F03274,CalculateNotePitch,Native/Engine/src/Audio/Seq/SequencerCore.cpp,301,static_cast,253,30A,open,
+ba6e06a3f7b1,DIV-ZERO,medium,pattern,F03274,CalculateNotePitch,Native/Engine/src/Audio/Seq/SequencerCore.cpp,319,static_cast,253,30A,open,
+0cb29ee9d49b,DIV-ZERO,medium,pattern,,StartPitchBend,Native/Engine/src/Audio/Seq/SequencerCore.cpp,1034,std,253,30A,open,
 d1211083e39c,DIV-ZERO,medium,pattern,,RoundDown,Native/Engine/src/Core/Memory/WordCopy.cpp,16,unit,45,3,open,
 0b1dec916125,DIV-ZERO,medium,pattern,,AdvanceEnvelope,Native/Engine/src/Input/Controller.cpp,235,static_cast,52,5,guarded,"divisor is the step's frame count inside the remaining != 0 branch; a zero-frame step ends the stream before the division (main.c:8723-8735); ControllerTests ""Vibration envelopes step the small motor and ramp the large one"" covers the ramp"
 7484d9685a7c,DIV-ZERO,low,pattern,,TextureLodDepthForFarClip,Native/Engine/src/Render/CameraView.cpp,164,(1 << kFarClipToLodShift),50,10,open,
 19e3bd768ad4,DIV-ZERO,medium,pattern,,FogNearDepthCue,Native/Engine/src/Render/DepthCue.cpp,35,divisor,50,10,open,
 ab940c410a2c,DIV-ZERO,medium,pattern,,NextDivisor,Native/Engine/src/Render/EncodedText.cpp,38,static_cast,50,10,open,
-2d94a0471d95,DIV-ZERO,medium,pattern,,Digit,Native/Engine/src/Render/EncodedText.cpp,49,static_cast,50,10,open,
-5c5bbcd779c8,DIV-ZERO,low,pattern,,Submit,Native/Engine/src/Render/NativeRenderer.cpp,950,(sizeof(GpuVertex) * kQuadIndices.size()),50,10,false-positive,#604: sizeof(GpuVertex) is a nonzero complete-object size and kQuadIndices is a fixed six-element std::array. The division initializes constexpr kMaximumDraws; a zero divisor would be rejected at compilation. No runtime or authored value enters this denominator.
+2d94a0471d95,DIV-ZERO,medium,pattern,,Digit,Native/Engine/src/Render/EncodedText.cpp,48,static_cast,50,10,open,
+5c5bbcd779c8,DIV-ZERO,low,pattern,,Submit,Native/Engine/src/Render/NativeRenderer.cpp,1043,(sizeof(GpuVertex) * kQuadIndices.size()),50,10,false-positive,#604: sizeof(GpuVertex) is a nonzero complete-object size and kQuadIndices is a fixed six-element std::array. The division initializes constexpr kMaximumDraws; a zero divisor would be rejected at compilation. No runtime or authored value enters this denominator.
 27f2b8dc6273,DIV-ZERO,low,pattern,,FixedStep,Native/Engine/src/Render/PaletteAnimation.cpp,569,(std::int32_t{duration} * 2),50,10,guarded,"divisor is the fade duration; FixedStep's only caller StoreFixedTargets divides only when duration != 0 and sets the channels directly otherwise (main.c:10780-10830, 10997-11060); RenderPaletteTests ""The background gradient offsets and clamps the room colours"" covers the zero-duration path"
 8f98ff1619a7,DIV-ZERO,low,pattern,F04175,TransformModelTint,Native/Engine/src/Render/PaletteAnimation.cpp,986,(std::int32_t{duration} * 2),50,10,guarded,"divisor is the fade duration inside the duration != 0 branch; a zero duration sets the blend directly (main.c:11055-11220); RenderPaletteTests ""The grey tint modes move the room tint's blend"" covers the zero-duration path"
 b82fd24e6700,DIV-ZERO,medium,pattern,,BuildRoomView,Native/Engine/src/Render/RoomDraw.cpp,111,camera.scale,50,10,open,
@@ -128,8 +127,8 @@ cc3c38c87b36,DIV-ZERO,medium,pattern,F00768,InterpolateRoomLightTriangle,Native/
 32424de85ec7,DIV-ZERO,medium,pattern,,Scaled,Native/Engine/src/Render/TextureRegionDraw.cpp,27,divisor,54,25,open,
 5885e403062f,DIV-ZERO,medium,pattern,,Scaled,Native/Engine/src/Render/TextureRegionDraw.cpp,27,divisor,54,25,open,
 f6eae4424af7,DIV-ZERO,medium,pattern,,Scaled,Native/Engine/src/Render/TextureRegionDraw.cpp,27,divisor,54,25,open,
-451f6dfd2db2,DIV-ZERO,medium,pattern,,FlatTableEntry,Native/Game/src/Actors/ActorAssetsLive.cpp,623,Columns,55,14,open,
-f2407616171a,DIV-ZERO,medium,pattern,,FlatTableEntry,Native/Game/src/Actors/ActorAssetsLive.cpp,623,Columns,55,14,open,
+451f6dfd2db2,DIV-ZERO,medium,pattern,,FlatTableEntry,Native/Game/src/Actors/ActorAssetsLive.cpp,612,Columns,55,14,open,
+f2407616171a,DIV-ZERO,medium,pattern,,FlatTableEntry,Native/Game/src/Actors/ActorAssetsLive.cpp,612,Columns,55,14,open,
 6101855d0173,DIV-ZERO,medium,pattern,F00889,BeginActorJumpToTile,Native/Game/src/Actors/ActorMovement.cpp,1307,speed,55,14,open,
 b8490b29c432,DIV-ZERO,low,pattern,,RequestQuadrant,Native/Game/src/Actors/AnimationControl.cpp,162,(2 * kQuadrantCount),55,14,open,
 a4eef206d27a,DIV-ZERO,low,pattern,,RequestQuadrant,Native/Game/src/Actors/AnimationControl.cpp,164,(kAngleOne / kQuadrantCount),55,14,open,
@@ -159,7 +158,7 @@ ff7c2bc2c19e,DIV-ZERO,medium,pattern,F00396,DistributeHitLimbDamage,Native/Game/
 dccc46474def,DIV-ZERO,medium,pattern,,GaugeFill,Native/Game/src/Battle/HudRendering.cpp,61,gauge.maximum,56,24,open,
 630402b960c0,DIV-ZERO,medium,pattern,F01294,IsPointInTargetPrism,Native/Game/src/Battle/SphereContainment.cpp,188,corners.size(),56,24,open,
 58adfaccd6e6,DIV-ZERO,medium,pattern,,Slope,Native/Game/src/Battle/SphereTerrain.cpp,74,height,56,24,open,
-7b99a6c8629a,DIV-ZERO,medium,pattern,,AdvanceTargetPage,Native/Game/src/Battle/TargetPagesLive.cpp,133,book.pages.size(),56,24,open,
+7b99a6c8629a,DIV-ZERO,medium,pattern,,AdvanceTargetPage,Native/Game/src/Battle/TargetPagesLive.cpp,132,book.pages.size(),56,24,open,
 e5934119e4ad,DIV-ZERO,medium,pattern,,MoveSphereCursorAcross,Native/Game/src/Battle/Targeting.cpp,1086,length,56,24,open,
 f1001b5e0eea,DIV-ZERO,medium,pattern,,MoveSphereCursorAcross,Native/Game/src/Battle/Targeting.cpp,1086,length,56,24,open,
 0dbef81e71ab,DIV-ZERO,medium,pattern,,InspectNavigation,Native/Game/src/Diagnostics/PlayerObservation.cpp,752,result.spacing,none,,open,
@@ -167,11 +166,11 @@ f5ccef9ecb90,DIV-ZERO,medium,pattern,,InspectNavigation,Native/Game/src/Diagnost
 d2f84bfba13e,DIV-ZERO,medium,pattern,F01473,SampleEffectCurve,Native/Game/src/Effects/Curves.cpp,88,static_cast,61,31,open,
 77d320b4f104,DIV-ZERO,medium,pattern,F01474,SampleSegmentedEffectCurve,Native/Game/src/Effects/Curves.cpp,147,curve.steps[step].frames,61,31,guarded,"WalkedSteps ends the curve at its first zero-frame step, so every walked step has a nonzero frame count; EffectResourcesTransformsTests ""Segmented effect curves end at a step of no frames"" covers the end (#216)"
 12bc3e7f9768,DIV-ZERO,medium,pattern,,PrepareShape,Native/Game/src/Effects/ParticleEmitter.cpp,305,scratch_.ring_segments,61,31,open,
-0748f6b9e8d1,DIV-ZERO,medium,pattern,F01594,DrawAnimatedSpriteParticles,Native/Game/src/Effects/ParticleRender.cpp,171,projection->depth,61,31,open,
+0748f6b9e8d1,DIV-ZERO,medium,pattern,F01594,DrawAnimatedSpriteParticles,Native/Game/src/Effects/ParticleRender.cpp,168,projection->depth,61,31,open,
 03ed5990f044,DIV-ZERO,medium,pattern,,SurfaceRemainder,Native/Game/src/Effects/Templates/SurfaceCore.cpp,52,divisor,61,31,open,
 9fbd8a104aed,DIV-ZERO,medium,pattern,,SheetFactors,Native/Game/src/Effects/Templates/SurfaceCore.cpp,142,steps,61,31,open,
 dbd32bb1aa7d,DIV-ZERO,medium,pattern,,SheetQuadUvs,Native/Game/src/Effects/Templates/SurfaceCore.cpp,263,segments,61,31,open,
-dfd6e3c793c9,DIV-ZERO,medium,pattern,,ProjectHistory,Native/Game/src/Effects/Templates/TrailRender.cpp,186,History,61,31,open,
+dfd6e3c793c9,DIV-ZERO,medium,pattern,,ProjectHistory,Native/Game/src/Effects/Templates/TrailRender.cpp,185,History,61,31,open,
 17f6c8e5bdc4,DIV-ZERO,medium,pattern,,AdvanceTrail,Native/Game/src/Effects/Templates/TrailUpdate.cpp,28,History,61,31,open,
 d8302cd6db9a,DIV-ZERO,medium,pattern,,PlaceOnRing,Native/Game/src/Effects/TrailEmitter.cpp,168,scratch.ring_segments,61,31,open,
 05c595815d9c,DIV-ZERO,medium,pattern,,PlaceOnRing,Native/Game/src/Effects/TrailEmitter.cpp,172,scratch.ring_positions,61,31,open,
@@ -182,25 +181,25 @@ f258d1b5c0e8,DIV-ZERO,medium,pattern,F01464,InterpolateTransformSpline,Native/Ga
 0ae4e407fcd9,DIV-ZERO,medium,pattern,,RefreshLiveAshleyInteractionTile,Native/Game/src/Field/ChestInteractionsLive.cpp,885,alignof(VS::Actors::ActorRecord),45,3,open,
 4fb86557ccc4,DIV-ZERO,medium,pattern,,ReadEncounterFloor,Native/Game/src/Field/EncounterCatalog.cpp,578,columns,45,3,guarded,"divisor is the collision grid's columns, at least 1: ReadEncounterFloor refuses a grid with no columns or rows, or more than 32, before the loop"
 85824c6191a5,DIV-ZERO,medium,pattern,,ReadEncounterFloor,Native/Game/src/Field/EncounterCatalog.cpp,578,columns,45,3,guarded,"divisor is the collision grid's columns, at least 1: ReadEncounterFloor refuses a grid with no columns or rows, or more than 32, before the loop"
-8541fd50a41f,DIV-ZERO,medium,pattern,,ParticleCount,Native/Game/src/Field/Environment.cpp,78,cells_per_particle,45,3,open,
-92cbbfea0a60,DIV-ZERO,medium,pattern,F00668,DrawRoomBackgroundTiles,Native/Game/src/Field/Environment.cpp,409,cell_units,45,3,guarded,CellsCoverRows accepts only 16/32/64-unit cells; division occurs only in the valid branch. Invalid layouts draw the backing fill. Native background cell size controls actual submitted geometry verifies 16-unit quads and refusal of zero units.
-d29ebfc3e3a8,DIV-ZERO,medium,pattern,F00668,DrawRoomBackgroundTiles,Native/Game/src/Field/Environment.cpp,409,cell_units,45,3,guarded,CellsCoverRows accepts only 16/32/64-unit cells; division occurs only in the valid branch. Invalid layouts draw the backing fill. Native background cell size controls actual submitted geometry verifies 16-unit quads and refusal of zero units.
-e8ba8616e5d1,DIV-ZERO,medium,pattern,F00668,DrawRoomBackgroundTiles,Native/Game/src/Field/Environment.cpp,426,layout.width,45,3,guarded,CellsCoverRows requires width 1..64 and enough cells before the modulo branch. Tiled background draws only a sized layout and Background cells refuse a layout missing cells cover the refusal path; Native background cell size controls actual submitted geometry exercises the native geometry path.
+8541fd50a41f,DIV-ZERO,medium,pattern,,ParticleCount,Native/Game/src/Field/Environment.cpp,73,cells_per_particle,45,3,open,
+92cbbfea0a60,DIV-ZERO,medium,pattern,F00668,DrawRoomBackgroundTiles,Native/Game/src/Field/Environment.cpp,388,cell_units,45,3,guarded,CellsCoverRows accepts only 16/32/64-unit cells; division occurs only in the valid branch. Invalid layouts draw the backing fill. Native background cell size controls actual submitted geometry verifies 16-unit quads and refusal of zero units.
+d29ebfc3e3a8,DIV-ZERO,medium,pattern,F00668,DrawRoomBackgroundTiles,Native/Game/src/Field/Environment.cpp,388,cell_units,45,3,guarded,CellsCoverRows accepts only 16/32/64-unit cells; division occurs only in the valid branch. Invalid layouts draw the backing fill. Native background cell size controls actual submitted geometry verifies 16-unit quads and refusal of zero units.
+e8ba8616e5d1,DIV-ZERO,medium,pattern,F00668,DrawRoomBackgroundTiles,Native/Game/src/Field/Environment.cpp,405,layout.width,45,3,guarded,CellsCoverRows requires width 1..64 and enough cells before the modulo branch. Tiled background draws only a sized layout and Background cells refuse a layout missing cells cover the refusal path; Native background cell size controls actual submitted geometry exercises the native geometry path.
 f2844639754b,DIV-ZERO,medium,pattern,,CountdownMove,Native/Game/src/Field/GimmickDynamics.cpp,224,count,45,3,open,
-44b3a90fd1ac,DIV-ZERO,medium,pattern,,ReadableQueryRecord,Native/Game/src/Field/GimmickPlacementLive.cpp,57,alignof(VS::Field::GimmickInstance),45,3,open,
+44b3a90fd1ac,DIV-ZERO,medium,pattern,,ReadableQueryRecord,Native/Game/src/Field/GimmickPlacementLive.cpp,52,alignof(VS::Field::GimmickInstance),45,3,open,
 254d310e4e9a,DIV-ZERO,medium,pattern,,QuarterPercent,Native/Game/src/Field/Traps.cpp,33,denominator,45,3,guarded,"all three callers (ApplyLimbDefense, ApplyShieldDefense) call QuarterPercent only after checking that the max DP or PP denominator is nonzero"
 e90dfbe21c21,DIV-ZERO,low,pattern,,PanelDefense,Native/Game/src/Field/Traps.cpp,94,((risk / 2) + kRiskDefenseBase),45,3,false-positive,"risk is an unsigned 16-bit value, so the divisor (risk / 2) + kRiskDefenseBase is at least 100"
 992bc2aacf27,DIV-ZERO,medium,pattern,F00622,RoomTreasureChests,Native/Game/src/Items/Loot.cpp,313,layout,58,15,false-positive,#542: layout::kTreasureChestBytes is the nonzero constexpr 0x234 import stride; no runtime divisor or inventory capacity.
-39dbe2e87246,DIV-ZERO,medium,pattern,F03610,DrawHpMpSummary,Native/Game/src/Menu/Files.cpp,1965,divisor,60,34,open,
-ee5c5f5527d7,DIV-ZERO,medium,pattern,F03610,DrawHpMpSummary,Native/Game/src/Menu/Files.cpp,1970,divisor,60,34,open,
-30c226fb9e82,DIV-ZERO,medium,pattern,,CopyPartClassAffinity,Native/Game/src/Menu/Framework/EquipmentDetails.cpp,264,classes.size(),60,34,open,
-1c0ae2734a0a,DIV-ZERO,medium,pattern,,CopyPartClassAffinity,Native/Game/src/Menu/Framework/EquipmentDetails.cpp,266,affinities.size(),60,34,open,
-5788a30781b9,DIV-ZERO,medium,pattern,F02564,UpdateDpPpBars,Native/Game/src/Menu/Framework/EquipmentDetails.cpp,1662,divisor,60,34,open,
+39dbe2e87246,DIV-ZERO,medium,pattern,F03610,DrawHpMpSummary,Native/Game/src/Menu/Files.cpp,1813,divisor,60,34,open,
+ee5c5f5527d7,DIV-ZERO,medium,pattern,F03610,DrawHpMpSummary,Native/Game/src/Menu/Files.cpp,1815,divisor,60,34,open,
+30c226fb9e82,DIV-ZERO,medium,pattern,,CopyPartClassAffinity,Native/Game/src/Menu/Framework/EquipmentDetails.cpp,260,classes.size(),60,34,open,
+1c0ae2734a0a,DIV-ZERO,medium,pattern,,CopyPartClassAffinity,Native/Game/src/Menu/Framework/EquipmentDetails.cpp,262,affinities.size(),60,34,open,
+5788a30781b9,DIV-ZERO,medium,pattern,F02564,UpdateDpPpBars,Native/Game/src/Menu/Framework/EquipmentDetails.cpp,1675,divisor,60,34,open,
 a04fa41e2707,DIV-ZERO,medium,pattern,,LiveText,Native/Game/src/Menu/Inventory/EquipmentRowsLive.cpp,97,alignof(ItemText),60,34,open,
-88465dfd39ee,DIV-ZERO,medium,pattern,,DrawOutline,Native/Game/src/Menu/TextBoxFrames.cpp,122,frame.base_vertices,60,34,open,
-3a18e2a82364,DIV-ZERO,low,pattern,F01414,DrawInformationBoxBackdrop,Native/Game/src/Menu/TextBoxFrames.cpp,240,(count + 1),60,34,open,
-e8cd5a414e5c,DIV-ZERO,medium,pattern,F01330,SelectTextBoxChoice,Native/Game/src/Menu/TextBoxState.cpp,251,count,60,34,open,
-3871d5c13bc4,DIV-ZERO,low,pattern,,Stats,Native/Game/src/Save/NativeFilePresentation.cpp,338,(kClockRadix * kClockRadix),45,3,open,
+88465dfd39ee,DIV-ZERO,medium,pattern,,DrawOutline,Native/Game/src/Menu/TextBoxFrames.cpp,87,frame.base_vertices,60,34,open,
+3a18e2a82364,DIV-ZERO,low,pattern,F01414,DrawInformationBoxBackdrop,Native/Game/src/Menu/TextBoxFrames.cpp,168,(count + 1),60,34,open,
+e8cd5a414e5c,DIV-ZERO,medium,pattern,F01330,SelectTextBoxChoice,Native/Game/src/Menu/TextBoxState.cpp,252,count,60,34,open,
+3871d5c13bc4,DIV-ZERO,low,pattern,,Stats,Native/Game/src/Save/NativeFilePresentation.cpp,288,(kClockRadix * kClockRadix),45,3,open,
 047be567d8a3,GUARD-AFTER-READ,medium,pattern,,RelocateTable,Native/Content/src/ModuleLoader.cpp,237,samples,47,6,open,
 7ff66678c667,NARROW-ID,medium,pattern,,Part,Native/Game/include/Items/EquipmentRecords.hpp,20,Part.sub_id,58,15,accepted,#542: fixed ZND equipment import layout decoded by Items::records; separate native loadouts own live values and handles.
 aca587b42cc4,NARROW-ID,medium,pattern,,Part,Native/Game/include/Items/EquipmentRecords.hpp,21,Part.weapon_model_id,58,15,accepted,#542: fixed ZND equipment import layout decoded by Items::records; separate native loadouts own live values and handles.
@@ -242,5 +241,5 @@ ecbe1cc8caba,POINTER-INT,high,compiler,,RefusalReason,Native/Engine/src/Audio/Dr
 ffa66d0d8f75,POINTER-INT,high,compiler,F03467,InitializeHeap,Native/Engine/src/Core/Memory/Heap.cpp,189,-Wshorten-64-to-32: implicit conversion loses integer precision: 'const std::size_t' (aka 'const unsigned long long') to 'std::uint32_t' (ak,45,3,open,
 7b532634919b,POINTER-INT,high,compiler,,TableEntry,Native/Game/src/Event/ScriptControl.cpp,353,-Wshorten-64-to-32: implicit conversion loses integer precision: 'std::size_t' (aka 'unsigned long long') to 'std::uint32_t' (aka 'unsigned ,59,26,fixed,TableEntry bounds the entry offset to the 32-bit script extent before reading it (#59); the file now compiles without -Wshorten-64-to-32 warnings. The next full-build --compiler-log refresh drops this row.
 a5225283351a,UNSIZED-ARRAY,medium,pattern,,previewWeaponModelAliases,Native/Game/src/Battle/StatusEffects.cpp,39,previewWeaponModelAliases,56,24,open,
-c1c90964c4e1,UNSIZED-ARRAY,medium,pattern,,VS::Content::plg074TrailEmissionCounter,Native/Game/src/Boot/ModuleData.cpp,128,VS::Content::plg074TrailEmissionCounter,44,4,open,
-583cc3f09c20,UNSIZED-ARRAY,medium,pattern,,VS::Content::battleAiHesitationLengths,Native/Game/src/Boot/ModuleData.cpp,139,VS::Content::battleAiHesitationLengths,44,4,open,
+c1c90964c4e1,UNSIZED-ARRAY,medium,pattern,,VS::Content::plg074TrailEmissionCounter,Native/Game/src/Boot/ModuleData.cpp,107,VS::Content::plg074TrailEmissionCounter,44,4,open,
+583cc3f09c20,UNSIZED-ARRAY,medium,pattern,,VS::Content::battleAiHesitationLengths,Native/Game/src/Boot/ModuleData.cpp,118,VS::Content::battleAiHesitationLengths,44,4,open,
