@@ -38,7 +38,6 @@
 using VS::Legacy::ClearOTagR;
 using VS::Legacy::isendprim;
 using VS::Legacy::nextPrim;
-using VS::Legacy::P_TAG;
 
 namespace {
 struct ComparisonFixture {
@@ -129,19 +128,22 @@ struct EquipmentFixture {
   }
 
   size_t HeaderGlyphs() const {
-    const void* packet = nextPrim(&ordering[14]);
-    size_t count = 0;
-    size_t visited = 0;
-    while (packet != &ordering[13] && visited++ < 64) {
-      if (packet == nullptr || !Owns(packet)) return 0;
-      const auto* words = static_cast<const std::uint32_t*>(packet);
-      if (static_cast<const P_TAG*>(packet)->len == 5 &&
-          words[5] == 0x000C000C) {
-        ++count;
-      }
-      packet = nextPrim(packet);
-    }
-    return count;
+    namespace r = VS::Render;
+    const auto atlas = scene.field.Art()
+                           .Material(r::InterfaceSheet::kVariable,
+                                     r::InterfacePalette::kDigits)
+                           .texture;
+    return static_cast<size_t>(std::ranges::count_if(
+        render_tests::ListedItems(), [&](const auto& item) {
+          const auto& draw = item.polygon;
+          const auto& material = draw.material.native_texture;
+          const auto& first = draw.corners.front();
+          const auto& last = draw.corners.back();
+          return item.slot == 14 && material && material->texture == atlas &&
+                 material->blend == r::BlendMode::kAdd &&
+                 last.x - first.x == r::kVariableFontCellSize &&
+                 last.y - first.y == r::kVariableFontCellSize;
+        }));
   }
 };
 
@@ -230,6 +232,8 @@ TEST_CASE("Equipment stat pages preserve every lower UI ordering entry",
   EquipmentFixture fixture(GENERATE(0, 1, 2));
   VS::Menu::Framework::DrawLiveEquipmentStatPage(0);
   CHECK(fixture.ReachesLastEntry());
+  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+        fixture.storage.data() + 1);
   CHECK(fixture.storage.front() == 0xDEADBEEF);
   CHECK(fixture.storage.back() == 0xDEADBEEF);
 }
@@ -239,7 +243,6 @@ TEST_CASE("Equipment page headers interpret encoded font controls as controls",
   EquipmentFixture fixture(GENERATE(0, 1, 2));
   VS::Menu::Framework::DrawLiveEquipmentStatPage(0);
   CHECK(fixture.HeaderGlyphs() == 19);
-  CHECK_FALSE(render_tests::ListedItems().empty());
 }
 
 TEST_CASE("Weapon naming frame retains its grid name commands and backdrops",

@@ -183,12 +183,12 @@ inline constexpr std::uint32_t kStatTextDim = 0x404040;
 inline constexpr std::uint32_t kStatTextGain = 0x804020;
 inline constexpr std::uint32_t kStatTextLoss = 0x204080;
 
-// The ordering-table entries the draws link into, from the scene table.
+// Depths relative to the scene, including the header's foreground offset.
 namespace detail_layer {
 inline constexpr int kStatPage = -3;
 inline constexpr int kButtonIcon = -4;
 inline constexpr int kPrimaryPanel = -6;
-inline constexpr int kHeaderGlyphs = -7;
+inline constexpr int kHeaderGlyphs = -4;
 }  // namespace detail_layer
 
 class EquipmentDetailsHost {
@@ -221,8 +221,11 @@ class EquipmentDetailsHost {
   virtual void SetInformationMessage(TextRef text) = 0;
   // Returns the cursor's next animation step.
   virtual int DrawCursor(std::uint32_t step, std::uint32_t position) = 0;
-  // Packets linked in front of the scene table's entry `slot`.
-  [[nodiscard]] virtual Render::PacketQueue& SceneQueue(int slot) = 0;
+  [[nodiscard]] virtual bool DrawLines(
+      int slot, std::span<const Render::DrawPolygon> lines) = 0;
+  [[nodiscard]] virtual bool DrawDigit(int slot,
+                                       const Render::NumericSprite& digit,
+                                       std::uint32_t color) = 0;
   // The number draws return the position after the number.
   virtual std::uint32_t DrawComparedInteger(int value, std::uint32_t xy,
                                             int threshold, int slot) = 0;

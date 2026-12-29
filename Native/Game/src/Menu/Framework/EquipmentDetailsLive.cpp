@@ -2,8 +2,7 @@
 // Live binding for the equipment details (EquipmentDetails.hpp): owns the
 // session's details (EquipmentDetailsLiveState.hpp) and the screen's display
 // state, and implements the host over the item rows' host, Ashley's
-// equipment, the battle actors, the controller, the menu rows and the frame's
-// ordering tables.
+// equipment, the battle actors, the controller, the menu rows and field layers.
 #include "Menu/Framework/EquipmentDetailsLive.hpp"
 
 #include <algorithm>
@@ -19,11 +18,11 @@
 #include "Battle/AbilityState.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
+#include "Battle/HudRenderingLive.hpp"
 #include "Core/Log.hpp"
 #include "Items/EquipmentStats.hpp"
 #include "Items/InventoryModel.hpp"
 #include "Items/ItemRecords.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/Framework/EquipmentDetails.hpp"
 #include "Menu/Framework/EquipmentDetailsLiveState.hpp"
 #include "Menu/Framework/Framework.hpp"
@@ -34,9 +33,11 @@
 #include "Menu/Sounds.hpp"
 #include "Menu/Status/EquipmentStats.hpp"
 #include "Menu/TextBoxTextLive.hpp"
+#include "Render/FieldDraws.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/GameFontLive.hpp"
+#include "Render/InterfaceArt.hpp"
 #include "Render/UiPackets.hpp"
-#include "Render/UiPacketsLive.hpp"
 
 namespace VS::Menu::Framework {
 namespace {
@@ -234,10 +235,18 @@ class LiveEquipmentDetailsHost final : public EquipmentDetailsHost {
     return DrawLiveCursor(step, static_cast<int>(position));
   }
 
-  Render::PacketQueue& SceneQueue(int slot) override {
-    std::uint32_t* const chain = Entry(slot);
-    queue_.emplace(chain);
-    return *queue_;
+  bool DrawLines(int slot,
+                 std::span<const Render::DrawPolygon> lines) override {
+    return Render::SubmitSceneOverlay(slot, lines);
+  }
+
+  bool DrawDigit(int slot, const Render::NumericSprite& digit,
+                 std::uint32_t color) override {
+    const auto* field = Render::LiveFieldText();
+    if (!field) return false;
+    auto draw = field->Art().Sprite({.uv = digit.uv}, digit.geometry);
+    Render::TintRectangle(draw, color);
+    return Render::SubmitSceneOverlay(slot, std::span(&draw, 1));
   }
 
   std::uint32_t DrawComparedInteger(int value, std::uint32_t xy, int threshold,
@@ -272,26 +281,35 @@ class LiveEquipmentDetailsHost final : public EquipmentDetailsHost {
 
   void DrawCompactText(const char* text, std::uint32_t xy, std::uint32_t color,
                        int slot) override {
-    if (std::uint32_t* const chain = Entry(slot)) {
-      Render::DrawLiveCompactTextColor(text, static_cast<int>(xy),
-                                       static_cast<int>(color), chain);
+    const auto layer = Render::SceneOverlayLayer(slot);
+    const auto* field = Render::LiveFieldText();
+    const auto* font = Render::LiveCompactFont();
+    if (!layer || !field || !font ||
+        !Render::SubmitCompactText(field->Art(), *layer, *font, text,
+                                   static_cast<int>(xy), color)) {
+      Warn("field refused equipment label");
     }
   }
 
   std::uint32_t DrawRightAlignedInteger(int font, std::uint32_t xy, int value,
                                         int slot) override {
-    std::uint32_t* const chain = Entry(slot);
-    if (chain == nullptr) {
+    const auto layer = Render::SceneOverlayLayer(slot);
+    const auto number =
+        Render::LayoutNumber({font, static_cast<int>(xy), value});
+    if (!layer || !Battle::SubmitHudNumber(*layer, number)) {
+      Warn("field refused equipment value");
       return xy;
     }
-    return static_cast<std::uint32_t>(Render::DrawLiveIntegerRightAligned(
-        font, static_cast<int>(xy), value, chain));
+    return static_cast<std::uint32_t>(number.result.next_position);
   }
 
   void DrawStatGauge(int color, int fill_width, std::uint32_t xy,
                      int slot) override {
-    if (std::uint32_t* const chain = Entry(slot)) {
-      Render::DrawLiveStatGauge(color, fill_width, chain, static_cast<int>(xy));
+    const auto layer = Render::SceneOverlayLayer(slot);
+    if (!layer ||
+        !Battle::SubmitHudGauge(*layer, {static_cast<std::uint32_t>(color),
+                                         fill_width, static_cast<int>(xy)})) {
+      Warn("field refused equipment gauge");
     }
   }
 
@@ -317,32 +335,22 @@ class LiveEquipmentDetailsHost final : public EquipmentDetailsHost {
   }
 
   int DrawGlyph(std::uint8_t glyph, int x, int y, int slot) override {
-    std::uint32_t* const chain = Entry(slot);
-    if (chain == nullptr) {
-      return x;
+    if (const auto layer = Render::SceneOverlayLayer(slot)) {
+      if (const auto next = Render::DrawLiveGlyphAt(*layer, glyph, x, y)) {
+        return *next;
+      }
     }
-    return Render::DrawLiveVariableWidthGlyph(glyph, x, y, chain);
+    Warn("field refused equipment tab glyph");
+    return x;
   }
 
  private:
-  // The scene table's entry `slot`; a draw outside the frame's table is
-  // refused (a null chain would send some draws to another table).
-  [[nodiscard]] std::uint32_t* Entry(int slot) {
-    std::uint32_t* const chain =
-        Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kScene, slot);
-    if (chain == nullptr) {
-      Warn("a draw outside the frame's ordering table");
-    }
-    return chain;
-  }
-
   [[nodiscard]] static Layer SceneLayer(int slot) {
     return {.base = LayerBase::kScene, .slot = slot};
   }
 
   Context* framework_;
   LiveItemRowsHost rows_;
-  std::optional<Render::LivePacketQueue> queue_;
 };
 
 // Runs `body` over the session's details, the screen's display and the Live

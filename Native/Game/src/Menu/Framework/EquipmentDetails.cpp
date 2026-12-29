@@ -9,6 +9,7 @@
 #include <span>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "Battle/StatValues.hpp"
 #include "Content/ItemHelpText.hpp"
@@ -16,6 +17,7 @@
 #include "Items/ItemRecords.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/ItemRows.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/UiPackets.hpp"
 
 namespace VS::Menu::Framework {
@@ -113,8 +115,8 @@ constexpr int kBarOriginX = 116;
 constexpr int kBarFrameTop = 0x42;
 constexpr int kBarFrameBottom = 0x45;
 constexpr int kBarShadowBottom = 0x47;
-constexpr std::uint32_t kBarFrameColor = 0x40D0E030;
-constexpr std::uint32_t kBarShadowColor = 0x40978918;
+constexpr std::uint32_t kBarFrameColor = 0xD0E030;
+constexpr std::uint32_t kBarShadowColor = 0x978918;
 constexpr int kBarScale = 24;
 constexpr int kBarPercent = 100;
 constexpr int kBarLines = 4;
@@ -124,16 +126,16 @@ constexpr int kNegativeBarBottom = 0x45;
 // _renderStatPage, src/MENU/MAINMENU.PRG/C48.c:831): vs_getRGB0(LineF2, r, g,
 // b) words.
 constexpr std::array<std::uint32_t, kBarLines> kPositiveBarColors{
-    0x40817318,
-    0x40D0E030,
-    0x40D0E030,
-    0x40817318,
+    0x817318,
+    0xD0E030,
+    0xD0E030,
+    0x817318,
 };
 constexpr std::array<std::uint32_t, kBarLines> kNegativeBarColors{
-    0x40693F6E,
-    0x409F78DC,
-    0x409F78DC,
-    0x40693F6E,
+    0x693F6E,
+    0x9F78DC,
+    0x9F78DC,
+    0x693F6E,
 };
 constexpr int kBackgroundLeftEdge = 97;
 constexpr int kBackgroundInnerEdge = 142;
@@ -141,16 +143,10 @@ constexpr int kBackgroundOuterEdge = 145;
 constexpr int kInnerBackgroundFirst = 2;
 constexpr int kInnerBackgroundEnd = 6;
 constexpr int kOuterBackgroundEnd = 8;
-constexpr std::uint32_t kInnerBackgroundColor = 0x40330500;
-constexpr std::uint32_t kOuterBackgroundColor = 0x405D3200;
-// vs_getTpage(0, 0, 4-bit, average, dithering off / on).
-constexpr std::uint32_t kGradientDrawMode = 0xE1000000;
-constexpr std::uint32_t kDitheredDrawMode = 0xE1000200;
+constexpr std::uint32_t kInnerBackgroundColor = 0x330500;
+constexpr std::uint32_t kOuterBackgroundColor = 0x5D3200;
 constexpr int kGradientLines = 11;
 constexpr int kGradientRight = 0x60;
-constexpr std::uint32_t kLineG2Tag = 4U << Render::kPacketLengthShift;
-constexpr std::uint32_t kGradientLeftColor = 0x50330500;
-constexpr std::uint32_t kGradientRightColor = 0x5D3200;
 constexpr int kPromptX = 24;
 constexpr int kPromptY = 48;
 constexpr int kPromptWidth = 135;
@@ -744,24 +740,38 @@ std::uint32_t DrawStatValue(EquipmentDetailsContext& ctx, StatPageView& view,
   return color;
 }
 
-void InsertLine(Render::PacketQueue& queue, std::uint32_t color,
-                std::uint32_t from, std::uint32_t to) {
-  Render::InsertThreeWordPrimitive(queue, {color, from, to});
+using StatLines = std::vector<Render::DrawPolygon>;
+
+void InsertLine(StatLines& lines, std::uint32_t color, std::uint32_t from,
+                std::uint32_t to,
+                std::optional<std::uint32_t> end_color = std::nullopt) {
+  const auto corner = [](std::uint32_t xy, std::uint32_t rgb) {
+    return Render::DrawCorner{Core::Math::WrapSigned16(xy),
+                              Core::Math::WrapSigned16(xy >> kHalfwordShift),
+                              static_cast<std::uint8_t>(rgb),
+                              static_cast<std::uint8_t>(rgb >> kByteShift),
+                              static_cast<std::uint8_t>(rgb >> kHalfwordShift)};
+  };
+  lines.push_back({.material = {.gouraud = end_color.has_value(),
+                                .solid_blend = Render::BlendMode::kAverage,
+                                .dither = end_color.has_value()},
+                   .corner_count = Render::kFieldLineEndpoints,
+                   .corners = {corner(from, color),
+                               corner(to, end_color.value_or(color))}});
 }
 
-void DrawStatBar(Render::PacketQueue& queue, int x_offset, int y,
-                 std::int16_t value) {
+void DrawStatBar(StatLines& lines, int x_offset, int y, std::int16_t value) {
   const std::uint32_t origin = Half(x_offset + kBarOriginX);
-  InsertLine(queue, kBarFrameColor, origin | Line(y + kBarFrameTop),
+  InsertLine(lines, kBarFrameColor, origin | Line(y + kBarFrameTop),
              origin | Line(y + kBarFrameBottom));
-  InsertLine(queue, kBarShadowColor, origin | Line(y + kStatRowTop),
+  InsertLine(lines, kBarShadowColor, origin | Line(y + kStatRowTop),
              origin | Line(y + kBarShadowBottom));
   int length =
       std::clamp(value * kBarScale / kBarPercent, -kBarScale, kBarScale);
   if (length >= 0) {
     for (int i = 0; i < kBarLines; ++i) {
       const std::uint32_t line = Line(y + i + kPositiveBarTop);
-      InsertLine(queue, kPositiveBarColors[static_cast<std::size_t>(i)],
+      InsertLine(lines, kPositiveBarColors[static_cast<std::size_t>(i)],
                  origin | line, Half(x_offset + length + kBarOriginX) | line);
       if (length == kBarScale - i) {
         --length;
@@ -771,7 +781,7 @@ void DrawStatBar(Render::PacketQueue& queue, int x_offset, int y,
   }
   for (int i = 0; i < kBarLines; ++i) {
     const std::uint32_t line = Line(y - i + kNegativeBarBottom);
-    InsertLine(queue, kNegativeBarColors[static_cast<std::size_t>(i)],
+    InsertLine(lines, kNegativeBarColors[static_cast<std::size_t>(i)],
                origin | line, Half(x_offset + length + kBarOriginX) | line);
     if (length == i - kBarScale) {
       length = i - kBarScale + 1;
@@ -779,34 +789,30 @@ void DrawStatBar(Render::PacketQueue& queue, int x_offset, int y,
   }
 }
 
-void DrawStatRowBackground(Render::PacketQueue& queue, int x_offset, int y) {
+void DrawStatRowBackground(StatLines& lines, int x_offset, int y) {
   for (int i = kInnerBackgroundFirst; i < kInnerBackgroundEnd; ++i) {
     const std::uint32_t line = Line(y + i + kStatRowTop);
     InsertLine(
-        queue, kInnerBackgroundColor,
+        lines, kInnerBackgroundColor,
         OffsetStatBarCoordinate(x_offset, i, kBackgroundLeftEdge) | line,
         OffsetStatBarCoordinate(x_offset, i, kBackgroundInnerEdge) | line);
   }
   for (int i = 0; i < kOuterBackgroundEnd; ++i) {
     const std::uint32_t line = Line(y + i + kStatRowTop);
     InsertLine(
-        queue, kOuterBackgroundColor,
+        lines, kOuterBackgroundColor,
         OffsetStatBarCoordinate(x_offset, i, kBackgroundLeftEdge) | line,
         OffsetStatBarCoordinate(x_offset, i, kBackgroundOuterEdge) | line);
   }
-  Render::InsertDrawModeCommand(queue, kGradientDrawMode);
   for (int i = 0; i < kGradientLines; ++i) {
     const std::uint32_t line = Line(y + i + kStatRowTop);
-    const std::array<std::uint32_t, 5> packet{
-        (queue.ChainLink() & Render::kPacketLinkMask) | kLineG2Tag,
-        kGradientLeftColor, Half(x_offset) | line, kGradientRightColor,
-        Half(x_offset - (i - kGradientRight)) | line};
-    queue.Emit(packet);
+    InsertLine(lines, kInnerBackgroundColor, Half(x_offset) | line,
+               Half(x_offset - (i - kGradientRight)) | line,
+               kOuterBackgroundColor);
   }
-  Render::InsertDrawModeCommand(queue, kDitheredDrawMode);
 }
 
-void DrawStatRow(EquipmentDetailsContext& ctx, Render::PacketQueue& queue,
+void DrawStatRow(EquipmentDetailsContext& ctx, StatLines& lines,
                  StatPageView& view, int x_offset, int y) {
   const auto& state = ctx.state;
   const int row = y >> kStatRowShift;
@@ -822,9 +828,9 @@ void DrawStatRow(EquipmentDetailsContext& ctx, Render::PacketQueue& queue,
                     kStatHeadersPerPage)],
       Half(x_offset + kStatHeaderX) | Line(y + kStatRowTop), color,
       detail_layer::kStatPage);
-  DrawStatBar(queue, x_offset, y,
+  DrawStatBar(lines, x_offset, y,
               state.stats[view.displayed + static_cast<std::size_t>(row)]);
-  DrawStatRowBackground(queue, x_offset, y);
+  DrawStatRowBackground(lines, x_offset, y);
 }
 
 // The page tabs, each tab's style by whether its page is enabled or shown.
@@ -912,20 +918,16 @@ void DrawWidePrimaryNumber(EquipmentDetailsContext& ctx, std::int32_t value,
   const auto color = value == threshold  ? kStatTextGray
                      : value > threshold ? kStatTextGain
                                          : kStatTextLoss;
-  auto& queue = ctx.host.SceneQueue(detail_layer::kPrimaryPanel);
   auto digits =
       static_cast<std::uint32_t>(value < 0 ? -std::int64_t{value} : value);
   auto position = right - kSmallStatGlyphWidth;
   do {
-    auto glyph = Render::BuildNumericGlyphPacket(
+    const auto glyph = Render::LayoutNumericGlyph(
         {.font = kSmallStatFont,
          .position = static_cast<std::int32_t>(position),
-         .digit = static_cast<std::int32_t>(digits % kDecimalRadix)},
-        queue.ChainLink());
-    glyph[Render::kSpriteColorWord] =
-        (Render::kSpriteCommand << Render::kPackedCommandShift) | color;
-    if (!queue.Emit(glyph)) {
-      ctx.host.Refuse("primary stat number exceeded the render queue");
+         .digit = static_cast<std::int32_t>(digits % kDecimalRadix)});
+    if (!ctx.host.DrawDigit(detail_layer::kPrimaryPanel, glyph, color)) {
+      ctx.host.Refuse("field refused primary stat number");
       return;
     }
     digits /= kDecimalRadix;
@@ -1417,9 +1419,18 @@ void DrawEquipmentStatPage(EquipmentDetailsContext& ctx, int x_offset) {
     ctx.host.Refuse("stat page past the type page");
     return;
   }
-  auto& queue = ctx.host.SceneQueue(detail_layer::kStatPage);
+  StatLines lines;
+  constexpr std::size_t kLinesPerRow = 2 + kBarLines + kInnerBackgroundEnd -
+                                       kInnerBackgroundFirst +
+                                       kOuterBackgroundEnd + kGradientLines;
+  lines.reserve(kLinesPerRow);
   for (int y = 0; y < view->height; y += kStatRowPitch) {
-    DrawStatRow(ctx, queue, *view, x_offset, y);
+    lines.clear();
+    DrawStatRow(ctx, lines, *view, x_offset, y);
+    if (!ctx.host.DrawLines(detail_layer::kStatPage, lines)) {
+      ctx.host.Refuse("field refused stat row");
+      return;
+    }
   }
   DrawStatPageTabs(ctx, x_offset);
 }

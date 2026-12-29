@@ -1166,6 +1166,7 @@ constexpr std::uint32_t kGray = fw::kStatTextGray;
 constexpr std::uint32_t kDim = fw::kStatTextDim;
 constexpr std::uint32_t kGain = fw::kStatTextGain;
 constexpr int kStatSlot = fw::detail_layer::kStatPage;
+constexpr std::size_t kLinesPerStat = 29;
 constexpr int kPanelSlot = fw::detail_layer::kPrimaryPanel;
 const TextRef kNoGems{.help_id = "text.equipment.no-gems"};
 // The shape of vs_mainMenu_rowAnimationSteps: a slide's offset by step.
@@ -1181,27 +1182,22 @@ std::string TextCall(const char* text, std::uint32_t xy, std::uint32_t color,
               {xy, color, slot});
 }
 
-class FakeQueue final : public VS::Render::PacketQueue {
- public:
-  [[nodiscard]] std::uint32_t ChainLink() const override { return 0; }
-  bool Emit(std::span<const std::uint32_t> packet) override {
-    packets.emplace_back(packet.begin(), packet.end());
-    return true;
-  }
-
-  std::vector<std::vector<std::uint32_t>> packets;
+struct StatDigit {
+  VS::Render::NumericSprite sprite;
+  std::uint32_t color;
+  int layer;
 };
 
-std::string SmallStatDigits(const FakeQueue& queue, int row, int left,
-                            int right) {
+std::string SmallStatDigits(std::span<const StatDigit> submitted, int row,
+                            int left, int right) {
   constexpr unsigned kSmallDigitTextureStride = 6;
   std::vector<std::pair<int, char>> digits;
-  for (const auto& packet : queue.packets) {
-    const auto position = packet.at(VS::Render::kSpritePositionWord);
+  for (const auto& digit : submitted) {
+    const auto position = digit.sprite.geometry.packed_position;
     const auto x = static_cast<std::int16_t>(position);
     const auto y = static_cast<std::int16_t>(position >> 16);
     if (y != row || x < left || x >= right) continue;
-    const auto texture = packet.at(VS::Render::kSpriteTextureWord) & 0xFFFFU;
+    const auto texture = digit.sprite.uv;
     REQUIRE(texture % kSmallDigitTextureStride == 0);
     digits.emplace_back(
         x, static_cast<char>('0' + texture / kSmallDigitTextureStride));
@@ -1215,12 +1211,14 @@ std::string SmallStatDigits(const FakeQueue& queue, int row, int left,
   return text;
 }
 
-bool SmallStatsFitColumns(const FakeQueue& queue) {
-  return std::ranges::all_of(queue.packets, [](const auto& packet) {
+bool SmallStatsFitColumns(std::span<const StatDigit> digits) {
+  return std::ranges::all_of(digits, [](const auto& digit) {
     const auto x =
-        static_cast<std::int16_t>(packet.at(VS::Render::kSpritePositionWord));
-    const auto width = packet.at(VS::Render::kSpriteSizeWord) & 0xFFFFU;
-    return (x >= 180 && x + width <= 244) || (x >= 244 && x + width <= 308);
+        static_cast<std::int16_t>(digit.sprite.geometry.packed_position);
+    const auto width =
+        static_cast<std::uint16_t>(digit.sprite.geometry.packed_size);
+    return digit.layer == kPanelSlot &&
+           ((x >= 180 && x + width <= 244) || (x >= 244 && x + width <= 308));
   });
 }
 
@@ -1284,9 +1282,16 @@ class FakeDetails final : public fw::EquipmentDetailsHost {
     calls.push_back(Call("Cursor", {step, position}));
     return static_cast<int>(step) + 1;
   }
-  VS::Render::PacketQueue& SceneQueue(int slot) override {
-    calls.push_back(Call("Queue", {slot}));
-    return queue;
+  bool DrawLines(int slot,
+                 std::span<const VS::Render::DrawPolygon> row) override {
+    if (slot != kStatSlot || refuse_lines) return false;
+    lines.insert(lines.end(), row.begin(), row.end());
+    return true;
+  }
+  bool DrawDigit(int slot, const VS::Render::NumericSprite& sprite,
+                 std::uint32_t color) override {
+    digits.push_back({sprite, color, slot});
+    return true;
   }
   std::uint32_t DrawComparedInteger(int value, std::uint32_t xy, int threshold,
                                     int slot) override {
@@ -1335,7 +1340,9 @@ class FakeDetails final : public fw::EquipmentDetailsHost {
   std::vector<fw::ActorComparisonStats> actors;
   fw::Buttons input;
   std::vector<std::uint8_t> steps{kSlideSteps.begin(), kSlideSteps.end()};
-  FakeQueue queue;
+  bool refuse_lines = false;
+  std::vector<VS::Render::DrawPolygon> lines;
+  std::vector<StatDigit> digits;
   std::vector<std::string> calls;
   std::vector<std::string> draws;
   std::vector<std::string> glyphs;
@@ -1363,11 +1370,6 @@ std::vector<std::int16_t> StatRange(const fw::EquipmentDetailsState& state,
 fw::DpPpValues DpPp(const fw::EquipmentDetailsDisplay& display) {
   return {display.current_dp, display.max_dp, display.current_pp,
           display.max_pp};
-}
-
-// The packet's words after its tag.
-std::vector<std::uint32_t> Body(const std::vector<std::uint32_t>& packet) {
-  return {std::next(packet.begin()), packet.end()};
 }
 
 items::LoadoutAttributes Attributes(std::array<std::int32_t, 6> values) {
@@ -2303,31 +2305,42 @@ TEST_CASE("Class stat pages draw each row's bars",
           "[menu][menu-rows-details]") {
   Details d;
   DrawClassPage(d);
-  CHECK(d.host.calls == std::vector<std::string>{"Queue(-3)"});
-  const auto& packets = d.host.queue.packets;
-  REQUIRE(packets.size() == 186);
-  CHECK(Body(packets[0]) ==
-        std::vector<std::uint32_t>{0x40D0E030, Xy(116, 0x42), Xy(116, 0x45)});
-  CHECK(Body(packets[1]) ==
-        std::vector<std::uint32_t>{0x40978918, Xy(116, 64), Xy(116, 0x47)});
-  CHECK(Body(packets[2]) ==
-        std::vector<std::uint32_t>{0x40817318, Xy(116, 66), Xy(128, 66)});
-  CHECK(Body(packets[6]) ==
-        std::vector<std::uint32_t>{0x40330500, Xy(95, 66), Xy(140, 66)});
+  using VS::Render::DrawCorner;
+  const auto& lines = d.host.lines;
+  REQUIRE(lines.size() == 6 * kLinesPerStat);
+  CHECK(lines[0].corners[0] == DrawCorner{116, 66, 0x30, 0xE0, 0xD0});
+  CHECK(lines[0].corners[1] == DrawCorner{116, 69, 0x30, 0xE0, 0xD0});
+  CHECK(lines[1].corners[0] == DrawCorner{116, 64, 0x18, 0x89, 0x97});
+  CHECK(lines[1].corners[1] == DrawCorner{116, 71, 0x18, 0x89, 0x97});
+  CHECK(lines[2].corners[1] == DrawCorner{128, 66, 0x18, 0x73, 0x81});
+  CHECK(lines[6].corners[0] == DrawCorner{95, 66, 0, 5, 0x33});
+  CHECK(lines[6].corners[1] == DrawCorner{140, 66, 0, 5, 0x33});
 }
 
 TEST_CASE("Class stat pages draw the background and frame",
           "[menu][menu-rows-details]") {
   Details d;
   DrawClassPage(d);
-  const auto& packets = d.host.queue.packets;
-  REQUIRE(packets.size() == 186);
-  CHECK(Body(packets[18]) == std::vector<std::uint32_t>{0xE1000000});
-  CHECK(Body(packets[19]) == std::vector<std::uint32_t>{0x50330500, Xy(0, 64),
-                                                        0x5D3200, Xy(96, 64)});
-  CHECK(Body(packets[30]) == std::vector<std::uint32_t>{0xE1000200});
-  CHECK(Body(packets[33]) ==
-        std::vector<std::uint32_t>{0x40693F6E, Xy(116, 85), Xy(104, 85)});
+  using VS::Render::DrawCorner;
+  const auto& lines = d.host.lines;
+  REQUIRE(lines.size() == 6 * kLinesPerStat);
+  CHECK(lines[17].material.dither == false);
+  CHECK(lines[18].material.dither == true);
+  CHECK(lines[18].corners[0] == DrawCorner{0, 64, 0, 5, 0x33});
+  CHECK(lines[18].corners[1] == DrawCorner{96, 64, 0, 0x32, 0x5D});
+  CHECK(lines[28].material.dither == true);
+  CHECK(lines[31].corners[0] == DrawCorner{116, 85, 0x6E, 0x3F, 0x69});
+  CHECK(lines[31].corners[1] == DrawCorner{104, 85, 0x6E, 0x3F, 0x69});
+}
+
+TEST_CASE("Stat rows stop before the tabs when the scene refuses their lines",
+          "[menu][menu-rows-details]") {
+  Details d;
+  d.host.refuse_lines = true;
+  DrawClassPage(d);
+  CHECK(d.host.refusals == std::vector<std::string>{"field refused stat row"});
+  CHECK(d.host.glyphs.empty());
+  CHECK(d.host.lines.empty());
 }
 
 TEST_CASE("Class stat pages draw each row's value and name",
@@ -2376,7 +2389,7 @@ TEST_CASE("Affinity stat pages compare and colour a weapon's totals",
                      Call("Compared", {-5, Xy(164, 96), 0, kStatSlot}),
                      Call("Colored", {20, Xy(88, 96), kGain, kStatSlot}),
                      TextCall("#FIRE", Xy(64, 96), kDim, kStatSlot)});
-  CHECK(d.host.queue.packets.size() == std::size_t{7} * 31);
+  CHECK(d.host.lines.size() == 7 * kLinesPerStat);
 }
 
 TEST_CASE("Type stat pages highlight the weapon's damage type",
@@ -2400,7 +2413,7 @@ TEST_CASE("Type stat pages highlight the weapon's damage type",
             TextCall("#PIERCING", Xy(64, 96), kDim, kStatSlot),
             Call("Prompt", {24, 48, 135, 12}),
             Call("Icon", {1, 16, 46, fw::detail_layer::kButtonIcon})});
-  CHECK(d.host.queue.packets.size() == 93);
+  CHECK(d.host.lines.size() == 3 * kLinesPerStat);
 }
 
 TEST_CASE("Stat pages refuse a page past the type page",
@@ -2421,8 +2434,8 @@ TEST_CASE("Stat page tabs style the enabled and shown pages",
   fw::DrawEquipmentStatPage(d.ctx, 0);
   CHECK(d.host.styles == std::vector<int>{5, 4, 4, 4, 7});
   REQUIRE(d.host.glyphs.size() == 19);
-  CHECK(d.host.glyphs.front() == Call("Glyph", {12, 34, 48, -7}));
-  CHECK(d.host.glyphs.back() == Call("Glyph", {14, 52, 48, -7}));
+  CHECK(d.host.glyphs.front() == Call("Glyph", {12, 34, 48, -4}));
+  CHECK(d.host.glyphs.back() == Call("Glyph", {14, 52, 48, -4}));
   Details shown;
   shown.state.enabled_pages = fw::stat_page::kAllEnabled;
   shown.state.page = fw::stat_page::kAffinity;
@@ -2470,7 +2483,7 @@ TEST_CASE("Stat page panels draw nothing once slid out",
   d.display.panel_slide = 0;
   fw::UpdateEquipmentStatPages(d.ctx, 0);
   CHECK(d.host.draws.empty());
-  CHECK(d.host.queue.packets.empty());
+  CHECK(d.host.lines.empty());
   CHECK(d.host.refusals.empty());
 }
 
@@ -2482,16 +2495,26 @@ TEST_CASE("Stat page panels turn to the next enabled page",
   d.host.input.pressed = 0x80;
   fw::UpdateEquipmentStatPages(d.ctx, 0);
   CHECK(d.state.page == fw::stat_page::kAffinity);
-  CHECK(d.host.calls == std::vector<std::string>{"PageSound()", "Queue(-3)"});
+  CHECK(d.host.calls == std::vector<std::string>{"PageSound()"});
+  CHECK(d.host.lines.size() == 6 * kLinesPerStat);
   REQUIRE(d.host.draws.size() > 1);
   CHECK(d.host.draws[1] == TextCall("#HUMAN", Xy(64, 64), kGray, kStatSlot));
+  d.host.input.pressed = 0;
+  d.host.lines.clear();
+  fw::UpdateEquipmentStatPages(d.ctx, 0);
+  CHECK(d.host.lines.size() == 7 * kLinesPerStat);
+}
+
+TEST_CASE("Turning a lone stat page keeps its six rows visible",
+          "[menu][menu-rows-details]") {
   Details single;
   single.state.enabled_pages = fw::stat_page::kClassEnabled;
   single.display.panel_direction = 3;
   single.host.input.pressed = 0x80;
   fw::UpdateEquipmentStatPages(single.ctx, 0);
   CHECK(single.state.page == fw::stat_page::kClass);
-  CHECK(single.host.calls == std::vector<std::string>{"Sound(3)", "Queue(-3)"});
+  CHECK(single.host.calls == std::vector<std::string>{"Sound(3)"});
+  CHECK(single.host.lines.size() == 6 * kLinesPerStat);
 }
 
 TEST_CASE("Stat page panels refuse turns and slides they cannot make",
@@ -2500,7 +2523,7 @@ TEST_CASE("Stat page panels refuse turns and slides they cannot make",
   d.display.panel_direction = 3;
   d.host.input.pressed = 0x80;
   fw::UpdateEquipmentStatPages(d.ctx, 0);
-  CHECK(d.host.calls == std::vector<std::string>{"Queue(-3)"});
+  CHECK(d.host.lines.size() == 6 * kLinesPerStat);
   d.host.steps = {0, 1};
   d.display.panel_slide = 5;
   fw::UpdateEquipmentStatPages(d.ctx, 0);
@@ -2508,7 +2531,7 @@ TEST_CASE("Stat page panels refuse turns and slides they cannot make",
   CHECK(d.host.refusals ==
         std::vector<std::string>{"stat page turn with none enabled",
                                  "stat page slide past the animation steps"});
-  CHECK(d.host.calls.size() == 1);
+  CHECK(d.host.lines.size() == 6 * kLinesPerStat);
 }
 
 // ---------------------------------------------------------------- panels
@@ -2643,12 +2666,10 @@ TEST_CASE("Wide primary panels render full recipe values in separate columns",
   CHECK(d.host.draws[0] == TextCall("#ORG", Xy(244, 146), kGray, kPanelSlot));
   CHECK(d.host.draws[1] == TextCall("#EQP", Xy(308, 146), kGray, kPanelSlot));
   CHECK(d.host.draws[2] == TextCall("#STR", Xy(180, 156), kGray, kPanelSlot));
-  CHECK(SmallStatDigits(d.host.queue, 156, 180, 244) == "41500");
-  CHECK(SmallStatDigits(d.host.queue, 156, 244, 308) == "41600");
-  CHECK(SmallStatsFitColumns(d.host.queue));
-  CHECK(d.host.queue.packets.at(5).at(VS::Render::kSpriteColorWord) ==
-        ((VS::Render::kSpriteCommand << VS::Render::kPackedCommandShift) |
-         kGain));
+  CHECK(SmallStatDigits(d.host.digits, 156, 180, 244) == "41500");
+  CHECK(SmallStatDigits(d.host.digits, 156, 244, 308) == "41600");
+  CHECK(SmallStatsFitColumns(d.host.digits));
+  CHECK(d.host.digits.at(5).color == kGain);
 }
 
 TEST_CASE("Wide primary panels fit signed boundaries without hiding the sign",
@@ -2659,10 +2680,10 @@ TEST_CASE("Wide primary panels fit signed boundaries without hiding the sign",
                        std::numeric_limits<std::int32_t>::max(), 0, 1});
   d.display.primary_animation = 1;
   fw::UpdatePrimaryStatPanel(d.ctx, 0);
-  CHECK(SmallStatDigits(d.host.queue, 156, 180, 244) == "2147483648");
-  CHECK(SmallStatDigits(d.host.queue, 156, 244, 308) == "2147483648");
-  CHECK(SmallStatDigits(d.host.queue, 166, 180, 244) == "2147483647");
-  CHECK(SmallStatsFitColumns(d.host.queue));
+  CHECK(SmallStatDigits(d.host.digits, 156, 180, 244) == "2147483648");
+  CHECK(SmallStatDigits(d.host.digits, 156, 244, 308) == "2147483648");
+  CHECK(SmallStatDigits(d.host.digits, 166, 180, 244) == "2147483647");
+  CHECK(SmallStatsFitColumns(d.host.digits));
   CHECK(std::ranges::find(d.host.draws,
                           TextCall("#-", Xy(191, 156), kGray, kPanelSlot)) !=
         d.host.draws.end());
@@ -2678,15 +2699,15 @@ TEST_CASE("Primary panels restore stock layout and keep unknown values hidden",
   fw::SetPrimaryStats(d.state, {41500, 8, 0, 1});
   d.display.primary_animation = 1;
   fw::UpdatePrimaryStatPanel(d.ctx, 0);
-  REQUIRE_FALSE(d.host.queue.packets.empty());
+  REQUIRE_FALSE(d.host.digits.empty());
   d.host.draws.clear();
-  d.host.queue.packets.clear();
+  d.host.digits.clear();
   SECTION("stock values after re-entry") {
     fw::SetPrimaryStats(d.state, {10, 20, 30, 1});
   }
   SECTION("unknown native values") { d.state.primary[3] = 0; }
   fw::UpdatePrimaryStatPanel(d.ctx, 0);
-  CHECK(d.host.queue.packets.empty());
+  CHECK(d.host.digits.empty());
   CHECK(d.host.draws[0] ==
         TextCall("ORG/EQP", Xy(252, 146), kGray, kPanelSlot));
   CHECK(d.host.draws[1] ==
@@ -2717,10 +2738,10 @@ TEST_CASE("Wide primary panels keep range and risk aligned with their columns",
   fw::UpdatePrimaryStatPanel(d.ctx, 0);
   CHECK(d.host.draws[0] == TextCall("#ORG", Xy(244, 126), kGray, kPanelSlot));
   CHECK(d.host.draws[2] == TextCall("#RNG", Xy(180, 136), kGray, kPanelSlot));
-  CHECK(SmallStatDigits(d.host.queue, 136, 180, 244) == "5");
-  CHECK(SmallStatDigits(d.host.queue, 136, 244, 308) == "8");
-  CHECK(SmallStatDigits(d.host.queue, 146, 180, 244) == "9");
-  CHECK(SmallStatsFitColumns(d.host.queue));
+  CHECK(SmallStatDigits(d.host.digits, 136, 180, 244) == "5");
+  CHECK(SmallStatDigits(d.host.digits, 136, 244, 308) == "8");
+  CHECK(SmallStatDigits(d.host.digits, 146, 180, 244) == "9");
+  CHECK(SmallStatsFitColumns(d.host.digits));
   CHECK(std::ranges::count(d.host.calls, "ActorStats(2)") == 1);
 }
 
@@ -2873,7 +2894,7 @@ TEST_CASE("Accessory type pages draw only the three type rows",
           "[menu][menu-rows-details]") {
   struct Drawn {
     std::vector<std::string> draws;
-    std::size_t packets = 0;
+    std::vector<VS::Render::DrawPolygon> lines;
   };
   const auto draw = [](std::int16_t past_types) {
     Details d;
@@ -2885,12 +2906,12 @@ TEST_CASE("Accessory type pages draw only the three type rows",
     d.state.stats[35] = 3;
     std::fill_n(std::next(d.state.stats.begin(), 36), 12, past_types);
     fw::DrawEquipmentStatPage(d.ctx, 0);
-    return Drawn{d.host.draws, d.host.queue.packets.size()};
+    return Drawn{d.host.draws, d.host.lines};
   };
   const Drawn zeroed = draw(0);
   const Drawn spilled = draw(17);
   CHECK(zeroed.draws == spilled.draws);
-  CHECK(zeroed.packets == spilled.packets);
+  CHECK(zeroed.lines == spilled.lines);
   CHECK(zeroed.draws ==
         std::vector<std::string>{
             Call("Compared", {1, Xy(88, 64), 1, kStatSlot}),
