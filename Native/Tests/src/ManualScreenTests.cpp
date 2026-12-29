@@ -22,6 +22,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Battle/Hud.hpp"
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Content/CdDriveLive.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
@@ -53,13 +54,13 @@
 #include "Render/GameFontLive.hpp"
 #include "Render/NativeTextLayout.hpp"
 #include "Render/Render.hpp"
+#include "Render/TextureInstance.hpp"
 #include "Render/TexturePagesLive.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "TestSupport/CompactFontFixture.hpp"
 
 using VS::Legacy::ClearOTagR;
 using VS::Legacy::DRAWENV;
-using VS::Legacy::nextPrim;
 using VS::Legacy::setRECT;
 
 // Contracts of the manual screen's lifecycle and help pages (MENUE.PRG
@@ -312,7 +313,7 @@ class FakeHelpHost final : public manual::HelpPagesHost {
   bool page_loaded = false;
   bool page_loads = true;
   bool art_loaded = false;
-  bool art_uploads = true;
+  bool art_binds = true;
   std::int32_t last_line = 0;
   std::uint32_t pressed = 0;
   std::uint32_t previous = 0;
@@ -323,13 +324,8 @@ class FakeHelpHost final : public manual::HelpPagesHost {
     return setting;
   }
   void ClearDisplayState() override { events.emplace_back("clear-display"); }
-  void ReserveTexturePages(std::uint32_t first, std::uint32_t count,
-                           std::int32_t owner) override {
-    events.push_back(std::format("reserve:{},{},{}", first, count, owner));
-  }
-  void RetireTexturePages(std::uint32_t first, std::uint32_t count,
-                          std::int32_t owner) override {
-    events.push_back(std::format("retire:{},{},{}", first, count, owner));
+  void SetHelpActive(bool active) override {
+    events.emplace_back(active ? "begin-help" : "end-help");
   }
   void SetBackgroundPriority(std::int32_t layer,
                              std::int32_t brightness) override {
@@ -371,11 +367,11 @@ class FakeHelpHost final : public manual::HelpPagesHost {
     events.push_back(std::format("art:{}", topic));
     art_loaded = true;
   }
-  [[nodiscard]] bool UploadHelpArt() override {
-    events.emplace_back("upload-art");
-    const bool uploaded = art_loaded && art_uploads;
+  [[nodiscard]] bool BindHelpArt() override {
+    events.emplace_back("bind-art");
+    const bool bound = art_loaded && art_binds;
     art_loaded = false;
-    return uploaded;
+    return bound;
   }
   void InitTextBox(const manual::TextBoxPlacement& placement) override {
     events.emplace_back("textbox");
@@ -463,7 +459,7 @@ TEST_CASE("F04162 InitHelpState forgets the topics with cursor memory off",
                        .arrow_frame = 7,
                        .load_counter = 8};
   CHECK(manual::InitHelpState(host, state) == 1);
-  CHECK(host.events == Events{"clear-display", "reserve:29,3,5"});
+  CHECK(host.events == Events{"clear-display", "begin-help"});
   CHECK(state == HelpPagesState{.step = 0,
                                 .scroll = 0,
                                 .line_count = 0,
@@ -477,7 +473,7 @@ TEST_CASE("F04162 InitHelpState keeps the remembered topics with memory on",
   host.setting = GENERATE(std::uint8_t{1}, std::uint8_t{0x80});
   HelpPagesState state = ShownPage(12, 20);
   CHECK(manual::InitHelpState(host, state) == 1);
-  CHECK(host.events == Events{"reserve:29,3,5"});
+  CHECK(host.events == Events{"begin-help"});
   CHECK(state.step == manual::kHelpStart);
 }
 
@@ -544,16 +540,15 @@ TEST_CASE("F04163 UpdateHelpPages refuses a topic row past the help files",
   CHECK(state.step == manual::kHelpLeaveToMenu);
 }
 
-TEST_CASE("F04163 UpdateHelpPages uploads the loaded art without waiting",
+TEST_CASE("F04163 UpdateHelpPages binds the loaded art without waiting",
           "[manual-screen]") {
-  // The art replaces the HF1 read, so the step uploads on its first frame.
   FakeHelpHost host;
   HelpPagesState state{.step = manual::kHelpSelectTopic};
   host.topic_row = 9;
   CHECK(manual::UpdateHelpPages(host, state) == 0);
   host.events.clear();
   CHECK(manual::UpdateHelpPages(host, state) == 0);
-  CHECK(host.events == Events{"upload-art"});
+  CHECK(host.events == Events{"bind-art"});
   CHECK(state.step == manual::kHelpLoadText);
   CHECK(host.page_loaded);
   CHECK(host.refusals.empty());
@@ -566,9 +561,9 @@ TEST_CASE("F04163 UpdateHelpPages returns to the topics when the art fails",
   host.topic_row = 2;
   CHECK(manual::UpdateHelpPages(host, state) == 0);
   host.events.clear();
-  host.art_uploads = false;
+  host.art_binds = false;
   CHECK(manual::UpdateHelpPages(host, state) == 0);
-  CHECK(host.events == Events{"upload-art", "release-page"});
+  CHECK(host.events == Events{"bind-art", "release-page"});
   CHECK(host.refusals ==
         std::vector<std::string>{"Manual help art failed to load"});
   CHECK(state.step == manual::kHelpListTopics);
@@ -830,14 +825,14 @@ TEST_CASE("F04163 UpdateHelpPages leaves with the help page released",
   host.page_loaded = true;
   HelpPagesState state{.step = manual::kHelpLeaveToMenu};
   CHECK(manual::UpdateHelpPages(host, state) == manual::kHelpExitToMenu);
-  CHECK(host.events == Events{"release-page", "retire:29,3,5"});
+  CHECK(host.events == Events{"release-page", "end-help"});
   CHECK_FALSE(host.page_loaded);
   CHECK(state.step == manual::kHelpLeaveToMenu);
 
   host.events.clear();
   state.step = manual::kHelpLeaveToGame;
   CHECK(manual::UpdateHelpPages(host, state) == manual::kHelpExitToGame);
-  CHECK(host.events == Events{"release-page", "retire:29,3,5"});
+  CHECK(host.events == Events{"release-page", "end-help"});
 }
 
 TEST_CASE("F04163 UpdateHelpPages ignores idle steps", "[manual-screen]") {
@@ -862,6 +857,9 @@ constexpr int kInformationBox = 7;
 // a game heap, the disc requests and a frame's primitive buffer and
 // ordering table; all are restored afterwards.
 struct LiveManualFixture {
+  menu_session_tests::SavedWorkspace saved_workspace;
+  hud_rendering_fixture::InterfaceScene scene;
+  VS::test_support::CompactFontFixture compact;
   VS::Render::ScopedLiveVariableFont variable{
       VS::test_support::StockFonts().advances};
   alignas(VS::Core::Memory::kHeapUnitBytes)
@@ -918,6 +916,8 @@ struct LiveManualFixture {
   VS::Render::TexturePageTable saved_pages = VS::Render::LiveTexturePages();
 
   LiveManualFixture() {
+    scene.Open(ordering);
+    fw::SessionWorkspace().backdrop = menu_session_tests::TestBackdrop();
     std::ranges::fill(VS::Content::discRequestSlots,
                       VS::Content::DiscQueueSlot{});
     VS::Content::discRequestCounts = VS::Content::DiscRequestCounts{};
@@ -984,44 +984,13 @@ struct LiveManualFixture {
     VS::Render::frameBuf = saved_frame_index;
   }
 
-  [[nodiscard]] bool Linked(std::int32_t slot) {
-    std::uint32_t* const entry =
-        ordering.data() + kFrameSlotBase + static_cast<std::size_t>(slot);
-    const auto* const next = static_cast<const std::uint32_t*>(nextPrim(entry));
-    return next >= storage.data() && next < storage.data() + storage.size();
+  [[nodiscard]] bool Submitted(std::int32_t depth) const {
+    return std::ranges::any_of(
+        render_tests::ListedItems(), [depth](const auto& item) {
+          return static_cast<std::int32_t>(item.slot) ==
+                 static_cast<std::int32_t>(kFrameSlotBase) + depth;
+        });
   }
-};
-
-// The VRAM words of a rectangle `width` halfwords wide, an even count.
-[[nodiscard]] std::vector<std::uint32_t> ReadVram(std::int16_t x,
-                                                  std::int16_t y,
-                                                  std::int16_t width,
-                                                  std::int16_t height) {
-  VS::Legacy::RECT area{};
-  setRECT(&area, x, y, width, height);
-  std::vector<std::uint32_t> words(static_cast<std::size_t>(width) *
-                                   static_cast<std::size_t>(height) / 2);
-  VS::Legacy::StoreImage(&area, words.data());
-  return words;
-}
-
-// A VRAM rectangle, restored when the test ends.
-class SavedVram {
- public:
-  SavedVram(std::int16_t x, std::int16_t y, std::int16_t width,
-            std::int16_t height)
-      : words_(ReadVram(x, y, width, height)) {
-    setRECT(&area_, x, y, width, height);
-  }
-  ~SavedVram() { VS::Legacy::LoadImage(&area_, words_.data()); }
-  SavedVram(const SavedVram&) = delete;
-  SavedVram& operator=(const SavedVram&) = delete;
-  SavedVram(SavedVram&&) = delete;
-  SavedVram& operator=(SavedVram&&) = delete;
-
- private:
-  std::vector<std::uint32_t> words_;
-  VS::Legacy::RECT area_{};
 };
 
 // The HUD and field rendering the screen hides and restores.
@@ -1089,12 +1058,15 @@ bool ChooseAndLoadFirstTopic(LiveManualFixture& fixture) {
          fixture.screen.help_pages.step == manual::kHelpLoadAssets;
 }
 
-// Whether the grown atlas's last tile is in VRAM: its texels are its index,
-// 719 = 0xCF.
-bool LastGrownTileUploaded() {
-  const std::vector<std::uint32_t> words = ReadVram(1020, 480, 4, 16);
-  return std::ranges::all_of(
-      words, [](std::uint32_t word) { return word == 0xCFCFCFCFU; });
+bool LastGrownTileBound(const manual::IllustrationSheet& sheet) {
+  const auto& tile = sheet.tiles.at(kGrownHelpTiles - 1);
+  const auto& image = sheet.texture->Image();
+  for (auto y = tile.v0; y < tile.v1; ++y) {
+    for (auto x = tile.u0; x < tile.u1; ++x) {
+      if (image.indices.at(y * image.width + x) != 0xCF) return false;
+    }
+  }
+  return tile.u1 - tile.u0 == 8 && tile.v1 - tile.v0 == 16;
 }
 
 using ArtCounts = std::pair<std::size_t, std::size_t>;
@@ -1103,8 +1075,14 @@ using ArtCounts = std::pair<std::size_t, std::size_t>;
 std::optional<ArtCounts> LoadedArtCounts(
     const manual::LiveResources& resources) {
   if (!resources.help_art) return std::nullopt;
-  return ArtCounts{resources.help_art->tiles.size(),
-                   resources.help_art->cluts.size()};
+  ArtCounts counts{};
+  for (const auto& assets : *resources.help_art) {
+    counts.first += assets.atlas.tiles.size();
+    for (const auto& row : assets.atlas.palettes) {
+      counts.second += row.source_clut_count;
+    }
+  }
+  return counts;
 }
 
 // The row fields a menu row animation moves.
@@ -1135,8 +1113,9 @@ void HoldPage(manual::LiveResources& resources, VS::Content::HelpPage page) {
 }
 
 [[nodiscard]] bool HoldsNoPage(const manual::LiveResources& resources) {
-  return !resources.help_page.has_value() &&
-         resources.illustration_blinks.empty() && resources.line_blinks.empty();
+  return !resources.help_page.has_value() && resources.images.empty() &&
+         !resources.help_art && resources.illustration_blinks.empty() &&
+         resources.line_blinks.empty();
 }
 
 TEST_CASE("F04159 LiveClearMenuExceptRow8 flies out every row but row 8",
@@ -1214,8 +1193,7 @@ TEST_CASE("F04161 LiveUpdateScreen initializes the help and hides the HUD",
   CHECK(manual::LiveUpdateOwnedScreen(fixture.screen, fixture.resources) == 0);
   CHECK(fixture.screen.state.initialized == 1);
   CHECK(manual::showMenuState == manual::kHelpStart);
-  CHECK(VS::Render::LiveTexturePages()[0x1D].state ==
-        VS::Render::TexturePageState::kOwned);
+  CHECK(fixture.resources.active);
   CHECK(fixture.screen.step == manual::kScreenWaitReady);
   CHECK(CurrentHud() == LiveHud{.hidden = 1,
                                 .slide = manual::kHudSlideHidden,
@@ -1248,8 +1226,8 @@ TEST_CASE("F04161 LiveCleanupOwnedResources releases the page and art",
   VS::Content::HelpPage page = PageOfLines(3);
   page.illustrations.push_back(help_art_tests::TextTopicSprite());
   HoldPage(fixture.resources, std::move(page));
-  fixture.resources.help_art =
-      VS::Content::HelpArt{.tiles = {{.slot = 3, .words = {}}}, .cluts = {}};
+  fixture.resources.help_art.emplace();
+  fixture.resources.images.try_emplace(VS::Content::ImageDepth::kIndexed4);
   VS::Menu::StartLivePageText({});
   REQUIRE(VS::Menu::LivePageText() != nullptr);
   fixture.screen.step = manual::kScreenShow;
@@ -1290,7 +1268,7 @@ TEST_CASE("F04161 a MENUE.PRG reload releases compatibility resources",
 TEST_CASE("F04161 LiveUpdateScreen leaves the help for the game",
           "[manual-screen-live]") {
   LiveManualFixture fixture;
-  REQUIRE(VS::Render::ReserveLiveTexturePageRange(0x1D, 3, 5) == 0x1D);
+  fixture.resources.active = true;
   manual::showMenuState = manual::kHelpLeaveToGame;
   fixture.screen.help_pages.step = manual::kHelpLeaveToGame;
   VS::Battle::hudHidden = 1;
@@ -1300,8 +1278,7 @@ TEST_CASE("F04161 LiveUpdateScreen leaves the help for the game",
   CHECK(manual::LiveUpdateOwnedScreen(fixture.screen, fixture.resources) == 0);
   CHECK(fixture.screen.step == manual::kScreenShutDown);
   CHECK(fixture.screen.state.help_result == manual::kHelpExitToGame);
-  CHECK(VS::Render::LiveTexturePages()[0x1D].state ==
-        VS::Render::TexturePageState::kRetiring);
+  CHECK_FALSE(fixture.resources.active);
   CHECK(CurrentHud() == LiveHud{.hidden = 0, .slide = 0, .field_rendering = 1});
 }
 
@@ -1364,7 +1341,7 @@ TEST_CASE("Manual framework path leaves through the framework State",
         static_cast<char>(manual::kScreenClosed));
 }
 
-TEST_CASE("F04162 LiveInitHelpState resets the statics and lends the pages",
+TEST_CASE("F04162 LiveInitHelpState resets the statics without reserving pages",
           "[manual-screen-live]") {
   LiveManualFixture fixture;
   VS::Input::LiveSettings().cursor_memory = 0;
@@ -1383,11 +1360,8 @@ TEST_CASE("F04162 LiveInitHelpState resets the statics and lends the pages",
                                              .line_count = 0,
                                              .arrow_frame = 6,
                                              .load_counter = 8});
-  const auto pages = std::span(VS::Render::LiveTexturePages()).subspan(0x1D, 3);
-  CHECK(std::ranges::all_of(pages, [](const auto& page) {
-    return page.state == VS::Render::TexturePageState::kOwned &&
-           page.owner == 5;
-  }));
+  CHECK(VS::Render::LiveTexturePages()[0x1D].state !=
+        VS::Render::TexturePageState::kOwned);
 }
 
 TEST_CASE("F04162 LiveInitHelpState keeps the display state with memory on",
@@ -1444,15 +1418,22 @@ TEST_CASE("F04163 LiveUpdateHelpPages loads the topic's native art and page",
   CHECK(manual::LiveManualScreenRefusalCount() == refusals);
 }
 
-TEST_CASE("F04163 LiveUpdateHelpPages uploads the topic's native help art",
-          "[manual-screen-live]") {
+void CheckGrownPalette(const manual::IllustrationSheet& sheet) {
+  const auto& colors = sheet.texture->Image().palettes.at(sheet.palettes.at(0));
+  REQUIRE(colors.size() == 256);
+  for (std::size_t index = 0; index < colors.size(); ++index) {
+    CHECK(colors.at(index) == (0x8000U | index));
+  }
+}
+
+TEST_CASE(
+    "F04163 LiveUpdateHelpPages retains the topic atlas and all palette colors",
+    "[manual-screen-live]") {
   LiveManualFixture fixture;
   help_art_tests::HelpArtStore store;
   const auto opened = OpenGrownBasicControls(store);
   INFO((opened ? std::string{} : opened.error()));
   REQUIRE(opened);
-  SavedVram tiles(832, 256, 192, 240);
-  SavedVram cluts(768, 496, 256, 1);
   const std::uint64_t refusals = manual::LiveManualScreenRefusalCount();
   REQUIRE(ChooseAndLoadFirstTopic(fixture));
 
@@ -1460,21 +1441,20 @@ TEST_CASE("F04163 LiveUpdateHelpPages uploads the topic's native help art",
         0);
   CHECK(fixture.screen.help_pages.step == manual::kHelpLoadText);
   CHECK_FALSE(fixture.resources.help_art.has_value());
-  CHECK(LastGrownTileUploaded());
-  // CLUT 0 starts with the HF1's first colours.
-  CHECK(ReadVram(768, 496, 16, 1).front() == 0x80018000U);
+  const auto& sheet =
+      fixture.resources.images.at(VS::Content::ImageDepth::kIndexed8);
+  CHECK(LastGrownTileBound(sheet));
+  CheckGrownPalette(sheet);
   CHECK(manual::LiveManualScreenRefusalCount() == refusals);
 }
 
-TEST_CASE("F04163 LiveUpdateHelpPages opens an uploaded topic's text next",
+TEST_CASE("F04163 LiveUpdateHelpPages opens a bound topic's text next",
           "[manual-screen-live]") {
   LiveManualFixture fixture;
   help_art_tests::HelpArtStore store;
   const auto opened = OpenGrownBasicControls(store);
   INFO((opened ? std::string{} : opened.error()));
   REQUIRE(opened);
-  SavedVram tiles(832, 256, 192, 240);
-  SavedVram cluts(768, 496, 256, 1);
   REQUIRE(ChooseAndLoadFirstTopic(fixture));
   REQUIRE(manual::LiveUpdateOwnedHelpPages(fixture.screen, fixture.resources) ==
           0);
@@ -1580,8 +1560,8 @@ TEST_CASE("F04163 LiveUpdateHelpPages draws a page into the frame",
   CHECK(VS::Field::manualDisplayState.scroll_positions[2] == 11);
   CHECK(fixture.screen.help_pages.arrow_frame == 0);
   CHECK(fixture.screen.help_pages.load_counter == 1);
-  CHECK(fixture.Linked(manual::kControlsLayer));
-  CHECK(fixture.Linked(manual::kPageNumberLayer));
+  CHECK(fixture.Submitted(manual::kControlsLayer));
+  CHECK(fixture.Submitted(manual::kPageNumberLayer));
   CHECK(manual::LiveManualScreenRefusalCount() == refusals);
 }
 
@@ -1613,7 +1593,10 @@ TEST_CASE("F04163 LiveUpdateHelpPages composes the text from the new line",
 TEST_CASE("F04163 owned help pages draw their content from the owned page",
           "[manual-screen-live]") {
   LiveManualFixture fixture;
-  HoldPage(fixture.resources, PageOfLines(3));
+  auto page = PageOfLines(3);
+  page.diagram_lines.push_back(
+      {.from = {1, 0}, .to = {24, 7}, .red = 255, .blink = std::nullopt});
+  HoldPage(fixture.resources, std::move(page));
   fixture.screen.help_pages = {.step = manual::kHelpShowPage,
                                .scroll = 0,
                                .line_count = 0,
@@ -1629,15 +1612,20 @@ TEST_CASE("F04163 owned help pages draw their content from the owned page",
   CHECK(manual::LivePageRefusalCount() == page_refusals);
   CHECK(manual::LiveIllustrationRefusalCount() == illustration_refusals);
   CHECK(manual::LiveManualScreenRefusalCount() == refusals);
-  CHECK(fixture.Linked(manual::kPageContentSlot));
+  CHECK(fixture.Submitted(manual::kPageContentSlot));
+  CHECK(std::ranges::any_of(render_tests::ListedItems(), [](const auto& item) {
+    return item.polygon.clip == manual::kContentClip &&
+           item.polygon.corners.front() ==
+               VS::Render::DrawCorner{14, 55, 255, 0, 0};
+  }));
 }
 
-TEST_CASE("F04163 LiveUpdateHelpPages refuses drawing without a frame table",
+TEST_CASE("F04163 LiveUpdateHelpPages refuses drawing without a field layer",
           "[manual-screen-live]") {
   LiveManualFixture fixture;
   HoldPage(fixture.resources, PageOfLines(3));
   fixture.screen.help_pages.step = manual::kHelpShowPage;
-  VS::Render::legacyOrderingTables[0] = nullptr;
+  static_cast<void>(VS::Render::GameFrameDrawList().Abandon());
   const std::uint64_t refusals = manual::LiveManualScreenRefusalCount();
   CHECK(manual::LiveUpdateOwnedHelpPages(fixture.screen, fixture.resources) ==
         0);
@@ -1675,7 +1663,7 @@ TEST_CASE("F04163 LiveUpdateHelpPages releases the page when leaving the help",
         manual::kHelpExitToMenu);
   CHECK(HoldsNoPage(fixture.resources));
   CHECK(VS::Render::LiveTexturePages()[0x1F].state ==
-        VS::Render::TexturePageState::kRetiring);
+        VS::Render::TexturePageState::kOwned);
 }
 
 // #408: the original waits on a failed help read forever (494.c:322-325).
@@ -1690,16 +1678,12 @@ TEST_CASE(
   store.AddTopic(1, assets, page);
   // The art is converted and the page is not.
   REQUIRE(store.Open());
-  SavedVram tiles(832, 256, 192, 240);
-  SavedVram cluts(768, 496, 256, 1);
-  ChooseFirstTopic(fixture);
   const std::uint64_t refusals = manual::LiveManualScreenRefusalCount();
-  CHECK(manual::LiveUpdateOwnedHelpPages(fixture.screen, fixture.resources) ==
-        0);
-  REQUIRE(fixture.screen.help_pages.step == manual::kHelpLoadAssets);
+  REQUIRE(ChooseAndLoadFirstTopic(fixture));
   CHECK(manual::LiveUpdateOwnedHelpPages(fixture.screen, fixture.resources) ==
         0);
   REQUIRE(fixture.screen.help_pages.step == manual::kHelpLoadText);
+  CHECK_FALSE(fixture.resources.images.empty());
   CHECK(manual::LiveUpdateOwnedHelpPages(fixture.screen, fixture.resources) ==
         0);
   CHECK(fixture.screen.help_pages.step == manual::kHelpListTopics);

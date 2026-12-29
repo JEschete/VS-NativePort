@@ -65,7 +65,7 @@ void SelectTopic(HelpPagesHost& host, HelpPagesState& state) {
 // (494.c:308-311 and 322-325); a failed read never reaches it, so the
 // original waits forever with no way out. Native releases the topic's page
 // and shows the topic list again, as leaving a page does (#408), when its
-// art or page fails to load or its art to upload.
+// art or page fails to load or its art to bind.
 void AbandonTopic(HelpPagesHost& host, HelpPagesState& state,
                   std::string_view reason) {
   host.Refuse(reason);
@@ -73,10 +73,9 @@ void AbandonTopic(HelpPagesHost& host, HelpPagesState& state,
   state.step = kHelpListTopics;
 }
 
-// _showMenu's loadSubMenu step: the art is loaded already, so it uploads
-// without waiting for a read.
+// Keep the separate art and text steps even for synchronous loads.
 void LoadAssets(HelpPagesHost& host, HelpPagesState& state) {
-  if (!host.UploadHelpArt()) {
+  if (!host.BindHelpArt()) {
     AbandonTopic(host, state, "Manual help art failed to load");
     return;
   }
@@ -227,8 +226,7 @@ void ShowPage(HelpPagesHost& host, HelpPagesState& state) {
 // _showMenu's exitToMenu and exitToBattle steps.
 std::int32_t LeaveHelp(HelpPagesHost& host, std::int32_t result) {
   host.ReleaseHelpPage();
-  host.RetireTexturePages(kHelpTexturePage, kHelpTexturePageCount,
-                          kHelpTexturePageOwner);
+  host.SetHelpActive(false);
   return result;
 }
 }  // namespace
@@ -311,8 +309,7 @@ std::int32_t InitHelpState(HelpPagesHost& host, HelpPagesState& state) {
   if (host.CursorMemorySetting() == 0) {
     host.ClearDisplayState();
   }
-  host.ReserveTexturePages(kHelpTexturePage, kHelpTexturePageCount,
-                           kHelpTexturePageOwner);
+  host.SetHelpActive(true);
   state.step = kHelpStart;
   state.scroll = 0;
   state.line_count = 0;

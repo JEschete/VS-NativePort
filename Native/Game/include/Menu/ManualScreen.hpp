@@ -119,10 +119,6 @@ inline constexpr std::int32_t kHelpStepCount = 8;
 // negative results except kNoTopicSelected return to the menu.
 inline constexpr std::int32_t kTopicMenuExitToGame = -3;
 
-// The help texture pages func_8007DFF0 lends and func_8007E0A8 retires.
-inline constexpr std::uint32_t kHelpTexturePage = 0x1D;
-inline constexpr std::uint32_t kHelpTexturePageCount = 3;
-inline constexpr std::int32_t kHelpTexturePageOwner = 5;
 // vs_mainMenu_setBackgroundRenderPriority while the help pages are up.
 inline constexpr std::int32_t kHelpBackgroundLayer = 2046;
 // The pages hold ten lines; their numbers are drawn from 1.
@@ -148,7 +144,7 @@ inline constexpr std::int32_t kSfxPageTurn = 4;
 inline constexpr std::int32_t kSfxSelect = 5;
 inline constexpr std::int32_t kSfxLeave = 6;
 
-// The ordering table entries the controls and page number are drawn before.
+// Scene depths of the controls and page number.
 inline constexpr std::int32_t kControlsLayer = 6;
 inline constexpr std::int32_t kPageNumberLayer = 7;
 inline constexpr std::int32_t kTextColor = 0x808080;
@@ -245,13 +241,7 @@ class HelpPagesHost {
   [[nodiscard]] virtual std::uint8_t CursorMemorySetting() const = 0;
   // vs_main_bzero(&vs_battle_manualDisplayState, ...).
   virtual void ClearDisplayState() = 0;
-  // func_8007DFF0 and func_8007E0A8.
-  // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
-  virtual void ReserveTexturePages(std::uint32_t first, std::uint32_t count,
-                                   std::int32_t owner) = 0;
-  // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
-  virtual void RetireTexturePages(std::uint32_t first, std::uint32_t count,
-                                  std::int32_t owner) = 0;
+  virtual void SetHelpActive(bool active) = 0;
   // vs_mainMenu_setBackgroundRenderPriority.
   virtual void SetBackgroundPriority(std::int32_t layer,
                                      std::int32_t brightness) = 0;
@@ -278,12 +268,9 @@ class HelpPagesHost {
   virtual void ReleaseHelpPage() = 0;
   // Native, replacing the HF1 read: loads the topic's illustration art from
   // its help atlases, replacing any art loaded before. A failure is reported
-  // by the next UploadHelpArt.
+  // by the next BindHelpArt.
   virtual void LoadHelpArt(std::int32_t topic) = 0;
-  // Native, replacing _copySprites and _copyCluts: uploads the loaded art to
-  // the manual's VRAM grids and drops it. False, uploading nothing, when the
-  // art failed to load or does not fit the grids.
-  [[nodiscard]] virtual bool UploadHelpArt() = 0;
+  [[nodiscard]] virtual bool BindHelpArt() = 0;
   // vs_battle_initTextBox; vs_battle_getTextBox(id)->state = 0.
   virtual void InitTextBox(const TextBoxPlacement& placement) = 0;
   virtual void HideTextBox(std::int32_t id) = 0;
@@ -296,8 +283,7 @@ class HelpPagesHost {
   [[nodiscard]] virtual std::uint32_t RepeatedButtons() const = 0;
   // vs_main_playSfxDefault.
   virtual void PlaySfx(std::int32_t group, std::int32_t effect) = 0;
-  // vs_mainmenu_renderButton and vs_battle_renderTextRawColor before
-  // ordering table entry `layer`.
+  // Controller icons and compact labels at scene depth `layer`.
   // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
   virtual void DrawButtonIcon(Framework::ButtonIcon button, std::int32_t x,
                               std::int32_t y, std::int32_t layer) = 0;
@@ -317,7 +303,7 @@ class HelpPagesHost {
 };
 
 // _initMenuState: forgets the remembered topic and scroll positions unless
-// cursor memory is on, lends the help texture pages and resets the help
+// cursor memory is on, marks the screen active and resets the help
 // state. Returns 1. Leaves the arrow frame, load counter and help page as
 // they were.
 [[nodiscard]] std::int32_t InitHelpState(HelpPagesHost& host,
@@ -325,10 +311,10 @@ class HelpPagesHost {
 
 // _showMenu: advances the help pages by one frame. Returns kHelpExitToMenu or
 // kHelpExitToGame on the frame they are left (after releasing the help page
-// and texture pages), else 0. A topic past the help files is refused and
+// and images), else 0. A topic past the help files is refused and
 // leaves for the menu; a shown topic past the scroll memories is refused and
 // pages from the top without remembering its position. Help art or a help
-// page that fails to load, or art that fails to upload, is refused: the
+// page that fails to load, or art that fails to bind, is refused: the
 // topic's page is released and the topic list shown again (the original
 // waits for a failed read forever, #408).
 [[nodiscard]] std::int32_t UpdateHelpPages(HelpPagesHost& host,

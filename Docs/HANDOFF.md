@@ -2,18 +2,16 @@
 
 ## Current work
 
-`main` revision `32fc06356`: [shared UI](https://github.com/JEschete/VS-NativePort/issues/636)
-is in progress. The [Rename keyboard](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8169131965)
-followed the [shared menu framework](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8168303442)
-and [equipment pages](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8168990040).
-The current slice covers Score, the encyclopedia foreground, category strips,
-grip counts and the remaining compact labels for transfers, loot, Setup and Break Arts.
+`main` revision `31ad1668b`: [shared UI](https://github.com/JEschete/VS-NativePort/issues/636)
+is in progress. [Score, encyclopedia and item controls](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8170121205)
+followed the [Rename keyboard](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8169131965).
+The current slice covers Manual topic artwork, local clipping, page fades and
+[control hint shading](https://github.com/JEschete/VS-NativePort/issues/706).
 
 ## Next step
 
 Continue [EC-01](plan/EC_REGISTER.md#ec-01-gpu-packet-interpreter-and-page-image-renderer)
-with Manual illustrations, clipping and page fades. Migrate the remaining
-fonts, text boxes, results and file screens before
+with text box ordering, frames, dialogue and fonts, then results and file screens before
 [host integration and retirement](https://github.com/JEschete/VS-NativePort/issues/637).
 
 ## Open limits

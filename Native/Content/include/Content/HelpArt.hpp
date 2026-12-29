@@ -12,6 +12,9 @@ namespace VS::Content {
 class DataStore;
 struct HelpAtlasAssets;
 
+[[nodiscard]] std::expected<std::vector<HelpAtlasAssets>, std::string>
+LoadHelpAtlases(const DataStore& store, std::uint32_t topic);
+
 // A manual topic's illustration art as the help pages upload it, built from
 // the topic's native atlases (HelpAtlas.hpp) instead of its HF1 file. Each
 // tile is the 4 x 16 halfwords of packed 4-bit or 8-bit texels the atlas

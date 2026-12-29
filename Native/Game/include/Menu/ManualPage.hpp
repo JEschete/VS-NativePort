@@ -10,18 +10,12 @@
 // The manual page's frame (MENUE.PRG 494.c:577-616, 716-881, 962-987): the
 // clipped content pass, the gradient page background, the scroll fades at
 // the panel's top and bottom edges with their bouncing page arrows, and the
-// shaded boxes behind the control hints. The cores hand typed primitives,
-// each with the ordering-table slot the original linked it into, to a
-// target; they reach no frame scratch, primitive cursor or global state
-// (ManualPageLive.cpp).
+// shaded boxes behind the control hints. Depths are relative to the scene.
 namespace VS::Menu::manual {
-// Ordering-table slots relative to the frame's scene table
-// (VS::Render::FrameScratchpad().ordering_table).
 inline constexpr std::int32_t kPageContentSlot = 0;
 // The page background and the control hint boxes.
 inline constexpr std::int32_t kPagePanelSlot = 7;
-// The scroll fades and page arrows, seven entries in front of the scene
-// table (in the overlay table).
+// The scroll fades and page arrows.
 inline constexpr std::int32_t kPageFadeSlot = -7;
 
 struct PagePoint {
@@ -40,8 +34,8 @@ struct PageColor {
 };
 
 struct PageTexel {
-  std::uint8_t u = 0;
-  std::uint8_t v = 0;
+  std::uint16_t u = 0;
+  std::uint16_t v = 0;
 
   friend bool operator==(const PageTexel&, const PageTexel&) = default;
 };
@@ -60,15 +54,13 @@ struct GradientQuad {
   friend bool operator==(const GradientQuad&, const GradientQuad&) = default;
 };
 
-// POLY_FT4: a textured quad. A raw-texture quad ignores its colour.
+enum class PageImage : std::uint8_t { kArrow, kDimArrow, kBackdrop };
+
 struct TexturedQuad {
   PageCorners corners{};
   std::array<PageTexel, kQuadCorners> texels{};
   PageColor color{};
-  std::uint16_t clut = 0;
-  std::uint16_t texture_page = 0;
-  bool raw_texture = false;
-  bool semi_transparent = false;
+  PageImage image = PageImage::kArrow;
 
   friend bool operator==(const TexturedQuad&, const TexturedQuad&) = default;
 };
@@ -105,7 +97,6 @@ struct FlatQuad {
 class PagePrimitiveTarget {
  public:
   virtual ~PagePrimitiveTarget() = default;
-  // Each call queues one packet in front of ordering-table entry `slot`.
   virtual void DrawGradientQuad(std::int32_t slot,
                                 const GradientQuad& quad) = 0;
   virtual void DrawTexturedQuad(std::int32_t slot,
@@ -114,32 +105,7 @@ class PagePrimitiveTarget {
   virtual void DrawGradientLine(std::int32_t slot,
                                 const GradientLine& line) = 0;
   virtual void DrawFlatQuad(std::int32_t slot, const FlatQuad& quad) = 0;
-  // _insertTPage (insertTPage.h): a dithered draw-mode command selecting
-  // `texture_page`'s page and blending.
-  virtual void SetTexturePage(std::int32_t slot,
-                              std::uint16_t texture_page) = 0;
 };
-
-// The packet words after each primitive's tag, as the GPU reads them. Bytes
-// the original never wrote (padding, and a raw-texture quad's colour) are 0.
-inline constexpr std::size_t kGradientQuadWords = 8;
-inline constexpr std::size_t kTexturedQuadWords = 9;
-inline constexpr std::size_t kPageTileWords = 3;
-inline constexpr std::size_t kGradientLineWords = 4;
-inline constexpr std::size_t kFlatQuadWords = 5;
-inline constexpr std::size_t kTexturePageWords = 2;
-[[nodiscard]] std::array<std::uint32_t, kGradientQuadWords> PackGradientQuad(
-    const GradientQuad& quad) noexcept;
-[[nodiscard]] std::array<std::uint32_t, kTexturedQuadWords> PackTexturedQuad(
-    const TexturedQuad& quad) noexcept;
-[[nodiscard]] std::array<std::uint32_t, kPageTileWords> PackPageTile(
-    const PageTile& tile) noexcept;
-[[nodiscard]] std::array<std::uint32_t, kGradientLineWords> PackGradientLine(
-    const GradientLine& line) noexcept;
-[[nodiscard]] std::array<std::uint32_t, kFlatQuadWords> PackFlatQuad(
-    const FlatQuad& quad) noexcept;
-[[nodiscard]] std::array<std::uint32_t, kTexturePageWords> PackTexturePage(
-    std::uint16_t texture_page) noexcept;
 
 enum class PageDrawResult : std::uint8_t {
   kDrawn,
@@ -236,28 +202,18 @@ PageDrawResult DrawControlsBackground(const PageRect& rect,
 class PageContentTarget {
  public:
   virtual ~PageContentTarget() = default;
-  // A DR_AREA in front of the content slot.
-  virtual void SetDrawArea(const Render::ScreenRect& area) = 0;
   // _drawContentLines (494.c:883).
-  virtual void DrawDiagramLines() = 0;
+  virtual void DrawDiagramLines(Render::ScreenRect clip) = 0;
   // _drawSprite (494.c:629) on the page's illustration `index`.
-  virtual void DrawIllustration(std::size_t index) = 0;
+  virtual void DrawIllustration(std::size_t index, Render::ScreenRect clip) = 0;
 };
 
-// The content panel's clip: x 13-312 (333-632 on the right framebuffer),
-// y 55-184.
-inline constexpr std::int16_t kContentClipLeft = 13;
-inline constexpr std::int16_t kContentClipRightBufferLeft = 333;
-inline constexpr std::int16_t kContentClipTop = 55;
-inline constexpr std::int16_t kContentClipWidth = 300;
-inline constexpr std::int16_t kContentClipHeight = 130;
-inline constexpr std::int16_t kRightFramebufferX = 320;
+inline constexpr Render::ScreenRect kContentClip{13, 55, 300, 130};
 
 // decomp: MENUE.PRG drawContent (src/MENU/MENUE.PRG/494.c:581; was
 // _drawContent). The draw area set to `clip` and the panel clip are linked
 // around the diagram lines and the page's `illustration_count` illustrations,
 // so the GPU, walking the slot from its head, clips to the panel first and
 // restores `clip` after.
-void DrawPageContent(std::size_t illustration_count,
-                     const Render::ScreenRect& clip, PageContentTarget& target);
+void DrawPageContent(std::size_t illustration_count, PageContentTarget& target);
 }  // namespace VS::Menu::manual

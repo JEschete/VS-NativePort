@@ -147,8 +147,8 @@ std::expected<HelpArt, std::string> PackHelpArt(
   return art;
 }
 
-std::expected<HelpArt, std::string> LoadHelpArt(const DataStore& store,
-                                                std::uint32_t topic) {
+std::expected<std::vector<HelpAtlasAssets>, std::string> LoadHelpAtlases(
+    const DataStore& store, std::uint32_t topic) {
   const HelpTopicName name = HelpTopicNameOf(topic);
   if (name.slug.empty()) {
     return std::unexpected(
@@ -171,7 +171,7 @@ std::expected<HelpArt, std::string> LoadHelpArt(const DataStore& store,
     std::string id = HelpAtlasImageId(topic, depth);
     if (manifest->Find(id) != nullptr) ids.push_back(std::move(id));
   }
-  if (ids.empty()) return HelpArt{};
+  if (ids.empty()) return std::vector<HelpAtlasAssets>{};
 
   std::vector<ConversionRequirement> requirements;
   requirements.reserve(ids.size());
@@ -192,7 +192,15 @@ std::expected<HelpArt, std::string> LoadHelpArt(const DataStore& store,
     }
     atlases.push_back(std::move(*assets));
   }
-  auto art = PackHelpArt(atlases);
+  return atlases;
+}
+
+std::expected<HelpArt, std::string> LoadHelpArt(const DataStore& store,
+                                                std::uint32_t topic) {
+  auto atlases = LoadHelpAtlases(store, topic);
+  if (!atlases) return std::unexpected(atlases.error());
+  const HelpTopicName name = HelpTopicNameOf(topic);
+  auto art = PackHelpArt(*atlases);
   if (!art) {
     return std::unexpected(std::format("{} art: {}", name.slug, art.error()));
   }

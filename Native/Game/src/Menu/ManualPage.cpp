@@ -16,23 +16,6 @@ namespace {
 using Core::Math::WrappingAdd;
 using Core::Math::WrappingSubtract;
 
-// GPU command codes (setPolyG4, setPolyFT4, setTile, setLineG2, setPolyF4).
-constexpr std::uint32_t kGradientQuadCode = 0x38;
-constexpr std::uint32_t kTexturedQuadCode = 0x2C;
-constexpr std::uint32_t kTileCode = 0x60;
-constexpr std::uint32_t kGradientLineCode = 0x50;
-constexpr std::uint32_t kFlatQuadCode = 0x28;
-// setShadeTex and setSemiTrans.
-constexpr std::uint32_t kRawTextureFlag = 0x01;
-constexpr std::uint32_t kSemiTransparentFlag = 0x02;
-// _insertTPage (insertTPage.h): a dithered draw mode.
-constexpr std::uint32_t kTexturePageCommand = 0xE1000200;
-constexpr std::uint32_t kTexturePageMask = 0x1FF;
-constexpr int kCommandShift = 24;
-constexpr int kGreenShift = 8;
-constexpr int kBlueShift = 16;
-constexpr int kHighHalfShift = 16;
-
 // _colorStops0 and _colorStops1 (494.c): each gradient's left and right
 // colours.
 constexpr std::array<PageColor, kPageGradients> kGradientLeft{{
@@ -47,20 +30,9 @@ constexpr std::array<PageColor, kPageGradients> kGradientRight{{
     {0x08, 0x08, 0x20},
     {0x10, 0x10, 0x08},
 }};
-// getTPage(0, 3, 0, 0) and getTPage(0, 2, 0, 0): subtractive and additive
-// blending at page (0, 0).
-constexpr std::uint16_t kSubtractivePage = 0x60;
-constexpr std::uint16_t kAdditivePage = 0x40;
-
-// The page arrows: 16x16 at x 152, from (type * 16, 48) of the 4-bit page
-// at (768, 0), with the CLUT at (896, 223) while Square was held, otherwise
-// (912, 223).
 constexpr std::int32_t kArrowLeft = 152;
 constexpr std::int32_t kArrowSize = 16;
 constexpr std::int32_t kArrowTexelTop = 48;
-constexpr std::uint16_t kArrowPage = 0x000C;
-constexpr std::uint16_t kArrowDimClut = 0x37F8;
-constexpr std::uint16_t kArrowClut = 0x37F9;
 constexpr std::int32_t kArrowBounceFrames = 9;
 constexpr std::int32_t kDownArrowTop = 184;
 constexpr std::int32_t kDownArrowReturn = 190;
@@ -69,13 +41,8 @@ constexpr std::int32_t kUpArrowReturn = 34;
 constexpr int kArrowRiseShift = 1;
 constexpr int kArrowFallShift = 2;
 
-// The fades redraw the background from the 8-bit pages at x 640 and 704
-// with the CLUT at (768, 227). The third chunk's page is (j + 32) | 0x9A, so
-// it reuses x 640 rather than 768: the original ORs the chunk into the page
-// bits instead of adding it (preserved).
-constexpr std::uint16_t kFadeClut = 0x38F0;
-constexpr std::uint16_t kFadePageBits = 0x9A;
-constexpr std::uint16_t kFadePageFirst = 32;
+// The last strip repeats the first 64 texels rather than sampling x 256.
+constexpr std::int32_t kFadeWrap = 256;
 constexpr int kFadeChunkShift = 7;
 constexpr std::int32_t kUpperFadeTop = 52;
 constexpr std::int32_t kLowerFadeTop = 187;
@@ -87,25 +54,6 @@ constexpr std::int16_t kFadeTileHeight = 1;
 constexpr PageColor kControlsLeft{64, 56, 32};
 constexpr PageColor kControlsRight{16, 16, 8};
 constexpr std::int32_t kControlsShadowOffset = 2;
-
-std::uint32_t Rgb(const PageColor& color, std::uint32_t code) noexcept {
-  return static_cast<std::uint32_t>(color.red) |
-         (static_cast<std::uint32_t>(color.green) << kGreenShift) |
-         (static_cast<std::uint32_t>(color.blue) << kBlueShift) |
-         (code << kCommandShift);
-}
-
-std::uint32_t Xy(const PagePoint& point) noexcept {
-  return (static_cast<std::uint32_t>(static_cast<std::uint16_t>(point.x))) |
-         (static_cast<std::uint32_t>(static_cast<std::uint16_t>(point.y))
-          << kHighHalfShift);
-}
-
-std::uint32_t Uv(const PageTexel& texel, std::uint16_t high) noexcept {
-  return static_cast<std::uint32_t>(texel.u) |
-         (static_cast<std::uint32_t>(texel.v) << kGreenShift) |
-         (static_cast<std::uint32_t>(high) << kHighHalfShift);
-}
 
 // The original's int coordinates, stored as halfwords.
 PagePoint Point(std::int32_t x, std::int32_t y) noexcept {
@@ -121,20 +69,16 @@ TexturedQuad FadeChunk(std::int32_t chunk, std::int32_t top,
   const std::int32_t left = chunk << kFadeChunkShift;
   const std::int32_t right =
       left + kScrollFadeChunkWidths.at(static_cast<std::size_t>(chunk));
-  const auto u = static_cast<std::uint8_t>(
-      kScrollFadeChunkWidths.at(static_cast<std::size_t>(chunk)));
+  const auto u = static_cast<std::uint16_t>(left % kFadeWrap);
+  const auto end = static_cast<std::uint16_t>(u + right - left);
   const auto v_top = static_cast<std::uint8_t>(top);
   const auto v_bottom = static_cast<std::uint8_t>(top + 1);
   return {
       .corners = {Point(left, top), Point(right, top), Point(left, top + 1),
                   Point(right, top + 1)},
-      .texels = {{{0, v_top}, {u, v_top}, {0, v_bottom}, {u, v_bottom}}},
+      .texels = {{{u, v_top}, {end, v_top}, {u, v_bottom}, {end, v_bottom}}},
       .color = Grey(level),
-      .clut = kFadeClut,
-      .texture_page = static_cast<std::uint16_t>(
-          (static_cast<std::uint16_t>(chunk) + kFadePageFirst) | kFadePageBits),
-      .raw_texture = false,
-      .semi_transparent = true};
+      .image = PageImage::kBackdrop};
 }
 
 // `row_top(i)` gives the screen row of fade row i, row 0 the strongest.
@@ -159,68 +103,8 @@ void DrawScrollFade(PageArrow arrow, const PageArrowState& state,
          .color = Grey(kScrollFadeLevels.at(static_cast<std::size_t>(row))),
          .semi_transparent = true});
   }
-  target.SetTexturePage(kPageFadeSlot, kAdditivePage);
 }
 }  // namespace
-
-std::array<std::uint32_t, kGradientQuadWords> PackGradientQuad(
-    const GradientQuad& quad) noexcept {
-  return {Rgb(quad.colors[0], kGradientQuadCode),
-          Xy(quad.corners[0]),
-          Rgb(quad.colors[1], 0),
-          Xy(quad.corners[1]),
-          Rgb(quad.colors[2], 0),
-          Xy(quad.corners[2]),
-          Rgb(quad.colors[kBottomRight], 0),
-          Xy(quad.corners[kBottomRight])};
-}
-
-std::array<std::uint32_t, kTexturedQuadWords> PackTexturedQuad(
-    const TexturedQuad& quad) noexcept {
-  std::uint32_t code = kTexturedQuadCode;
-  if (quad.raw_texture) {
-    code |= kRawTextureFlag;
-  }
-  if (quad.semi_transparent) {
-    code |= kSemiTransparentFlag;
-  }
-  return {Rgb(quad.color, code),
-          Xy(quad.corners[0]),
-          Uv(quad.texels[0], quad.clut),
-          Xy(quad.corners[1]),
-          Uv(quad.texels[1], quad.texture_page),
-          Xy(quad.corners[2]),
-          Uv(quad.texels[2], 0),
-          Xy(quad.corners[kBottomRight]),
-          Uv(quad.texels[kBottomRight], 0)};
-}
-
-std::array<std::uint32_t, kPageTileWords> PackPageTile(
-    const PageTile& tile) noexcept {
-  const std::uint32_t code =
-      tile.semi_transparent ? kTileCode | kSemiTransparentFlag : kTileCode;
-  return {Rgb(tile.color, code), Xy(tile.position),
-          Xy({tile.width, tile.height})};
-}
-
-std::array<std::uint32_t, kGradientLineWords> PackGradientLine(
-    const GradientLine& line) noexcept {
-  return {Rgb(line.from_color, kGradientLineCode), Xy(line.from),
-          Rgb(line.to_color, 0), Xy(line.to)};
-}
-
-std::array<std::uint32_t, kFlatQuadWords> PackFlatQuad(
-    const FlatQuad& quad) noexcept {
-  return {Rgb(quad.color, kFlatQuadCode), Xy(quad.corners[0]),
-          Xy(quad.corners[1]), Xy(quad.corners[2]),
-          Xy(quad.corners[kBottomRight])};
-}
-
-std::array<std::uint32_t, kTexturePageWords> PackTexturePage(
-    std::uint16_t texture_page) noexcept {
-  // The original's third word, a GPU no-op, stays in the packet.
-  return {kTexturePageCommand | (texture_page & kTexturePageMask), 0};
-}
 
 // decomp: MENUE.PRG setPageBg (src/MENU/MENUE.PRG/494.c:720; was _setPageBg)
 PageDrawResult DrawPageBackground(const PageRect& rect, std::int32_t gradient,
@@ -241,7 +125,6 @@ PageDrawResult DrawPageBackground(const PageRect& rect, std::int32_t gradient,
       {.corners = {Point(rect.x, rect.y), Point(right, rect.y),
                    Point(rect.x, bottom), Point(right, bottom)},
        .colors = {left_color, right_color, left_color, right_color}});
-  target.SetTexturePage(kPagePanelSlot, kSubtractivePage);
   return PageDrawResult::kDrawn;
 }
 
@@ -280,10 +163,7 @@ void DrawPageArrow(PageArrow arrow, const PageArrowState& state,
                    {u, kTexelBottom},
                    {u_right, kTexelBottom}}},
        .color = {},
-       .clut = state.square_held ? kArrowDimClut : kArrowClut,
-       .texture_page = kArrowPage,
-       .raw_texture = true,
-       .semi_transparent = false});
+       .image = state.square_held ? PageImage::kDimArrow : PageImage::kArrow});
 }
 
 // decomp: MENUE.PRG fadeMenuUpper (src/MENU/MENUE.PRG/494.c:744; was
@@ -351,18 +231,10 @@ PageDrawResult DrawControlsBackground(const PageRect& rect,
 // decomp: MENUE.PRG drawContent (src/MENU/MENUE.PRG/494.c:581; was
 // _drawContent)
 void DrawPageContent(std::size_t illustration_count,
-                     const Render::ScreenRect& clip,
                      PageContentTarget& target) {
-  target.SetDrawArea(clip);
-  target.DrawDiagramLines();
+  target.DrawDiagramLines(kContentClip);
   for (std::size_t index = 0; index < illustration_count; ++index) {
-    target.DrawIllustration(index);
+    target.DrawIllustration(index, kContentClip);
   }
-  target.SetDrawArea({.x = clip.x >= kRightFramebufferX
-                               ? kContentClipRightBufferLeft
-                               : kContentClipLeft,
-                      .y = kContentClipTop,
-                      .width = kContentClipWidth,
-                      .height = kContentClipHeight});
 }
 }  // namespace VS::Menu::manual

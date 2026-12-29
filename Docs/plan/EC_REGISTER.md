@@ -133,7 +133,8 @@ retained; Darkening and Paling average displayed and active pictures, while
 Status fades sample the active picture. Category strips, grip counts and
 Setup, transfer, loot and Break Arts labels use retained interface art.
 The encyclopedia owns its text atlas; the field retains its foreground glyphs
-until composition or reset. Manual, files and other screen-specific draws remain.
+until composition or reset. Manual uses retained topic images, local clips and
+native fades. Text boxes, results and file screens remain.
 
 **Remaining production ownership:**
 

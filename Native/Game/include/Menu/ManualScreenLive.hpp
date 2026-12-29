@@ -5,10 +5,10 @@
 #include <optional>
 #include <vector>
 
-#include "Content/HelpArt.hpp"
+#include "Content/HelpAtlas.hpp"
 #include "Content/HelpPage.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/ManualIllustration.hpp"
+#include "Menu/ManualIllustrationLive.hpp"
 
 namespace VS::Menu::Framework {
 struct Context;
@@ -16,23 +16,24 @@ struct Context;
 
 // Bindings from the manual screen and help page cores (ManualScreen.hpp) to
 // the menu framework, HUD, converted help atlases and pages, display state,
-// buttons and frame ordering table. Legacy module entries
+// buttons and native field layers. Legacy module entries
 // retain their original call shapes and publish state for bindings that
 // still consume MENUE.PRG statics. A null screen step, invalid help
-// resources, art that fails to load or upload and a missing ordering-table
-// entry are refused with a throttled warning.
+// resources and missing layers are refused with a throttled warning.
 namespace VS::Menu::manual {
 struct HelpPagesState;
 struct Screen;
 
 // The help page and its blinks are held from topic selection until the page
-// is left; the help art from topic selection until its upload. Text box 0
+// is left; the atlas documents are released after binding. Text box 0
 // owns its visible glyph layout independently of the source page.
 struct LiveResources {
   std::optional<VS::Content::HelpPage> help_page;
   std::vector<BlinkState> illustration_blinks;
   std::vector<BlinkState> line_blinks;
-  std::optional<VS::Content::HelpArt> help_art;
+  std::optional<std::vector<Content::HelpAtlasAssets>> help_art;
+  IllustrationArt images;
+  bool active = false;
 };
 
 // decomp: MENUE.PRG func_80102E9C (src/MENU/MENUE.PRG/494.c:138).

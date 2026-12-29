@@ -4,18 +4,15 @@
 #include <cstdint>
 #include <span>
 
+#include "Menu/ManualIllustrationLive.hpp"
 #include "Menu/ManualPage.hpp"
 
 namespace VS::Content {
 struct HelpPage;
 }  // namespace VS::Content
 
-// Bindings from the manual page cores (ManualPage.hpp) to the back buffer's
-// draw environment, the page arrow counter, last frame's buttons and the
-// current frame's primitive buffer. Blink states that do not match the page,
-// an unknown gradient or arrow, an oversized control box, a missing
-// ordering-table entry or a primitive buffer without room for the whole call
-// is refused with a throttled warning, drawing nothing.
+// Bindings from the page cores to local field layers. Each submission is
+// checked in full before publishing the geometry and advancing blink states.
 namespace VS::Menu::manual {
 struct BlinkState;
 
@@ -26,7 +23,8 @@ struct BlinkState;
 void LiveDrawPageContent(const Content::HelpPage& page,
                          std::span<BlinkState> illustration_blinks,
                          std::span<BlinkState> line_blinks,
-                         std::int32_t scroll_position);
+                         std::int32_t scroll_position,
+                         const IllustrationArt& art);
 // decomp: MENUE.PRG setPageBg (src/MENU/MENUE.PRG/494.c:720; was _setPageBg).
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
 void LiveDrawPageBackground(int x, int y, int w, int h, int color);

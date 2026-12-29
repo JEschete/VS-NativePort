@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -7,6 +8,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Content/HelpPage.hpp"
 #include "Input/Actions.hpp"
 #include "Input/ControllerLive.hpp"
@@ -15,14 +17,15 @@
 #include "Menu/ManualIllustration.hpp"
 #include "Menu/ManualPage.hpp"
 #include "Menu/ManualPageLive.hpp"
+#include "Menu/MenuSessionRestore.hpp"
 #include "Render/Display.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
 
 using VS::Legacy::ClearOTagR;
 using VS::Legacy::DRAWENV;
-using VS::Legacy::nextPrim;
 using VS::Legacy::setRECT;
 
 // Contracts of the manual page's frame (MENUE.PRG 494.c:577-616, 716-881,
@@ -41,13 +44,11 @@ using manual::PageTile;
 using manual::TexturedQuad;
 using VS::Render::ScreenRect;
 
-struct TexturePage {
-  std::uint16_t page = 0;
-};
+namespace r = VS::Render;
 
 struct Command {
   using Primitive = std::variant<GradientQuad, TexturedQuad, PageTile,
-                                 GradientLine, FlatQuad, TexturePage>;
+                                 GradientLine, FlatQuad>;
   std::int32_t slot = 0;
   Primitive primitive;
 };
@@ -71,9 +72,6 @@ class RecordingTarget final : public manual::PagePrimitiveTarget {
   void DrawFlatQuad(std::int32_t slot, const FlatQuad& quad) override {
     commands.push_back({slot, quad});
   }
-  void SetTexturePage(std::int32_t slot, std::uint16_t page) override {
-    commands.push_back({slot, TexturePage{page}});
-  }
 
   template <typename T>
   [[nodiscard]] const T& At(std::size_t index) const {
@@ -85,8 +83,8 @@ class RecordingTarget final : public manual::PagePrimitiveTarget {
 };
 
 struct ContentEvent {
-  enum class Kind : std::uint8_t { kArea, kLines, kIllustration };
-  Kind kind = Kind::kArea;
+  enum class Kind : std::uint8_t { kLines, kIllustration };
+  Kind kind = Kind::kLines;
   ScreenRect area{};
   std::size_t index = 0;
 };
@@ -95,15 +93,13 @@ class RecordingContent final : public manual::PageContentTarget {
  public:
   std::vector<ContentEvent> events;
 
-  void SetDrawArea(const ScreenRect& area) override {
-    events.push_back({.kind = ContentEvent::Kind::kArea, .area = area});
+  void DrawDiagramLines(ScreenRect clip) override {
+    events.push_back({.kind = ContentEvent::Kind::kLines, .area = clip});
   }
-  void DrawDiagramLines() override {
-    events.push_back({.kind = ContentEvent::Kind::kLines});
-  }
-  void DrawIllustration(std::size_t index) override {
-    events.push_back(
-        {.kind = ContentEvent::Kind::kIllustration, .index = index});
+  void DrawIllustration(std::size_t index, ScreenRect clip) override {
+    events.push_back({.kind = ContentEvent::Kind::kIllustration,
+                      .area = clip,
+                      .index = index});
   }
 };
 
@@ -113,7 +109,7 @@ manual::PageCorners Corners(std::int16_t left, std::int16_t top,
 }
 
 void CheckPanelGradient(const RecordingTarget& target) {
-  REQUIRE(target.commands.size() == 2);
+  REQUIRE(target.commands.size() == 1);
   const auto& quad = target.At<GradientQuad>(0);
   CHECK(target.commands[0].slot == manual::kPagePanelSlot);
   CHECK(quad.corners == Corners(8, 52, 317, 187));
@@ -121,26 +117,15 @@ void CheckPanelGradient(const RecordingTarget& target) {
   const PageColor right{0x00, 0x05, 0x33};
   CHECK(quad.colors ==
         std::array<PageColor, manual::kQuadCorners>{left, right, left, right});
-  CHECK(target.commands[1].slot == manual::kPagePanelSlot);
-  CHECK(target.At<TexturePage>(1).page == 0x60);
 }
 
-void CheckPanelGradientWords(const GradientQuad& quad) {
-  CHECK(manual::PackGradientQuad(quad)[0] == 0x38502000U);
-  CHECK(manual::PackGradientQuad(quad)[manual::kBottomRight] ==
-        ((52U << 16U) | 317U));
-  CHECK(manual::PackTexturePage(0x60) ==
-        std::array<std::uint32_t, 2>{0xE1000260U, 0});
-}
-
-TEST_CASE("Page background is a left to right gradient over a subtractive page",
+TEST_CASE("Page background uses the original left and right gradient stops",
           "[manual-page]") {
   RecordingTarget target;
   CHECK(manual::DrawPageBackground(
             {.x = 8, .y = 52, .width = 310, .height = 136}, 0, target) ==
         PageDrawResult::kDrawn);
   CheckPanelGradient(target);
-  CheckPanelGradientWords(target.At<GradientQuad>(0));
 
   RecordingTarget last;
   CHECK(manual::DrawPageBackground({.x = -1, .y = 0, .width = 0, .height = 0},
@@ -177,21 +162,14 @@ void CheckDownArrow(const TexturedQuad& down) {
   CHECK(down.corners == Corners(152, 185, 168, 201));
   CHECK(down.texels[0] == manual::PageTexel{16, 48});
   CHECK(down.texels[manual::kBottomRight] == manual::PageTexel{32, 64});
-  CHECK(down.clut == 0x37F9);
-  CHECK(down.texture_page == 0x000C);
-  CHECK(down.raw_texture);
-  CHECK_FALSE(down.semi_transparent);
+  CHECK(down.image == manual::PageImage::kArrow);
 }
 
 void CheckUpArrow(const TexturedQuad& up) {
   CHECK(up.corners == Corners(152, 37, 168, 53));
   CHECK(up.texels[0] == manual::PageTexel{0, 48});
   CHECK(up.texels[1] == manual::PageTexel{16, 48});
-  CHECK(up.clut == 0x37F8);
-  const auto packed = manual::PackTexturedQuad(up);
-  CHECK(packed[0] == 0x2D000000U);
-  CHECK(packed[2] == ((0x37F8U << 16U) | (48U << 8U)));
-  CHECK(packed[4] == ((0x000CU << 16U) | (48U << 8U) | 16U));
+  CHECK(up.image == manual::PageImage::kDimArrow);
 }
 
 TEST_CASE("Page arrows pick their texture and palette by direction and Square",
@@ -231,7 +209,7 @@ void CheckFadeTile(const RecordingTarget& target, std::size_t row,
 
 void CheckFadeRows(const RecordingTarget& target, std::int16_t first_row,
                    std::int16_t step) {
-  REQUIRE(target.commands.size() == 1 + 48 + 16 + 1);
+  REQUIRE(target.commands.size() == 1 + 48 + 16);
   for (std::size_t index = 1; index < target.commands.size(); ++index) {
     CHECK(target.commands[index].slot == manual::kPageFadeSlot);
   }
@@ -244,14 +222,12 @@ void CheckFadeRows(const RecordingTarget& target, std::int16_t first_row,
 
 void CheckUpperFadeChunkPages(const RecordingTarget& target) {
   const auto& chunk = target.At<TexturedQuad>(2);
-  CHECK(chunk.clut == 0x38F0);
-  CHECK(chunk.semi_transparent);
-  CHECK_FALSE(chunk.raw_texture);
-  CHECK(manual::PackTexturedQuad(chunk)[0] == 0x2E808080U);
-  // The third chunk ORs into the page bits and lands back on x 640.
-  CHECK(target.At<TexturedQuad>(1).texture_page == 0xBA);
-  CHECK(target.At<TexturedQuad>(2).texture_page == 0xBB);
-  CHECK(target.At<TexturedQuad>(3).texture_page == 0xBA);
+  CHECK(chunk.image == manual::PageImage::kBackdrop);
+  CHECK(chunk.color == PageColor{128, 128, 128});
+  CHECK(chunk.texels.front() == manual::PageTexel{128, 52});
+  CHECK(chunk.texels.back() == manual::PageTexel{256, 53});
+  CHECK(target.At<TexturedQuad>(1).texels.front() ==
+        target.At<TexturedQuad>(3).texels.front());
 }
 
 void CheckUpperFadeTiles(const RecordingTarget& target) {
@@ -259,8 +235,7 @@ void CheckUpperFadeTiles(const RecordingTarget& target) {
   CHECK(tile.width == 320);
   CHECK(tile.height == 1);
   CHECK(tile.semi_transparent);
-  CHECK(manual::PackPageTile(tile)[0] == 0x62808080U);
-  CHECK(target.At<TexturePage>(65).page == 0x40);
+  CHECK(tile.color == PageColor{128, 128, 128});
 }
 
 TEST_CASE("Upper scroll fade dims rows 52 to 67 below the up arrow",
@@ -281,7 +256,7 @@ TEST_CASE("Lower scroll fade dims rows 187 up to 172 above the down arrow",
   CHECK(target.At<TexturedQuad>(0).corners == Corners(152, 188, 168, 204));
   CHECK(target.At<TexturedQuad>(0).texels[0] == manual::PageTexel{16, 48});
   CheckFadeRows(target, 187, -1);
-  CHECK(target.At<TexturePage>(65).page == 0x40);
+  CHECK(target.At<PageTile>(64).position == PagePoint{0, 172});
 }
 
 TEST_CASE("Scroll fades show for the no-scroll first middle and last pages",
@@ -313,10 +288,7 @@ void CheckControlShadow(const RecordingTarget& target) {
   CHECK(target.commands[11].slot == manual::kPagePanelSlot);
   CHECK(shadow.corners ==
         manual::PageCorners{{{18, 20}, {113, 20}, {18, 31}, {102, 31}}});
-  CHECK(manual::PackFlatQuad(shadow)[0] == 0x28000000U);
-  CHECK(manual::PackGradientLine(target.At<GradientLine>(0)) ==
-        std::array<std::uint32_t, 4>{0x50203840U, (18U << 16U) | 16U,
-                                     0x00081010U, (18U << 16U) | 111U});
+  CHECK(shadow.color == PageColor{});
 }
 
 TEST_CASE("Control hint boxes shade one shorter line per row over a shadow",
@@ -365,38 +337,26 @@ TEST_CASE("Control hint boxes bound their rows", "[manual-page]") {
   CHECK(refused.commands.empty());
 }
 
-void CheckContentOrder(const RecordingContent& target, const ScreenRect& clip) {
-  REQUIRE(target.events.size() == 5);
-  CHECK(target.events[0].kind == ContentEvent::Kind::kArea);
-  CHECK(target.events[0].area == clip);
-  CHECK(target.events[1].kind == ContentEvent::Kind::kLines);
-  CHECK(target.events[2].kind == ContentEvent::Kind::kIllustration);
-  CHECK(target.events[2].index == 0);
-  CHECK(target.events[3].index == 1);
-  CHECK(target.events[4].kind == ContentEvent::Kind::kArea);
-}
-
 TEST_CASE("Page content clips its lines and illustrations to the panel",
           "[manual-page]") {
   RecordingContent target;
-  const ScreenRect clip{.x = 0, .y = 8, .width = 320, .height = 224};
-  manual::DrawPageContent(2, clip, target);
-  CheckContentOrder(target, clip);
-  CHECK(target.events[4].area ==
-        ScreenRect{.x = 13, .y = 55, .width = 300, .height = 130});
+  manual::DrawPageContent(2, target);
+  REQUIRE(target.events.size() == 3);
+  CHECK(target.events[0].kind == ContentEvent::Kind::kLines);
+  CHECK(target.events[1].kind == ContentEvent::Kind::kIllustration);
+  CHECK(target.events[1].index == 0);
+  CHECK(target.events[2].index == 1);
+  for (const auto& event : target.events) {
+    CHECK(event.area == ScreenRect{13, 55, 300, 130});
+  }
 }
 
-TEST_CASE("Page content follows the right buffer and skips empty lists",
+TEST_CASE("Page content keeps a local diagram clip with no illustrations",
           "[manual-page]") {
-  RecordingContent right;
-  manual::DrawPageContent(2, {.x = 320, .y = 8, .width = 320, .height = 224},
-                          right);
-  REQUIRE(right.events.size() == 5);
-  CHECK(right.events[4].area.x == 333);
-
   RecordingContent empty;
-  manual::DrawPageContent(0, {.width = 320, .height = 224}, empty);
-  CHECK(empty.events.size() == 3);
+  manual::DrawPageContent(0, empty);
+  REQUIRE(empty.events.size() == 1);
+  CHECK(empty.events[0].area == ScreenRect{13, 55, 300, 130});
 }
 
 // --- Live bindings ----------------------------------------------------------
@@ -433,7 +393,7 @@ class PageGlobalsSnapshot {
   void* ordering_;
   int frame_index_;
   int arrow_state_;
-  int held_;
+  std::uint32_t held_;
 };
 
 constexpr std::size_t kPacketWords = 0x8000;
@@ -443,11 +403,16 @@ constexpr std::size_t kFrameSlotBase = 18;
 // A primitive buffer and ordering table bound as frame 0.
 struct PageFrame {
   PageGlobalsSnapshot globals;
+  menu_session_tests::SavedWorkspace workspace;
+  hud_rendering_fixture::InterfaceScene scene;
   std::vector<std::uint32_t> storage =
       std::vector<std::uint32_t>(kPacketWords, 0xDEADBEEF);
   std::vector<std::uint32_t> ordering = std::vector<std::uint32_t>(kTableWords);
 
   PageFrame() {
+    VS::Menu::Framework::SessionWorkspace().backdrop =
+        menu_session_tests::TestBackdrop();
+    scene.Open(ordering);
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
     VS::Render::legacyOrderingTables[0] = ordering.data();
     VS::Render::legacyPrimitiveBuffers[0] = storage.data();
@@ -462,9 +427,6 @@ struct PageFrame {
   [[nodiscard]] std::uint32_t* Word(std::size_t index) {
     return storage.data() + index;
   }
-  [[nodiscard]] std::uint32_t* Slot(std::int32_t slot) {
-    return ordering.data() + kFrameSlotBase + slot;
-  }
   [[nodiscard]] std::size_t Used() const {
     return static_cast<std::size_t>(
         static_cast<const std::uint32_t*>(
@@ -473,57 +435,61 @@ struct PageFrame {
   }
 };
 
-std::uint32_t TagLength(const std::uint32_t* packet) {
-  return static_cast<std::uint32_t>(*packet) >> 24U;
-}
-
-void CheckLiveBackgroundPackets(PageFrame& frame) {
-  CHECK(nextPrim(frame.Slot(7)) == frame.Word(9));
-  CHECK(nextPrim(frame.Word(9)) == frame.Word(0));
-  CHECK(TagLength(frame.Word(0)) == 8);
-  CHECK(frame.storage[1] == 0x38502000U);
-  CHECK(frame.storage[8] == ((187U << 16U) | 317U));
-  CHECK(TagLength(frame.Word(9)) == 2);
-  CHECK(frame.storage[10] == 0xE1000260U);
-  CHECK(frame.storage[11] == 0U);
-}
-
-TEST_CASE(
-    "Live page background links a gradient and a page into the panel slot",
-    "[manual-page-live]") {
+TEST_CASE("Live page background submits an opaque dithered panel",
+          "[manual-page-live]") {
   PageFrame frame;
   manual::LiveDrawPageBackground(8, 52, 310, 136, 0);
-  CHECK(frame.Used() == 12);
-  CheckLiveBackgroundPackets(frame);
+  CHECK(frame.Used() == 0);
+  const auto panel = render_tests::ListedItemAt(0);
+  CHECK(panel.slot == 25);
+  CHECK(panel.polygon.material.dither == true);
+  CHECK_FALSE(panel.polygon.material.semi_transparent);
+  CHECK(panel.polygon.corners[0] == r::DrawCorner{8, 52, 0, 32, 80});
+  CHECK(panel.polygon.corners[3] == r::DrawCorner{317, 187, 0, 5, 51});
 
   const std::uint64_t refusals = manual::LivePageRefusalCount();
   manual::LiveDrawPageBackground(8, 52, 310, 136, 4);
   CHECK(manual::LivePageRefusalCount() == refusals + 1);
-  CHECK(frame.Used() == 12);
+  CHECK(r::FieldDrawCount() == 1);
 }
 
-constexpr std::size_t kFadeWords = 10 + (48 * 10) + (16 * 4) + 3;
+constexpr std::size_t kFadeDraws = 1 + 48 + 16;
 
 void CheckLiveUpperFade(PageFrame& frame) {
-  CHECK(frame.Used() == kFadeWords);
-  CHECK(nextPrim(frame.Slot(-7)) == frame.Word(kFadeWords - 3));
-  CHECK(frame.storage[1] == 0x2D000000U);
-  CHECK(frame.storage[2] == ((38U << 16U) | 152U));
-  CHECK((frame.storage[3] >> 16U) == 0x37F8U);
-  CHECK(frame.storage[11] == 0x2E808080U);
-  CHECK(frame.storage[kFadeWords - 2] == 0xE1000240U);
+  const auto items = render_tests::ListedItems();
+  REQUIRE(items.size() == kFadeDraws);
+  CHECK(items.front().slot == 11);
+  const auto& arrow = items.front().polygon;
+  CHECK(arrow.material.raw_texture);
+  CHECK(arrow.corners.front() == r::DrawCorner{.x = 152, .y = 38, .v = 48});
+  CHECK(arrow.material.native_texture ==
+        frame.scene.field.Art().Material(r::InterfaceSheet::kHud,
+                                         r::InterfacePalette::kStatus));
+  CHECK(
+      items[1].polygon.material.native_texture ==
+      r::NativeTextureMaterial{VS::Menu::Framework::SessionWorkspace().backdrop,
+                               0, r::BlendMode::kAdd});
+  CHECK(items[2].polygon.corners.back() ==
+        r::DrawCorner{256, 53, 128, 128, 128, 256, 53});
+  CHECK(items[3].polygon.corners.front().u == 0);
+  CHECK(items[49].polygon.material.solid_blend == r::BlendMode::kSubtract);
 }
 
 void CheckLiveLowerFade(PageFrame& frame) {
-  CHECK(frame.Used() == 2 * kFadeWords);
-  CHECK(frame.storage[kFadeWords + 2] == ((186U << 16U) | 152U));
-  CHECK((frame.storage[kFadeWords + 3] >> 16U) == 0x37F9U);
-  CHECK((frame.storage[kFadeWords + 3] & 0xFFU) == 16U);
-  CHECK(frame.storage[kFadeWords + 12] == ((187U << 16U) | 0U));
+  CHECK(frame.Used() == 0);
+  CHECK(r::FieldDrawCount() == 2 * kFadeDraws);
+  const auto arrow = render_tests::ListedItemAt(kFadeDraws).polygon;
+  CHECK(arrow.corners.front() ==
+        r::DrawCorner{.x = 152, .y = 186, .u = 16, .v = 48});
+  CHECK(arrow.material.native_texture ==
+        frame.scene.field.Art().Material(
+            r::InterfaceSheet::kHud, r::InterfacePalette::kStatusAlternate));
+  CHECK(render_tests::ListedItemAt(kFadeDraws + 1).polygon.corners.front().y ==
+        187);
 }
 
 TEST_CASE(
-    "Live scroll fades link the arrow rows tiles and page into the fade slot",
+    "Live scroll fades layer arrows over additive strips and subtractive tiles",
     "[manual-page-live]") {
   PageFrame frame;
   VS::Input::LiveControllerState().buttons.previous = VS::Input::Square;
@@ -536,25 +502,32 @@ TEST_CASE(
   CheckLiveLowerFade(frame);
 }
 
+void CheckIncompleteFade() {
+  const auto fill = r::SolidRectangle({0, 0, 1, 1}, 0);
+  while (r::RemainingFieldDraws() >= kFadeDraws) {
+    if (!r::SubmitSceneOverlay(0, std::span(&fill, 1))) {
+      FAIL("cannot fill scene");
+    }
+  }
+  const auto before = manual::LivePageRefusalCount();
+  manual::LiveDrawUpperScrollFade();
+  CHECK(manual::LivePageRefusalCount() == before + 1);
+  CHECK(r::RemainingFieldDraws() == kFadeDraws - 1);
+  CHECK(render_tests::ListedItemAt(0).slot == 11);
+}
+
 TEST_CASE("Live page arrows refuse unknown types and full buffers",
           "[manual-page-live]") {
   PageFrame frame;
   const std::uint64_t refusals = manual::LivePageRefusalCount();
   manual::LiveDrawPageArrow(manual::PageArrow::kDown);
-  CHECK(frame.Used() == 10);
-  CHECK(nextPrim(frame.Slot(-7)) == frame.Word(0));
+  CHECK(frame.Used() == 0);
+  CHECK(render_tests::ListedItemAt(0).slot == 11);
   // A generated caller passing a value outside the enum is refused.
   // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
   manual::LiveDrawPageArrow(static_cast<manual::PageArrow>(2));
   CHECK(manual::LivePageRefusalCount() == refusals + 1);
-
-  // Room for the arrow but not the whole fade: nothing is linked.
-  VS::Render::FrameScratchpad().primitive_cursor =
-      frame.Word(frame.storage.size() - 100);
-  manual::LiveDrawUpperScrollFade();
-  CHECK(manual::LivePageRefusalCount() == refusals + 2);
-  CHECK(frame.Used() == frame.storage.size() - 100);
-  CHECK(nextPrim(frame.Slot(-7)) == frame.Word(0));
+  CheckIncompleteFade();
 
   VS::Render::FrameScratchpad().primitive_cursor = frame.Word(0);
   VS::Render::FrameScratchpad().ordering_table = frame.ordering.data() + 3;
@@ -563,57 +536,49 @@ TEST_CASE("Live page arrows refuse unknown types and full buffers",
   CHECK(frame.Used() == 0);
 }
 
-void CheckLiveControlPackets(PageFrame& frame) {
-  CHECK(frame.Used() == (11 * 5) + 6);
-  CHECK(nextPrim(frame.Slot(7)) == frame.Word(55));
-  CHECK(nextPrim(frame.Word(5)) == frame.Word(0));
-  CHECK(TagLength(frame.Word(0)) == 4);
-  CHECK(frame.storage[1] == 0x50203840U);
-  CHECK(TagLength(frame.Word(55)) == 5);
-  CHECK(frame.storage[60] == ((31U << 16U) | 102U));
-}
-
-TEST_CASE(
-    "Live control hint boxes link their lines and shadow into the panel slot",
-    "[manual-page-live]") {
+TEST_CASE("Live control hints submit eleven lines and a slanted panel shadow",
+          "[manual-page-live]") {
   PageFrame frame;
   manual::LiveDrawControlsBackground(16, 18, 96, 12);
-  CheckLiveControlPackets(frame);
+  CHECK(frame.Used() == 0);
+  const auto items = render_tests::ListedItems();
+  REQUIRE(items.size() == 12);
+  CHECK(items.front().slot == 25);
+  CHECK(r::IsFieldLine(items.front().polygon));
+  CHECK(items.front().polygon.material.dither == false);
+  CHECK(items.front().polygon.corners.front() ==
+        r::DrawCorner{16, 18, 64, 56, 32});
+  CHECK(items.back().polygon.corners.back() == r::DrawCorner{102, 31});
 
   const std::uint64_t refusals = manual::LivePageRefusalCount();
   manual::LiveDrawControlsBackground(0, 0, 4, 1000);
   CHECK(manual::LivePageRefusalCount() == refusals + 1);
-  CHECK(frame.Used() == 61);
+  CHECK(r::FieldDrawCount() == 12);
 }
 
-void CheckLiveContentAreas(PageFrame& frame) {
-  CHECK(frame.Used() == 6);
-  CHECK(nextPrim(frame.Slot(0)) == frame.Word(3));
-  CHECK(nextPrim(frame.Word(3)) == frame.Word(0));
-  CHECK(TagLength(frame.Word(0)) == 2);
-  CHECK(frame.storage[1] == 0xE3000140U);
-  CHECK(frame.storage[2] == (0xE4000000U | (239U << 10U) | 639U));
-  CHECK(frame.storage[4] == (0xE3000000U | (55U << 10U) | 333U));
-  CHECK(frame.storage[5] == (0xE4000000U | (184U << 10U) | 632U));
-}
-
-TEST_CASE("Live page content restores the back buffer clip around the panel",
-          "[manual-page-live]") {
+TEST_CASE(
+    "Live page content clips only the diagram and rejects mismatched blinks",
+    "[manual-page-live]") {
   PageFrame frame;
   VS::Content::HelpPage page;
   setRECT(&VS::Render::legacyDrawEnvironments[1].clip, 320, 0, 320, 240);
 
-  manual::LiveDrawPageContent(page, {}, {}, 0);
-  CheckLiveContentAreas(frame);
-
+  page.diagram_lines.push_back(
+      {.from = {-4, 0}, .to = {310, 50}, .blink = std::nullopt});
+  std::array<manual::BlinkState, 1> blinks{};
+  manual::LiveDrawPageContent(page, {}, blinks, 0, {});
+  manual::LiveDrawPageBackground(0, 0, 320, 240, 0);
+  REQUIRE(r::FieldDrawCount() == 2);
+  CHECK(render_tests::ListedItemAt(0).polygon.clip ==
+        ScreenRect{13, 55, 300, 130});
+  CHECK_FALSE(render_tests::ListedItemAt(1).polygon.clip);
   const std::uint64_t refusals = manual::LivePageRefusalCount();
-  page.diagram_lines.resize(1);
-  manual::LiveDrawPageContent(page, {}, {}, 0);
+  manual::LiveDrawPageContent(page, {}, {}, 0, {});
   page.diagram_lines.clear();
   page.illustrations.resize(1);
-  std::array<manual::BlinkState, 1> blinks{};
-  manual::LiveDrawPageContent(page, {}, blinks, 0);
+  manual::LiveDrawPageContent(page, {}, blinks, 0, {});
   CHECK(manual::LivePageRefusalCount() == refusals + 2);
-  CHECK(frame.Used() == 6);
+  CHECK(r::FieldDrawCount() == 2);
+  CHECK(frame.Used() == 0);
 }
 }  // namespace

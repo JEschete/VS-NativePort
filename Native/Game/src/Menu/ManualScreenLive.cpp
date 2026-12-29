@@ -1,7 +1,7 @@
 // Hand-maintained (tools/port/owned.csv).
 // Live binding for the manual's screen and help pages (ManualScreen.cpp):
 // MENUE.PRG's statics, the menu framework, the HUD, the converted help atlases
-// and pages, the display state, the buttons and the frame's ordering table.
+// and pages, the display state, the buttons and native field layers.
 #include "Menu/ManualScreenLive.hpp"
 
 #include <algorithm>
@@ -22,7 +22,6 @@
 #include "Field/Manual.hpp"
 #include "Field/RoomRenderingLive.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
@@ -36,9 +35,7 @@
 #include "Menu/ManualTopicsLive.hpp"
 #include "Menu/TextBoxStateLive.hpp"
 #include "Menu/TextBoxTextLive.hpp"
-#include "Render/GameFontLive.hpp"
-#include "Render/TexturePagesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
+#include "Render/FieldDraws.hpp"
 
 namespace VS::Menu::manual {
 namespace {
@@ -208,14 +205,7 @@ class LiveHelpPagesHost final : public HelpPagesHost {
     return static_cast<std::uint8_t>(VS::Input::LiveSettings().cursor_memory);
   }
   void ClearDisplayState() override { VS::Field::manualDisplayState = {}; }
-  void ReserveTexturePages(std::uint32_t first, std::uint32_t count,
-                           std::int32_t owner) override {
-    static_cast<void>(Render::ReserveLiveTexturePageRange(first, count, owner));
-  }
-  void RetireTexturePages(std::uint32_t first, std::uint32_t count,
-                          std::int32_t owner) override {
-    static_cast<void>(Render::RetireLiveTexturePageRange(first, count, owner));
-  }
+  void SetHelpActive(bool active) override { resources_.active = active; }
   void SetBackgroundPriority(std::int32_t layer,
                              std::int32_t brightness) override {
     Framework::SetBackgroundPriority(framework_, layer, brightness);
@@ -255,7 +245,6 @@ class LiveHelpPagesHost final : public HelpPagesHost {
   // as the original's freshly read file had. A failure is logged here and
   // refused by the next step.
   void LoadHelpPage(std::int32_t topic) override {
-    ReleaseHelpPage();
     const VS::Content::DataStore* const store = VS::Content::DataStore::Get();
     if (store == nullptr) {
       RefuseLive("Manual help page has no data store");
@@ -278,33 +267,40 @@ class LiveHelpPagesHost final : public HelpPagesHost {
   void ReleaseHelpPage() override {
     if (resources_.help_page) ClearLivePageText();
     resources_.help_page.reset();
+    resources_.help_art.reset();
+    resources_.images.clear();
     resources_.illustration_blinks.clear();
     resources_.line_blinks.clear();
   }
   // The art of topic row `topic` (manual topic topic + 1). A failure is
-  // logged here and refused by UploadHelpArt.
+  // logged here and refused by BindHelpArt.
   void LoadHelpArt(std::int32_t topic) override {
-    resources_.help_art.reset();
+    ReleaseHelpPage();
     const VS::Content::DataStore* const store = VS::Content::DataStore::Get();
     if (store == nullptr) {
       RefuseLive("Manual help art has no data store");
       return;
     }
-    auto art =
-        VS::Content::LoadHelpArt(*store, static_cast<std::uint32_t>(topic) + 1);
+    auto art = VS::Content::LoadHelpAtlases(
+        *store, static_cast<std::uint32_t>(topic) + 1);
     if (!art) {
       RefuseLive(art.error());
       return;
     }
     resources_.help_art = std::move(*art);
   }
-  [[nodiscard]] bool UploadHelpArt() override {
+  [[nodiscard]] bool BindHelpArt() override {
     if (!resources_.help_art) {
       return false;
     }
-    const bool uploaded = LiveUploadHelpArt(*resources_.help_art);
+    auto art = BindIllustrationArt(std::move(*resources_.help_art));
     resources_.help_art.reset();
-    return uploaded;
+    if (!art) {
+      RefuseLive(art.error());
+      return false;
+    }
+    resources_.images = *std::move(art);
+    return true;
   }
   void InitTextBox(const TextBoxPlacement& placement) override {
     Menu::InitLiveTextBox(placement.id, placement.flags, placement.x,
@@ -341,7 +337,7 @@ class LiveHelpPagesHost final : public HelpPagesHost {
   }
   void DrawButtonIcon(Framework::ButtonIcon button, std::int32_t x,
                       std::int32_t y, std::int32_t layer) override {
-    if (OrderingEntry(layer) != nullptr) {
+    if (LayerReady(layer)) {
       Framework::DrawButtonIcon(
           framework_, button, x, y,
           {.base = Framework::LayerBase::kScene, .slot = layer});
@@ -349,9 +345,10 @@ class LiveHelpPagesHost final : public HelpPagesHost {
   }
   void DrawText(std::string_view text, std::int32_t xy, std::int32_t color,
                 std::int32_t layer) override {
-    if (std::uint32_t* const entry = OrderingEntry(layer); entry != nullptr) {
-      const std::string terminated(text);
-      Render::DrawLiveCompactTextColor(terminated.c_str(), xy, color, entry);
+    if (LayerReady(layer)) {
+      framework_.host.DrawCompactText({Framework::LayerBase::kScene, layer},
+                                      text, static_cast<std::uint32_t>(xy),
+                                      static_cast<std::uint32_t>(color));
     }
   }
   void DrawControlsBackground(const ScreenRect& rect) override {
@@ -377,7 +374,8 @@ class LiveHelpPagesHost final : public HelpPagesHost {
       return;
     }
     LiveDrawPageContent(*resources_.help_page, resources_.illustration_blinks,
-                        resources_.line_blinks, state_.scroll);
+                        resources_.line_blinks, state_.scroll,
+                        resources_.images);
   }
   void CopyPageText() override {
     LiveCopyOwnedPageText(resources_, state_.scroll);
@@ -385,14 +383,12 @@ class LiveHelpPagesHost final : public HelpPagesHost {
   void Refuse(std::string_view reason) override { RefuseLive(reason); }
 
  private:
-  // The original's scratch[1] + layer: the frame's scene ordering table.
-  [[nodiscard]] static std::uint32_t* OrderingEntry(std::int32_t layer) {
-    std::uint32_t* const entry =
-        Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kScene, layer);
-    if (entry == nullptr) {
-      RefuseLive("Manual controls have no frame ordering table");
+  [[nodiscard]] static bool LayerReady(std::int32_t layer) {
+    if (!Render::SceneOverlayLayer(layer) || !Render::RemainingFieldDraws()) {
+      RefuseLive("Manual controls have no field layer");
+      return false;
     }
-    return entry;
+    return true;
   }
 
   Framework::Context& framework_;
@@ -518,24 +514,13 @@ int LiveUpdateHelpPages() {
 }
 
 bool LiveCleanupOwnedResources(Screen& screen, LiveResources& resources) {
-  auto& pages = Render::LiveTexturePages();
-  bool owns_texture_pages = true;
-  for (std::size_t offset = 0; offset < kHelpTexturePageCount; ++offset) {
-    const auto& page = pages[kHelpTexturePage + offset];
-    if (page.state != Render::TexturePageState::kOwned ||
-        page.owner != kHelpTexturePageOwner) {
-      owns_texture_pages = false;
-      break;
-    }
-  }
-
   const bool has_resources = resources.help_page.has_value() ||
                              resources.help_art.has_value() ||
-                             owns_texture_pages;
+                             !resources.images.empty() || resources.active;
   if (!has_resources) {
     return true;
   }
-  const bool touch_ui = screen.step != kScreenClosed || owns_texture_pages;
+  const bool touch_ui = screen.step != kScreenClosed || resources.active;
 
   if (touch_ui && Menu::LiveTextBox(kPageTextBox) == nullptr) {
     RefuseLive("Manual cleanup cannot hide a missing page text box");
@@ -551,15 +536,7 @@ bool LiveCleanupOwnedResources(Screen& screen, LiveResources& resources) {
     }
     host.ReleaseHelpPage();
   });
-  resources.help_art.reset();
-  if (owns_texture_pages) {
-    if (Render::RetireLiveTexturePageRange(kHelpTexturePage,
-                                           kHelpTexturePageCount,
-                                           kHelpTexturePageOwner) == 0) {
-      RefuseLive("Manual cleanup could not retire help texture pages");
-      return false;
-    }
-  }
+  resources.active = false;
   return true;
 }
 

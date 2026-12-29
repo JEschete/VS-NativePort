@@ -8,32 +8,19 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Content/HelpPage.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/Manual.hpp"
 #include "Menu/ManualPageLive.hpp"
 #include "Menu/ManualScreenLive.hpp"
 #include "Menu/ManualTopicsLive.hpp"
+#include "Menu/MenuSessionRestore.hpp"
 #include "Menu/TextBoxStateLive.hpp"
 #include "Menu/TextBoxTextLive.hpp"
-#include "Render/Display.hpp"
-#include "Render/Frame.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/NativeTextLayout.hpp"
-#include "Render/Render.hpp"
-#include "Render/UiPrimitives.hpp"
 #include "TestSupport/CompactFontFixture.hpp"
-
-using VS::Legacy::ClearOTagR;
-using VS::Legacy::isendprim;
-using VS::Legacy::LINE_G2;
-using VS::Legacy::nextPrim;
-using VS::Legacy::P_TAG;
-using VS::Legacy::POLY_F4;
-using VS::Legacy::POLY_FT4;
-using VS::Legacy::POLY_G4;
-using VS::Legacy::TILE;
 
 namespace {
 __declspec(noinline) void ReuseReturnedStack() {
@@ -44,96 +31,65 @@ __declspec(noinline) void ReuseReturnedStack() {
 }
 
 struct ManualFrameFixture {
-  VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
-  void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
-  void* saved_ordering = VS::Render::legacyOrderingTables[0];
-  int saved_framebuffer = VS::Render::frameBuf;
+  hud_rendering_fixture::LiveFrame frame;
+  menu_session_tests::SavedWorkspace workspace;
   int saved_scroll = VS::Menu::manual::scrollPosition;
   int saved_arrow = VS::Menu::manual::pageArrowAnimState;
-  std::vector<std::uint32_t> storage =
-      std::vector<std::uint32_t>(0x8002, 0xDEADBEEF);
-  std::array<std::uint32_t, 64> ordering{};
 
   ManualFrameFixture() {
-    VS::Render::frameBuf = 0;
-    VS::Render::legacyPrimitiveBuffers[0] = storage.data() + 1;
-    ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-    VS::Render::legacyOrderingTables[0] = ordering.data();
-    VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
-    VS::Render::FrameScratchpad().ordering_table = ordering.data() + 16;
+    VS::Menu::Framework::SessionWorkspace().backdrop =
+        menu_session_tests::TestBackdrop();
+    frame.primitives.fill(0xDEADBEEF);
     VS::Menu::manual::scrollPosition = 0;
     VS::Menu::manual::pageArrowAnimState = 0;
   }
 
   ~ManualFrameFixture() {
-    VS::Render::FrameScratchpad() = saved_frame;
-    VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
-    VS::Render::legacyOrderingTables[0] = saved_ordering;
-    VS::Render::frameBuf = saved_framebuffer;
     VS::Menu::manual::scrollPosition = saved_scroll;
     VS::Menu::manual::pageArrowAnimState = saved_arrow;
   }
 
-  void CheckPackets(std::size_t bytes, unsigned expected) const {
-    const auto* begin = reinterpret_cast<const std::byte*>(storage.data() + 1);
-    CHECK(VS::Render::FrameScratchpad().primitive_cursor == begin + bytes);
-    CHECK(storage.front() == 0xDEADBEEF);
-    CHECK(storage.back() == 0xDEADBEEF);
-    const void* packet = &ordering.back();
-    unsigned count = 0;
-    unsigned traversed = 0;
-    while (packet != nullptr && traversed < 512) {
-      ++traversed;
-      const auto* tag = static_cast<const P_TAG*>(packet);
-      if (tag->len != 0) ++count;
-      packet = isendprim(packet) ? nullptr : nextPrim(packet);
-    }
-    CHECK(packet == nullptr);
-    CHECK(count == expected);
+  void CheckDraws(std::size_t expected, std::size_t layer) const {
+    const auto items = render_tests::ListedItems();
+    CHECK(frame.UsedWords() == 0);
+    CHECK(std::ranges::all_of(frame.primitives,
+                              [](auto word) { return word == 0xDEADBEEF; }));
+    CHECK(items.size() == expected);
+    CHECK(std::ranges::all_of(
+        items, [layer](const auto& item) { return item.slot == layer; }));
   }
 };
 }  // namespace
 
-TEST_CASE("Manual panels use full native frame pointers and packet links",
-          "[menu][manual][render]") {
+TEST_CASE(
+    "Manual panels submit complete field layers without primitive storage",
+    "[menu][manual][render]") {
   const int operation = GENERATE(0, 1, 2, 3, 4, 5);
   ManualFrameFixture fixture;
-  REQUIRE(reinterpret_cast<std::uintptr_t>(fixture.storage.data()) >
-          UINT32_MAX);
-  std::size_t bytes = 0;
-  unsigned packets = 0;
+  std::size_t count = 1;
   switch (operation) {
     case 0:
       VS::Menu::manual::LiveDrawControlsBackground(16, 18, 96, 12);
-      bytes = 11 * sizeof(LINE_G2) + sizeof(POLY_F4);
-      packets = 12;
+      count = 12;
       break;
     case 1:
       VS::Menu::manual::LiveDrawPageBackground(8, 52, 310, 136, 0);
-      bytes = sizeof(POLY_G4) + 3 * sizeof(std::uint32_t);
-      packets = 2;
       break;
     case 2:
       VS::Menu::manual::LiveDrawUpperScrollFade();
-      bytes =
-          49 * sizeof(POLY_FT4) + 16 * sizeof(TILE) + 3 * sizeof(std::uint32_t);
-      packets = 66;
+      count = 65;
       break;
     case 3:
       VS::Menu::manual::LiveDrawLowerScrollFade();
-      bytes =
-          49 * sizeof(POLY_FT4) + 16 * sizeof(TILE) + 3 * sizeof(std::uint32_t);
-      packets = 66;
+      count = 65;
       break;
     default:
       VS::Menu::manual::LiveDrawPageArrow(
           operation == 4 ? VS::Menu::manual::PageArrow::kUp
                          : VS::Menu::manual::PageArrow::kDown);
-      bytes = sizeof(POLY_FT4);
-      packets = 1;
       break;
   }
-  fixture.CheckPackets(bytes, packets);
+  fixture.CheckDraws(count, operation < 2 ? 25 : 11);
 }
 
 TEST_CASE("Manual page text remains alive until the textbox renders it",

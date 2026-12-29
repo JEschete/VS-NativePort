@@ -5,30 +5,24 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Content/HelpArt.hpp"
 #include "Content/HelpPage.hpp"
-#include "Legacy/Psx.hpp"
+#include "Menu/HelpArtStore.hpp"
 #include "Menu/Manual.hpp"
 #include "Menu/ManualIllustration.hpp"
 #include "Menu/ManualIllustrationLive.hpp"
-#include "Render/Display.hpp"
-#include "Render/Frame.hpp"
-#include "Render/Render.hpp"
-#include "Render/UiPrimitives.hpp"
-
-using VS::Legacy::ClearOTagR;
-using VS::Legacy::LoadImage;
-using VS::Legacy::nextPrim;
-using VS::Legacy::RECT;
-using VS::Legacy::setRECT;
-using VS::Legacy::StoreImage;
+#include "Menu/ManualPageLive.hpp"
+#include "Render/FieldDraws.hpp"
+#include "Render/TextureInstance.hpp"
 
 // Contracts of the manual's illustrations (MENUE.PRG 494.c:481-511, 619-713,
-// 883-960): the help art uploads, the atlas sprites and diagram lines of a
+// 883-960): the retained artwork, atlas sprites and diagram lines of a
 // help page and their blinks.
 namespace {
 namespace manual = VS::Menu::manual;
@@ -37,20 +31,8 @@ using manual::DrawResult;
 using VS::Content::HelpBlink;
 using VS::Content::HelpPageLine;
 using VS::Content::HelpPageSprite;
-using VS::Render::ScreenRect;
-
-// Keeps a copy of each upload's words.
-class FakeUploader final : public manual::ImageUploader {
- public:
-  std::vector<ScreenRect> areas;
-  std::vector<std::vector<std::uint32_t>> words;
-
-  void Upload(const ScreenRect& area,
-              std::span<const std::uint32_t> pixels) override {
-    areas.push_back(area);
-    words.emplace_back(pixels.begin(), pixels.end());
-  }
-};
+namespace r = VS::Render;
+namespace content = VS::Content;
 
 class FakeIllustration final : public manual::IllustrationTarget {
  public:
@@ -83,72 +65,62 @@ HelpPageLine Line(std::int32_t x0, std::int32_t y0, std::int32_t x1,
           .blink = std::nullopt};
 }
 
-// Art whose halfwords count up from each slot's base.
-VS::Content::HelpArt Art(std::span<const std::uint32_t> tile_slots,
-                         std::span<const std::uint32_t> clut_slots) {
-  VS::Content::HelpArt art;
-  for (const std::uint32_t slot : tile_slots) {
-    VS::Content::HelpArtTile tile{.slot = slot};
-    for (std::size_t i = 0; i < tile.words.size(); ++i) {
-      tile.words.at(i) = static_cast<std::uint16_t>((slot << 8U) + i);
-    }
-    art.tiles.push_back(tile);
+std::vector<content::HelpAtlasAssets> Topic(bool four_bit) {
+  help_art_tests::HelpArtStore store;
+  constexpr std::uint32_t kTopic = 1;
+  if (four_bit) {
+    constexpr std::array<std::uint16_t, 1> kTile{37};
+    store.AddTopic(kTopic, help_art_tests::HelpAssetBytes(38, 1),
+                   help_art_tests::HelpPageBytes(16, 0, kTile, 16, 16));
+  } else {
+    const auto [assets, page] = help_art_tests::EightBitTopic(2);
+    store.AddTopic(kTopic, assets, page);
   }
-  for (const std::uint32_t slot : clut_slots) {
-    VS::Content::HelpArtClut clut{.slot = slot};
-    for (std::size_t i = 0; i < clut.colors.size(); ++i) {
-      clut.colors.at(i) =
-          static_cast<std::uint16_t>(0x8000U | (slot << 4U) | i);
-    }
-    art.cluts.push_back(clut);
+  if (auto opened = store.Open(); !opened) {
+    FAIL(opened.error());
   }
-  return art;
+  const auto* current = content::DataStore::Get();
+  if (!current) FAIL("Manual test needs a data store");
+  auto atlases = content::LoadHelpAtlases(*current, kTopic);
+  if (!atlases) FAIL(atlases.error());
+  return *std::move(atlases);
 }
 
-// --- Help art uploads -------------------------------------------------------
-
-TEST_CASE("Help art tiles fill the atlas 48 per row from their slots",
+TEST_CASE("Help art resolves complete native UVs through the final atlas tile",
           "[manual-illustration]") {
-  const std::array<std::uint32_t, 3> tiles{0, 47, 767};
-  FakeUploader uploader;
-  CHECK(manual::UploadHelpArt(Art(tiles, {}), uploader));
-  CHECK(uploader.areas == std::vector<ScreenRect>{
-                              {.x = 832, .y = 256, .width = 4, .height = 16},
-                              {.x = 1020, .y = 256, .width = 4, .height = 16},
-                              {.x = 1020, .y = 496, .width = 4, .height = 16}});
-  REQUIRE(uploader.words.size() == 3);
-  REQUIRE(uploader.words[1].size() == manual::kTileWords);
-  // Two halfwords per word, the first in the low half.
-  CHECK(uploader.words[1][0] == 0x2F012F00U);
-  CHECK(uploader.words[1][31] == 0x2F3F2F3EU);
+  auto source = Topic(false);
+  help_art_tests::GrowAtlas(source.at(0), 768, 1);
+  auto art = manual::BindIllustrationArt(std::move(source));
+  if (!art) FAIL(art.error());
+  const auto& sheet = art->at(content::ImageDepth::kIndexed8);
+  CHECK(sheet.tiles.at(0) == content::HelpAtlasUvRect{0, 0, 8, 16});
+  CHECK(sheet.tiles.at(47) == content::HelpAtlasUvRect{376, 0, 384, 16});
+  CHECK(sheet.tiles.at(767) == content::HelpAtlasUvRect{376, 240, 384, 256});
+  CHECK(sheet.texture->Image().indices.back() == 255);
 }
 
-TEST_CASE("Help art CLUTs fill the grid 16 per row from their slots",
+TEST_CASE("Help art binds complete palette rows with their authored indices",
           "[manual-illustration]") {
-  const std::array<std::uint32_t, 3> cluts{0, 17, 255};
-  FakeUploader uploader;
-  CHECK(manual::UploadHelpArt(Art({}, cluts), uploader));
-  CHECK(uploader.areas == std::vector<ScreenRect>{
-                              {.x = 768, .y = 496, .width = 16, .height = 1},
-                              {.x = 784, .y = 497, .width = 16, .height = 1},
-                              {.x = 1008, .y = 511, .width = 16, .height = 1}});
-  REQUIRE(uploader.words.size() == 3);
-  REQUIRE(uploader.words[1].size() == manual::kClutWords);
-  CHECK(uploader.words[1][0] == 0x81118110U);
-  CHECK(uploader.words[1][7] == 0x811F811EU);
+  auto art = manual::BindIllustrationArt(Topic(false));
+  if (!art) FAIL(art.error());
+  const auto& sheet = art->at(content::ImageDepth::kIndexed8);
+  const auto& palette =
+      sheet.texture->Image().palettes.at(sheet.palettes.at(0));
+  REQUIRE(palette.size() == 256);
+  CHECK(palette.front() == 0x8000);
+  CHECK(palette.back() == 0x80FF);
+  CHECK(sheet.texture->Image().indices.front() == 1);
 }
 
-TEST_CASE("Help art past the VRAM grids uploads nothing",
+TEST_CASE("Help art refuses invalid tile and palette slots before publication",
           "[manual-illustration]") {
-  const std::array<std::uint32_t, 2> tiles{0, 768};
-  const std::array<std::uint32_t, 2> good_tiles{0, 1};
-  const std::array<std::uint32_t, 2> cluts{0, 256};
-  FakeUploader uploader;
-  CHECK_FALSE(manual::UploadHelpArt(Art(tiles, {}), uploader));
-  CHECK_FALSE(manual::UploadHelpArt(Art(good_tiles, cluts), uploader));
-  CHECK(uploader.areas.empty());
-  CHECK(manual::UploadHelpArt({}, uploader));
-  CHECK(uploader.areas.empty());
+  auto source = Topic(false);
+  auto invalid = source;
+  invalid.front().atlas.tiles.back().source_index = 768;
+  CHECK_FALSE(manual::BindIllustrationArt(std::move(invalid)));
+  source.front().atlas.palettes.front().source_clut_start = 256;
+  CHECK_FALSE(manual::BindIllustrationArt(std::move(source)));
+  CHECK(manual::BindIllustrationArt({}));
 }
 
 // --- F03006 _getAnimationState ----------------------------------------------
@@ -229,7 +201,7 @@ TEST_CASE(
 
 // --- F03000 _drawSprite -----------------------------------------------------
 
-TEST_CASE("Illustration tiles map atlas indices to texture pages and texels",
+TEST_CASE("Illustration tiles retain source identities and crop the final tile",
           "[manual-illustration]") {
   const HelpPageSprite sprite{.at = {.x = 10},
                               .width = 20,
@@ -245,23 +217,21 @@ TEST_CASE("Illustration tiles map atlas indices to texture pages and texels",
   REQUIRE(target.tiles.size() == 2);
   CHECK(target.tiles[0] == manual::IllustrationTile{.x = 23,
                                                     .y = 55,
-                                                    .u = 0x20,
-                                                    .v = 16,
-                                                    .clut = 0x7C71,
+                                                    .tile = 50,
+                                                    .palette = 17,
                                                     .width = 16,
                                                     .height = 16,
-                                                    .texture_page = 0x1D});
+                                                    .four_bit = true});
   CHECK(target.tiles[1] == manual::IllustrationTile{.x = 39,
                                                     .y = 55,
-                                                    .u = 0x50,
-                                                    .v = 0,
-                                                    .clut = 0x7C71,
+                                                    .tile = 37,
+                                                    .palette = 17,
                                                     .width = 4,
                                                     .height = 16,
-                                                    .texture_page = 0x1F});
+                                                    .four_bit = true});
 }
 
-TEST_CASE("Eight-bit illustrations use 8-texel tiles and the depth bit",
+TEST_CASE("Eight-bit illustrations retain their depth and crop both axes",
           "[manual-illustration]") {
   const HelpPageSprite sprite{.at = {},
                               .width = 10,
@@ -273,15 +243,15 @@ TEST_CASE("Eight-bit illustrations use 8-texel tiles and the depth bit",
   CHECK(manual::DrawIllustration(sprite, blink, 0, target) ==
         DrawResult::kDrawn);
   REQUIRE(target.tiles.size() == 4);
-  CHECK(target.tiles[0].texture_page == 0x9F);
-  CHECK(target.tiles[0].u == 40);
+  CHECK_FALSE(target.tiles[0].four_bit);
+  CHECK(target.tiles[0].tile == 37);
   CHECK(target.tiles[1].width == 2);
-  CHECK(target.tiles[1].texture_page == 0x9E);
+  CHECK(target.tiles[1].tile == 20);
   CHECK(target.tiles[2].height == 4);
   CHECK(target.tiles[2].y == 71);
 }
 
-TEST_CASE("Eight-bit illustration tile 0 starts the first eight-bit page",
+TEST_CASE("Eight-bit illustration tile zero remains a valid source",
           "[manual-illustration]") {
   const HelpPageSprite sprite{
       .at = {}, .width = 8, .height = 16, .tiles = {0}, .blink = std::nullopt};
@@ -290,15 +260,27 @@ TEST_CASE("Eight-bit illustration tile 0 starts the first eight-bit page",
   CHECK(manual::DrawIllustration(sprite, blink, 0, target) ==
         DrawResult::kDrawn);
   REQUIRE(target.tiles.size() == 1);
-  CHECK(target.tiles[0].u == 0);
-  CHECK(target.tiles[0].texture_page == 0x9D);
+  CHECK(target.tiles[0].tile == 0);
+  CHECK_FALSE(target.tiles[0].four_bit);
 }
 
-TEST_CASE("Illustration palettes pack their grid cell into the CLUT word",
+TEST_CASE("Illustrations carry palette identities without truncating slot 255",
           "[manual-illustration]") {
-  CHECK(manual::IllustrationClut(0) == 0x7C30);
-  CHECK(manual::IllustrationClut(17) == 0x7C71);
-  CHECK(manual::IllustrationClut(255) == 0x7FFF);
+  for (auto slot : {0U, 17U, 255U}) {
+    const HelpPageSprite sprite{.at = {},
+                                .width = 16,
+                                .height = 16,
+                                .four_bit = true,
+                                .clut = slot,
+                                .tiles = {0},
+                                .blink = std::nullopt};
+    FakeIllustration target;
+    BlinkState blink;
+    REQUIRE(manual::DrawIllustration(sprite, blink, 0, target) ==
+            DrawResult::kDrawn);
+    REQUIRE(target.tiles.size() == 1);
+    CHECK(target.tiles.front().palette == slot);
+  }
 }
 
 TEST_CASE(
@@ -317,7 +299,7 @@ TEST_CASE(
         DrawResult::kDrawn);
   REQUIRE(target.tiles.size() == 1);
   CHECK(target.tiles[0].y == 45);
-  CHECK(target.tiles[0].u == 0x20);
+  CHECK(target.tiles[0].tile == 2);
   sprite.at.y = 129;
   CHECK(manual::DrawIllustration(sprite, blink, 0, target) ==
         DrawResult::kDrawn);
@@ -462,56 +444,38 @@ TEST_CASE("Diagram lines refuse blink states that differ from their lines",
 
 // --- Live bindings ----------------------------------------------------------
 
-struct LiveFrameFixture {
-  VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
-  void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
-  void* saved_table = VS::Render::legacyOrderingTables[0];
-  int saved_framebuffer = VS::Render::frameBuf;
-  std::vector<std::uint32_t> storage =
-      std::vector<std::uint32_t>(0x20000 / 4, 0xDEADBEEF);
-  std::vector<std::uint32_t> ordering = std::vector<std::uint32_t>(0x2088 / 4);
+using LiveFrameFixture = hud_rendering_fixture::LiveFrame;
 
-  LiveFrameFixture() {
-    VS::Render::frameBuf = 0;
-    VS::Render::legacyPrimitiveBuffers[0] = storage.data();
-    VS::Render::legacyOrderingTables[0] = ordering.data();
-    VS::Render::FrameScratchpad().primitive_cursor = storage.data();
-    VS::Render::FrameScratchpad().ordering_table = ordering.data() + 18;
-    ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-  }
-  LiveFrameFixture(const LiveFrameFixture&) = delete;
-  LiveFrameFixture& operator=(const LiveFrameFixture&) = delete;
-  LiveFrameFixture(LiveFrameFixture&&) = delete;
-  LiveFrameFixture& operator=(LiveFrameFixture&&) = delete;
-  ~LiveFrameFixture() {
-    VS::Render::FrameScratchpad() = saved_frame;
-    VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
-    VS::Render::legacyOrderingTables[0] = saved_table;
-    VS::Render::frameBuf = saved_framebuffer;
-  }
-};
-
-TEST_CASE("Live illustrations queue a sprite and texture page per tile",
-          "[manual-illustration-live]") {
-  LiveFrameFixture frame;
+void DrawCroppedIllustration() {
   const HelpPageSprite sprite{.at = {.x = 10, .y = 20},
                               .width = 8,
                               .height = 8,
                               .four_bit = true,
                               .tiles = {37},
                               .blink = std::nullopt};
-  BlinkState blink;
+  std::array<BlinkState, 1> blinks{};
+  auto art = manual::BindIllustrationArt(Topic(true));
+  if (!art) FAIL(art.error());
+  manual::LiveDrawPageContent({{}, {sprite}, {}}, blinks, {}, 1, *art);
+}
 
-  manual::LiveDrawIllustration(sprite, blink, 1);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        frame.storage.data() + 7);
-  CHECK(nextPrim(&frame.ordering[18]) == frame.storage.data() + 5);
-  CHECK(nextPrim(frame.storage.data() + 5) == frame.storage.data());
-  CHECK(frame.storage[6] == 0xE100021FU);
-  CHECK(frame.storage[1] == 0x65000000U);
-  CHECK(frame.storage[2] == ((62U << 16U) | 23U));
-  CHECK(frame.storage[3] == ((0x7C30U << 16U) | 0x50U));
-  CHECK(frame.storage[4] == ((8U << 16U) | 8U));
+TEST_CASE("Live illustrations retain cropped four-bit art after topic release",
+          "[manual-illustration-live]") {
+  LiveFrameFixture frame;
+  DrawCroppedIllustration();
+  REQUIRE(r::FieldDrawCount() == 1);
+  const auto item = render_tests::ListedItemAt(0);
+  CHECK(item.slot == 18);
+  CHECK(item.polygon.clip == manual::kContentClip);
+  CHECK(item.polygon.material.raw_texture);
+  const auto& texture = item.polygon.material.native_texture;
+  if (!texture || !texture->texture) FAIL("Manual lost its atlas");
+  CHECK(texture->texture->Image().depth == content::ImageDepth::kIndexed4);
+  CHECK(item.polygon.corners.front() ==
+        r::DrawCorner{.x = 23, .y = 62, .u = 592, .v = 0});
+  CHECK(item.polygon.corners.back() ==
+        r::DrawCorner{.x = 31, .y = 70, .u = 600, .v = 8});
+  CHECK(frame.UsedWords() == 0);
 }
 
 TEST_CASE("Live illustrations whose tiles miss cells are refused",
@@ -523,12 +487,12 @@ TEST_CASE("Live illustrations whose tiles miss cells are refused",
                               .four_bit = true,
                               .tiles = {37},
                               .blink = std::nullopt};
-  BlinkState blink;
+  std::array<BlinkState, 1> blinks{};
   const std::uint64_t refusals = manual::LiveIllustrationRefusalCount();
-  manual::LiveDrawIllustration(sprite, blink, 0);
+  manual::LiveDrawPageContent({{}, {sprite}, {}}, blinks, {}, 0, {});
   CHECK(manual::LiveIllustrationRefusalCount() == refusals + 1);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == frame.storage.data());
-  CHECK(frame.storage[0] == 0xDEADBEEF);
+  CHECK(frame.UsedWords() == 0);
+  CHECK(r::FieldDrawCount() == 0);
 }
 
 TEST_CASE("Live diagram lines queue flat lines from the help page",
@@ -538,13 +502,16 @@ TEST_CASE("Live diagram lines queue flat lines from the help page",
                                           Line(0, -20, 0, -1)};
   std::array<BlinkState, 2> blinks{};
 
-  manual::LiveDrawDiagramLines(lines, blinks, 0);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        frame.storage.data() + 4);
-  CHECK(nextPrim(&frame.ordering[18]) == frame.storage.data());
-  CHECK(frame.storage[1] == 0x40030201U);
-  CHECK(frame.storage[2] == ((55U << 16U) | 13U));
-  CHECK(frame.storage[3] == ((105U << 16U) | 113U));
+  manual::LiveDrawPageContent({{}, {}, {lines.begin(), lines.end()}}, {},
+                              blinks, 0, {});
+  CHECK(frame.UsedWords() == 0);
+  REQUIRE(r::FieldDrawCount() == 1);
+  const auto draw = render_tests::ListedItemAt(0).polygon;
+  CHECK(r::IsFieldLine(draw));
+  CHECK_FALSE(draw.material.gouraud);
+  CHECK(draw.corners.front() == r::DrawCorner{13, 55, 1, 2, 3});
+  CHECK(draw.corners[1] == r::DrawCorner{113, 105, 1, 2, 3});
+  CHECK(draw.clip == manual::kContentClip);
 }
 
 TEST_CASE("Live diagram lines with other blink counts are refused",
@@ -553,51 +520,52 @@ TEST_CASE("Live diagram lines with other blink counts are refused",
   const std::array<HelpPageLine, 1> lines{Line(0, 0, 0, 5)};
   std::array<BlinkState, 2> blinks{};
   const std::uint64_t refusals = manual::LiveIllustrationRefusalCount();
-  manual::LiveDrawDiagramLines(lines, blinks, 0);
-  manual::LiveDrawDiagramLines(lines, {}, 0);
+  std::vector<r::DrawPolygon> draws;
+  CHECK_FALSE(manual::LiveDrawDiagramLines(lines, blinks, 0,
+                                           manual::kContentClip, draws));
+  CHECK_FALSE(
+      manual::LiveDrawDiagramLines(lines, {}, 0, manual::kContentClip, draws));
   CHECK(manual::LiveIllustrationRefusalCount() == refusals + 2);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == frame.storage.data());
+  CHECK(draws.empty());
+  CHECK(frame.UsedWords() == 0);
 }
 
-TEST_CASE("Live help art uploads copy its tiles and CLUTs into VRAM",
-          "[manual-illustration-live]") {
+TEST_CASE(
+    "Live help art keeps atlas texels and the selected palette in one draw",
+    "[manual-illustration-live]") {
   LiveFrameFixture frame;
-  RECT tile{};
-  setRECT(&tile, 836, 272, 4, 16);
-  RECT clut{};
-  setRECT(&clut, 784, 497, 16, 1);
-  std::array<std::uint32_t, manual::kTileWords> saved_tile{};
-  std::array<std::uint32_t, manual::kClutWords> saved_clut{};
-  StoreImage(&tile, saved_tile.data());
-  StoreImage(&clut, saved_clut.data());
-  const std::array<std::uint32_t, 1> tiles{49};
-  const std::array<std::uint32_t, 1> cluts{17};
-  const std::uint64_t refusals = manual::LiveIllustrationRefusalCount();
-
-  CHECK(manual::LiveUploadHelpArt(Art(tiles, cluts)));
-  std::array<std::uint32_t, manual::kTileWords> uploaded_tile{};
-  std::array<std::uint32_t, manual::kClutWords> uploaded_clut{};
-  StoreImage(&tile, uploaded_tile.data());
-  StoreImage(&clut, uploaded_clut.data());
-  LoadImage(&tile, saved_tile.data());
-  LoadImage(&clut, saved_clut.data());
-  CHECK(uploaded_tile[0] == 0x31013100U);
-  CHECK(uploaded_tile[31] == 0x313F313EU);
-  CHECK(uploaded_clut[0] == 0x81118110U);
-  CHECK(uploaded_clut[7] == 0x811F811EU);
-  CHECK(manual::LiveIllustrationRefusalCount() == refusals);
+  auto art = manual::BindIllustrationArt(Topic(false));
+  if (!art) FAIL(art.error());
+  std::array<BlinkState, 1> blinks{};
+  manual::LiveDrawPageContent({{}, {help_art_tests::TextTopicSprite()}, {}},
+                              blinks, {}, 0, *art);
+  REQUIRE(r::FieldDrawCount() == 2);
+  const auto draw = render_tests::ListedItemAt(1).polygon;
+  const auto& material = draw.material.native_texture;
+  if (!material || !material->texture) FAIL("Missing atlas material");
+  const auto& image = material->texture->Image();
+  CHECK(image.indices.at(8) == 0x81);
+  CHECK(image.palettes.at(material->palette_row).at(255) == 0x80FF);
+  CHECK(draw.corners.front().u == 8);
+  CHECK(draw.corners.back().v == 16);
+  CHECK(frame.UsedWords() == 0);
 }
 
-TEST_CASE("Live help art past the VRAM grids is refused",
+TEST_CASE("Missing Manual art rejects the entire run without advancing blinks",
           "[manual-illustration-live]") {
   LiveFrameFixture frame;
-  const std::array<std::uint32_t, 1> tiles{768};
-  const std::array<std::uint32_t, 1> cluts{256};
+  auto line = Line(0, 0, 0, 10);
+  line.blink = HelpBlink{.frames = "##", .frame_ticks = 1};
+  const content::HelpPage page{
+      .lines = {},
+      .illustrations = {help_art_tests::TextTopicSprite()},
+      .diagram_lines = {line}};
+  std::array<BlinkState, 1> tiles{}, lines{};
   const std::uint64_t refusals = manual::LiveIllustrationRefusalCount();
-  CHECK_FALSE(manual::LiveUploadHelpArt(Art(tiles, {})));
-  CHECK_FALSE(manual::LiveUploadHelpArt(Art({}, cluts)));
-  CHECK(manual::LiveIllustrationRefusalCount() == refusals + 2);
-  CHECK(manual::LiveUploadHelpArt({}));
-  CHECK(manual::LiveIllustrationRefusalCount() == refusals + 2);
+  manual::LiveDrawPageContent(page, tiles, lines, 0, {});
+  CHECK(manual::LiveIllustrationRefusalCount() == refusals + 1);
+  CHECK(r::FieldDrawCount() == 0);
+  CHECK(frame.UsedWords() == 0);
+  CHECK(lines.front() == BlinkState{});
 }
 }  // namespace
