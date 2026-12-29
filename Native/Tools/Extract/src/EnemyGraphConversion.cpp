@@ -19,10 +19,12 @@
 #include "Content/EnemyCatalogLoading.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/NativeText.hpp"
+#include "Content/RoomDefinition.hpp"
 #include "Core/Sha256.hpp"
 #include "Extract/AssetLabels.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/EnemyIdentityPolicy.hpp"
+#include "Extract/SceneAuthoring.hpp"
 #include "Extract/TextContribution.hpp"
 #include "Platform/Paths.hpp"
 
@@ -611,5 +613,253 @@ std::expected<TableConversionReport, std::string> ConvertEnemyGraph(
       CollectEnemyGraphDependencies(store, sources, resources, *graph);
   if (!dependencies) return std::unexpected(dependencies.error());
   return Publish(store, *graph, *dependencies, sources, force);
+}
+namespace {
+constexpr std::string_view kPreviousEnemy = "enemy.untitled";
+constexpr std::string_view kPreviousSpecies = "species.untitled";
+constexpr std::string_view kPreviousBody = "bodyplan.untitled";
+constexpr std::string_view kPlaceholder = "player-body-placeholder";
+using TextMove = std::pair<std::string_view, std::string_view>;
+constexpr std::array kTextMoves{
+    TextMove{"text.enemy.untitled.weapon-name",
+             "text.enemy.player-body-placeholder.weapon-name"},
+    TextMove{"text.species.untitled.name",
+             "text.species.player-body-placeholder.name"},
+};
+
+std::string EnemyRoleId(const std::string& id) {
+  if (id == "enemy-kind.untitled-0") {
+    return "enemy-kind.player-body-placeholder";
+  }
+  for (const auto& [from, to] : kTextMoves) {
+    if (id == from) return std::string(to);
+  }
+  if (id == kPreviousEnemy || id == kPreviousSpecies || id == kPreviousBody ||
+      id.starts_with("bodyplan.untitled.") ||
+      id.starts_with("part-stats.enemy.untitled.") ||
+      id.starts_with("damage-share.enemy.untitled.")) {
+    auto result = id;
+    constexpr std::string_view kBlank = "untitled";
+    result.replace(result.find(kBlank), kBlank.size(), kPlaceholder);
+    return result;
+  }
+  return id;
+}
+
+using RoleResult = std::expected<std::size_t, std::string>;
+
+std::expected<void, std::string> MoveEnemyCells(const Content::DataStore& store,
+                                                const std::string& path,
+                                                const Content::TableSpec& spec,
+                                                Texts& pending) {
+  auto text = ReadText(store.Root() / Platform::Utf8Path(path));
+  if (!text) return std::unexpected(text.error());
+  if (!text->contains(".untitled")) return {};
+  auto csv = Content::ParseCsv(*text, path);
+  if (!csv) return std::unexpected(csv.error());
+  if (csv->empty()) return std::unexpected(path + ": missing header");
+  const auto& header = csv->front().fields;
+  bool changed = false;
+  for (const auto& column : spec.columns) {
+    if (column.type != Content::ColumnType::kId &&
+        column.type != Content::ColumnType::kReference) {
+      continue;
+    }
+    const auto field = std::ranges::find(header, column.name);
+    if (field == header.end()) continue;
+    const auto at = static_cast<std::size_t>(field - header.begin());
+    for (auto& row : std::span(*csv).subspan(1)) {
+      if (row.fields.size() != header.size()) {
+        return std::unexpected(
+            std::format("{}:{}: invalid row width", path, row.line));
+      }
+      auto next = EnemyRoleId(row.fields[at]);
+      if (next == row.fields[at]) continue;
+      row.fields[at] = std::move(next);
+      changed = true;
+    }
+  }
+  if (!changed) return {};
+  auto formatted = FormatEditedRows(*std::move(csv));
+  if (auto valid = Content::ReadTable(spec, formatted, path); !valid) {
+    return std::unexpected(valid.error());
+  }
+  pending.emplace(path, std::move(formatted));
+  return {};
+}
+
+std::expected<void, std::string> MoveEnemyPlacements(
+    const Content::DataStore& store,
+    const Content::ConversionManifest& manifest, Texts& pending) {
+  const JsonDocument::json_pointer placements("/gameplay/placements");
+  for (const auto& owner : manifest.outputs) {
+    if (owner.converter != Content::kRoomConverterName ||
+        !owner.alias_of.empty()) {
+      continue;
+    }
+    const auto dir = Content::RoomDirectoryOf(owner.id);
+    if (!dir) return std::unexpected(dir.error());
+    const auto path = *dir + "/room.json";
+    if (!std::ranges::contains(owner.files, path)) {
+      return std::unexpected(owner.id + ": missing room ownership");
+    }
+    auto text = ReadText(store.Root() / Platform::Utf8Path(path));
+    if (!text) return std::unexpected(text.error());
+    if (!text->contains(kPreviousEnemy)) continue;
+    auto doc = Content::ParseJsonText(Bytes(*text), path);
+    if (!doc) return std::unexpected(doc.error());
+    if (!doc->contains("id") || doc->at("id") != owner.id ||
+        !doc->contains(placements)) {
+      return std::unexpected(
+          path + ": mismatched room identity or missing placements");
+    }
+    bool changed = false;
+    for (auto& row : doc->at(placements)) {
+      if (row.contains("enemy") && row.at("enemy") == "enemy.untitled") {
+        row.at("enemy") = EnemyRoleId(std::string(kPreviousEnemy));
+        changed = true;
+      }
+    }
+    if (changed) {
+      auto selected = owner;
+      selected.files = {path};
+      if (auto owned =
+              CheckAuthoringOwnership(manifest, store.Root(), selected, false);
+          !owned) {
+        return owned;
+      }
+      pending.emplace(path, Content::FormatJsonText(*doc) + "\n");
+    }
+  }
+  return {};
+}
+
+RoleResult PublishEnemyRoles(const Content::DataStore& store,
+                             const ImportedEnemyGraph& graph,
+                             const EnemyGraphResources& resources,
+                             const EnemySourceCollection& sources) {
+  const auto& manifest = resources.manifest;
+  auto dependencies =
+      CollectEnemyGraphDependencies(store, sources, resources, graph);
+  if (!dependencies) return std::unexpected(dependencies.error());
+  auto generated = GenerateTables(graph);
+  const auto snapshot = ImportSnapshot(graph, generated);
+  generated.emplace(kEnemyGraphImportPath,
+                    Content::FormatJsonText(snapshot) + "\n");
+  auto output = Registration(*dependencies, generated);
+  if (!output) return std::unexpected(output.error());
+  const auto* registered = manifest.Find(output->id);
+  if (!registered || *output != *registered) {
+    return std::unexpected("enemy roles: source or registered outputs changed");
+  }
+  if (auto owned =
+          CheckAuthoringOwnership(manifest, store.Root(), *output, false);
+      !owned) {
+    return std::unexpected(owned.error());
+  }
+  auto text = PrepareTextContribution(store.Root(), manifest,
+                                      {"enemy-graph",
+                                       "text.",
+                                       {output->source, output->source_sha256},
+                                       graph.strings,
+                                       output->dependencies,
+                                       kTextMoves},
+                                      false);
+  if (!text) return std::unexpected(text.error());
+  Texts pending;
+  for (const auto& table : graph.tables) {
+    auto moved = MoveEnemyCells(store, table.source.file.generic_string(),
+                                table.source.spec, pending);
+    if (!moved) return std::unexpected(moved.error());
+  }
+  std::vector<Content::PendingCatalogTable> tables;
+  for (const auto& [path, csv] : pending) {
+    tables.push_back({Platform::Utf8Path(path), csv});
+  }
+  if (auto checked =
+          ValidatePending(store, manifest, tables, text->catalog_json);
+      !checked) {
+    return std::unexpected(checked.error());
+  }
+  const auto kinds = Content::ZoneTable::kKinds;
+  if (auto moved = MoveEnemyCells(store, Content::ZoneTablePath(kinds),
+                                  Content::ZoneTableSpec(kinds), pending);
+      !moved) {
+    return std::unexpected(moved.error());
+  }
+  if (auto moved =
+          MoveEnemyCells(store, std::string(Content::kEnemyBindingsFile),
+                         kIdentitySpec, pending);
+      !moved) {
+    return std::unexpected(moved.error());
+  }
+  if (auto moved = MoveEnemyPlacements(store, manifest, pending); !moved) {
+    return std::unexpected(moved.error());
+  }
+  pending.emplace(kEnemyGraphImportPath,
+                  generated.at(std::string(kEnemyGraphImportPath)));
+  std::vector<OutputBytes> files;
+  for (const auto& [path, value] : pending) {
+    files.push_back({path, Bytes(value)});
+  }
+  for (const auto& file : text->files) files.push_back({file.name, file.bytes});
+  if (auto written = WriteOutputFiles(store.Root(), files); !written) {
+    return std::unexpected(written.error());
+  }
+  return files.size();
+}
+
+RoleResult UpgradeGeneratedBindings(const Content::DataStore& store,
+                                    const EnemySourceCollection& sources,
+                                    const EnemyGraphResources& resources,
+                                    std::vector<EnemyGraphIdentity>& bindings) {
+  auto before = ImportEnemyGraph(sources, bindings, resources);
+  if (!before) return std::unexpected(before.error());
+  const auto prior = ImportSnapshot(*before, GenerateTables(*before));
+  const auto checked =
+      CheckSnapshot(store, resources.manifest, prior, *before, sources, false);
+  if (!checked) return std::unexpected(checked.error());
+  if (*checked) {
+    return std::unexpected(
+        "enemy roles: run enemies with the current bindings to upgrade the "
+        "import snapshot first");
+  }
+  for (auto& row : bindings) {
+    row.enemy = EnemyRoleId(row.enemy);
+    row.species = EnemyRoleId(row.species);
+    row.body_plan = EnemyRoleId(row.body_plan);
+  }
+  const auto generated = AssignEnemyGraphIdentities(sources, resources);
+  if (!generated) return std::unexpected(generated.error());
+  if (*generated != bindings) {
+    return std::unexpected(
+        "enemy roles: refusing to rewrite custom source bindings");
+  }
+  auto graph = ImportEnemyGraph(sources, bindings, resources);
+  if (!graph) return std::unexpected(graph.error());
+  return PublishEnemyRoles(store, *graph, resources, sources);
+}
+}  // namespace
+
+RoleResult UpgradeEnemyRoles(const std::filesystem::path& root) {
+  const auto path = root / Platform::Utf8Path(Content::kEnemyBindingsFile);
+  if (auto valid = CheckIdentitySchema(path); !valid) {
+    return std::unexpected(valid.error());
+  }
+  auto csv = ReadText(path);
+  if (!csv) return std::unexpected(csv.error());
+  auto bindings = ParseEnemyGraphIdentities(*csv, Platform::PathText(path));
+  if (!bindings) return std::unexpected(bindings.error());
+  if (!std::ranges::contains(*bindings, kPreviousEnemy,
+                             &EnemyGraphIdentity::enemy)) {
+    return 0;
+  }
+  auto store = Content::DataStore::LoadResources(root);
+  if (!store) return std::unexpected(store.error());
+  return WithEnemyInputs<std::size_t>(
+      **store, [&](const EnemySourceCollection& sources,
+                   const EnemyGraphResources& resources) {
+        return UpgradeGeneratedBindings(**store, sources, resources, *bindings);
+      });
 }
 }  // namespace VS::Extract

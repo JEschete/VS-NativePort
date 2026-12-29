@@ -168,6 +168,21 @@ std::expected<void, std::string> Merge(ContributionState& state,
   if (!contribution.strings.is_object()) {
     return std::unexpected("text contribution: expected a string map");
   }
+  for (const auto& [from, to] : contribution.renames) {
+    const std::string old(from);
+    const std::string id(to);
+    if (!unchanged || !owned.contains(old) || !strings.contains(old) ||
+        strings.contains(id) || contribution.strings.contains(old) ||
+        !contribution.strings.contains(id)) {
+      return std::unexpected(old + ": conflicting text owner migration to " +
+                             id);
+    }
+    auto value = strings.at(old);
+    strings.erase(old);
+    strings[id] = std::move(value);
+    owned.erase(old);
+    owned.insert(id);
+  }
   JsonDocument ids = JsonDocument::array();
   for (const auto& item : contribution.strings.items()) {
     if (!item.key().starts_with(contribution.prefix) ||

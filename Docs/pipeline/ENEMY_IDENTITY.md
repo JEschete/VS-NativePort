@@ -18,7 +18,10 @@ distinct definitions.
 - **Species.** One per original kind (`sub_type`), the number the game stores
   for kills and the bestiary. The ID is `species.<slug>`: `Content::EnemyNameSlug`
   of the kind's first record's name, which is also the name the composer gives
-  the species. An unnamed kind's slug is `untitled`. Many original kinds share a
+  the species. Kind zero has no name; `player-body-placeholder` identifies its
+  zero-vitality records with a player body and a local common bank. It also
+  names the shared body plan as its first owner, not every actor using it.
+  Many original kinds share a
   name, so a slug an earlier species holds takes the next free `-2`, `-3` suffix.
   These suffixes count first appearances; they are not kind numbers. The species'
   `legacy_kind` keeps the kind.
@@ -79,3 +82,12 @@ Published IDs are authored identity. Renaming or regrouping them is a migration
 of authored references and saves: `VS.Extract enemies` refuses a changed binding
 topology even with `--force`
 ([publication](ENEMY_SOURCE.md#publication-and-repeat-ownership)).
+
+`VS.Extract enemy-role-authoring <datadir>` is the explicit upgrade for earlier
+generated `enemy.untitled`, `species.untitled`, `bodyplan.untitled` and
+`enemy-kind.untitled-0` references. It checks the old generator snapshot and
+requires the new binding set to match the current generation before writing.
+For older resource names, run `enemies` with the existing bindings first.
+Custom source mappings are not automatically renamed. The scoped command
+moves the default bindings, graph references, kind table, placement references
+and owned text IDs together, retaining authored values and the original kind.

@@ -97,9 +97,10 @@ NameEnemyGraphIdentities(std::span<const EnemyIdentityOrigin> origins) {
     const auto& origin = *sorted[at];
     const auto [found, added] = species_of.emplace(origin.kind, species.size());
     if (added) {
-      species.push_back({NextFree(used, Content::EnemyNameSlug(origin.name)),
-                         origin.body,
-                         {}});
+      species.push_back(
+          {NextFree(used, Content::EnemyNameSlug(origin.name, origin.kind)),
+           origin.body,
+           {}});
     }
     auto& entry = species[found->second];
     if (entry.body != origin.body) {

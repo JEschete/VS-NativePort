@@ -2491,8 +2491,9 @@ std::expected<ZoneNameBytes, std::string> EncodeZoneName(std::string_view text,
   return name;
 }
 
-std::string EnemyNameSlug(std::string_view name) {
+std::string EnemyNameSlug(std::string_view name, std::int64_t kind) {
   auto slug = ActionSlug(FoldLatin1(name));
+  if (kind == 0 && slug.empty()) return "player-body-placeholder";
   if (slug.empty()) slug = kUntitled;
   return slug;
 }
@@ -2502,7 +2503,7 @@ std::map<std::int64_t, std::string> EnemyKindIds(
   std::map<std::int64_t, std::string> slugs;
   std::map<std::string, std::size_t, std::less<>> uses;
   for (const auto& [number, name] : names) {
-    auto slug = EnemyNameSlug(name);
+    auto slug = EnemyNameSlug(name, number);
     ++uses[slug];
     slugs.emplace(number, std::move(slug));
   }

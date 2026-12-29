@@ -152,6 +152,7 @@ int Usage() {
       "  VS.Extract archetype-authoring <datadir>\n"
       "  VS.Extract world-authoring <datadir>\n"
       "  VS.Extract action-role-authoring <datadir>\n"
+      "  VS.Extract enemy-role-authoring <datadir>\n"
       "  VS.Extract workshop-authoring <datadir>\n"
       "      Form 1 files are copied as they are; movies (*.STR) are converted "
       "to Matroska (AV1 + FLAC)\n"
@@ -1225,6 +1226,8 @@ struct RoleCommand {
   decltype(&Extract::UpgradeSceneSetIds) upgrade;
 };
 constexpr std::array kRoleCommands{
+    RoleCommand{"enemy-role-authoring", "enemy roles",
+                &Extract::UpgradeEnemyRoles},
     RoleCommand{"action-role-authoring", "action roles",
                 &UpgradeActionDefinitions},
     RoleCommand{"world-authoring", "world roles", &Extract::UpgradeWorldRoles},

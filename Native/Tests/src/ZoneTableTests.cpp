@@ -551,19 +551,24 @@ TEST_CASE("Enemy kind ids are their names, numbered when not distinct",
           "[zone-authoring][content-tables][znd]") {
   // Shared names, no name and names ending in a number take the kind's
   // number, so no two ids are equal; Latin-1 letters fold to ASCII.
-  const std::map<std::int64_t, std::string> names{
-      {1, "Dark Crusader"},   {2, "Ghost"},
-      {3, "Ghost"},           {4, ""},
-      {5, "Air Elemental 2"}, {6, "M\xC3\xBCllenkamp"},
-      {7, "{spacing:6}"}};
+  const std::map<std::int64_t, std::string> names{{0, ""},
+                                                  {1, "Dark Crusader"},
+                                                  {2, "Ghost"},
+                                                  {3, "Ghost"},
+                                                  {4, ""},
+                                                  {5, "Air Elemental 2"},
+                                                  {6, "M\xC3\xBCllenkamp"},
+                                                  {7, "{spacing:6}"}};
   CHECK(content::EnemyKindIds(names) ==
-        std::map<std::int64_t, std::string>{{1, "enemy-kind.dark-crusader"},
-                                            {2, "enemy-kind.ghost-2"},
-                                            {3, "enemy-kind.ghost-3"},
-                                            {4, "enemy-kind.untitled-4"},
-                                            {5, "enemy-kind.air-elemental-2-5"},
-                                            {6, "enemy-kind.mullenkamp"},
-                                            {7, "enemy-kind.untitled-7"}});
+        std::map<std::int64_t, std::string>{
+            {0, "enemy-kind.player-body-placeholder"},
+            {1, "enemy-kind.dark-crusader"},
+            {2, "enemy-kind.ghost-2"},
+            {3, "enemy-kind.ghost-3"},
+            {4, "enemy-kind.untitled-4"},
+            {5, "enemy-kind.air-elemental-2-5"},
+            {6, "enemy-kind.mullenkamp"},
+            {7, "enemy-kind.untitled-7"}});
 }
 
 TEST_CASE("Numeric enemy kinds migrate to the ids of a new kinds table",

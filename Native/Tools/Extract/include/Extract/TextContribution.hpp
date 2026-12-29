@@ -4,6 +4,8 @@
 #include <filesystem>
 #include <span>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "Content/JsonText.hpp"
@@ -25,6 +27,7 @@ struct TextContribution {
   Content::SourceDependency source;
   Content::JsonDocument strings;
   std::vector<Content::SourceDependency> dependencies{};  // sorted, no primary
+  std::span<const std::pair<std::string_view, std::string_view>> renames{};
 };
 struct PreparedTextContribution {
   ConverterBatch batch;

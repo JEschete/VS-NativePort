@@ -20,6 +20,11 @@ inline constexpr std::string_view kEnemyGraphImportPath{
 [[nodiscard]] std::expected<std::vector<EnemyGraphIdentity>, std::string>
 ParseEnemyGraphIdentities(std::string_view csv, std::string_view file);
 
+// Explicit opt-in upgrade of the original generated bindings and their
+// registered graph, text and kind references. Never rewrites custom bindings.
+[[nodiscard]] std::expected<std::size_t, std::string> UpgradeEnemyRoles(
+    const std::filesystem::path& root);
+
 // Reads explicit source bindings with their matching .schema.json sidecar,
 // acquires original sources/base shared catalogs and publishes the graph.
 // Does not assign names, canonicalize distinct enemy IDs or change active data;

@@ -1771,6 +1771,28 @@ TEST_CASE("Shared text dependency order does not follow contributor insertion",
   CHECK(fixture.Read("manifest.json") == manifest);
 }
 
+TEST_CASE("A text owner can move a key without replacing the author's value",
+          "[text-preflight][enemy-role-authoring]") {
+  ImportedTextFixture fixture;
+  auto contribution = EnemyTextContributions().front();
+  constexpr std::string_view kPrevious = "text.enemies.forest.weapon";
+  constexpr std::string_view kNew = "text.enemies.forest.blade";
+  contribution.strings[std::string(kPrevious)] = "Custom blade";
+  Contribute(fixture, contribution);
+  constexpr std::array kMoves{std::pair{kPrevious, kNew}};
+  contribution.renames = kMoves;
+  contribution.strings = {{std::string(kNew), "Default"}};
+  Contribute(fixture, contribution);
+  const auto catalog =
+      text::JsonDocument::parse(fixture.Read(text::kSaveTextPath));
+  CHECK_FALSE(catalog.at("strings").contains(kPrevious));
+  CHECK(catalog.at("strings").at(kNew) == "Custom blade");
+  const auto start =
+      VS::test_support::Required(VS::Extract::StartRun(fixture.root));
+  CHECK_FALSE(VS::Extract::PrepareTextContribution(fixture.root, start.previous,
+                                                   contribution, false));
+}
+
 TEST_CASE("Composite text sources are shared retained and removed by owner",
           "[native-text][text-dependencies]") {
   ImportedTextFixture fixture;
@@ -3179,8 +3201,8 @@ TEST_CASE("The enemy identity policy names species, variants and body plans",
       {"MAP/ZONE001.ZND", 1, "enemy.bat", "species.bat", "bodyplan.bat"},
       {"MAP/ZONE002.ZND", 0, "enemy.bat", "species.bat", "bodyplan.bat"},
       {"MAP/ZONE002.ZND", 1, "enemy.bat-2", "species.bat-2", "bodyplan.bat"},
-      {"MAP/ZONE003.ZND", 0, "enemy.untitled", "species.untitled",
-       "bodyplan.untitled"},
+      {"MAP/ZONE003.ZND", 0, "enemy.player-body-placeholder",
+       "species.player-body-placeholder", "bodyplan.player-body-placeholder"},
       {"MAP/ZONE003.ZND", 1, "enemy.mullenkamp-soldier",
        "species.mullenkamp-soldier", "bodyplan.mullenkamp-soldier"},
       {"MAP/ZONE004.ZND", 0, "enemy.bat-2-2", "species.bat-2-2",

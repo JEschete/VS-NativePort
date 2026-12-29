@@ -69,9 +69,9 @@ from its upstream consumer. Rules beyond them:
 - Version 13 names each template's kind (0x00, the former `sub_type`) by `enemy-kinds.csv` id. The number is the
   actor's `subType`: a defeat sets its bestiary kill bit (`updateEnemyKills`), and the orbiting boss AI is kinds 172
   and 173 (`func_800E5A9C`, `func_800DE3E4`). A kind's id is the slug of its first named template's name (zone, then
-  slot), Latin-1 letters folded to ASCII. When kinds share a slug, or it is empty (`untitled`) or ends in a number,
-  `-<number>` follows, so ids are distinct and stable across runs. Of the disc's 168 kinds, 54 have unnumbered
-  ids. A kind is required; a new kind is a new row with an unused `legacy_id`. The bestiary still matches kinds by
+  slot), Latin-1 letters folded to ASCII. The [unnamed kind zero](ENEMY_IDENTITY.md) is
+  `enemy-kind.player-body-placeholder`. Shared, unresolved or number-ending slugs take `-<number>` to stay
+  distinct. A kind is required; a new kind is a new row with an unused `legacy_id`. The bestiary still matches kinds by
   number range.
 - Version 14 names the parts' `gem_effects` by what `getAttackGemBuff`, `getDefenseGemBuff`, `func_8007FE5C` and
   `func_800803A4` do with each code: weapon gems raise hit chance or damage, shield gems lower hit chance or damage

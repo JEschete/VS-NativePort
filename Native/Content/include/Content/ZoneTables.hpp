@@ -230,9 +230,10 @@ enum class ZoneTableScope : std::uint8_t { kPublished, kTemplates };
 ReadZoneTables(const ZoneTableReader& read, ZoneTableScope scope);
 
 // The slug ids named after an enemy name use: ActionSlug's with each Latin-1
-// letter as its base letter (an umlauted u is u), or untitled when the name
-// makes none.
-[[nodiscard]] std::string EnemyNameSlug(std::string_view name);
+// letter as its base letter. The unnamed original kind zero is the
+// player-body placeholder; other unknown kinds retain the untitled fallback.
+[[nodiscard]] std::string EnemyNameSlug(std::string_view name,
+                                        std::int64_t kind = -1);
 
 // Each kind's id, given each kind's name by number (text, empty for none):
 // enemy-kind.<EnemyNameSlug>, or enemy-kind.<slug>-<number> when another
