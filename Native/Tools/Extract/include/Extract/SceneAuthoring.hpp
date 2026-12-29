@@ -8,8 +8,14 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
+
+#include "Content/CatalogTable.hpp"
 
 namespace VS::Extract {
+
+[[nodiscard]] std::string FormatEditedRows(
+    std::vector<Content::CsvRecord> records);
 
 // Stage one reference column without publishing until all owners are ready.
 [[nodiscard]] std::expected<std::optional<std::string>, std::string>

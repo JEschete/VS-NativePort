@@ -27,6 +27,7 @@
 #include "Content/ZoneTables.hpp"
 #include "Extract/AssetLabels.hpp"
 #include "Extract/ConverterBatch.hpp"
+#include "Extract/SceneAuthoring.hpp"
 #include "Extract/WorkshopAuthoring.hpp"
 #include "Render/EncodedText.hpp"
 
@@ -342,12 +343,7 @@ Result<std::optional<std::string>> RenameLegacyRooms(
     changed = true;
   }
   if (!changed) return std::nullopt;
-  std::vector<std::vector<std::string>> fields;
-  fields.reserve(records->size());
-  for (Content::CsvRecord& record : *records) {
-    fields.push_back(std::move(record.fields));
-  }
-  return Content::FormatCsv(fields);
+  return FormatEditedRows(*std::move(records));
 }
 
 namespace {
@@ -607,12 +603,7 @@ Result<std::optional<std::string>> RenameLegacyZones(const fs::path& root,
     header.insert(header.begin() + static_cast<std::ptrdiff_t>(at) + 1,
                   {std::string(kLegacyZone), std::string(kDummy)});
   }
-  std::vector<std::vector<std::string>> fields;
-  fields.reserve(records->size());
-  for (Content::CsvRecord& record : *records) {
-    fields.push_back(std::move(record.fields));
-  }
-  return Content::FormatCsv(fields);
+  return FormatEditedRows(*std::move(records));
 }
 
 }  // namespace VS::Extract

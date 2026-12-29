@@ -45,6 +45,13 @@ template <typename T>
 using Result = std::expected<T, std::string>;
 }  // namespace
 
+std::string FormatEditedRows(std::vector<Content::CsvRecord> records) {
+  std::vector<std::vector<std::string>> fields;
+  fields.reserve(records.size());
+  for (auto& record : records) fields.push_back(std::move(record.fields));
+  return Content::FormatCsv(fields);
+}
+
 Result<std::optional<std::string>> RenameColumnIds(
     std::string_view text, std::string_view path, std::string_view column_name,
     const std::map<std::string, std::string, std::less<>>& renamed) {
@@ -64,12 +71,7 @@ Result<std::optional<std::string>> RenameColumnIds(
     changed = true;
   }
   if (!changed) return std::nullopt;
-  std::vector<std::vector<std::string>> fields;
-  fields.reserve(records->size());
-  for (Content::CsvRecord& record : *records) {
-    fields.push_back(std::move(record.fields));
-  }
-  return Content::FormatCsv(fields);
+  return FormatEditedRows(*std::move(records));
 }
 
 namespace {
