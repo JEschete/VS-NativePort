@@ -135,7 +135,6 @@ class RecordingHost final : public event::ScriptVmHost {
   std::vector<std::pair<event::SpecialOperation, int>> special;
   std::uint8_t camera_completion = 0;
   std::vector<event::ScriptCommand> palette_passes;
-  std::vector<event::TextureMove> moves;
   std::vector<int> reset_actors;
   std::vector<int> cleanup_order;
   std::vector<int> idle_actors;
@@ -392,9 +391,6 @@ class RecordingHost final : public event::ScriptVmHost {
   void DrawScanlineOverlay() override { calls.emplace_back("Scanlines"); }
   void TransformPalettes(const event::ScriptCommand& command) override {
     palette_passes.push_back(command);
-  }
-  void MoveTextureRectangle(const event::TextureMove& move) override {
-    moves.push_back(move);
   }
   void BeginSkipFadeOut() override { calls.emplace_back("Fade"); }
   void DisableDisplay() override {
@@ -1790,11 +1786,8 @@ TEST_CASE("VM opcode sizes follow the catalog and return zero for unknowns",
 
 TEST_CASE("VM texture restore preserves its exact fixed rectangle",
           "[event-vm][event-cleanup]") {
-  RecordingHost host;
-  event::RestoreScriptTextureRectangle(host);
-  REQUIRE(host.moves.size() == 1);
-  CHECK(host.moves[0] == event::TextureMove{470, 384, 18, 36, 16, 400});
-  CHECK(host.calls.empty());
+  CHECK(event::RestoreScriptTextureRectangle() ==
+        event::TextureMove{470, 384, 18, 36, 16, 400});
 }
 
 TEST_CASE("VM cutscene idle cleanup preserves every loaded actor slot",
@@ -1818,8 +1811,9 @@ TEST_CASE("VM cutscene idle cleanup preserves every loaded actor slot",
   }
 }
 
-TEST_CASE("VM skip completion restores the three palettes and texture",
-          "[event-vm]") {
+TEST_CASE(
+    "VM skip completion restores all three palettes without a scratch transfer",
+    "[event-vm]") {
   RecordingHost host;
   host.regions[1].commands = {
       {.opcode = 0x43},
@@ -1834,8 +1828,6 @@ TEST_CASE("VM skip completion restores the three palettes and texture",
               {0x70, static_cast<std::uint8_t>((pass << 4) | 8), 1, 0x20, 0, 0,
                0, 0}));
   }
-  REQUIRE(host.moves.size() == 1);
-  CHECK(host.moves[0] == event::TextureMove{470, 384, 18, 36, 16, 400});
   CHECK(host.refusals.empty());
 }
 

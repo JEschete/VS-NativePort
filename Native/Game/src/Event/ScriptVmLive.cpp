@@ -74,7 +74,6 @@
 #include "Render/GimImagesLive.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/RoomDrawLive.hpp"
-#include "Render/UiPacketsLive.hpp"
 #include "State/SceneTimerLive.hpp"
 #include "State/ScriptFlagsLive.hpp"
 
@@ -415,11 +414,6 @@ class LiveVmHost final : public ScriptVmHost {
   void TransformPalettes(const ScriptCommand& command) override {
     static_cast<void>(
         ScriptTransformPalettes(ScriptInstruction{.command = command}, *this));
-  }
-  void MoveTextureRectangle(const TextureMove& move) override {
-    const Render::ScreenRect source{move.x, move.y, move.width, move.height};
-    Render::QueueLiveTextureRectangleMove(source, move.destination_x,
-                                          move.destination_y);
   }
   void BeginSkipFadeOut() override {
     constexpr int kFadeOpacity = 0xFF;

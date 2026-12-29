@@ -52,7 +52,6 @@
 #include "Render/Render.hpp"
 #include "Render/ScreenOverlayLive.hpp"
 #include "Render/TexturePagesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
 #include "State/GameClockLive.hpp"
 #include "State/Location.hpp"
 #include "State/SceneTimerLive.hpp"
@@ -66,23 +65,6 @@ using VS::Legacy::SetDrawStp;
 namespace VS::Boot {
 namespace {
 constexpr std::uint32_t kInterfacePaletteRow = 15;
-
-void UploadSystemImage(const Content::NativeImage& image,
-                       std::uint32_t position) {
-  auto pixels = Content::PackedWords(image);
-  const auto width = image.width / Content::PixelsPerHalfword(image.depth);
-  if (width == 0) throw std::runtime_error("empty battle image row");
-  // Only the font pages own trailing palette rows. The other indexed PNGs
-  // carry preview colors, not a second live copy of their palette owner.
-  if (image.palettes.size() > 1) {
-    const auto colors = Content::PaletteWords(image);
-    pixels.insert(pixels.end(), colors.begin(), colors.end());
-  }
-  const auto size = Menu::Framework::PackXy(
-      static_cast<int>(width), static_cast<int>(pixels.size() / width));
-  Render::UploadLiveImageRectangle(static_cast<int>(position), pixels.data(),
-                                   static_cast<int>(size));
-}
 
 class LiveGameplayOverlayHost final : public GameplayOverlayHost {
  public:
@@ -144,7 +126,6 @@ class LiveGameplayOverlayHost final : public GameplayOverlayHost {
   }
   void LoadSystemResources() override {
     using enum Content::SystemImage;
-    using Menu::Framework::PackXy;
     const auto images = Content::LoadLiveSystemResources();
     if (!images) throw std::runtime_error(images.error());
     if (!Effects::BindLiveSystemEffectImages(images->Get(kEffects),
@@ -155,20 +136,13 @@ class LiveGameplayOverlayHost final : public GameplayOverlayHost {
       text->BindInterface(*images);
       text->BindFont(images->Get(kPrimaryFont), images->Get(kSecondaryFont));
     }
-    // The old blocking load completed on one game clock update, before upload.
+    // Keep the one game clock update of the original blocking load.
     State::UpdateLivePlayTimeAndLoading();
-    UploadSystemImage(images->Get(kHud), PackXy(768, 0));
-    UploadSystemImage(images->Get(kMenu), PackXy(448, 256));
     if (!Render::LoadLiveClutRow(kInterfacePaletteRow, 0,
                                  images->Get(kInterfacePalette).texels)) {
-      throw std::runtime_error("battle interface palette upload refused");
+      throw std::runtime_error("battle interface palette binding refused");
     }
-    UploadSystemImage(images->Get(kLeftGrid), PackXy(32, 256));
-    UploadSystemImage(images->Get(kRightGrid), PackXy(160, 256));
     Menu::Framework::InitLiveGameInterface();
-    UploadSystemImage(images->Get(kPrimaryFont), PackXy(832, 0));
-    UploadSystemImage(images->Get(kSecondaryFont), PackXy(896, 0));
-    UploadSystemImage(images->Get(kDebugFont), PackXy(960, 66));
   }
   void InitializeActorAiHook() override {
     VS::Battle::Ai::InitializeLiveActorAiExtensionHook();

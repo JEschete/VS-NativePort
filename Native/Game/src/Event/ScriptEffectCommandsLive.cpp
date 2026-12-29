@@ -2,17 +2,16 @@
 // Binds the typed event script effect commands and frame updates
 // (ScriptEffectCommands.cpp) to the event VM's opcode slots and frame update,
 // the effect runtime, the controller vibration, the weapon trails, the screen
-// effects, the splash image layers, the weather and the frame's primitive
-// buffer.
+// effects, the splash image layers, the weather and the field overlay.
 #include "Event/ScriptEffectCommandsLive.hpp"
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <cstring>
 #include <iterator>
 #include <span>
+#include <vector>
 
 #include "Actors/ActorRecord.hpp"
 #include "Actors/ActorStateLive.hpp"
@@ -39,21 +38,10 @@
 #include "Field/EnvironmentLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Input/ControllerLive.hpp"
-#include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
-#include "Render/Frame.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/GimImagesLive.hpp"
-#include "Render/Render.hpp"
-#include "Render/UiPrimitives.hpp"
 #include "State/Timers.hpp"
-
-using VS::Legacy::AddPrim;
-using VS::Legacy::DR_TPAGE;
-using VS::Legacy::GetTPage;
-using VS::Legacy::LINE_F2;
-using VS::Legacy::SetDrawTPage;
-using VS::Legacy::SetLineF2;
-using VS::Legacy::setSemiTrans;
 
 namespace {
 namespace event = VS::Event;
@@ -63,14 +51,10 @@ static_assert(std::size(VS::Actors::actorRecords) >=
 static_assert(std::size(VS::Field::gimmickInstances) >=
               static_cast<std::size_t>(event::kEffectActorSlots));
 static_assert(event::kSplashTweenExtent >= event::kImageTweenCount);
-// The original advanced the cursor past a texture page packet to the first
-// line's x0, a packet's length further.
-static_assert(offsetof(LINE_F2, x0) == sizeof(DR_TPAGE));
 
 // The controller plays all motors and the script owns the request.
 constexpr std::uint32_t kAllMotors = 0xFF;
 constexpr int kScriptVibrationOwner = 2;
-constexpr std::size_t kPrimitiveBufferBytes = 0x20000;
 
 const char* RefusalText(event::ScriptEffectRefusal refusal) {
   switch (refusal) {
@@ -203,50 +187,22 @@ event::ScriptFlow RunCommand(Handler handler,
   return event::FlowOf(handler(instruction.command, host));
 }
 
-// The current frame's primitive buffer and overlay ordering table. A packet
-// the buffer cannot hold is dropped.
 class LiveScanlineCanvas final : public event::ScanlineCanvas {
  public:
   // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the line fields.
-  void DrawLine(int y, int width, int grey) override {
-    auto* line = static_cast<LINE_F2*>(Reserve(sizeof(LINE_F2)));
-    if (line == nullptr) {
-      return;
-    }
-    std::memset(line, 0, sizeof *line);
-    SetLineF2(line);
-    line->r0 = line->g0 = line->b0 = static_cast<std::uint8_t>(grey);
-    setSemiTrans(line, 1);
-    line->x0 = 0;
-    line->y0 = line->y1 = static_cast<std::int16_t>(y);
-    line->x1 = static_cast<std::int16_t>(width);
-    AddPrim(VS::Render::FrameScratchpad().overlay_ordering_table, line);
-    VS::Render::FrameScratchpad().primitive_cursor = line + 1;
+  void DrawSubtractiveLine(int y, int width, int grey) override {
+    const auto level = static_cast<std::uint8_t>(grey);
+    const auto row = static_cast<std::int16_t>(y);
+    lines.push_back(
+        {.material = {.semi_transparent = true,
+                      .solid_blend = VS::Render::BlendMode::kSubtract,
+                      .dither = false},
+         .corner_count = VS::Render::kFieldLineEndpoints,
+         .corners = {
+             {{0, row, level, level, level},
+              {static_cast<std::int16_t>(width), row, level, level, level}}}});
   }
-  void SetSubtractiveBlend() override {
-    auto* page = static_cast<DR_TPAGE*>(Reserve(sizeof(DR_TPAGE)));
-    if (page == nullptr) {
-      return;
-    }
-    std::memset(page, 0, sizeof *page);
-    SetDrawTPage(page, 1, 1, GetTPage(0, 2, 0, 0));
-    AddPrim(VS::Render::FrameScratchpad().overlay_ordering_table, page);
-    VS::Render::FrameScratchpad().primitive_cursor = page + 1;
-  }
-
- private:
-  [[nodiscard]] static void* Reserve(std::size_t bytes) {
-    const auto base = reinterpret_cast<std::uintptr_t>(
-        VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1]);
-    const auto cursor = reinterpret_cast<std::uintptr_t>(
-        VS::Render::FrameScratchpad().primitive_cursor);
-    if (base == 0 || cursor < base ||
-        cursor - base > kPrimitiveBufferBytes - bytes ||
-        VS::Render::FrameScratchpad().overlay_ordering_table == nullptr) {
-      return nullptr;
-    }
-    return VS::Render::FrameScratchpad().primitive_cursor;
-  }
+  std::vector<VS::Render::DrawPolygon> lines;
 };
 
 class LiveImageTweenHost final : public event::ImageTweenHost {
@@ -296,9 +252,15 @@ namespace VS::Event {
 
 void DrawLiveScanlineOverlay() {
   LiveScanlineCanvas canvas;
+  canvas.lines.reserve((VS::Render::viewportHeight + 1U) / 2);
   scanlineOverlayFrame =
       DrawEventScanlineOverlay(scanlineOverlayFrame, VS::Render::viewportWidth,
                                VS::Render::viewportHeight, canvas);
+  if (!canvas.lines.empty() &&
+      !Render::SubmitFieldOverlay(Render::OverlayLayer::kMenuFront,
+                                  canvas.lines)) {
+    Core::Errorf("event", "field refused the scanline overlay");
+  }
 }
 
 void UpdateLiveImageTweens() {

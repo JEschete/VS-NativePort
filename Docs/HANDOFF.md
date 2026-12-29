@@ -2,20 +2,21 @@
 
 ## Current work
 
-`main` revision `5dcbbf782`: [Game Over and the shared file picker](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8174837069)
-use native layers. The current slice binds GIM artwork by image and palette,
-including column crossfades and empty swaps during room transitions.
+`main` revision `8613f8852`: [GIM artwork](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8175887172)
+uses retained sheets. The current slice removes shared upload mirrors and event
+scanline packets and distinguishes [ordinary room entry](https://github.com/JEschete/VS-NativePort/issues/717)
+from a continuing event.
 
 ## Next step
 
 Continue [EC-01](plan/EC_REGISTER.md#ec-01-gpu-packet-interpreter-and-page-image-renderer)
-with [event scanlines and remaining shared UI](https://github.com/JEschete/VS-NativePort/issues/636) before
+with [UI adapter isolation and family verification](https://github.com/JEschete/VS-NativePort/issues/636) before
 [host integration and retirement](https://github.com/JEschete/VS-NativePort/issues/637).
 
 ## Open limits
 
-- The mixed scheduler still interleaves UI, resolves capture boundaries and
-  warps remaining UI polygons. Preserve immediate draws through the opposite
+- The mixed scheduler still resolves row and capture boundaries. Preserve
+  immediate draws through the opposite
   buffer swap, [history on target replacement](https://github.com/JEschete/VS-NativePort/issues/691#issuecomment-8156617948)
   and the distinction between empty capture pixels and drawn black.
   Do not remove the shared bridges before the EC-01 consumer gate.

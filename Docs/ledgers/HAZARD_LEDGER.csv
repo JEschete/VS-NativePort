@@ -163,7 +163,6 @@ dccc46474def,DIV-ZERO,medium,pattern,,GaugeFill,Native/Game/src/Battle/HudRender
 7b99a6c8629a,DIV-ZERO,medium,pattern,,AdvanceTargetPage,Native/Game/src/Battle/TargetPagesLive.cpp,133,book.pages.size(),56,24,open,
 e5934119e4ad,DIV-ZERO,medium,pattern,,MoveSphereCursorAcross,Native/Game/src/Battle/Targeting.cpp,1086,length,56,24,open,
 f1001b5e0eea,DIV-ZERO,medium,pattern,,MoveSphereCursorAcross,Native/Game/src/Battle/Targeting.cpp,1086,length,56,24,open,
-5819782c02c5,DIV-ZERO,medium,pattern,,UploadSystemImage,Native/Game/src/Boot/GameplayOverlayLive.cpp,72,Content,44,4,guarded,"Content::PixelsPerHalfword is 4, 2 or 1 for all depths (BitsPerPixel counts unknown as 16); LoadBattleImages also checks the registered depth and full image before upload (#498)"
 0dbef81e71ab,DIV-ZERO,medium,pattern,,InspectNavigation,Native/Game/src/Diagnostics/PlayerObservation.cpp,752,result.spacing,none,,open,
 f5ccef9ecb90,DIV-ZERO,medium,pattern,,InspectNavigation,Native/Game/src/Diagnostics/PlayerObservation.cpp,752,result.spacing,none,,open,
 d2f84bfba13e,DIV-ZERO,medium,pattern,F01473,SampleEffectCurve,Native/Game/src/Effects/Curves.cpp,88,static_cast,61,31,open,

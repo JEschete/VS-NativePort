@@ -12,14 +12,10 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Actors/ActorTexture.hpp"
 #include "Actors/AppearanceTransition.hpp"
-#include "Legacy/Psx.hpp"
 #include "Render/PaletteAnimation.hpp"
 #include "Render/PaletteAnimationLive.hpp"
-
-using VS::Legacy::LoadImage;
-using VS::Legacy::RECT;
-using VS::Legacy::StoreImage;
 
 namespace {
 namespace Render = VS::Render;
@@ -243,36 +239,15 @@ struct TransitionCase {
   bool changed = false;
 };
 
-// Saves the VRAM the game's animated and direct CLUT rows use and leaves the
-// game's animator initialised.
 class LiveClutGuard {
  public:
-  LiveClutGuard() {
-    StoreImage(&region_, reinterpret_cast<std::uint32_t*>(saved_.data()));
-    Render::InitializeLiveClutAnimation();
-  }
+  LiveClutGuard() { Render::InitializeLiveClutAnimation(); }
   LiveClutGuard(const LiveClutGuard&) = delete;
   LiveClutGuard& operator=(const LiveClutGuard&) = delete;
   LiveClutGuard(LiveClutGuard&&) = delete;
   LiveClutGuard& operator=(LiveClutGuard&&) = delete;
-  ~LiveClutGuard() {
-    Render::InitializeLiveClutAnimation();
-    LoadImage(&region_, reinterpret_cast<std::uint32_t*>(saved_.data()));
-  }
-
- private:
-  RECT region_{768, 224, 256, 32};
-  std::vector<std::uint16_t> saved_ =
-      std::vector<std::uint16_t>(std::size_t{256} * 32);
+  ~LiveClutGuard() { Render::InitializeLiveClutAnimation(); }
 };
-
-std::vector<std::uint16_t> ReadVram(RECT area) {
-  // Padded so an odd width still has a whole word to land in.
-  std::vector<std::uint16_t> pixels(static_cast<std::size_t>(area.w) + 1);
-  StoreImage(&area, reinterpret_cast<std::uint32_t*>(pixels.data()));
-  pixels.resize(static_cast<std::size_t>(area.w));
-  return pixels;
-}
 
 template <typename Request>
 std::uint64_t RefusalsOf(const Request& request) {
@@ -1003,14 +978,18 @@ TEST_CASE("The live palette adapters refuse what the original overran",
   CHECK(refused == std::array<std::uint64_t, 9>{1, 0, 1, 1, 1, 0, 1, 1, 1});
 }
 
-TEST_CASE("A live direct CLUT row reaches its VRAM line",
+TEST_CASE("A live direct CLUT row reaches its actor palette",
           "[render-palette][live]") {
   const LiveClutGuard guard;
   const std::array<std::uint16_t, 3> colors{Pack(1, 2, 3), Pack(4, 5, 6),
                                             Pack(7, 8, 9)};
   Render::LoadLiveClutColors(colors.data(), 20, 8, 3);
-  CHECK(ReadVram({768 + 8, 224 + 20, 3, 1}) ==
-        std::vector<std::uint16_t>{colors.begin(), colors.end()});
+  const auto palette = VS::Actors::LiveActorPalette(
+      {16, VS::Actors::ActorTexturePalette::kNormal});
+  if (!palette) FAIL(palette.error());
+  CHECK(std::ranges::equal(palette->colors.subspan(8, 3), colors));
+  CHECK(palette->supplied.test(8));
+  CHECK(palette->supplied.test(10));
 }
 
 TEST_CASE("Live room palettes keep the red offset's low 16 bits",
@@ -1023,6 +1002,6 @@ TEST_CASE("Live room palettes keep the red offset's low 16 bits",
         Pack(11, 10, 10));
   Render::CommitLiveClutRows();
   CHECK_FALSE(Render::LivePaletteAnimation().UploadPending());
-  CHECK(ReadVram({768, 224, 1, 1}) ==
-        std::vector<std::uint16_t>{Pack(11, 10, 10)});
+  CHECK(Render::LivePaletteAnimation().palettes[0].colors[0] ==
+        Pack(11, 10, 10));
 }

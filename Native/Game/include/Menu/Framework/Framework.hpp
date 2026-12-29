@@ -480,14 +480,6 @@ struct AshleyMetrics {
   std::int32_t collision_height = 0;
 };
 
-// A VRAM rectangle.
-struct ImageRect {
-  std::int16_t x = 0;
-  std::int16_t y = 0;
-  std::int16_t w = 0;
-  std::int16_t h = 0;
-};
-
 class Host {
  public:
   virtual ~Host() = default;
@@ -562,13 +554,6 @@ class Host {
   virtual void BindInventoryViews() = 0;
   virtual void UpdateStatPanels() = 0;
 
-  virtual void ReserveMenuTexturePages() = 0;
-  virtual void RetireMenuTexturePages() = 0;
-  virtual void UploadImage(std::uint32_t position,
-                           std::span<const std::byte> pixels,
-                           std::uint32_t size) = 0;
-  virtual void ClearImage(const ImageRect& rect) = 0;
-  virtual void LoadBackgroundClut(std::span<const std::uint16_t> colors) = 0;
   // The battle interface state InitGameInterface resets outside the menu.
   virtual void ResetBattleInterface() = 0;
   virtual void SetBackgroundRaised(bool raised) = 0;

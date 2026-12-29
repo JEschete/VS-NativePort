@@ -60,7 +60,8 @@ Back up edits before forcing reimport. A missing or malformed image stops the lo
   in Combat Lab. The menu previews `secondary-font` row 12. The two interface fonts
   are 256x220 and `debug-font` is 256x154, each with sixteen 16-color palettes.
   [HUD and label draws](https://github.com/JEschete/VS-NativePort/issues/636)
-  retain the selected sheet and font palette through replacement.
+  retain the selected sheet and font palette through replacement; the interface
+  and fonts no longer require shared page uploads.
 - `left-grid` and `right-grid` are separate 128x128 placements. `effects` (256x256)
   holds the resident effect atlas. All these planes and the fonts are indexed
   4-bit. Palette previews are not additional live palette owners.

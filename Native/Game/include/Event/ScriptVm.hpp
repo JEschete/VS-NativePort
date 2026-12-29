@@ -170,7 +170,7 @@ enum class EasingMode : std::int16_t {
   kCustomFirst = 4,
 };
 
-// A VRAM rectangle copy queued on the overlay ordering table.
+// Original scratch transfer metadata, retained for layout comparisons.
 struct TextureMove {
   std::int16_t x = 0;
   std::int16_t y = 0;
@@ -450,7 +450,6 @@ class ScriptVmHost {
   virtual void UpdateWeatherTween() = 0;
   virtual void DrawScanlineOverlay() = 0;
   virtual void TransformPalettes(const ScriptCommand& command) = 0;
-  virtual void MoveTextureRectangle(const TextureMove& move) = 0;
   virtual void BeginSkipFadeOut() = 0;
   virtual void DisableDisplay() = 0;
 
@@ -554,8 +553,8 @@ class ScriptVmHost {
 };
 
 // decomp: BATTLE.PRG func_800AACDC (src/BATTLE/BATTLE.PRG/40564.c:1215)
-// Copies the 18x36 texture block at (470, 384) back to (16, 400).
-void RestoreScriptTextureRectangle(ScriptVmHost& host);
+// Native sheets do not alias this former skip scratch area.
+[[nodiscard]] TextureMove RestoreScriptTextureRectangle() noexcept;
 
 // The opcode handlers. Each reads its typed arguments from the instruction's
 // command by catalog slot (Content/EventOpcodeCatalog.hpp).

@@ -220,10 +220,9 @@ std::uint16_t DrawEventScanlineOverlay(std::uint16_t frame, int width,
   const int phase = next >> 1;
   for (int row = 0; row < height; ++row) {
     if (((row + phase) & 1) != 0) {
-      canvas.DrawLine(row, width, kScanlineGrey);
+      canvas.DrawSubtractiveLine(row, width, kScanlineGrey);
     }
   }
-  canvas.SetSubtractiveBlend();
   return next;
 }
 

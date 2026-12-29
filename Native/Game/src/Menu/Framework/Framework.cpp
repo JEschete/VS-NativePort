@@ -1375,9 +1375,6 @@ int ReturnFromSubmenu(Context& ctx, int packed_menu_state) {
     UpdateMainMenuSelection(ctx, 1);
     return 0;
   }
-  if (ctx.state.opened_without_main_menu == 0) {
-    ctx.host.RetireMenuTexturePages();
-  }
   ctx.state.control.current_menu = kMenuReturning;
   return 1;
 }
@@ -1585,9 +1582,6 @@ void ResumeAfterActionSelection(Context& ctx) {
     ctx.state.submenu_states[static_cast<std::size_t>(return_state &
                                                       kStateIndexMask)] =
         ctx.state.control.execute_ability_type;
-  }
-  if (ctx.state.opened_without_main_menu == 0) {
-    ctx.host.ReserveMenuTexturePages();
   }
 }
 
@@ -3056,16 +3050,6 @@ constexpr int kSelectedShift = 8;
 
 constexpr int kBackgroundBrightnessScale = 8;
 
-constexpr std::array kBackgroundClearRects{
-    ImageRect{.x = 640, .y = 256, .w = 32, .h = 240},
-    ImageRect{.x = 768, .y = 256, .w = 32, .h = 240},
-};
-constexpr std::uint32_t kGameOverClutPosition = PackXy(640, 511);
-constexpr std::uint32_t kGameOverClutSize = PackXy(256, 1);
-constexpr std::uint32_t kBackgroundPosition = PackXy(672, 256);
-constexpr std::uint32_t kBackgroundSize = PackXy(96, 240);
-constexpr int kStoryGameOver = 1;
-
 void SlideRowX(Context& ctx, MenuRow& row) {
   int origin = row.x;
   const int target = row.target0;
@@ -3254,23 +3238,6 @@ void LoadBackgroundTexture(Context& ctx) {
     ctx.host.ForgetBackgroundBuffer();
     return;
   }
-  // Status and the file picker still read the shared image while migrating.
-  ctx.host.ReserveMenuTexturePages();
-  for (const ImageRect& rect : kBackgroundClearRects) {
-    ctx.host.ClearImage(rect);
-  }
-  const std::span<const std::uint16_t> palette = image->palettes.front();
-  if ((ctx.state.control.current_menu & kMenuMask) == kDataMenu &&
-      (ctx.state.action_restrictions & kOpenedByEvent) != 0 &&
-      ctx.host.Story().game_over == kStoryGameOver) {
-    ctx.host.UploadImage(kGameOverClutPosition, std::as_bytes(palette),
-                         kGameOverClutSize);
-  } else {
-    ctx.host.LoadBackgroundClut(palette);
-  }
-  ctx.host.UploadImage(kBackgroundPosition,
-                       std::as_bytes(std::span(image->indices)),
-                       kBackgroundSize);
   SetBackgroundPriority(ctx, kMenuBackgroundOt, kFullBrightness);
 }
 

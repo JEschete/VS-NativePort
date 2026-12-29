@@ -438,7 +438,9 @@ class FakeHost final : public fw::Host {
     return background ? &*background : nullptr;
   }
   bool BindBackground(const content::NativeImage& image) override {
-    return background && &image == &*background;
+    if (!background || &image != &*background) return false;
+    bound_image = image;
+    return true;
   }
   void ForgetBackgroundBuffer() override {}
   void UpdateMiscItemShortcut(int /*mode*/) override {}
@@ -449,17 +451,6 @@ class FakeHost final : public fw::Host {
   void DestroyScreens() override { ++screens_destroyed; }
   void BindInventoryViews() override {}
   void UpdateStatPanels() override {}
-  void ReserveMenuTexturePages() override {}
-  void RetireMenuTexturePages() override { ++retired_page_sets; }
-  void UploadImage(std::uint32_t position, std::span<const std::byte> pixels,
-                   std::uint32_t /*size*/) override {
-    uploads.emplace_back(position,
-                         std::vector<std::byte>(pixels.begin(), pixels.end()));
-  }
-  void ClearImage(const fw::ImageRect& /*rect*/) override {}
-  void LoadBackgroundClut(std::span<const std::uint16_t> colors) override {
-    palette.assign(colors.begin(), colors.end());
-  }
   void ResetBattleInterface() override {}
   void SetBackgroundRaised(bool /*raised*/) override {}
   std::vector<std::uint8_t> field_shades;
@@ -502,8 +493,7 @@ class FakeHost final : public fw::Host {
   bool workspace = true;
   fw::StoryFlags story{};
   std::optional<content::NativeImage> background;
-  std::vector<std::pair<std::uint32_t, std::vector<std::byte>>> uploads;
-  std::vector<std::uint16_t> palette;
+  std::optional<content::NativeImage> bound_image;
   fw::Settings settings{};
   std::array<fw::MenuRow, fw::kRowCount> rows{};
   std::array<std::uint8_t, fw::kStringBufferBytes> strings{};
@@ -521,7 +511,6 @@ class FakeHost final : public fw::Host {
   std::vector<fw::Submenu> submenus_run;
   int submenu_result = 0;
   int screens_destroyed = 0;
-  int retired_page_sets = 0;
   std::vector<MenuSprite> sprites;
   VS::Render::FontStyle font;
 };
@@ -578,7 +567,7 @@ TEST_CASE("A scrolling menu row dims behind its twelve additive lines",
   CHECK(row.gradient_state == 3);
 }
 
-TEST_CASE("Menu background uploads the native palette and full index plane",
+TEST_CASE("Menu background binds the native palette and full index plane",
           "[menu-framework][menu-background][extract]") {
   const bool game_over = GENERATE(false, true);
   const auto image = ExtractedBackground();
@@ -591,18 +580,11 @@ TEST_CASE("Menu background uploads the native palette and full index plane",
   }
   fw::LoadBackgroundTexture(f.ctx);
   REQUIRE(f.host.refusals.empty());
-  REQUIRE(f.host.uploads.size() == (game_over ? 2 : 1));
-  CHECK(f.host.uploads.back().first == (672U | (256U << 16)));
-  CHECK(std::ranges::equal(f.host.uploads.back().second,
-                           std::as_bytes(std::span(image.indices))));
-  if (game_over) {
-    CHECK(f.host.palette.empty());
-    CHECK(f.host.uploads.front().first == (640U | (511U << 16)));
-    CHECK(std::ranges::equal(f.host.uploads.front().second,
-                             std::as_bytes(std::span(image.palettes.front()))));
-  } else {
-    CHECK(f.host.palette == image.palettes.front());
-  }
+  const auto& bound = f.host.bound_image;
+  if (!bound) FAIL("background not bound");
+  CHECK(bound->indices == image.indices);
+  CHECK(bound->palettes == image.palettes);
+  CHECK(f.state.main_menu.background_brightness == 128);
 }
 
 TEST_CASE("Feathered rows reject missing glyphs before emitting scanlines",
@@ -1083,19 +1065,17 @@ void OpenEventResults(Fixture& f, std::uint8_t opened_without_main_menu) {
 }
 
 // The first update ran the results screen once and left the event menu.
-void CheckResultsReturned(const Fixture& f, bool retires_pages) {
+void CheckResultsReturned(const Fixture& f) {
   REQUIRE(f.host.submenus_run.size() == 1);
   CHECK(f.host.submenus_run.front() == fw::Submenu::kResults);
   CHECK(f.state.control.current_menu == kMenuReturning);
-  CHECK(f.host.retired_page_sets == (retires_pages ? 1 : 0));
   CHECK(f.state.action_selection.menu_status == 0);
 }
 
-void CheckEventMenuClosed(const Fixture& f, bool retires_pages) {
+void CheckEventMenuClosed(const Fixture& f) {
   CHECK(f.host.submenus_run.size() == 1);
   CHECK(f.state.action_selection.menu_status == kMenuDone);
   CHECK(f.state.control.current_menu == fw::kMenuClosed);
-  CHECK(f.host.retired_page_sets == (retires_pages ? 1 : 0));
 }
 
 // One in 4.12 fixed point, and a quarter turn.
@@ -1632,16 +1612,15 @@ TEST_CASE("Menu framework closes an event results screen after one completion",
   // #410: the results screen returns 1 once its reward completes; the event
   // menu then returns and closes, so the screen is never called again.
   const auto without_main_menu = GENERATE(std::uint8_t{0}, std::uint8_t{1});
-  const bool retires_pages = without_main_menu == 0;
   Fixture f;
   OpenEventResults(f, without_main_menu);
 
   fw::UpdateMenuOverlay(f.ctx);
-  CheckResultsReturned(f, retires_pages);
+  CheckResultsReturned(f);
   fw::UpdateMenuOverlay(f.ctx);
-  CheckEventMenuClosed(f, retires_pages);
+  CheckEventMenuClosed(f);
   fw::UpdateMenuOverlay(f.ctx);
-  CheckEventMenuClosed(f, retires_pages);
+  CheckEventMenuClosed(f);
 }
 
 TEST_CASE("Menu framework keeps calling a pending event results screen",

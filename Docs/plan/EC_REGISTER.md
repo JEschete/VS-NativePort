@@ -94,11 +94,8 @@ but do not replace ordering tables. Host GPU presentation alone does not satisfy
 
 **Rooms and sky ([#635](https://github.com/JEschete/VS-NativePort/issues/635)):** the typed polygons from
 #50, solid and tiled backgrounds, trigger markers and rain splashes use native field targets, owned zone
-or FAR images and explicit scene depth. The mixed scheduler still interleaves the other families' software
-draws until #637. Links into the remaining frame buffers' primitive and
-ordering-table memory are frame-relative and generation-checked, so `GpuWalkList` refuses a
-stale link instead of following it. Static and heap packets outside those regions keep run-lifetime handles until
-their callers migrate.
+or FAR images and explicit scene depth. The remaining frame and ordering-table
+links are generation-checked until #637.
 
 **Native foundation (#604):** `NativeRenderer` and `Device::PresentNative` implement the independent GPU path
 described in [§6.2](SYSTEMS.md#62-graphics-enginerender). `TitleLogos` owns the complete publisher/developer
@@ -122,8 +119,7 @@ retain image-local texels and animated palettes. Shared UI around the previews b
 **Effects and transitions ([#639](https://github.com/JEschete/VS-NativePort/issues/639)):**
 weather, particles, rings, surfaces, grids, trails and distortion use native field draws.
 The field owns framebuffer snapshots, isolated feedback, vignette and transition geometry.
-Radial warp maps field polygons at scene depths 1-2046. The mixed scheduler still applies
-the same map to unmigrated UI until #636 and #637.
+Radial warp maps field polygons at scene depths 1-2046.
 
 **Interface ([#636](https://github.com/JEschete/VS-NativePort/issues/636)):**
 native layers draw the HUD, markers, captions, targeting, both maps, Status,
@@ -137,12 +133,15 @@ at depth -6. Text fades use the waiting target. MENUF draws retained sheets at
 depth -7 with local reel clipping and per-screen palette animation. The file picker
 uses a native title target or the waiting field picture. Game Over owns its choice image.
 GIM layers retain native indexed sheets for tiles, fades, wipes and crossfades.
+Only ready event art carries over a matching room layout; ordinary entry
+reveals the loading strip. Event scanlines use subtractive lines. Menu backgrounds,
+interface sheets and animated palettes no longer mirror to shared pages.
 
 **Remaining production ownership:**
 
 | Family | Remaining boundary | Owner |
 |---|---|---|
-| Shared UI | Event scanlines, background transfers and unused packet entry points | [#636](https://github.com/JEschete/VS-NativePort/issues/636) |
+| Shared UI | Unused packet entry points and ordered row boundary | [#636](https://github.com/JEschete/VS-NativePort/issues/636) |
 | Shared frame/display and host presentation; incidental legacy-header dependencies | `DrawList`, `Frame`, `Display`, `LegacyPackets`, `GameplayLoopLive`, Desktop and CombatLab | [#637](https://github.com/JEschete/VS-NativePort/issues/637) |
 
 The existing `gates.py` EC-01 report is the complete direct/transitive file inventory. It includes test oracles

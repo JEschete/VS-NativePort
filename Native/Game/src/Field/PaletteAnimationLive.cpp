@@ -22,13 +22,8 @@
 #include "Field/BackgroundLive.hpp"
 #include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomRenderingLive.hpp"
-#include "Legacy/Psx.hpp"
 #include "Render/Palette.hpp"
 #include "Render/RoomTextures.hpp"
-
-using VS::Legacy::LoadImage;
-using VS::Legacy::RECT;
-using VS::Legacy::setRECT;
 
 namespace VS::Render {
 namespace {
@@ -36,8 +31,6 @@ namespace Math = VS::Core::Math;
 
 constexpr const char* kChannel = "render";
 constexpr int kModeLimit = std::numeric_limits<std::uint8_t>::max();
-static_assert(sizeof(ClutRowColors) == kClutColorCount * sizeof(std::uint16_t),
-              "the animated rows upload as one contiguous block");
 
 PaletteAnimation liveAnimation;
 std::uint64_t refusedRequests = 0;
@@ -135,16 +128,6 @@ void ReportHeldSteps() {
   }
 }
 
-void Upload(std::uint32_t x, std::uint32_t y, std::size_t width,
-            std::size_t height, const std::uint16_t* pixels) {
-  RECT rect{};
-  setRECT(&rect, static_cast<std::int16_t>(x), static_cast<std::int16_t>(y),
-          static_cast<std::int16_t>(width), static_cast<std::int16_t>(height));
-  // LoadImage only reads the pixels; the core sized the span to the area.
-  LoadImage(&rect, reinterpret_cast<std::uint32_t*>(
-                       const_cast<std::uint16_t*>(pixels)));
-}
-
 ColorCode CodeOf(const TintCode& tint) {
   return {.red = tint[0], .green = tint[1], .blue = tint[2], .code = 0};
 }
@@ -154,8 +137,6 @@ class LivePaletteHost final : public PaletteHost {
   void UploadClutColors(std::uint32_t row, std::uint32_t first_color,
                         std::span<const std::uint16_t> colors) override {
     if (!colors.empty()) {
-      Upload(kClutVramX + first_color, kClutVramY + row, colors.size(), 1,
-             colors.data());
       CaptureActorPaletteLoad(row, first_color, colors);
     }
   }
@@ -166,8 +147,6 @@ class LivePaletteHost final : public PaletteHost {
         !refreshed) {
       ReportRefusal(refreshed.error().c_str());
     }
-    Upload(kClutVramX, kClutVramY, kClutColorCount, kAnimatedClutRowCount,
-           rows.front().data());
     for (std::size_t slot = 0; slot < kAnimatedActors; ++slot) {
       normalActorColors[slot] = rows[slot + kActorClutRowBase];
       actorPaletteWrites[slot].normal |= stagedActorPaletteWrites[slot];

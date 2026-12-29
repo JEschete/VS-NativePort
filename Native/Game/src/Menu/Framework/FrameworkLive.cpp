@@ -53,7 +53,6 @@
 #include "Input/ControllerLive.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/BattleAbilitiesTerminalLive.hpp"
 #include "Menu/BattleAbilitiesUnlockLive.hpp"
 #include "Menu/BreakArtsLive.hpp"
@@ -105,12 +104,8 @@
 #include "Render/GameFontLive.hpp"
 #include "Render/GimImagesLive.hpp"
 #include "Render/InterfaceArt.hpp"
-#include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/TextureInstance.hpp"
-#include "Render/TexturePagesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
-#include "Render/UiPrimitives.hpp"
 #include "Save/FileMenuLive.hpp"
 #include "Save/NativeContainerLive.hpp"
 #include "Save/NativeMenu.hpp"
@@ -119,8 +114,6 @@
 using VS::Content::disc::Locate;
 
 using VS::Core::Math::MATRIX;
-
-using VS::Legacy::RECT;
 
 // decomp: D_800EBA78 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/5BF94.c:365): the
 // main menu help text is VS::Content::battleMainMenuHelpText, filled from the
@@ -146,13 +139,6 @@ constexpr std::size_t kWorkspaceBytes = kStringsEnd + kRowTypeBytes;
 constexpr std::uint32_t kLbaShift = 8;
 constexpr std::uint32_t kSectorShift = 11;
 constexpr std::uint32_t kSectorCountMask = 0xFF;
-// The menu texture pages (ReserveLiveTexturePageRange(0x1A, 3, 6)).
-constexpr std::uint32_t kMenuTexturePageFirst = 0x1A;
-constexpr std::uint32_t kMenuTexturePageCount = 3;
-constexpr int kMenuTexturePageOwner = 6;
-// The background CLUT: 256 colours into row 3.
-constexpr std::uint32_t kBackgroundClutRow = 3;
-constexpr std::uint32_t kClutColors = 256;
 // The information box and its portrait.
 constexpr int kInformationBox = 7;
 constexpr std::uint32_t kInformationPortrait = 32;
@@ -1205,36 +1191,6 @@ class LiveHost final : public Host {
     UpdateOwnedEquipmentStatPages(ctx, 0);
     UpdateOwnedPrimaryStatPanel(ctx, 0);
     UpdateLiveDpPpBars(0);
-  }
-
-  void ReserveMenuTexturePages() override {
-    VS::Render::ReserveLiveTexturePageRange(
-        kMenuTexturePageFirst, kMenuTexturePageCount, kMenuTexturePageOwner);
-  }
-
-  void RetireMenuTexturePages() override {
-    VS::Render::RetireLiveTexturePageRange(
-        kMenuTexturePageFirst, kMenuTexturePageCount, kMenuTexturePageOwner);
-  }
-
-  void UploadImage(std::uint32_t position, std::span<const std::byte> pixels,
-                   std::uint32_t size) override {
-    VS::Render::UploadLiveImageRectangle(static_cast<int>(position),
-                                         pixels.data(), static_cast<int>(size));
-  }
-
-  void ClearImage(const ImageRect& rect) override {
-    RECT area{.x = rect.x, .y = rect.y, .w = rect.w, .h = rect.h};
-    VS::Legacy::ClearImage(&area, 0, 0, 0);
-  }
-
-  void LoadBackgroundClut(std::span<const std::uint16_t> colors) override {
-    if (colors.size() != kClutColors) {
-      Refuse("invalid menu background palette length");
-      return;
-    }
-    VS::Render::LoadLiveClutColors(colors.data(), kBackgroundClutRow, 0,
-                                   kClutColors);
   }
 
   // func_800CA9C0's resets outside the menu (BATTLE.PRG 5BF94.c:3484).

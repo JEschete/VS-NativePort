@@ -12,13 +12,18 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Content/EventScript.hpp"
 #include "Event/ScriptEffectCommands.hpp"
+#include "Event/ScriptEffectCommandsLive.hpp"
 #include "Event/ScriptEffectOpcodes.hpp"
+#include "Event/ScriptEffects.hpp"
 #include "Event/ScriptProgram.hpp"
 #include "Event/ScriptVmLive.hpp"
 #include "Input/Controller.hpp"
 #include "Input/ControllerLive.hpp"
+#include "Render/Display.hpp"
+#include "Render/FieldDraws.hpp"
 #include "TestSupport/RoomEvents.hpp"
 #include "TestSupport/ScriptCommands.hpp"
 #include "TestSupport/ScriptOpcodes.hpp"
@@ -146,10 +151,9 @@ std::array<int, 5> Summary(const event::WeatherTween& tween) {
 class RecordingCanvas final : public event::ScanlineCanvas {
  public:
   Calls calls;
-  void DrawLine(int y, int width, int grey) override {
+  void DrawSubtractiveLine(int y, int width, int grey) override {
     Log(calls, "Line", y, width, grey);
   }
-  void SetSubtractiveBlend() override { Log(calls, "Blend"); }
 };
 
 class LinearTweenHost final : public event::ImageTweenHost {
@@ -480,9 +484,34 @@ TEST_CASE("Event scanline overlay darkens alternate rows each two frames",
   CHECK(event::DrawEventScanlineOverlay(0, 320, 4, canvas) == 1);
   CHECK(event::DrawEventScanlineOverlay(1, 256, 3, canvas) == 2);
   CHECK(event::DrawEventScanlineOverlay(0xFFFF, 8, 2, canvas) == 0);
-  CHECK(canvas.calls == Calls{"Line 1 320 32", "Line 3 320 32", "Blend",
-                              "Line 0 256 32", "Line 2 256 32", "Blend",
-                              "Line 1 8 32", "Blend"});
+  CHECK(canvas.calls == Calls{"Line 1 320 32", "Line 3 320 32", "Line 0 256 32",
+                              "Line 2 256 32", "Line 1 8 32"});
+}
+
+TEST_CASE("Live event scanlines share one ordered subtractive layer",
+          "[event-script-effects][scanline]") {
+  hud_rendering_fixture::LiveFrame frame;
+  const auto width = std::exchange(VS::Render::viewportWidth, 320);
+  const auto height = std::exchange(VS::Render::viewportHeight, 224);
+  const auto phase = std::exchange(event::scanlineOverlayFrame, 0);
+  event::DrawLiveScanlineOverlay();
+  const auto next = std::exchange(event::scanlineOverlayFrame, phase);
+  VS::Render::viewportWidth = width;
+  VS::Render::viewportHeight = height;
+  const auto draws = render_tests::ListedItems();
+  CHECK(next == 1);
+  REQUIRE(draws.size() == 112);
+  CHECK(frame.UsedWords() == 0);
+  CHECK(draws.front().polygon.corners[0] ==
+        VS::Render::DrawCorner{0, 1, 32, 32, 32});
+  CHECK(draws.back().polygon.corners[1] ==
+        VS::Render::DrawCorner{320, 223, 32, 32, 32});
+  for (const auto& item : draws) {
+    CHECK(item.slot == 2);
+    CHECK(item.polygon.material.semi_transparent);
+    CHECK(item.polygon.material.solid_blend ==
+          VS::Render::BlendMode::kSubtract);
+  }
 }
 
 TEST_CASE("Event splash tweens ease their layers and stop when done",

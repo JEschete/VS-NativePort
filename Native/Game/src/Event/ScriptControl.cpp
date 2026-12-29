@@ -659,8 +659,8 @@ void RunEventFrame(ScriptVmHost& host) {
 
 // decomp: BATTLE.PRG src/BATTLE/BATTLE.PRG/40564.c:1280, 800AACDC; fixed
 // source/destination rectangle.
-void RestoreScriptTextureRectangle(ScriptVmHost& host) {
-  host.MoveTextureRectangle(kSkipTextureMove);
+TextureMove RestoreScriptTextureRectangle() noexcept {
+  return kSkipTextureMove;
 }
 
 // decomp: BATTLE.PRG src/BATTLE/BATTLE.PRG/4DEA8.c:356, 800B66A8; report then
@@ -711,7 +711,6 @@ ScriptFlow ScriptBeginSkippableCutscene(const ScriptInstruction& instruction,
 // end/marker/stride at 800B67DC-800B6830.
 void FinishSkippedCutscene(ScriptLocation scan, ScriptVmHost& host) {
   ResetSkippedPalettes(host);
-  RestoreScriptTextureRectangle(host);
   if (FindSoundRestoreMarker(scan, host)) {
     host.SetFlag(kSkipActiveFlag, 0);
     return;

@@ -164,11 +164,9 @@ class ScanlineCanvas {
   ScanlineCanvas& operator=(ScanlineCanvas&&) = delete;
   virtual ~ScanlineCanvas() = default;
 
-  // A semi-transparent grey line across row `y`, `width` pixels long.
+  // A subtractive grey line across row `y`, `width` pixels long.
   // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the line fields.
-  virtual void DrawLine(int y, int width, int grey) = 0;
-  // Ends the overlay with the subtractive blend the lines draw with.
-  virtual void SetSubtractiveBlend() = 0;
+  virtual void DrawSubtractiveLine(int y, int width, int grey) = 0;
 };
 
 // The grey a darkened scanline subtracts.

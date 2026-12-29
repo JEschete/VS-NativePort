@@ -14,6 +14,7 @@
 #include "Render/Display.hpp"
 #include "Render/FieldTextLive.hpp"
 #include "Render/FrameProjection.hpp"
+#include "Render/GimImagesLive.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "State/GameClockLive.hpp"
@@ -60,10 +61,13 @@ class LiveDisplayDevice final : public DisplayDevice {
     LiveFrameProjection().SetDistance(distance);
   }
   void ApplyFieldLayout(const FieldDisplayLayout& layout) override {
-    // Reapplying the same layout during room entry leaves both pictures intact.
+    // A continuing event carries its artwork across an unchanged layout.
+    // Ordinary room entry reveals the loading strip until the first swap.
+    const auto* art = LiveGimImages();
     for (std::size_t i = 0; i < kFrameBufferCount; ++i) {
       const auto& clip = legacyDrawEnvironments[i].clip;
-      if (layout.draw_areas[i] != ScreenRect{clip.x, clip.y, clip.w, clip.h}) {
+      if (!art || !art->usable || art->phase != GimLoadPhase::kReady ||
+          layout.draw_areas[i] != ScreenRect{clip.x, clip.y, clip.w, clip.h}) {
         if (auto* text = LiveFieldText()) text->Reset();
         break;
       }

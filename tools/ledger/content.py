@@ -371,7 +371,7 @@ EVIDENCE = {
     "title-png": ("Title art conversion matches the extracted TITLE.PRG",
                   "Title uploads match TITLE.PRG halfword for halfword"),
     "menu-background-png": ("Extracted menu background converts to the exact indexed image",
-                            "Menu background uploads the native palette and full index plane",
+                            "Menu background binds the native palette and full index plane",
                             "Extracted area map background retains every index and color",
                             "The live background waits for its read and frees its image once"),
     "game-over-png": ("Extracted Game Over art retains every four-bit pixel and MENU7 palette",
