@@ -594,6 +594,20 @@ TEST_CASE("Native saves preserve action identities and upgrade legacy numbers",
           std::vector<std::string>{"action.native-save"});
   }
 
+  SECTION("earlier placeholder unlocks retain sorted semantic IDs") {
+    Json wire = EncodedSample();
+    wire["state"]["learned_actions"] = {"action.rend", "action.untitled-000"};
+    Recheck(wire);
+    const auto decoded = Save::Decode(wire.dump());
+    REQUIRE(decoded);
+    CHECK(decoded->state.learned_actions ==
+          std::vector<std::string>{"action.placeholder-empty", "action.rend"});
+    wire["state"]["learned_actions"] = {"action.placeholder-empty",
+                                        "action.untitled-000"};
+    Recheck(wire);
+    CHECK_FALSE(Save::Decode(wire.dump()));
+  }
+
   SECTION("schema five upgrades stock unlocks") {
     Json wire = EncodedSample();
     wire["version"] = 5;

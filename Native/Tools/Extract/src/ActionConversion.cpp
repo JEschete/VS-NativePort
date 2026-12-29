@@ -518,7 +518,8 @@ std::expected<Content::EffectIds, std::string> ActionEffectIds(
     const std::uint32_t number = numbers[index];
     const std::string_view id = ids[index];
     if (number == 0 || effects.IdOf(number) != nullptr ||
-        !id.starts_with(kActionPrefix) || id.starts_with(kUntitledAction)) {
+        !id.starts_with(kActionPrefix) || id.starts_with(kUntitledAction) ||
+        id.starts_with("action.placeholder-")) {
       continue;
     }
     if (auto added =
@@ -829,6 +830,9 @@ std::expected<TableConversionReport, std::string> ConvertDiscActions(
           "are preserved offline. Not whole SLUS conversion.",
       .alias_of = {}};
   if (batch.reuse && MatchingOutput(start->previous, root, output) != nullptr) {
+    auto roles = UpgradeActionRoles(root);
+    if (!roles) return std::unexpected(roles.error());
+    if (*roles) return TableConversionReport{.converted = 1};
     return TableConversionReport{.unchanged = 1};
   }
   const auto original =

@@ -4,10 +4,8 @@
 
 ### 1.2 Readable names (owner, 2026-11-23, plan D26, #520)
 
-**The owner chose §4's semantic authoring contract.** This annotation pass is preparatory compatibility work, not
-the destination or a format-completion gate. Positional/filename IDs and encoded fields in the current outputs still
-need the explicit schema/consumer migrations below. A readable label does not make a packed numeric field or unnamed
-command stream an authoring format.
+**The owner chose [§4's semantic authoring contract](OUTPUT_AND_TABLES.md).** The annotation pass is separate
+from definition identity. A label does not make a packed numeric field or an unnamed command stream readable.
 
 `display_name` is an optional **informational** plain-text label. It is not an ID, a reference, or a replacement for
 an encoded gameplay name:
@@ -22,9 +20,10 @@ an encoded gameplay name:
   PNG, WAV, SFZ, FLAC, MKV) are not rewritten just to attach text. Conversion manifests and schemas remain
   operational descriptions, not additional copies of author-facing names.
 
-The `labels` command does not rename existing keys or replace encoded values. The §4 migrations must introduce
-semantic IDs and named values, update their references/consumers together, and preserve legacy ID mappings and
-source bytes explicitly. IDs remain stable after that migration; editing a display name must not rename an identity.
+The `labels` command does not rename existing keys or replace encoded values. For existing roots use
+`VS.Extract authoring <datadir>` or the scoped upgrades below. References move with their registered owners.
+Use manifest alias targets or the catalog's explicit mapping for separately maintained layers. Changing a
+display name never renames a definition.
 
 `VS.Extract labels <datadir>` annotates an existing native tree **without reconverting it**; successful `extract`,
 `catalogs`, `images`, `models`, `tables`, `banks` and `streams` commands also run it. It uses the current native
@@ -50,14 +49,17 @@ Current name sources:
 - Assets without a known canonical name use an explicit source/role or ID label. Such labels are descriptions, not
   invented names or verified room, animation, sound or effect semantics.
 
-**Required for later converters and adoption work:**
+**Identity owners and scoped upgrades** ([#520](https://github.com/JEschete/VS-NativePort/issues/520)):
 
-| Work | Name requirement still to apply/refine |
+| Work | Definition contract |
 |---|---|
-| #199 relational species, variants, loadouts and loot | Early names on definitions and useful join rows; keep distinct variants and encoded/string-ID authority. |
+| #199 [enemy graph](ENEMY_IDENTITY.md) | Species, variant, body plan, loadout and loot references preserve independent definitions. Source/template pairs are import provenance. |
 | [#500 text](https://github.com/JEschete/VS-NativePort/issues/500) | The [shared catalog](TEXT.md) stores wording once by semantic role. [Event scripts](EVENTS.md) and their instructions reference the same scene roles; original control spellings are import provenance. |
-| #209 GIM, #210 FAR, #211 DIS, #498 embedded/UI art | Label artwork, layers/layouts and challenge/result rows by source purpose and verified associations. |
+| #209 GIM, #210 FAR, #211 DIS, #498 embedded/UI art | [Image](IMAGES.md), layer, layout and challenge/result IDs follow source purpose and verified associations. `ui-authoring` upgrades embedded artwork. |
 | #212 HF0 | Done: pages are `ui.help.<topic>` with their topic's menu title as display name, lines are `text.ui.help.<topic>.line-NNN`, and illustrations name their atlas sprite and palette by ID. The HF1 atlases carry the same topic slugs (#213). |
-| #216 effects and #502 module data | Label effect definitions/resources and tables by verified behavior/purpose; keep unknown meanings explicit. |
+| #216 effects and #502 module data | [Packages](EFFECTS.md) follow actions, scenes or timeline behavior; `effect-authoring` also migrates sound, renderer and script bindings. |
+| #647 [actions](ACTION_HITS_COLD_READ.md#placeholder-actions) | `action-role-authoring` updates placeholder rows and their references without changing literal game text or original card selectors. |
+| #198/#199 [rooms and zones](ROOMS.md) | `world-authoring` migrates placements, scripts, rooms, sounds and field-location IDs. Empty placeholders and script-only rooms are distinct. |
 | #501 music/SFX sequences | [Cue IDs](AUDIO_SEQUENCE_CONTROL.md) use verified associations or instrument profiles. Embedded sounds name their model, effect or room and the sound slot that selects them. No invented song titles. |
-| #203/#205/#206/#207 character inspection | Refine source-only model/clip/set/texture labels as verified character and animation associations become available. |
+| #203/#205/#206/#207 [actors](CHARACTER_MODELS.md) | `scene-set-authoring` and `actor-role-authoring` retain set, bank, texture-lender and companion ownership. Clip, mapping and motion-pool indices are local topology, not interchangeable action identities. |
+| #200/#204 [equipment and archetypes](WEAPONS_AND_ARCHETYPES.md) | `weapon-shape-authoring` and `archetype-authoring` name distinct appearances and loadouts without merging identical sources. |

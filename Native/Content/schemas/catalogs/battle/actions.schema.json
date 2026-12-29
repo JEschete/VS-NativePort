@@ -7,7 +7,7 @@
     {
       "name": "id",
       "type": "id",
-      "description": "Semantic identity: action.<name>, numbered when names repeat."
+      "description": "Semantic identity: action.<name> or action.placeholder-<role>. Repeated names have distinct suffixes."
     },
     {
       "name": "display_name",

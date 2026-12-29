@@ -33,6 +33,7 @@
 #include "Content/ImageFiles.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/LearningCatalog.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Content/SpeciesCatalog.hpp"
@@ -205,16 +206,27 @@ Result<void> StageSceneRequests(const fs::path& root, const Changes& changes,
   return {};
 }
 
+void RenameReference(Json& record, std::string_view field,
+                     const Changes& changes) {
+  auto ref = record.find(field);
+  if (ref == record.end() || !ref->is_string()) return;
+  const auto found = changes.find(ref->get<std::string>());
+  if (found != changes.end()) *ref = found->second;
+}
+
 void NameScriptResources(Json& script, const Changes& changes) {
   if (script.is_null() || !script.contains("instructions")) return;
   for (auto& op : script.at("instructions")) {
     if (!op.contains("op")) continue;
     const auto& name = op.at("op");
-    if (name != "load_object_model" && name != "play_actor_effect") continue;
-    auto ref = op.find(name == "load_object_model" ? "model" : "effect");
-    if (ref == op.end() || !ref->is_string()) continue;
-    const auto found = changes.find(ref->get<std::string>());
-    if (found != changes.end()) *ref = found->second;
+    if (name == "load_object_model") {
+      RenameReference(op, "model", changes);
+    } else if (name == "play_actor_effect") {
+      RenameReference(op, "effect", changes);
+    } else if (name == "run_special_operation" && op.contains("operation") &&
+               op.at("operation") == "unlock_action") {
+      RenameReference(op, "argument", changes);
+    }
   }
 }
 
@@ -258,6 +270,14 @@ Result<void> StageScenePrograms(const fs::path& root, const Output& output,
     for (auto& script : gameplay.at("door_scripts")) {
       NameScriptResources(script, changes);
     }
+    const Json::json_pointer triggers("/navigation/floor_triggers");
+    if (json->contains(triggers)) {
+      for (auto& trigger : json->at(triggers)) {
+        if (trigger.contains("trap")) {
+          RenameReference(trigger.at("trap"), "action", changes);
+        }
+      }
+    }
   } else {
     if (!json->contains("script")) {
       return std::unexpected(path + ": missing script");
@@ -266,6 +286,46 @@ Result<void> StageScenePrograms(const fs::path& root, const Output& output,
   }
   if (*json != before) {
     pending.emplace(path, AsBytes(Content::FormatJsonText(*json) + "\n"));
+  }
+  return {};
+}
+
+Result<void> StageActionIds(const fs::path& root, const Output& output,
+                            const Changes& changes, Pending& pending) {
+  for (const auto& path : output.files) {
+    if (path == kActionImportPath) {
+      auto bytes = ReadFileBytes(root / Platform::Utf8Path(path));
+      if (!bytes) return std::unexpected(bytes.error());
+      if (auto parsed = ParseActionProvenance(*bytes); !parsed) {
+        return std::unexpected(parsed.error());
+      }
+      auto doc = Content::ParseJsonText(*bytes, path);
+      if (!doc) return std::unexpected(doc.error());
+      for (auto& record : doc->at("original_records")) {
+        RenameReference(record, "id", changes);
+      }
+      pending.emplace(path, AsBytes(Content::FormatJsonText(*doc) + "\n"));
+      continue;
+    }
+    if (path != Content::kActionsPath && path != Content::kActionHitsPath &&
+        path != Content::kBreakArtLearningPath &&
+        path != Content::kItemTablePath && path != Content::kEnemyActionsPath) {
+      continue;
+    }
+    auto text = Content::ReadTextFile(root / Platform::Utf8Path(path));
+    if (!text) return std::unexpected(text.error());
+    const auto column = path == Content::kActionsPath     ? "id"
+                        : path == Content::kItemTablePath ? "use_action"
+                                                          : "action";
+    auto renamed = RenameColumnIds(*text, path, column, changes);
+    if (!renamed) return std::unexpected(renamed.error());
+    if (!*renamed) continue;
+    if (path == Content::kActionsPath) {
+      if (auto ids = Content::ReadActionIds(**renamed); !ids) {
+        return std::unexpected(ids.error());
+      }
+    }
+    pending.emplace(path, AsBytes(**renamed));
   }
   return {};
 }
@@ -595,6 +655,14 @@ Result<void> StageSceneOutput(const fs::path& root, const Output& previous,
       return moved;
     }
     batch.outputs.push_back(AliasOutputOf(output, previous.id));
+  } else if (changes.begin()->first.starts_with("action.") &&
+             (output.id == Content::kActionOutputId ||
+              output.id == Content::kItemOutputId ||
+              output.id == Content::kLearningOutputId ||
+              output.id == Content::kEnemyCatalogOutputId)) {
+    if (auto staged = StageActionIds(root, output, changes, pending); !staged) {
+      return staged;
+    }
   } else if (output.id == Content::kItemOutputId ||
              output.id == Content::kBestiaryId ||
              output.id == Content::kEnemyCatalogOutputId ||
@@ -814,4 +882,35 @@ Result<std::size_t> UpgradeArchetypeRoles(const fs::path& root) {
   return PublishSceneChanges(root, manifest, changes, kConverters);
 }
 
+Result<std::size_t> UpgradeActionRoles(const fs::path& root) {
+  auto loaded = Content::LoadConversionManifest(root);
+  if (!loaded) return std::unexpected(loaded.error());
+  if (!*loaded) return 0;
+  const auto& manifest = **loaded;
+  const auto* owner = manifest.Find(Content::kActionOutputId);
+  if (!owner) return 0;
+  if (owner->converter != Content::kActionCatalogConverter.name ||
+      !std::ranges::contains(owner->files, Content::kActionsPath)) {
+    return std::unexpected(owner->id + ": missing action ownership");
+  }
+  auto text =
+      Content::ReadTextFile(root / Platform::Utf8Path(Content::kActionsPath));
+  if (!text) return std::unexpected(text.error());
+  if (!text->contains("action.untitled-")) return 0;
+  auto ids = Content::ReadActionIds(*text);
+  if (!ids) return std::unexpected(ids.error());
+  Changes changes;
+  for (const auto& role : Content::PlaceholderActions()) {
+    if (ids->at(role.legacy) == role.previous) {
+      changes.emplace(role.previous, role.id);
+    }
+  }
+  constexpr std::array kConverters{Content::kActionCatalogConverter.name,
+                                   Content::kItemConverterName,
+                                   Content::kLearningConverter.name,
+                                   Content::kEnemyCatalogConverter.name,
+                                   Content::kEventScriptConverter.name,
+                                   Content::kRoomConverterName};
+  return PublishSceneChanges(root, manifest, changes, kConverters);
+}
 }  // namespace VS::Extract

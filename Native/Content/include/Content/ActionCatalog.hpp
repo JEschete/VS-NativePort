@@ -190,8 +190,14 @@ struct ActionCatalog {
 // `action.<slug>`: lowercase letters and digits, apostrophes dropped, other
 // runs joined by '-', {markup} ignored.
 [[nodiscard]] std::string ActionSlug(std::string_view name);
-// The identity of every action: the slug, with -2, -3 ... after the first
-// action of a repeated name and untitled-NNN for placeholder records.
+struct PlaceholderAction {
+  std::size_t legacy;
+  std::string_view previous;
+  std::string_view id;
+};
+[[nodiscard]] std::span<const PlaceholderAction> PlaceholderActions();
+
+// Repeated names take -2, -3 ...; a stock placeholder uses its imported role.
 [[nodiscard]] std::array<std::string, kActionCount> ActionIdentities(
     const std::array<std::string, kActionCount>& names);
 

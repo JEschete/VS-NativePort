@@ -18,6 +18,7 @@
 #include <utility>
 #include <vector>
 
+#include "Content/ActionCatalog.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
 #include "Items/InventoryModel.hpp"
@@ -910,6 +911,9 @@ class Reader {
     out.values.clear();
     out.values.reserve(json.size());
     std::string previous;
+    const auto* store = VS::Content::DataStore::Get();
+    const auto* actions = store ? store->Actions() : nullptr;
+    bool migrated = false;
     for (std::size_t index = 0; index < json.size(); ++index) {
       std::string identity;
       const auto child = std::format("{}/{}", path, index);
@@ -922,7 +926,20 @@ class Reader {
         return;
       }
       previous = identity;
+      if (actions && identity.starts_with("action.untitled-")) {
+        if (const auto* rule = actions->RuleByIdentity(identity);
+            rule && rule->id != identity) {
+          identity = rule->id;
+          migrated = true;
+        }
+      }
       out.values.push_back(std::move(identity));
+    }
+    if (migrated) {
+      std::ranges::sort(out.values);
+      if (std::ranges::adjacent_find(out.values) != out.values.end()) {
+        Fail(path, "duplicate learned action after identity upgrade");
+      }
     }
   }
 

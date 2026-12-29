@@ -329,8 +329,9 @@ constexpr std::array kActionColumns{
         .name = "id",
         .type = ColumnType::kId,
         .references = {},
-        .description = "Semantic identity: action.<name>, numbered when "
-                       "names repeat.",
+        .description =
+            "Semantic identity: action.<name> or action.placeholder-<role>. "
+            "Repeated names have distinct suffixes.",
     },
     ColumnSpec{
         .name = "name",
@@ -782,11 +783,8 @@ const ActionRule* ActionCatalog::Rule(int legacy_action) const {
 
 const ActionRule* ActionCatalog::RuleByIdentity(
     std::string_view identity) const {
-  const auto legacy = std::ranges::find(actions, identity, &ActionRule::id);
-  if (legacy != actions.end()) return &*legacy;
-  const auto native =
-      std::ranges::find(native_actions, identity, &ActionRule::id);
-  return native == native_actions.end() ? nullptr : &*native;
+  const auto index = RuntimeIndex(identity);
+  return index ? RuleByRuntimeIndex(*index) : nullptr;
 }
 
 const ActionRule* ActionCatalog::RuleByRuntimeIndex(int index) const {
@@ -815,17 +813,48 @@ std::optional<int> ActionCatalog::RuntimeIndex(
       return static_cast<int>(actions.size() + index);
     }
   }
+  for (const auto& role : PlaceholderActions()) {
+    if (role.previous == identity && actions.at(role.legacy).id == role.id) {
+      return static_cast<int>(role.legacy);
+    }
+  }
   return std::nullopt;
 }
 
 std::optional<std::uint8_t> ActionCatalog::LegacyId(
     std::string_view identity) const {
-  for (std::size_t index = 0; index < actions.size(); ++index) {
-    if (actions[index].id == identity) {
-      return static_cast<std::uint8_t>(index);
-    }
+  const auto index = RuntimeIndex(identity);
+  if (index && static_cast<std::size_t>(*index) < actions.size()) {
+    return static_cast<std::uint8_t>(*index);
   }
   return std::nullopt;
+}
+
+std::span<const PlaceholderAction> PlaceholderActions() {
+  // These are names for the imported controls, not replacements for the
+  // literal in-game text. A grid slot need not have a hit or a menu action.
+  static constexpr auto kRoles = std::to_array<PlaceholderAction>({
+      {0, "action.untitled-000", "action.placeholder-empty"},
+      {15, "action.untitled-015", "action.placeholder-grid-no-hit"},
+      {16, "action.untitled-016", "action.placeholder-grid-no-hit-2"},
+      {20, "action.untitled-020",
+       "action.placeholder-grid-aqua-guard-reference"},
+      {33, "action.untitled-033", "action.placeholder-ignores-sight"},
+      {36, "action.untitled-036", "action.placeholder-ignores-sight-2"},
+      {38, "action.untitled-038", "action.placeholder-ignores-sight-3"},
+      {39, "action.untitled-039", "action.placeholder-ignores-sight-4"},
+      {59, "action.untitled-059", "action.placeholder-menu-death-vapor"},
+      {64, "action.untitled-064", "action.placeholder-menu-holy-light"},
+      {89, "action.untitled-089", "action.placeholder-menu-target-gimmick"},
+      {142, "action.untitled-142", "action.placeholder-menu-lich-spirit"},
+      {150, "action.untitled-150", "action.placeholder-item-idle-timeline"},
+      {166, "action.untitled-166", "action.placeholder-item-child-impact"},
+      {175, "action.untitled-175", "action.placeholder-item-signal-source"},
+      {176, "action.untitled-176", "action.placeholder-item-signal-source-2"},
+      {183, "action.untitled-183",
+       "action.placeholder-item-harmful-child-impact"},
+  });
+  return kRoles;
 }
 
 std::string ActionSlug(std::string_view name) {
@@ -861,7 +890,12 @@ std::array<std::string, kActionCount> ActionIdentities(
   for (std::size_t index = 0; index < kActionCount; ++index) {
     auto base = ActionSlug(names[index]);
     if (base.empty() || base == "untitled") {
-      base = std::format("untitled-{:03}", index);
+      const auto roles = PlaceholderActions();
+      const auto role =
+          std::ranges::find(roles, index, &PlaceholderAction::legacy);
+      base = role == roles.end()
+                 ? "placeholder"
+                 : role->id.substr(std::string_view("action.").size());
     }
     auto candidate = "action." + base;
     for (int repeat = 2; !used.insert(candidate).second; ++repeat) {

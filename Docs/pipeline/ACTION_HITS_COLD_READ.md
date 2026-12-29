@@ -64,5 +64,24 @@ loads the three tables and the original effect identities in isolation. In the r
 - Set recipient masks to `leader`, `leader|hostile`, `hostile`, `leader|neutral` and `neutral`.
   This exercises even the unused row without assigning a new collector or exposing it as a playable action.
 
+## Placeholder actions
+
+The 17 imported rows whose text is literally `untitled` have no hit rows. They are
+distinct definitions, not holes to remove. `action.placeholder-<role>` describes
+their original controls, not a translated in-game name:
+
+- `empty` is the zero record. `ignores-sight` and its variants carry that behavior alone.
+- `grid-no-hit`, `grid-no-hit-2` and `grid-aqua-guard-reference` are selected on
+  `room.patrol-and-trap-grid` at tiles (2,6), (3,6) and (4,5). The last name describes
+  its effect column, **not** the effect dispatched by the floor panel. Panels use
+  `trap_kind + 6` for both the action and effect.
+- `menu-*` and `item-*` distinguish the assigned effect and behavior. Sharing a
+  signal or impact does not combine two slots.
+
+`VS.Extract action-role-authoring <datadir>` migrates the old `action.untitled-NNN`
+keys, registered references and import records together. `PlaceholderActions()`
+is the explicit mapping. Earlier unlock IDs resolve only when the corresponding
+original slot holds that role; a direct authored ID wins. Card numbers stay fixed.
+
 Compare the full live catalogs before and after a cache reload, including a named CSV round trip.
 Removing the layer must restore the original rules.

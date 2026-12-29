@@ -151,6 +151,7 @@ int Usage() {
       "  VS.Extract actor-role-authoring <datadir>\n"
       "  VS.Extract archetype-authoring <datadir>\n"
       "  VS.Extract world-authoring <datadir>\n"
+      "  VS.Extract action-role-authoring <datadir>\n"
       "  VS.Extract workshop-authoring <datadir>\n"
       "      Form 1 files are copied as they are; movies (*.STR) are converted "
       "to Matroska (AV1 + FLAC)\n"
@@ -1209,14 +1210,23 @@ std::optional<bool> ForceArgument(int argc, char** argv) {
 using TableResult = std::expected<Extract::TableConversionReport, std::string>;
 using TableConverter = TableResult (*)(const fs::path&, bool);
 
-// <command> <datadir> [--force] converters of one table set; a command with
-// a report name also logs its counts.
+std::expected<std::size_t, std::string> UpgradeActionDefinitions(
+    const fs::path& root) {
+  auto roles = Extract::UpgradeActionRoles(root);
+  if (!roles) return std::unexpected(roles.error());
+  auto tables = Extract::UpgradeActionAuthoring(root);
+  if (!tables) return std::unexpected(tables.error());
+  return *roles + tables->written;
+}
+
 struct RoleCommand {
   std::string_view command;
   std::string_view label;
   decltype(&Extract::UpgradeSceneSetIds) upgrade;
 };
 constexpr std::array kRoleCommands{
+    RoleCommand{"action-role-authoring", "action roles",
+                &UpgradeActionDefinitions},
     RoleCommand{"world-authoring", "world roles", &Extract::UpgradeWorldRoles},
     RoleCommand{"scene-set-authoring", "scene sets",
                 &Extract::UpgradeSceneSetIds},
@@ -1230,6 +1240,8 @@ constexpr std::array kRoleCommands{
                 &Extract::UpgradeArchetypeRoles},
 };
 
+// <command> <datadir> [--force] converters of one table set; a command with
+// a report name also logs its counts.
 struct TableCommand {
   std::string_view name;
   TableConverter convert;

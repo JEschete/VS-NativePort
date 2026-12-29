@@ -379,7 +379,7 @@ TEST_CASE(
       "id,name,legacy_id,kind,category,cost,recovery_delay,camera_zoom,"
       "effect_package,range_x,"));
   CHECK(actions.contains(
-      "action.untitled-000,untitled,0,none,action-category.environment,"));
+      "action.placeholder-empty,untitled,0,none,action-category.environment,"));
   CHECK(actions.contains("action.rend,Rend {level},7,trap,"));
   CHECK(actions.contains(kNamedPackage));
   CHECK(hits.starts_with(
@@ -418,6 +418,21 @@ TEST_CASE("Action schema refuses unknown duplicate and unfit values",
   CHECK_FALSE(Parses(Replaced(actions, "harmful", "bit15"), hits));
   CHECK_FALSE(Parses(
       Replaced(actions, "menu-action", "menu-action|menu-action"), hits));
+}
+
+TEST_CASE(
+    "Placeholder aliases never override authored actions or retarget edited "
+    "slots",
+    "[action-catalog][action-roles]") {
+  auto catalog = support::SyntheticActions().definitions;
+  constexpr auto kOld = "action.untitled-000";
+  CHECK(catalog.RuleByIdentity(kOld) == &catalog.actions.front());
+  catalog.actions.front().id = "action.authored-replacement";
+  CHECK_FALSE(catalog.RuntimeIndex(kOld));
+  catalog.actions.front().id = "action.placeholder-empty";
+  catalog.native_actions.emplace_back().id = kOld;
+  CHECK(catalog.RuleByIdentity(kOld) == &catalog.native_actions.front());
+  CHECK_FALSE(catalog.LegacyId(kOld));
 }
 
 TEST_CASE("Action catalog addresses authored actions by identity",
@@ -1040,7 +1055,13 @@ TEST_CASE("Action catalog names the original actions of the configured disc",
   constexpr std::size_t kWhistleSting = 184;
   CHECK(actions[kNormal].id == "action.normal");
   CHECK(actions[kNormal].name == "Normal");
-  CHECK(actions[0].id == "action.untitled-000");
+  CHECK(actions[0].id == "action.placeholder-empty");
+  for (const auto& role : content::PlaceholderActions()) {
+    const auto& catalog = imported->definitions;
+    CHECK(catalog.LegacyId(role.previous) == role.legacy);
+    CHECK(catalog.RuleByIdentity(role.previous) == &actions.at(role.legacy));
+    CHECK(catalog.RuleByIdentity(role.id) == &actions.at(role.legacy));
+  }
   CHECK(actions[kWhistleSting].id == "action.whistle-sting");
 }
 
