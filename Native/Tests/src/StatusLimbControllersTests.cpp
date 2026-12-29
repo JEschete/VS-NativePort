@@ -314,22 +314,12 @@ TEST_CASE("Native status pages draw authored names and anchors beyond part six",
   CHECK(world.events[6].back() == 'N');
 }
 
-TEST_CASE("F02680 formats borrowed arguments before selecting the limb",
-          "[status-limbs][F02680]") {
-  World world;
+namespace {
+void CheckBorrowedLimbArguments() {
   render::EncodedTextArguments arguments;
   arguments.integers[7] = 0x1234;
   std::array<std::uint8_t, 16> output;
   output.fill(0xAA);
-  const auto name = VS::Content::ParseNativeText("GH", "name");
-  const auto condition = VS::Content::ParseNativeText("m", "condition");
-  const auto format =
-      VS::Content::ParseNativeText("{value:limb} {value:condition}", "format");
-  if (!name || !condition || !format) FAIL("invalid test input");
-  CHECK(
-      status::ShowSelectedLimbCondition(4, {*name, *condition, *format}, world)
-          .has_value());
-  CHECK(VS::Content::FormatNativeText(world.information, "test") == "GH m");
   arguments.strings[0] = kName;
   arguments.strings[1] = kCondition;
   REQUIRE(render::FormatEncodedText(output, kFormat, arguments));
@@ -339,6 +329,22 @@ TEST_CASE("F02680 formats borrowed arguments before selecting the limb",
   CHECK(output[5] == 0xAA);
   CHECK(arguments.strings[0].data() == kName.data());
   CHECK(arguments.integers[7] == 0x1234);
+}
+}  // namespace
+
+TEST_CASE("F02680 formats borrowed arguments before selecting the limb",
+          "[status-limbs][F02680]") {
+  World world;
+  const auto name = VS::Content::ParseNativeText("GH", "name");
+  const auto condition = VS::Content::ParseNativeText("m", "condition");
+  const auto format =
+      VS::Content::ParseNativeText("{value:limb} {value:condition}", "format");
+  if (!name || !condition || !format) FAIL("invalid test input");
+  CHECK(
+      status::ShowSelectedLimbCondition(4, {*name, *condition, *format}, world)
+          .has_value());
+  CHECK(VS::Content::FormatNativeText(world.information, "test") == "GH m");
+  CheckBorrowedLimbArguments();
   CHECK(world.panel_frame.selection_and_dimming == 4);
 }
 

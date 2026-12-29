@@ -875,17 +875,20 @@ TEST_CASE("Owned Status detail transitions use Context rows",
   CHECK(row.x == 47);
 }
 
-TEST_CASE("Owned Status item rows use Context storage",
-          "[menu-framework][status-terminal-framework]") {
-  Fixture fixture;
-  fw::LiveItemRowsHost host(&fixture.ctx);
-
+void CheckStatusRowStorage(Fixture& fixture, fw::LiveItemRowsHost& host) {
   const auto strings = host.StringBuffer();
   CHECK(strings.data() == fixture.host.strings.data());
   CHECK(strings.size() == fw::kStringBufferBytes);
 
   host.DeactivateRow(5);
   CHECK(fixture.host.rows[5].state == fw::RowState::kInactive);
+}
+
+TEST_CASE("Owned Status item rows use Context storage",
+          "[menu-framework][status-terminal-framework]") {
+  Fixture fixture;
+  fw::LiveItemRowsHost host(&fixture.ctx);
+  CheckStatusRowStorage(fixture, host);
 
   std::array<std::uint16_t, VS::Render::kVariableFontGlyphCount> widths{};
   widths.fill(6);

@@ -259,6 +259,16 @@ struct QuitFixture : DispatchFixture {
     VS::Input::LiveControllerState().buttons.pressed = kTriangle;
     return DrawWhile(kInspect, kFrameLimit);
   }
+
+  void CheckQuitToBattle() {
+    REQUIRE(QuitFromInspect() == kWaitQuitBattle);
+    REQUIRE(Run(kWaitQuitBattle) == kQuitBattle);
+    CHECK(fw::SessionState().control.current_menu == kOpenStatus);
+    CHECK(fw::LiveItemTextReady());
+    CHECK(DrawUntilExit(kQuitBattle, kFrameLimit));
+    CHECK(fw::SessionState().control.current_menu == kBattleMenu);
+    CHECK_FALSE(fw::LiveItemTextReady());
+  }
 };
 }  // namespace
 
@@ -337,13 +347,7 @@ TEST_CASE("Framework status frames hand the State the menu fields it owns",
   // An inspected limb clears the colour the screen opened with.
   REQUIRE(DispatchFixture::Run(Quit::kInspect) == Quit::kInspect);
   CHECK(fw::SessionState().main_menu.cursor_color == 0);
-  REQUIRE(fixture.QuitFromInspect() == Quit::kWaitQuitBattle);
-  REQUIRE(DispatchFixture::Run(Quit::kWaitQuitBattle) == Quit::kQuitBattle);
-  CHECK(fw::SessionState().control.current_menu == Quit::kOpenStatus);
-  CHECK(fw::LiveItemTextReady());
-  CHECK(fixture.DrawUntilExit(Quit::kQuitBattle, Quit::kFrameLimit));
-  CHECK(fw::SessionState().control.current_menu == Quit::kBattleMenu);
-  CHECK_FALSE(fw::LiveItemTextReady());
+  fixture.CheckQuitToBattle();
   CHECK(st::RefusedLiveTerminalControllerCount() == refused);
 }
 

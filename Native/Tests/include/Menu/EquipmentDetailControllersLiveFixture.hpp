@@ -228,8 +228,9 @@ struct LiveFixture {
   static const VS::Items::InventoryModel::Catalog& MenuCatalog() {
     static const auto catalog = [] {
       const auto* store = VS::Content::DataStore::Get();
-      if (!store || !store->Items())
+      if (!store || !store->Items()) {
         throw std::runtime_error("missing item definitions");
+      }
       const auto source = test::InventoryCatalog()->Definitions();
       std::vector<VS::Content::ItemDefinition> definitions(source.begin(),
                                                            source.end());

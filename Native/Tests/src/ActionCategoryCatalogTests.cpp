@@ -8,6 +8,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -38,6 +39,14 @@ std::string ReadText(const std::filesystem::path& file) {
 const content::ActionCategoryRule& LiveRule(std::size_t category) {
   return battle::RequireLiveActionCategory(
       {static_cast<content::ActionCategoryPolicy>(category)});
+}
+
+void CheckOriginalTargeting() {
+  const auto& basic = LiveRule(kBasicAttackCategory);
+  CHECK(basic.needs_target_selection);
+  CHECK(basic.targets_body_parts);
+  CHECK(basic.target_kinds == 0x17);
+  CHECK_FALSE(LiveRule(kDirectActor).area_target);
 }
 
 extract::ActionCategorySourceRecords Original() {
@@ -196,14 +205,31 @@ TEST_CASE("Native categories require a unique identity and supported selection",
       text + "other.sweep,sweep,chosen,single,no,limb,hostile\n"));
 }
 
+TEST_CASE("Moving a category catalog preserves sorted rules and lookup gaps",
+          "[action-category-catalog]") {
+  const auto base = content::FormatActionCategories(
+      VS::test_support::OriginalActionCategories());
+  const std::string sweep =
+      "action-category.sweep,sweep,automatic,area,yes,limb,hostile\n";
+  const std::string aim =
+      "action-category.aim,aim,chosen,single,no,limb,hostile\n";
+  auto parsed = content::ParseActionCategoryCatalog(base + sweep + aim);
+  if (!parsed) FAIL(parsed.error());
+  const auto catalog = std::move(*parsed);
+  CHECK(content::FormatActionCategories(catalog) == base + aim + sweep);
+  CHECK_FALSE(catalog.Resolve("action-category.mid"));
+  const auto category = catalog.Resolve("action-category.sweep");
+  if (!category) FAIL("missing sweep");
+  const auto* rule = catalog.Rule(*category);
+  REQUIRE(rule != nullptr);
+  CHECK(rule->area_target);
+  CHECK_FALSE(content::ParseActionCategoryCatalog(base + sweep + aim + sweep));
+}
+
 TEST_CASE("Action category layer reaches live consumers and a missing catalog",
           "[action-category-catalog][live]") {
   VS::test_support::ActionCategoryRoot root;
-  const auto& basic = LiveRule(kBasicAttackCategory);
-  CHECK(basic.needs_target_selection);
-  CHECK(basic.targets_body_parts);
-  CHECK(basic.target_kinds == 0x17);
-  CHECK_FALSE(LiveRule(kDirectActor).area_target);
+  CheckOriginalTargeting();
   root.Write(
       "catalog-layers.json",
       R"({"schema":"vs.catalog-layers","schema_version":1,"layers":["mods/area"]})");

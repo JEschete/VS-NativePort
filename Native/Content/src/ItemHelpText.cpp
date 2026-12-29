@@ -16,7 +16,6 @@ namespace VS::Content {
 namespace {
 PrestigeTitles Prestige(std::string_view family) {
   PrestigeTitles result;
-  static_assert(kEnemyClasses.size() + kPartAffinities.size() == result.size());
   std::size_t next = 0;
   const auto add = [&](std::string_view key) {
     auto& pair = result.at(next++);
@@ -29,11 +28,14 @@ PrestigeTitles Prestige(std::string_view family) {
 }
 
 std::span<const std::string_view> RequiredRoles(std::string_view id) {
+  constexpr std::size_t kGrip = 5;
+  constexpr std::size_t kHands = 6;
+  constexpr std::size_t kCategory = 8;
   const auto roles = std::span(kEquipmentRoles);
   if (id == kClassLine) return roles.first(2);
-  if (id == kWeaponLine) return roles.subspan(6);
-  if (id == kGripLine) return roles.subspan(5, 1);
-  if (id == kArmorLine) return roles.subspan(8);
+  if (id == kWeaponLine) return roles.subspan(kHands);
+  if (id == kGripLine) return roles.subspan(kGrip, 1);
+  if (id == kArmorLine) return roles.subspan(kCategory);
   return {};
 }
 
@@ -43,8 +45,9 @@ std::expected<void, std::string> ValidateField(const NativeTextCatalog& catalog,
   const auto tokens = catalog.Find(id);
   if (!tokens) return std::unexpected(tokens.error());
   if (id == kNoEquipmentPrefix || id == kEquipmentStatHelp.back()) {
-    if (!tokens->empty())
+    if (!tokens->empty()) {
       return std::unexpected(std::string(id) + ": expected blank");
+    }
     return {};
   }
   const auto roles = RequiredRoles(id);

@@ -35,8 +35,9 @@ inline void LeaveDrawCapacity(std::size_t available) {
     throw std::logic_error("invalid test frame draw capacity");
   }
   while (VS::Render::RemainingFieldDraws() > available) {
-    if (!list.SubmitField({}, 0))
+    if (!list.SubmitField({}, 0)) {
       throw std::logic_error("cannot fill test scene");
+    }
   }
 }
 

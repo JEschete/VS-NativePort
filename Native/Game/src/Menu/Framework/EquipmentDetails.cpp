@@ -1331,10 +1331,12 @@ std::optional<std::string_view> EquipmentStatHelp(int element,
   if (element < kFirstRangeElement) return std::nullopt;
   if (element >= kFirstPrimaryElement) {
     const auto row = static_cast<std::size_t>(element - kFirstPrimaryElement);
-    if ((subtype & kDefenseSubtypes) != 0)
+    if ((subtype & kDefenseSubtypes) != 0) {
       return Content::kDefenseStatHelp.at(row);
-    if ((subtype & kAttackSubtypes) != 0)
+    }
+    if ((subtype & kAttackSubtypes) != 0) {
       return Content::kAttackStatHelp.at(row);
+    }
   }
   constexpr std::size_t kRange = 18;
   return Content::kEquipmentStatHelp.at(

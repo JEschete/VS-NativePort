@@ -19,7 +19,7 @@ struct EquipmentDetail {
   std::string_view grip{};
   std::string_view material{};
   NativeText material_name{};
-  [[nodiscard]] bool empty() const { return line.empty(); }
+  [[nodiscard]] bool Empty() const { return line.empty(); }
   friend bool operator==(const EquipmentDetail&,
                          const EquipmentDetail&) = default;
 };

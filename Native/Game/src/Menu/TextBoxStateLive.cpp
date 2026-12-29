@@ -162,8 +162,9 @@ void WriteLiveTextBoxSelector(const TextBoxSelector& selector) {
 int SetLiveTextBoxText(int box_id, char* text) {
   const auto index = LiveIndex(box_id, "SetTextBoxText");
   if (!index.has_value()) return 0;
-  if (text != nullptr && *index == kInformationTextBox)
+  if (text != nullptr && *index == kInformationTextBox) {
     ClearLiveInformationItem();
+  }
   if (text != nullptr && *index == manual::kPageTextBox) ClearLivePageText();
   LiveTextBoxHost host;
   TextBox box = ReadLiveTextBox(*index);
@@ -264,7 +265,7 @@ std::expected<void, std::string> ShowLiveInformationText(
 std::expected<void, std::string> ShowLiveInformationHelp(
     std::string_view id, const Content::EquipmentDetail& detail) {
   auto bound = BindLiveInformationHelp(id, detail);
-  ShowBoundInformation(bound && (!id.empty() || !detail.empty()));
+  ShowBoundInformation(bound && (!id.empty() || !detail.Empty()));
   return bound;
 }
 

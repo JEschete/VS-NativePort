@@ -162,7 +162,7 @@ TEST_CASE(
       CHECK_FALSE(row.label->name.empty());
       CHECK_FALSE(row.label->help.empty());
     } else {
-      CHECK_FALSE(row.text.DetailLine().empty());
+      CHECK_FALSE(row.text.DetailLine().Empty());
       CHECK(world.host.inventory == &world.first.storage.items);
     }
   }

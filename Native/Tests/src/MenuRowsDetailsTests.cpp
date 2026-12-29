@@ -514,7 +514,7 @@ TEST_CASE("Accessory rows show the accessory's own description",
   CHECK(row.name_id == "text.accessory.item-225");
   CHECK(row.help_id == "text.accessory.item-225.help");
   CHECK(row.row_type == 0x54000000);
-  CHECK(row.DetailLine().empty());
+  CHECK(row.DetailLine().Empty());
 }
 
 TEST_CASE("Inventory armor rows assemble the armour's stats",
@@ -1109,12 +1109,8 @@ TEST_CASE("Live row formatting uses an explicit model instead of shown items",
   CHECK(warnings.messages.empty());
 }
 
-TEST_CASE("Weapon name references resolve the current model-owned name",
-          "[menu][menu-rows-details]") {
-  FakeRows text;
-  const auto weapon = AddSampleWeapon(text);
-  const auto row = fw::FormatInventoryWeaponRow(text, weapon, text.buffer);
-  if (!row.name) FAIL("missing weapon name reference");
+void CheckRenamedWeapon(FakeRows& text, items::ItemHandle weapon,
+                        const TextRef& name_ref) {
   auto name = Weapon().name;
   name[0] = 0x44;
   RequireOk(text.inventory.Rename(weapon, name));
@@ -1122,11 +1118,21 @@ TEST_CASE("Weapon name references resolve the current model-owned name",
   const auto* current = text.inventory.Weapon(weapon);
   if (current == nullptr) FAIL("missing renamed weapon");
   fw::LiveItemRowsHost host(text.inventory);
-  const auto resolved = host.TextBytes(*row.name);
+  const auto resolved = host.TextBytes(name_ref);
   REQUIRE_FALSE(resolved.empty());
   CHECK(resolved.data() ==
         reinterpret_cast<const std::uint8_t*>(current->name.data()));
   CHECK(resolved[0] == 0x44);
+}
+
+TEST_CASE("Weapon name references resolve the current model-owned name",
+          "[menu][menu-rows-details]") {
+  FakeRows text;
+  const auto weapon = AddSampleWeapon(text);
+  const auto row = fw::FormatInventoryWeaponRow(text, weapon, text.buffer);
+  if (!row.name) FAIL("missing weapon name reference");
+  CheckRenamedWeapon(text, weapon, *row.name);
+  fw::LiveItemRowsHost host(text.inventory);
   auto foreign = text.inventory;
   VS::test_support::ChannelWarnings warnings{"menu.framework"};
   CHECK(fw::LiveItemRowsHost(foreign).TextBytes(*row.name).empty());

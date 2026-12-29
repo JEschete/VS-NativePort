@@ -2713,12 +2713,12 @@ TEST_CASE("AI metadata uses a native action category's targeting policy",
   auto& action = fixture.Action(42);
   DefineMetadataAction(0, action);
   action.category.native_id = "action-category.reach-hostiles";
-  fixture.catalogs.categories.native_rules.emplace(
+  REQUIRE(fixture.catalogs.categories.AddNativeRule(
       action.category.native_id,
       VS::Content::ActionCategoryRule{.needs_target_selection = true,
                                       .area_target = true,
                                       .targets_body_parts = true,
-                                      .target_kinds = 4});
+                                      .target_kinds = 4}));
   fixture.catalogs.Publish();
   VS::Battle::Ai::BuildLiveAiActionMetadata(&fixture.state);
   const auto& slot = fixture.state.action_slots[2][1];

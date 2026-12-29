@@ -4,11 +4,14 @@
 #include <array>
 #include <set>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "Platform/Paths.hpp"
 
 namespace VS::Content {
+static_assert(std::is_nothrow_move_constructible_v<ActionCategoryCatalog>);
+
 namespace {
 // Names for the sixteen four-bit compatibility indexes, from the target
 // collector each rule combination selects: CollectDirectActionTargets,
@@ -187,7 +190,7 @@ std::expected<ActionCategoryCatalog, std::string> FromRows(
       catalog.rules.at(static_cast<std::size_t>(*policy)) = rule;
     } else {
       if (!id.starts_with(kPrefix) || id.size() == kPrefix.size() ||
-          !catalog.native_rules.emplace(id, rule).second) {
+          !catalog.AddNativeRule(id, rule)) {
         return std::unexpected(
             CellError(row.source, row.line, "id",
                       "invalid or duplicate action category"));
@@ -241,23 +244,40 @@ std::string ActionCategoryRef::Identity() const {
              ? ActionCategoryIdentity(static_cast<std::size_t>(policy))
              : native_id;
 }
+bool ActionCategoryCatalog::AddNativeRule(std::string_view id,
+                                          const ActionCategoryRule& rule) {
+  const auto at =
+      std::ranges::lower_bound(native_rules_, id, {}, &NativeRule::first);
+  if (at != native_rules_.end() && at->first == id) return false;
+  native_rules_.emplace(at, id, rule);
+  return true;
+}
+
+const ActionCategoryCatalog::NativeRule* ActionCategoryCatalog::FindNativeRule(
+    std::string_view id) const {
+  const auto at =
+      std::ranges::lower_bound(native_rules_, id, {}, &NativeRule::first);
+  return at != native_rules_.end() && at->first == id ? &*at : nullptr;
+}
+
 std::optional<ActionCategoryRef> ActionCategoryCatalog::Resolve(
     std::string_view id) const {
   if (const auto original = OriginalPolicy(id)) {
     return ActionCategoryRef{*original, {}};
   }
-  const auto found = native_rules.find(id);
-  if (found == native_rules.end()) return std::nullopt;
+  const auto* found = FindNativeRule(id);
+  if (!found) return std::nullopt;
   const auto policy = NativePolicy(found->second);
   if (!policy) return std::nullopt;
   return ActionCategoryRef{*policy, found->first};
 }
 const ActionCategoryRule* ActionCategoryCatalog::Rule(
     const ActionCategoryRef& category) const {
-  if (category.native_id.empty())
+  if (category.native_id.empty()) {
     return Rule(static_cast<int>(category.policy));
-  const auto found = native_rules.find(category.native_id);
-  return found == native_rules.end() ? nullptr : &found->second;
+  }
+  const auto* found = FindNativeRule(category.native_id);
+  return found ? &found->second : nullptr;
 }
 const ActionCategoryRule* ActionCategoryCatalog::Rule(
     int legacy_category) const {
@@ -288,7 +308,7 @@ std::string FormatActionCategories(const ActionCategoryCatalog& catalog) {
   for (std::size_t index = 0; index < catalog.rules.size(); ++index) {
     append(ActionCategoryIdentity(index), catalog.rules[index]);
   }
-  for (const auto& [id, rule] : catalog.native_rules) append(id, rule);
+  for (const auto& [id, rule] : catalog.NativeRules()) append(id, rule);
   return FormatCsv(rows);
 }
 std::expected<ActionCategoryCatalog, std::string> ParseActionCategoryCatalog(

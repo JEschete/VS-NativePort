@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 
+#include "Content/GameplayDomains.hpp"
 #include "Content/NativeText.hpp"
 
 namespace VS::Content {
@@ -260,7 +261,9 @@ using ItemSortLabels = std::array<ItemSortLabel, kItemSortKeys.size()>;
 
 // EquipmentTitleRanks compares six classes and then seven affinities.
 // The two nonzero ranks begin at scores 50 and 95.
-using PrestigeTitles = std::array<std::array<std::string, 2>, 13>;
+inline constexpr auto kPrestigeTypes =
+    kEnemyClasses.size() + kPartAffinities.size();
+using PrestigeTitles = std::array<std::array<std::string, 2>, kPrestigeTypes>;
 [[nodiscard]] const PrestigeTitles& WeaponPrestigeTitles();
 [[nodiscard]] const PrestigeTitles& ArmorPrestigeTitles();
 [[nodiscard]] std::expected<void, std::string> ValidateEquipmentText(

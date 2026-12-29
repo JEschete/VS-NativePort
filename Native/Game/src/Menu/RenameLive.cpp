@@ -144,11 +144,11 @@ class LiveHost final : public Host {
   }
   Framework::MenuRow& SetNameRow(
       const Framework::RowPlacement& placement) override {
-    constexpr std::array<std::uint8_t, 1> text{Render::kTextTerminator};
+    constexpr std::array<std::uint8_t, 1> kEmpty{Render::kTextTerminator};
     if (ctx_ != nullptr) {
-      return Framework::SetMenuItem(*ctx_, placement, text);
+      return Framework::SetMenuItem(*ctx_, placement, kEmpty);
     }
-    return Framework::SetLiveMenuItemText(placement, text);
+    return Framework::SetLiveMenuItemText(placement, kEmpty);
   }
   Framework::MenuRow* SetChoice(const Framework::RowPlacement& placement,
                                 std::string_view id) override {

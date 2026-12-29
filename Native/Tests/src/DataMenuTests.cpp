@@ -81,7 +81,7 @@ struct EmptySlotsFixture {
   }
 
   ~EmptySlotsFixture() {
-    files::LiveFilesState().elements = saved_elements;
+    files::LiveFilesState().elements = std::move(saved_elements);
     VS::Save::MemoryCard::CloseLiveCardWorkspace();
     files::dataMessages = saved_table;
     VS::Menu::Files::memoryCardMessage = saved_message;

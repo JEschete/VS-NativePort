@@ -13,6 +13,7 @@ inline constexpr std::size_t kAshleyLimbs = 6;
 inline constexpr std::size_t kAshleySnapshotReservedWords = 9;
 inline constexpr std::size_t kAshleyLimbSnapshotBytes = 0x1C;
 inline constexpr std::size_t kAshleyStatsSnapshotBytes = 0xDC;
+inline constexpr std::size_t kCardActionRecoveryOffset = 0x1A;
 inline constexpr std::size_t kAshleySnapshotBytes = 0x100;
 
 // decomp: D_80060068_t2 (src/SLUS_010.40/main.h:209)
@@ -51,7 +52,8 @@ struct AshleyStatsRecord {
 using AshleyStatsSnapshot = AshleyStatsRecord<std::uint32_t>;
 using CardAshleyStats = AshleyStatsRecord<std::uint16_t>;
 static_assert(sizeof(CardAshleyStats) == kAshleyStatsSnapshotBytes);
-static_assert(offsetof(CardAshleyStats, action_recovery_timer) == 0x1A);
+static_assert(offsetof(CardAshleyStats, action_recovery_timer) ==
+              kCardActionRecoveryOffset);
 
 // decomp: D_80060068_t (src/SLUS_010.40/main.h:236)
 template <typename Stats>

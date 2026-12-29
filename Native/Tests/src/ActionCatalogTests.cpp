@@ -839,11 +839,11 @@ TEST_CASE("Native categories survive authoring but cannot alias an import slot",
   auto& category = imported.definitions.actions[kFirstWithHit].category;
   category = {content::ActionCategoryPolicy::kDirectLimb,
               "action-category.strike"};
-  categories.native_rules.emplace(
+  REQUIRE(categories.AddNativeRule(
       category.native_id,
       content::ActionCategoryRule{.needs_target_selection = true,
                                   .targets_body_parts = true,
-                                  .target_kinds = 4});
+                                  .target_kinds = 4}));
   const auto packed = extract::ReconstructActionSource(imported);
   REQUIRE_FALSE(packed);
   CHECK(packed.error().contains(category.native_id));

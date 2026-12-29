@@ -1015,12 +1015,12 @@ TEST_CASE("A native ground-area category previews the limbs inside its volume",
   DefineVolumeAction(f);
   auto& action = f.Rule(kVolumeAction);
   action.category.native_id = "action-category.scoped-area";
-  f.catalogs.categories.native_rules.emplace(
+  REQUIRE(f.catalogs.categories.AddNativeRule(
       action.category.native_id,
       VS::Content::ActionCategoryRule{.needs_target_selection = true,
                                       .area_target = true,
                                       .targets_body_parts = true,
-                                      .target_kinds = 4});
+                                      .target_kinds = 4}));
   f.PublishRules();
   f.actors[0].id = 0;
   f.actors[1].id = 1;

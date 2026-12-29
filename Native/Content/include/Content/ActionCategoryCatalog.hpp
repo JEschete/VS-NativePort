@@ -3,12 +3,11 @@
 #include <array>
 #include <cstdint>
 #include <expected>
-#include <functional>
-#include <map>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "Content/CatalogDatabase.hpp"
@@ -85,7 +84,13 @@ struct ActionCategoryRule {
 struct ActionCategoryCatalog {
   // Only the import source has a fixed set of slots.
   std::array<ActionCategoryRule, kActionCategoryCount> rules{};
-  std::map<std::string, ActionCategoryRule, std::less<>> native_rules;
+
+  using NativeRule = std::pair<std::string, ActionCategoryRule>;
+  [[nodiscard]] bool AddNativeRule(std::string_view id,
+                                   const ActionCategoryRule& rule);
+  [[nodiscard]] std::span<const NativeRule> NativeRules() const {
+    return native_rules_;
+  }
 
   [[nodiscard]] const ActionCategoryRule* Rule(int legacy_category) const;
   [[nodiscard]] const ActionCategoryRule* Rule(
@@ -93,6 +98,12 @@ struct ActionCategoryCatalog {
   [[nodiscard]] std::optional<ActionCategoryRef> Resolve(
       std::string_view id) const;
   bool operator==(const ActionCategoryCatalog&) const = default;
+
+ private:
+  // Sorted before publication. Moving a catalog must not allocate a tree
+  // sentinel.
+  std::vector<NativeRule> native_rules_;
+  [[nodiscard]] const NativeRule* FindNativeRule(std::string_view id) const;
 };
 
 [[nodiscard]] const TableSpec& ActionCategoriesSpec();

@@ -2,7 +2,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <span>
 #include <vector>
 
@@ -371,8 +370,9 @@ TEST_CASE("Actor equipment slots contain complete aligned native models",
   allocation.guard.fill(0xA5);
   allocation.actor.actor.stats.ResizeBodyParts(9);
   allocation.actor.actor.stats.limbs.back().display_name = "retained part";
-  std::array<unsigned char, sizeof allocation> expected{};
-  std::memcpy(expected.data(), &allocation, sizeof allocation);
+  const auto bytes = std::as_bytes(std::span(&allocation, 1));
+  std::array<std::byte, sizeof allocation> expected{};
+  std::ranges::copy(bytes, expected.begin());
   VS::Actors::WeaponModel model{};
   if (!clear) {
     model.model_id = 101;
@@ -383,13 +383,12 @@ TEST_CASE("Actor equipment slots contain complete aligned native models",
   auto* slot = &allocation.actor.model_slots[index];
   const auto offset = reinterpret_cast<std::uintptr_t>(slot) -
                       reinterpret_cast<std::uintptr_t>(&allocation);
-  std::memcpy(expected.data() + offset, &model, sizeof model);
+  std::ranges::copy(std::as_bytes(std::span(&model, 1)),
+                    std::span(expected).subspan(offset, sizeof model).begin());
   if (clear) {
     VS::Core::Memory::ZeroLiveAlignedWords(slot, sizeof model);
   } else {
     VS::Core::Memory::CopyLiveAlignedWords(slot, &model, sizeof model);
   }
-  std::array<unsigned char, sizeof allocation> actual{};
-  std::memcpy(actual.data(), &allocation, sizeof allocation);
-  CHECK(actual == expected);
+  CHECK(std::ranges::equal(bytes, expected));
 }

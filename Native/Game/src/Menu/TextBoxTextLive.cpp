@@ -245,7 +245,7 @@ std::expected<void, std::string> BindLiveInformationHelp(
     return {};
   }
   ClearLiveInformationItem();
-  if (id.empty() && detail.empty()) return {};
+  if (id.empty() && detail.Empty()) return {};
   const auto* store = Content::DataStore::Get();
   if (!store || !store->SaveText()) {
     return std::unexpected("item help needs a native text catalog");
@@ -272,8 +272,9 @@ std::expected<void, std::string> BindLiveInformationItem(
     }
     const auto ref = store->Items()->Find(definition);
     const auto* item = ref ? store->Items()->Get(*ref) : nullptr;
-    if (!item)
+    if (!item) {
       return std::unexpected(std::format("unknown item '{}'", definition));
+    }
     const auto found = catalog.Find(item->name);
     if (!found) return std::unexpected(found.error());
     name = *found;
@@ -299,13 +300,15 @@ std::expected<void, std::string> BindLiveInformationItem(
       message.push_back({Content::TextTokenKind::kPalette, {}, 0, palette});
       inserted = true;
     } else {
-      if (token.kind == Content::TextTokenKind::kPalette)
+      if (token.kind == Content::TextTokenKind::kPalette) {
         palette = token.palette;
+      }
       message.push_back(token);
     }
   }
-  if (!inserted)
+  if (!inserted) {
     return std::unexpected(std::string(id) + ": missing item role");
+  }
   return LayoutInformation(id, message, {});
 }
 

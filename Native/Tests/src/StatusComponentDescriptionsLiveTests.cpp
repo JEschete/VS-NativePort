@@ -140,7 +140,7 @@ TEST_CASE("Status part module entries preserve name and row outputs",
     CHECK(output->detail.line == "text.equipment.line.grip");
     CHECK(output->detail.grip == "text.equipment.grip.crossbow");
   } else {
-    CHECK(output->detail.empty());
+    CHECK(output->detail.Empty());
   }
 }
 
@@ -173,7 +173,7 @@ TEST_CASE("Status shield module entry clears an empty socket but not its owner",
   });
   REQUIRE(text);
   CHECK(text->help_id == "text.equipment.no-gems");
-  CHECK(text->detail.empty());
+  CHECK(text->detail.Empty());
   CHECK(shield == VS::Items::ShieldLoadout{});
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().stats[0] == 0);
   CHECK(fixture.rows[kComponentRow].selected == 1);
@@ -205,7 +205,7 @@ TEST_CASE("Status armor and accessory module entries use real item text",
       status::AccessoryDescription(host, accessory, host.StringBuffer());
   REQUIRE(charm);
   CHECK(charm->help_id == "text.charm.help");
-  CHECK(charm->detail.empty());
+  CHECK(charm->detail.Empty());
   CHECK(fixture.description == buffer);
   CHECK(accessory == typed_accessory);
 }

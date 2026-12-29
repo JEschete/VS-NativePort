@@ -441,8 +441,9 @@ class LiveTerminalHost final : public InventoryTerminalHost,
   Framework::MenuRow& SetCategoryTitle(const Framework::RowPlacement& placement,
                                        Category category) override {
     const auto index = static_cast<std::size_t>(category);
-    if (index >= Items::kItemCategoryCount)
+    if (index >= Items::kItemCategoryCount) {
       Refuse("invalid inventory category");
+    }
     const auto id = context_ == ItemRowsContext::kItemMenu
                         ? Content::kInventoryTextIds.at(
                               menu3_menu_text::index::kWeapons + index)

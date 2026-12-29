@@ -1299,7 +1299,7 @@ TEST_CASE("Workshop picker owns part labels and detail text through scrolling",
   shop.host.buttons = {.pressed = setup::pad::kCross};
   setup::UpdateItemList(shop.context, 0);
   CHECK(shop.host.shown_help == "");
-  CHECK(shop.host.shown_detail.empty());
+  CHECK(shop.host.shown_detail.Empty());
   CHECK_FALSE(list.open);
   CHECK(list.labels.empty());
 }

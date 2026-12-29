@@ -120,7 +120,7 @@ TEST_CASE("F02649 gem copies exactly 96 bytes including bytes after terminator",
   const auto* gem = world.NamedDefinition("gem.moon");
   REQUIRE(gem != nullptr);
   CHECK(result->help_id->data() == gem->help.data());
-  CHECK(result->detail.empty());
+  CHECK(result->detail.Empty());
   CHECK(world.buffer == before);
   CHECK(world.refusals.empty());
 }
@@ -192,7 +192,7 @@ TEST_CASE("Status uses the inspected gem definition for named help",
   const auto result = status::SelectWeaponComponent(context, 3, weapon);
   REQUIRE(result);
   CHECK(result->help_id == "text.gem.star.help");
-  CHECK(result->detail.empty());
+  CHECK(result->detail.Empty());
   CHECK(world.shown_part == weapon.gems[0]);
   CHECK(world.selected[23] == 1);
   CHECK(world.refusals.empty());
@@ -206,7 +206,7 @@ TEST_CASE("F02650 empty socket hides bars before clearing stats",
   const auto result = status::SelectWeaponComponent(context, 4, weapon);
   REQUIRE(result);
   CHECK(result->help_id == "text.equipment.no-gems");
-  CHECK(result->detail.empty());
+  CHECK(result->detail.Empty());
   CHECK(world.events == std::vector<std::uint32_t>{4, 8, 5, 6, 24});
   CHECK(world.selected[24] == 1);
 }
@@ -225,7 +225,7 @@ TEST_CASE("F02650 whole weapon and default rows retain original boundaries",
       CHECK(result->detail.prefix == "text.equipment.prefix.none");
     } else {
       CHECK(result->help_id == "text.equipment.no-gems");
-      CHECK(result->detail.empty());
+      CHECK(result->detail.Empty());
     }
     CHECK(world.events ==
           std::vector<std::uint32_t>{6, static_cast<std::uint32_t>(row + 20)});
@@ -313,7 +313,7 @@ TEST_CASE("F02652 armor returns buffer text or borrowed accessory help",
   const auto* definition = world.NamedDefinition("accessory.ring");
   REQUIRE(definition != nullptr);
   CHECK(ring->help_id->data() == definition->help.data());
-  CHECK(ring->detail.empty());
+  CHECK(ring->detail.Empty());
   CHECK(world.buffer == before);
   CHECK(world.events.empty());
   CHECK(world.refusals.empty());
@@ -345,7 +345,7 @@ TEST_CASE("F02653 accessory uses inventory conversion and preserves source",
       status::AccessoryDescription(world, accessory, world.buffer);
   REQUIRE(result);
   CHECK(result->help_id == "text.ring.help");
-  CHECK(result->detail.empty());
+  CHECK(result->detail.Empty());
   CHECK(accessory == before);
   CHECK(world.buffer == buffer);
   CHECK(world.refusals.empty());

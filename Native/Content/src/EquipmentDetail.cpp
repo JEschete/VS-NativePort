@@ -62,7 +62,7 @@ std::expected<NativeText, std::string> BindEquipmentHelp(
     if (!field) return std::unexpected(field.error());
     text.assign(field->begin(), field->end());
   }
-  if (detail.empty()) return text;
+  if (detail.Empty()) return text;
   if (!detail.title.empty()) {
     const std::array values{Argument{"prefix", detail.prefix},
                             Argument{"title", detail.title}};

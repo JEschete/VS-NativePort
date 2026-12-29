@@ -1150,7 +1150,7 @@ TEST_CASE("F02951 F02952 live rows store their text in the caller buffer",
       CHECK(row.help_id == expected.View().help_id);
       CHECK(row.description.empty());
       CHECK(row.detail == expected.detail);
-      REQUIRE_FALSE(row.detail.empty());
+      REQUIRE_FALSE(row.detail.Empty());
       if (table == Table::kWeapon) {
         const auto& name = storage.items.Weapon(item)->name;
         CHECK(expected.name.data() == name.data());
