@@ -232,7 +232,13 @@ known; missing or malformed import metadata is refused.
 Changed source claims or generated values require explicit force. A changed
 generated identity/reference topology is refused **even with force**: regrouping,
 renaming or changing canonical ownership needs a separate migration of authored
-references and persisted identities. Existing outputs without this import record
+references and persisted identities. After a [model role upgrade](CHARACTER_MODELS.md),
+`enemies` can migrate the import record only if **both** previous fingerprints
+match the generated graph projected through same-source aliases. This includes
+the former lexical representative of each equivalent archetype group and the
+two original stat schemas. Authored CSVs and shared text stay authoritative;
+their current values are not used to manufacture a matching fingerprint.
+Existing outputs without this import record
 also require migration. The guard does not forbid ordinary native CSV edits or
 patches, which still pass through typed validation. Generated schemas must match
 the compiled schema unless explicitly regenerated with force.

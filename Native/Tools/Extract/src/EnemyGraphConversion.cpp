@@ -191,12 +191,92 @@ JsonDocument ImportSnapshot(const ImportedEnemyGraph& graph,
           {"bindings_sha256", Core::Sha256Hex(Bytes(references))}};
 }
 
-std::expected<void, std::string> CheckSnapshot(
+Texts GenerateTables(const ImportedEnemyGraph& graph);
+
+using PriorIds = std::map<std::string, std::string, std::less<>>;
+constexpr std::array<std::string_view, 2> kStatSchemas{
+    "catalogs/enemies/enemies.schema.json",
+    "catalogs/enemies/enemy-parts.schema.json",
+};
+
+// Before #200 the lexical owner of a proven equivalent group was chosen
+// by disc-path ID, not by its subsequent display-derived slug.
+PriorIds PreviousIds(const Content::ConversionManifest& manifest,
+                     const EnemySourceCollection& sources, bool disc) {
+  PriorIds aliases;
+  for (const auto& output : manifest.outputs) {
+    if (output.alias_of.empty()) continue;
+    const bool original = output.id.starts_with("model.obj.") ||
+                          output.id.starts_with("animation.obj.") ||
+                          output.id.starts_with("archetype.map.");
+    const bool role = output.id.starts_with("model.character.untitled-") ||
+                      output.id.starts_with("model.weapon.untitled-") ||
+                      output.id.starts_with("animation.untitled-") ||
+                      output.id.starts_with("archetype.untitled-");
+    if (disc ? !original : !role) continue;
+    const auto* owner = manifest.Find(output.alias_of);
+    if (owner && owner->source == output.source &&
+        owner->source_sha256 == output.source_sha256) {
+      aliases.emplace(owner->id, output.id);
+    }
+  }
+  PriorIds groups;
+  for (const auto& [id, canonical] : sources.canonical_archetypes) {
+    const auto found = aliases.find(id);
+    const auto& previous = found == aliases.end() ? id : found->second;
+    auto [entry, inserted] = groups.emplace(canonical, previous);
+    if (!inserted && previous < entry->second) entry->second = previous;
+  }
+  for (const auto& [id, previous] : groups) {
+    if (id != previous) aliases[id] = previous;
+  }
+  return aliases;
+}
+
+std::expected<bool, std::string> MatchesPreviousRoles(
+    const std::filesystem::path& root, const ImportedEnemyGraph& graph,
+    const JsonDocument& previous, const PriorIds& aliases) {
+  if (aliases.empty()) return false;
+  auto prior = graph;
+  bool renamed = false;
+  for (auto& table : prior.tables) {
+    const auto& columns = table.source.spec.columns;
+    for (std::size_t index = 0; index < columns.size(); ++index) {
+      const auto& column = columns[index];
+      if (column.type != Content::ColumnType::kReference ||
+          (column.references != "archetypes" &&
+           column.references != "animations" &&
+           column.references != "weapon-models" &&
+           column.references != "character-models")) {
+        continue;
+      }
+      for (auto& row : table.rows) {
+        const auto alias = aliases.find(row.at(index));
+        if (alias == aliases.end()) continue;
+        row.at(index) = alias->second;
+        renamed = true;
+      }
+    }
+  }
+  if (!renamed) return false;
+  auto generated = GenerateTables(prior);
+  // #593 changed two generated schemas. Include their exact previous bytes
+  // in the old value fingerprint; no edited CSV participates in this proof.
+  for (const auto key : kStatSchemas) {
+    auto bytes = ExistingText(root, key);
+    if (!bytes) return std::unexpected(bytes.error());
+    if (*bytes) generated.at(std::string(key)) = std::move(**bytes);
+  }
+  return ImportSnapshot(prior, generated) == previous;
+}
+
+std::expected<bool, std::string> CheckSnapshot(
     const Content::DataStore& store,
     const Content::ConversionManifest& previous, const JsonDocument& snapshot,
+    const ImportedEnemyGraph& graph, const EnemySourceCollection& sources,
     bool force) {
   const auto* old = previous.Find(Content::kEnemyCatalogOutputId);
-  if (old == nullptr) return {};
+  if (old == nullptr) return false;
   if (std::ranges::find(old->files, kEnemyGraphImportPath) ==
       old->files.end()) {
     return std::unexpected(
@@ -212,12 +292,12 @@ std::expected<void, std::string> CheckSnapshot(
   if (auto valid = Content::CheckJsonSchema(fields, kEnemyGraphImportPath,
                                             kImportSchema, 1);
       !valid) {
-    return valid;
+    return std::unexpected(valid.error());
   }
   if (auto valid = fields.Only(
           {"schema", "schema_version", "graph_sha256", "bindings_sha256"});
       !valid) {
-    return valid;
+    return std::unexpected(valid.error());
   }
   for (const auto key : {"bindings_sha256", "graph_sha256"}) {
     auto hash = fields.String(key);
@@ -226,6 +306,12 @@ std::expected<void, std::string> CheckSnapshot(
     }
     if (*hash == snapshot.at(key).get_ref<const std::string&>()) continue;
     if (std::string_view(key) == "bindings_sha256") {
+      for (const bool disc : {false, true}) {
+        auto matched = MatchesPreviousRoles(
+            store.Root(), graph, *json, PreviousIds(previous, sources, disc));
+        if (!matched) return std::unexpected(matched.error());
+        if (*matched) return true;
+      }
       return std::unexpected(
           "enemy graph: generated identities or bindings changed; explicit "
           "authoring and persisted-identity migration required");
@@ -236,7 +322,7 @@ std::expected<void, std::string> CheckSnapshot(
           "explicitly use --force");
     }
   }
-  return {};
+  return false;
 }
 
 Texts GenerateTables(const ImportedEnemyGraph& graph) {
@@ -258,12 +344,16 @@ struct SelectedFiles {
 };
 
 std::expected<SelectedFiles, std::string> SelectFiles(
-    const Content::DataStore& store, const Texts& generated, bool force) {
+    const Content::DataStore& store, const Texts& generated, bool force,
+    bool migrate_snapshot) {
   SelectedFiles files;
   for (const auto& [path, value] : generated) {
     auto old = ExistingText(store.Root(), path);
     if (!old) return std::unexpected(old.error());
-    const bool retain = !force && old->has_value();
+    const bool retain =
+        !force && old->has_value() &&
+        !(migrate_snapshot && (path == kEnemyGraphImportPath ||
+                               std::ranges::contains(kStatSchemas, path)));
     const auto& selected = retain ? **old : value;
     if (path.ends_with(".schema.json") && selected != value) {
       return std::unexpected(
@@ -333,7 +423,8 @@ std::expected<void, std::string> ValidatePending(
 
 std::expected<TableConversionReport, std::string> Publish(
     const Content::DataStore& store, const ImportedEnemyGraph& graph,
-    std::span<const Content::SourceDependency> sources, bool force) {
+    std::span<const Content::SourceDependency> sources,
+    const EnemySourceCollection& originals, bool force) {
   const auto* previous = store.Conversions();
   if (previous == nullptr) {
     return std::unexpected("enemy graph: missing conversion manifest");
@@ -346,10 +437,9 @@ std::expected<TableConversionReport, std::string> Publish(
   }
   auto generated = GenerateTables(graph);
   const auto snapshot = ImportSnapshot(graph, generated);
-  if (auto checked = CheckSnapshot(store, *previous, snapshot, force);
-      !checked) {
-    return std::unexpected(checked.error());
-  }
+  const auto migrate =
+      CheckSnapshot(store, *previous, snapshot, graph, originals, force);
+  if (!migrate) return std::unexpected(migrate.error());
   generated.emplace(kEnemyGraphImportPath,
                     Content::FormatJsonText(snapshot) + "\n");
   auto output = Registration(sources, generated);
@@ -367,7 +457,7 @@ std::expected<TableConversionReport, std::string> Publish(
         "required");
   }
   batch.outputs.push_back(*output);
-  auto selected = SelectFiles(store, generated, force);
+  auto selected = SelectFiles(store, generated, force, *migrate);
   if (!selected) return std::unexpected(selected.error());
   auto text = PrepareTextContribution(store.Root(), *previous,
                                       {"enemy-graph",
@@ -520,6 +610,6 @@ std::expected<TableConversionReport, std::string> ConvertEnemyGraph(
   auto dependencies =
       CollectEnemyGraphDependencies(store, sources, resources, *graph);
   if (!dependencies) return std::unexpected(dependencies.error());
-  return Publish(store, *graph, *dependencies, force);
+  return Publish(store, *graph, *dependencies, sources, force);
 }
 }  // namespace VS::Extract
