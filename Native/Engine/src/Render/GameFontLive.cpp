@@ -1,8 +1,8 @@
 // Hand-maintained (tools/port/owned.csv).
 // Live binding for the menu and dialogue fonts (GameFont.cpp,
-// TextBoxText.cpp): the font tables, the shared font style, the frame's
-// primitive buffer and VRAM. Game binds the dialogue text boxes, their input
-// and the battle string context (Menu/TextBoxTextLive.cpp).
+// TextBoxText.cpp): the font tables and the shared font style. Game binds the
+// dialogue text boxes, their input and the battle string context
+// (Menu/TextBoxTextLive.cpp).
 #include "Render/GameFontLive.hpp"
 
 #include <bit>
@@ -13,6 +13,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 #include "Core/Diagnostics.hpp"
 #include "Legacy/Psx.hpp"
@@ -21,7 +22,6 @@
 #include "Render/EncodedTextLive.hpp"
 #include "Render/FieldDraws.hpp"
 #include "Render/FieldText.hpp"
-#include "Render/FieldTextLive.hpp"
 #include "Render/Frame.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/InterfaceArt.hpp"
@@ -39,9 +39,6 @@ using VS::Legacy::StoreImage;
 
 namespace VS::Render {
 namespace {
-// A text box draws into four ordering-table layers; its glyphs go in front of
-// the last.
-constexpr std::size_t kTextForegroundLayer = 3;
 constexpr std::size_t kTrustedCompactTextBytes = 0x1000;
 constexpr int kFramebufferWidth = 320;
 
@@ -179,12 +176,33 @@ void DrawLiveCompactText(const char* text, int xy, void* chain) {
                            static_cast<std::uint32_t*>(chain));
 }
 
+namespace {
+class LiveGlyphs final : public VariableGlyphTarget {
+ public:
+  LiveGlyphs(const InterfaceArt& art, std::vector<DrawPolygon>& layer)
+      : art_(art), layer_(layer) {}
+
+  void DrawGlyph(InterfaceSample sample,
+                 const InterfaceSprite& sprite) override {
+    layer_.push_back(art_.Sprite(sample, sprite));
+  }
+
+ private:
+  const InterfaceArt& art_;
+  std::vector<DrawPolygon>& layer_;
+};
+}  // namespace
+
 int DrawLiveVariableWidthGlyph(std::uint32_t glyph, int x, int y,
-                               std::uint32_t* layers) {
-  LivePacketQueue queue(layers != nullptr ? layers + kTextForegroundLayer
-                                          : nullptr);
-  return DrawVariableWidthGlyph(queue, fontStyle, LiveVariableFontGlyphWidths(),
-                                glyph, x, y);
+                               std::vector<DrawPolygon>* layer) {
+  const auto* field = LiveFieldText();
+  if (!layer || !field) {
+    RefuseText("variable glyph has no field layer");
+    return x;
+  }
+  LiveGlyphs target(field->Art(), *layer);
+  return DrawVariableWidthGlyph(target, fontStyle,
+                                LiveVariableFontGlyphWidths(), glyph, x, y);
 }
 
 void SetLiveMenuFontStyle(int palette_offset) {
@@ -193,35 +211,25 @@ void SetLiveMenuFontStyle(int palette_offset) {
 
 std::optional<ProgressiveTextResult> DrawLiveProgressiveText(
     TextBoxText& box, const TextBoxInput& input,
-    const EncodedTextArguments& arguments, std::uint32_t* layers) {
-  if (layers == nullptr) {
-    RefuseText("progressive text has no ordering-table layers");
+    const EncodedTextArguments& arguments, std::vector<DrawPolygon>* layer) {
+  const auto* field = LiveFieldText();
+  if (!layer || !field) {
+    RefuseText("progressive text has no field layer");
     return std::nullopt;
   }
-  class Information final : public InformationTextTarget {
-   public:
-    explicit Information(const std::uint32_t* head) : head_(head) {}
-    void Draw(const TextLayout& layout, int x, int y,
-              const FontStyle& style) override {
-      QueueInformationGlyphs(Legacy::GpuPointer(*head_), layout, x, y, style);
-    }
-
-   private:
-    const std::uint32_t* head_;
-  } information(layers + kTextForegroundLayer);
-  LivePacketQueue glyphs(layers + kTextForegroundLayer);
+  LiveGlyphs glyphs(field->Art(), *layer);
   return DrawProgressiveTextBoxText(
-      box, input, fontStyle, LiveVariableFontGlyphWidths(), arguments, glyphs,
-      LiveFieldText() ? &information : nullptr);
+      box, input, fontStyle, LiveVariableFontGlyphWidths(), arguments, glyphs);
 }
 
 void DrawLiveScaledText(const TextBoxText& box, int scale,
-                        std::uint32_t* layers) {
-  if (layers == nullptr) {
-    RefuseText("scaled text has no ordering-table layers");
+                        std::vector<DrawPolygon>* layer) {
+  const auto* field = LiveFieldText();
+  if (!layer || !field) {
+    RefuseText("scaled text has no field layer");
     return;
   }
-  LiveScaledGlyphTarget target(layers + kTextForegroundLayer);
+  LiveScaledGlyphTarget target(field->Art(), *layer);
   DrawScaledTextBoxText(box, scale, fontStyle, LiveVariableFontGlyphWidths(),
                         target);
 }

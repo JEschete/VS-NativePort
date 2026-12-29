@@ -17,9 +17,9 @@
 // progressive drawer that reveals a page a few glyphs a frame, the scaled
 // drawer used while a box opens or closes, and the framebuffer blend that
 // fades text into the screen. The drawers read a TextBoxText and the font
-// tables, draw through a PacketQueue, ScaledGlyphTarget or VramPixelTarget
-// and change the shared FontStyle as the text's font codes do, so they reach
-// no global state (GameFontLive.hpp binds them).
+// tables, draw through a VariableGlyphTarget, ScaledGlyphTarget or
+// VramPixelTarget and change the shared FontStyle as the text's font codes do,
+// so they reach no global state (GameFontLive.hpp binds them).
 namespace VS::Render {
 struct TextLayout;
 class InformationTextTarget {
@@ -113,7 +113,7 @@ struct ProgressiveTextResult {
 ProgressiveTextResult DrawProgressiveTextBoxText(
     TextBoxText& box, const TextBoxInput& input, FontStyle& style,
     std::span<const std::uint16_t> glyph_widths,
-    const EncodedTextArguments& arguments, PacketQueue& glyphs,
+    const EncodedTextArguments& arguments, VariableGlyphTarget& glyphs,
     InformationTextTarget* information = nullptr);
 
 // BATTLE.PRG _printFixedWidthFont (5BF94.c:2096): the whole text, scaled by

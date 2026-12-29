@@ -7,7 +7,6 @@
 
 namespace VS::Menu {
 inline constexpr std::uint8_t kTextBoxOrderingBufferCount = 3;
-inline constexpr std::size_t kTextBoxOrderingTags = 34;
 
 class TextBoxUpdateHost {
  public:

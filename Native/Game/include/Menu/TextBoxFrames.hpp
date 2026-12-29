@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "Menu/TextBoxState.hpp"
-#include "Render/UiPackets.hpp"
+#include "Render/DrawPolygon.hpp"
 
 namespace VS::Menu {
 
@@ -16,10 +16,9 @@ class InformationBoxWorld {
  public:
   virtual ~InformationBoxWorld() = default;
   [[nodiscard]] virtual TextBox ReadBox() const = 0;
-  [[nodiscard]] virtual bool AlternateFramebuffer() const = 0;
   virtual bool DrawHeader(std::size_t kind, std::int32_t x, std::int32_t y) = 0;
   virtual bool DrawFramebufferRow(std::int32_t x, std::int32_t y,
-                                  std::int32_t width, std::int32_t source_x,
+                                  std::int32_t width,
                                   std::uint8_t brightness) = 0;
   virtual bool DrawBlackFill(std::int32_t x, std::int32_t y, std::int32_t width,
                              std::int32_t height) = 0;
@@ -77,11 +76,19 @@ struct FrameRequest {
   std::size_t part = 0;
 };
 
+class FrameTarget {
+ public:
+  virtual ~FrameTarget() = default;
+  virtual bool DrawEdge(Render::ScreenVertex start,
+                        Render::ScreenVertex end) = 0;
+  virtual bool DrawFace(std::span<const Render::DrawCorner> corners) = 0;
+};
+
 [[nodiscard]] std::expected<void, FrameDecodeError> DrawTextBoxFrame(
-    Render::PacketQueue& foreground, Render::PacketQueue& shadow,
-    std::span<const std::uint8_t> bytes, const FrameRequest& request);
+    FrameTarget& target, std::span<const std::uint8_t> bytes,
+    const FrameRequest& request);
 [[nodiscard]] std::expected<void, FrameDecodeError> DrawTextBoxFrameDefinition(
-    Render::PacketQueue& foreground, Render::PacketQueue& shadow,
-    const FrameDefinition& frame, const FrameRequest& request);
+    FrameTarget& target, const FrameDefinition& frame,
+    const FrameRequest& request);
 
 }  // namespace VS::Menu

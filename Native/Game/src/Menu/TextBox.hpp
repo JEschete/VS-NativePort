@@ -1,16 +1,16 @@
 #pragma once
-// BATTLE.PRG's live text boxes, their selection, their ordering tables and the
+// BATTLE.PRG's live text boxes, their selection, their layers and the
 // scene notification state (src/BATTLE/BATTLE.PRG/5BF94.c).
 // TextBoxStateLive.cpp reads and writes the boxes.
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <span>
+#include <vector>
 
-#include "Legacy/Psx.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
 #include "Menu/TextBoxState.hpp"
 #include "Menu/TextBoxUpdate.hpp"
+#include "Render/DrawPolygon.hpp"
 
 namespace VS::Menu {
 // decomp: D_800EB9D8 (src/BATTLE/BATTLE.PRG/5BF94.c:364): the scene
@@ -33,36 +33,26 @@ extern TextBoxSelectorState textBoxSelector;
 // decomp: vs_battle_textBoxes (src/BATTLE/BATTLE.PRG/battleUi.h:304)
 extern TextBoxState textBoxes[kTextBoxCount];
 
-// D_800F4CD0's words: three buffers of 34 tags.
-inline constexpr std::size_t kTextBoxOrderingWords = 102;
-// The tags each box draws into in the bound buffer.
-inline constexpr std::size_t kTextBoxOrderingTagsPerBox = 4;
-static_assert(kTextBoxOrderingBufferCount * kTextBoxOrderingTags ==
-              kTextBoxOrderingWords);
-static_assert(kTextBoxCount * kTextBoxOrderingTagsPerBox <=
-              kTextBoxOrderingTags);
+struct TextBoxDraws {
+  std::vector<Render::DrawPolygon> backdrop;
+  std::vector<Render::DrawPolygon> frame;
+  std::vector<Render::DrawPolygon> glyphs;
+};
 
-// The text boxes' ordering tables: three buffers of 34 tags the boxes draw
-// into in turn, four tags per box, and the buffer bound this frame. The tags
-// link to one another by address, so the tables stay inside the object; a
-// saved copy assigned back restores them in place.
+// Draws become field-owned at submission. Only the active batch needs storage.
 class TextBoxOrdering {
  public:
-  // Clears buffer `index`'s tags and binds it. An index past the last buffer
-  // is refused and leaves the tables and the binding unchanged.
   bool Begin(std::uint8_t index);
   [[nodiscard]] std::uint8_t Buffer() const { return buffer_; }
   [[nodiscard]] bool Bound() const { return bound_; }
-  // The bound buffer's tags, empty until a buffer is bound.
-  [[nodiscard]] std::span<std::uint32_t> Active();
-  // Every buffer's tags.
-  [[nodiscard]] std::span<const std::uint32_t> Tables() const {
-    return tables_;
+  [[nodiscard]] TextBoxDraws& Box(std::size_t index) {
+    return boxes_.at(index);
   }
+  [[nodiscard]] bool Submit(std::int32_t depth) const;
 
  private:
   // decomp: D_800F4CD0 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/5BF94.c:420)
-  std::array<std::uint32_t, kTextBoxOrderingWords> tables_{};
+  std::array<TextBoxDraws, kTextBoxCount> boxes_{};
   // decomp: D_800EB9CE (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/5BF94.c:361):
   // the module image byte is 0.
   std::uint8_t buffer_ = 0;

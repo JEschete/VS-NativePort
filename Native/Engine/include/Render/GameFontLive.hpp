@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 #include "Content/VariableFont.hpp"
 #include "Render/EncodedText.hpp"
@@ -10,9 +11,8 @@
 #include "Render/TextBoxText.hpp"
 
 // Live binding for GameFont.hpp and TextBoxText.hpp: the session's compact
-// metrics, variable font, shared font style and the current frame's
-// primitive buffer and ordering tables and VRAM (GameFontLive.cpp). The caller
-// supplies the text box's text, its four ordering-table layers, the frame's
+// metrics, variable font and shared font style. The caller
+// supplies the text box's text, its foreground layer, the frame's
 // input and the encoded-text arguments; Game binds the dialogue text boxes
 // (Menu/TextBoxTextLive.hpp).
 namespace VS::Render {
@@ -59,26 +59,23 @@ void DrawLiveCompactTextColor(const char* text, int xy, int color,
                               std::uint32_t* chain);
 // BATTLE.PRG vs_battle_renderTextRaw: in gray.
 void DrawLiveCompactText(const char* text, int xy, void* chain);
-// BATTLE.PRG vs_battle_printVariableWidthFontChar: in front of entry 3 of the
-// four text box layers at `layers`.
+// BATTLE.PRG vs_battle_printVariableWidthFontChar.
 int DrawLiveVariableWidthGlyph(std::uint32_t glyph, int x, int y,
-                               std::uint32_t* layers);
+                               std::vector<DrawPolygon>* layer);
 // BATTLE.PRG vs_battle_setFontStyle.
 void SetLiveMenuFontStyle(int palette_offset);
 
 // The text drawers over a text box's text with the live font style and
-// tables. The progressive and scaled drawers draw in front of entry 3 of the
-// four text box layers at `layers`; null layers are refused, reported and
-// counted.
+// tables. Missing destinations are refused, reported and counted.
 //
 // BATTLE.PRG _printVariableWidthFont through DrawProgressiveTextBoxText;
 // nullopt when refused.
 [[nodiscard]] std::optional<ProgressiveTextResult> DrawLiveProgressiveText(
     TextBoxText& box, const TextBoxInput& input,
-    const EncodedTextArguments& arguments, std::uint32_t* layers);
+    const EncodedTextArguments& arguments, std::vector<DrawPolygon>* layer);
 // BATTLE.PRG _printFixedWidthFont through DrawScaledTextBoxText.
 void DrawLiveScaledText(const TextBoxText& box, int scale,
-                        std::uint32_t* layers);
+                        std::vector<DrawPolygon>* layer);
 // BATTLE.PRG _renderTextImmediate through BlendTextBoxIntoFramebuffer, into
 // the drawn framebuffer (frameBuf) in VRAM.
 void BlendLiveTextIntoFramebuffer(TextBoxText& box, int glyph_alpha,

@@ -71,19 +71,18 @@ TEST_CASE("Scaled font glyphs sample their texture cell and palette",
   const auto& quad = drawn.target.quads[0];
   CHECK(quad.u == 60);
   CHECK(quad.v == 108);
-  CHECK(quad.clut == 0x3784);
-  CHECK(quad.texture_page == VS::Render::kScaledFontTexturePage);
+  CHECK(quad.palette_offset == 0x10);
   CHECK(quad.color == 0x2C808080U);
 }
 
-TEST_CASE("Scaled font palettes wrap within the font's palette row",
+TEST_CASE("Scaled font layout retains the requested palette offset",
           "[render][scaled-font]") {
   Font font;
   font.style.palette_offset = 0x0C;
   RecordingTarget target;
   (void)VS::Render::DrawScaledFontChar(5, 0, 0, 0, 0, kOne, font.style, target);
   REQUIRE(target.quads.size() == 1);
-  CHECK(target.quads[0].clut == 0x3780);
+  CHECK(target.quads[0].palette_offset == 0x0C);
 }
 
 TEST_CASE("Scaled font spaces advance and unknown glyphs stay put",

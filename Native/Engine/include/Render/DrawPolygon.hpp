@@ -47,7 +47,8 @@ struct PaletteId {
   friend bool operator==(const PaletteId&, const PaletteId&) = default;
 };
 
-enum class Picture : std::uint8_t { kDisplayed, kActive };
+// A run of disjoint shade rows shares one snapshot of the active picture.
+enum class Picture : std::uint8_t { kDisplayed, kActive, kShadeRow };
 struct PictureSample {
   Picture source;
   std::int16_t origin_x = 0;

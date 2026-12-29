@@ -54,13 +54,31 @@ std::expected<InterfaceArt, std::string> InterfaceArt::Create(
     colors.insert(colors.end(), font.palettes.begin(), font.palettes.end());
   }
   InterfaceArt art;
-  constexpr std::array kSheets{kHud, kMenu, kPrimaryFont};
+  constexpr std::array kSheets{kHud, kMenu, kPrimaryFont, kMenu};
   static_assert(kSheets.size() == kSheetCount);
   for (std::size_t i = 0; i < kSheets.size(); ++i) {
     auto sheet =
         std::make_shared<Content::NativeImage>(images.Get(kSheets.at(i)));
     if (sheet->depth != Content::ImageDepth::kIndexed4) {
       return std::unexpected("expected four-bit interface artwork");
+    }
+    if (i == std::to_underlying(InterfaceSheet::kDialogFrame)) {
+      // The frame repeats after interpolation, not at the triangle corners.
+      constexpr unsigned kPattern = 64;
+      constexpr unsigned kExtent = 256;
+      if (sheet->width < kPattern || sheet->height < kPattern ||
+          sheet->indices.size() != std::size_t{sheet->width} * sheet->height) {
+        return std::unexpected("incomplete dialogue frame tile");
+      }
+      const auto& source = images.Get(kMenu);
+      sheet->width = sheet->height = kExtent;
+      sheet->indices.resize(std::size_t{kExtent} * kExtent);
+      for (std::size_t y = 0; y < kExtent; ++y) {
+        for (std::size_t x = 0; x < kExtent; ++x) {
+          sheet->indices.at(y * kExtent + x) =
+              source.indices.at((y % kPattern) * source.width + x % kPattern);
+        }
+      }
     }
     sheet->palettes = colors;
     auto texture = TextureInstance::Create(std::move(sheet));

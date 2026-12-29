@@ -22,8 +22,6 @@ void QueueFieldShade(const void* boundary, std::uint8_t brightness);
 void QueueFieldGradient(const void* boundary, std::uint32_t x,
                         std::uint32_t width, std::uint8_t left,
                         std::uint8_t right);
-void QueueFieldShadeRow(const void* boundary, int x, int y, int width,
-                        std::uint8_t brightness);
 
 enum class RowFade { kNone, kIn, kOut };
 

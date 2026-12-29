@@ -82,18 +82,13 @@ void ReportTextBox(const TextBoxState* box, const char* problem) {
   }
 }
 
-// The box's layers in the bound text box ordering buffer: its index in
-// textBoxes selects them (the original kept the index in D_800F4E80 while
-// drawing the box).
-std::uint32_t* TextBoxLayers(const TextBoxState* box) {
+std::vector<Render::DrawPolygon>* TextBoxGlyphs(const TextBoxState* box) {
+  auto& ordering = SessionTextBoxOrdering();
+  if (!ordering.Bound()) return nullptr;
   const std::span boxes(textBoxes);
   for (std::size_t index = 0; index < boxes.size(); ++index) {
     if (&boxes[index] == box) {
-      const auto tags = SessionTextBoxOrdering().Active();
-      return tags.empty() ? nullptr
-                          : tags.subspan(index * kTextBoxOrderingTagsPerBox,
-                                         kTextBoxOrderingTagsPerBox)
-                                .data();
+      return &ordering.Box(index).glyphs;
     }
   }
   return nullptr;
@@ -318,9 +313,9 @@ void DrawLiveProgressiveTextBoxText(TextBoxState* box) {
   if (box == nullptr || box->speed == 0) {
     return;
   }
-  std::uint32_t* const layers = TextBoxLayers(box);
+  auto* const layers = TextBoxGlyphs(box);
   if (layers == nullptr) {
-    ReportTextBox(box, "is not a dialogue text box or has no ordering table");
+    ReportTextBox(box, "has no dialogue glyph layer");
     return;
   }
   Render::TextBoxText view = ViewOf(*box);
@@ -387,9 +382,9 @@ void DrawLiveScaledTextBoxText(TextBoxState* box, int scale) {
   if (box == nullptr || box->speed == 0) {
     return;
   }
-  std::uint32_t* const layers = TextBoxLayers(box);
+  auto* const layers = TextBoxGlyphs(box);
   if (layers == nullptr) {
-    ReportTextBox(box, "is not a dialogue text box or has no ordering table");
+    ReportTextBox(box, "has no dialogue glyph layer");
     return;
   }
   Render::DrawLiveScaledText(ViewOf(*box), scale, layers);

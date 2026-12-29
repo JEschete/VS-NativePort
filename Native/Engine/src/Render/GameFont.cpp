@@ -18,16 +18,9 @@
 
 namespace VS::Render {
 namespace {
-// Texture page 13 (x 832) with additive blending.
-constexpr std::uint32_t kVariableGlyphDrawMode = 0xE100002DU;
 constexpr std::uint32_t kGlyphCellSize = kVariableFontCellSize;
 constexpr auto kVariableGlyphSize = kGlyphCellSize | (kGlyphCellSize << 16);
 constexpr std::uint32_t kGlyphRowTexels = kGlyphCellSize << 8;
-// getClut(832 + 16 * palette offset, 222): row 222 in bits 6-14 and x / 16 in
-// the low six bits.
-constexpr std::uint32_t kVariableClutBase = 0x3780;
-constexpr std::uint32_t kVariableClutRowBias = 0x34;
-constexpr std::uint32_t kVariableClutRowMask = 0x3F;
 constexpr int kHalfShift = 16;
 constexpr std::uint32_t kLowHalf = 0xFFFF;
 
@@ -144,7 +137,7 @@ std::optional<InterfaceSample> VariableGlyphSample(
       .blend = BlendMode::kAdd};
 }
 
-int DrawVariableWidthGlyph(PacketQueue& queue, const FontStyle& style,
+int DrawVariableWidthGlyph(VariableGlyphTarget& target, const FontStyle& style,
                            std::span<const std::uint16_t> glyph_widths,
                            std::uint32_t glyph, int x, int y) {
   if (glyph == kTextSpaceGlyph) {
@@ -154,20 +147,12 @@ int DrawVariableWidthGlyph(PacketQueue& queue, const FontStyle& style,
   if (id >= glyph_widths.size()) {
     return x;
   }
-  SpritePacket packet = BuildSpritePacket(
-      {.draw_mode = kVariableGlyphDrawMode,
-       .brightness_transparency = static_cast<int>(style.color),
-       .packed_position = static_cast<int>(PackPosition(x, y)),
-       .packed_size = static_cast<int>(kVariableGlyphSize)},
-      queue.ChainLink());
-  const std::uint32_t clut =
-      ((style.palette_offset + kVariableClutRowBias) & kVariableClutRowMask) |
-      kVariableClutBase;
-  packet[kSpriteTextureWord] = static_cast<std::uint32_t>(
-      ((id % kVariableFontGlyphsPerRow) * kGlyphCellSize) |
-      ((id / kVariableFontGlyphsPerRow) * kGlyphRowTexels) |
-      (clut << kHalfShift));
-  queue.Emit(packet);
+  if (const auto sample = VariableGlyphSample(style, glyph)) {
+    target.DrawGlyph(*sample,
+                     {.brightness_transparency = static_cast<int>(style.color),
+                      .packed_position = static_cast<int>(PackPosition(x, y)),
+                      .packed_size = static_cast<int>(kVariableGlyphSize)});
+  }
   return x + glyph_widths[id];
 }
 

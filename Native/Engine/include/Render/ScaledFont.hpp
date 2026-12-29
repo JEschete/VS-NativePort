@@ -16,7 +16,6 @@ inline constexpr unsigned kScaledFontGlyphsPerRow = 21;
 inline constexpr unsigned kScaledFontGlyphCellSize = 12;
 // Pen positions and sizes carry 16 fractional bits.
 inline constexpr int kScaledFontPositionFractionBits = 16;
-inline constexpr std::uint16_t kScaledFontTexturePage = 13;
 
 // The font state a glyph is drawn with.
 struct ScaledFontStyle {
@@ -35,8 +34,7 @@ struct ScaledGlyphQuad {
   std::int16_t bottom = 0;
   std::uint8_t u = 0;
   std::uint8_t v = 0;
-  std::uint16_t clut = 0;
-  std::uint16_t texture_page = 0;
+  std::uint8_t palette_offset = 0;
   std::uint32_t color = 0;
 };
 
@@ -47,7 +45,7 @@ class ScaledGlyphTarget {
   // False when no text box layer is active; the glyph then neither draws nor
   // advances the pen.
   [[nodiscard]] virtual bool CanDraw() const = 0;
-  // Queues the quad. A full primitive buffer drops it; the pen still advances.
+  // Queues the quad; the pen advances independently of frame admission.
   virtual void Draw(const ScaledGlyphQuad& quad) = 0;
 };
 

@@ -3,10 +3,13 @@
 #include <cstring>
 #include <optional>
 #include <span>
+#include <utility>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Core/Text/TextCode.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Input/Settings.hpp"
@@ -25,12 +28,9 @@
 #include "Render/TextBoxText.hpp"
 #include "Render/UiPrimitives.hpp"
 
-using VS::Legacy::ClearOTag;
-using VS::Legacy::isendprim;
-using VS::Legacy::nextPrim;
-
 namespace {
 struct InformationFixture {
+  hud_rendering_fixture::InterfaceScene scene;
   VS::Content::VariableFontAdvances widths{};
   VS::Render::ScopedLiveVariableFont variable{widths};
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
@@ -76,7 +76,7 @@ struct InformationFixture {
     VS::Render::FrameScratchpad() = saved_frame;
     VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
     VS::Render::frameBuf = saved_framebuffer;
-    VS::Menu::SessionTextBoxOrdering() = saved_ordering;
+    VS::Menu::SessionTextBoxOrdering() = std::move(saved_ordering);
     VS::Render::LiveFontStyle() = saved_style;
     VS::Input::LiveSettings().information = saved_setting;
     VS::Input::LiveControllerState().buttons.held = saved_buttons;
@@ -108,28 +108,29 @@ TEST_CASE("Information messages preserve the original encoded instant prefix",
   CHECK(tail == expected);
 }
 
+namespace {
+void CheckMessage(InformationFixture& fixture, std::size_t glyphs) {
+  VS::Menu::Framework::SetLiveInformationMessage(fixture.message.data());
+  fixture.ResetPackets();
+  VS::Menu::DrawLiveProgressiveTextBoxText(&VS::Menu::textBoxes[7]);
+  CHECK(VS::Menu::textBoxes[7].flags.done);
+  CHECK(VS::Menu::textBoxes[7].previous_chunks == glyphs);
+  CHECK(VS::Menu::SessionTextBoxOrdering().Box(7).glyphs.size() == glyphs);
+  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+        fixture.memory.data() + 8);
+}
+}  // namespace
+
 TEST_CASE(
     "Information is complete immediately and replaces old text on selection",
     "[render][text][information]") {
   InformationFixture fixture;
   const auto updates = GENERATE(1, 8);
   for (int update = 0; update < updates; ++update) {
-    VS::Menu::Framework::SetLiveInformationMessage(fixture.message.data());
-    fixture.ResetPackets();
-    VS::Menu::DrawLiveProgressiveTextBoxText(&VS::Menu::textBoxes[7]);
-    CHECK(VS::Menu::textBoxes[7].flags.done);
-    CHECK(VS::Menu::textBoxes[7].previous_chunks == 3);
-    CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-          fixture.memory.data() + 8 + sizeof(std::uint32_t) * 3 * 6);
+    CheckMessage(fixture, 3);
   }
   fixture.message[0] = static_cast<char>(VS::Core::TextCode::kTerminator);
-  VS::Menu::Framework::SetLiveInformationMessage(fixture.message.data());
-  fixture.ResetPackets();
-  VS::Menu::DrawLiveProgressiveTextBoxText(&VS::Menu::textBoxes[7]);
-  CHECK(VS::Menu::textBoxes[7].flags.done);
-  CHECK(VS::Menu::textBoxes[7].previous_chunks == 0);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        fixture.memory.data() + 8);
+  CheckMessage(fixture, 0);
   CHECK(fixture.memory.front() == 0xA5);
   CHECK(fixture.memory.back() == 0xA5);
 }
@@ -149,8 +150,9 @@ TEST_CASE("Information control repair does not accelerate ordinary dialogue",
   VS::Menu::DrawLiveProgressiveTextBoxText(&dialogue);
   CHECK_FALSE(dialogue.flags.done);
   CHECK(dialogue.previous_chunks == 1);
+  CHECK(VS::Menu::SessionTextBoxOrdering().Box(7).glyphs.size() == 1);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        fixture.memory.data() + 8 + 6 * sizeof(std::uint32_t));
+        fixture.memory.data() + 8);
 }
 
 TEST_CASE("Information toggles hide normal help but retain required cautions",
@@ -190,28 +192,27 @@ VS::Render::TextBoxText MessageView(const InformationFixture& fixture) {
 TEST_CASE("Render text drawers draw a caller's text into the caller's layers",
           "[render][text][boundary]") {
   InformationFixture fixture;
-  std::array<std::uint32_t, 4> layers{};
+  std::vector<VS::Render::DrawPolygon> layer;
   VS::Render::TextBoxText view = MessageView(fixture);
   const auto draws = GENERATE(1, 3);
   for (int draw = 0; draw < draws; ++draw) {
     fixture.ResetPackets();
-    ClearOTag(layers.data(), static_cast<int>(layers.size()));
+    layer.clear();
     const std::optional<VS::Render::ProgressiveTextResult> result =
-        VS::Render::DrawLiveProgressiveText(view, {}, {}, layers.data());
+        VS::Render::DrawLiveProgressiveText(view, {}, {}, &layer);
     CHECK(result.has_value());
     CHECK_FALSE(view.done);
     CHECK(view.previous_chunks == 1);
-    // The glyph goes in front of the last of the four layers.
-    CHECK(nextPrim(&layers[3]) == fixture.memory.data() + 8);
+    REQUIRE(layer.size() == 1);
+    CHECK(layer.front().corners.front().u == 60);
     CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-          fixture.memory.data() + 8 + 6 * sizeof(std::uint32_t));
+          fixture.memory.data() + 8);
   }
   fixture.ResetPackets();
-  ClearOTag(layers.data(), static_cast<int>(layers.size()));
-  CHECK(isendprim(&layers[3]));
-  VS::Render::DrawLiveScaledText(view, 1 << 16, layers.data());
-  CHECK_FALSE(isendprim(&layers[3]));
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor !=
+  layer.clear();
+  VS::Render::DrawLiveScaledText(view, 1 << 16, &layer);
+  CHECK(layer.size() == 3);
+  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
         fixture.memory.data() + 8);
 }
 

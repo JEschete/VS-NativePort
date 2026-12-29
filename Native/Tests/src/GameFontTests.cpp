@@ -11,6 +11,7 @@
 #include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include "Battle/HudRenderingFixture.hpp"
 #include "Content/CompactFont.hpp"
 #include "Content/DialogText.hpp"
 #include "Content/EventScript.hpp"
@@ -43,12 +44,24 @@ constexpr std::uint32_t kFirstHandle = 0x1000;
 
 // Links each packet in front of the last, as the frame's chain does, so a
 // walk from the head gives the draw order.
-class ChainQueue final : public Render::PacketQueue {
+class ChainQueue final : public Render::PacketQueue,
+                         public Render::VariableGlyphTarget {
  public:
   std::vector<Packet> packets;
   bool full = false;
 
   [[nodiscard]] std::uint32_t ChainLink() const override { return head_; }
+
+  void DrawGlyph(Render::InterfaceSample sample,
+                 const Render::InterfaceSprite& sprite) override {
+    auto words =
+        Render::BuildSpritePacket({0xE100002DU, sprite.brightness_transparency,
+                                   sprite.packed_position, sprite.packed_size},
+                                  ChainLink());
+    words[Render::kSpriteTextureWord] =
+        hud_rendering_fixture::TextureWord(sample);
+    Emit(words);
+  }
 
   bool Emit(std::span<const std::uint32_t> packet) override {
     if (full) {
@@ -995,7 +1008,7 @@ void CompareScaledDialog(ProgressiveFixture& typed,
     const auto& b = expected.quads.at(i);
     CHECK(std::array{a.left, a.top} == std::array{b.left, b.top});
     CHECK(std::array{a.u, a.v} == std::array{b.u, b.v});
-    CHECK(a.clut == b.clut);
+    CHECK(a.palette_offset == b.palette_offset);
   }
   // 298 measured pixels / 6 = 49 units; draw with the alternate advance.
   CHECK(actual.quads.front().left == 3);

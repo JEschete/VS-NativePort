@@ -4,11 +4,11 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <span>
+#include <vector>
 
-#include "Legacy/Psx.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
 #include "Menu/TextBoxState.hpp"
+#include "Render/FieldDraws.hpp"
 
 namespace VS::Menu {
 // decomp: D_800EB9D8 (src/BATTLE/BATTLE.PRG/5BF94.c:364)
@@ -44,17 +44,32 @@ bool TextBoxOrdering::Begin(std::uint8_t index) {
   }
   buffer_ = index;
   bound_ = true;
-  const auto tags = Active();
-  Legacy::ClearOTag(tags.data(), static_cast<int>(tags.size()));
+  for (auto& box : boxes_) {
+    box.backdrop.clear();
+    box.frame.clear();
+    box.glyphs.clear();
+  }
   return true;
 }
 
-std::span<std::uint32_t> TextBoxOrdering::Active() {
-  if (!bound_) {
-    return {};
+bool TextBoxOrdering::Submit(std::int32_t depth) const {
+  if (!bound_) return false;
+  std::size_t count = 0;
+  for (const auto& box : boxes_) {
+    count += box.glyphs.size() + box.frame.size() + box.backdrop.size();
   }
-  return std::span(tables_).subspan(std::size_t{buffer_} * kTextBoxOrderingTags,
-                                    kTextBoxOrderingTags);
+  if (!count) return true;
+  if (count > Render::RemainingFieldDraws()) return false;
+  std::vector<Render::DrawPolygon> batch;
+  batch.reserve(count);
+  // Equal-depth field draws run newest first. Box zero paints first, with
+  // its backdrop below the frame and its glyphs above it.
+  for (auto box = boxes_.rbegin(); box != boxes_.rend(); ++box) {
+    batch.insert(batch.end(), box->glyphs.begin(), box->glyphs.end());
+    batch.insert(batch.end(), box->frame.begin(), box->frame.end());
+    batch.insert(batch.end(), box->backdrop.begin(), box->backdrop.end());
+  }
+  return Render::SubmitSceneOverlay(depth, batch);
 }
 
 TextBoxOrdering& SessionTextBoxOrdering() { return sessionTextBoxOrdering; }

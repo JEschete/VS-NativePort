@@ -2,16 +2,16 @@
 
 ## Current work
 
-`main` revision `31ad1668b`: [shared UI](https://github.com/JEschete/VS-NativePort/issues/636)
-is in progress. [Score, encyclopedia and item controls](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8170121205)
-followed the [Rename keyboard](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8169131965).
-The current slice covers Manual topic artwork, local clipping, page fades and
-[control hint shading](https://github.com/JEschete/VS-NativePort/issues/706).
+`main` revision `0ae108773`: [shared UI](https://github.com/JEschete/VS-NativePort/issues/636)
+is in progress. [Manual](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8170495623)
+followed [Score, encyclopedia and item controls](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8170121205).
+The current slice covers text box layers, frame geometry, information panels,
+progressive glyphs and scaled dialogue.
 
 ## Next step
 
 Continue [EC-01](plan/EC_REGISTER.md#ec-01-gpu-packet-interpreter-and-page-image-renderer)
-with text box ordering, frames, dialogue and fonts, then results and file screens before
+with immediate text fades, results and file screens before
 [host integration and retirement](https://github.com/JEschete/VS-NativePort/issues/637).
 
 ## Open limits

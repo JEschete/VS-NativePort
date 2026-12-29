@@ -189,6 +189,7 @@ struct Feedback {
   std::uint8_t left = 0;
   std::uint8_t right = 0;
   bool dither = false;
+  bool shade_rows = false;
 };
 
 struct CaptureBoundary {
@@ -385,7 +386,38 @@ class Layers final : public PageSpace::FragmentObserver {
     Add(std::move(feedback));
   }
 
+  void AddShadeRow(const DrawPolygon& polygon) {
+    const auto& first = polygon.corners.front();
+    const int x = first.x, y = first.y;
+    const int width = polygon.corners.back().x - x;
+    if (width <= 0 || x < 0 || x >= kWidth || width > kWidth - x) {
+      throw std::invalid_argument("field row outside its target");
+    }
+    if (y < 0 || y >= kHeight) return;
+    const auto row =
+        SpriteVertices({static_cast<unsigned>(x), static_cast<unsigned>(y),
+                        static_cast<unsigned>(width), 1},
+                       x, y, first.red);
+    auto* previous =
+        draws_.empty() ? nullptr : std::get_if<Feedback>(&draws_.back());
+    if (previous && previous->shade_rows &&
+        std::ranges::none_of(previous->rows, [y](const auto& prior) {
+          return prior.front().y == static_cast<float>(y);
+        })) {
+      previous->rows.push_back(row);
+    } else {
+      Feedback feedback{.rows = {row}};
+      feedback.shade_rows = true;
+      Add(std::move(feedback));
+    }
+  }
+
   void Add(const DrawPolygon& polygon, FieldGeometry& assets) {
+    if (polygon.material.picture &&
+        polygon.material.picture->source == Picture::kShadeRow) {
+      AddShadeRow(polygon);
+      return;
+    }
     auto& pages = GamePages();
     const auto clip = FieldDrawArea(polygon, pages);
     const int left = std::max(0, clip.x - area_.x);
@@ -927,30 +959,6 @@ void QueueFieldHistory(const void* boundary,
                        const FramebufferEffectFrame& frame) {
   if (!session) throw std::logic_error("field history without a session");
   session->QueueFeedback(boundary, {.history = frame, .blend = frame.blend});
-}
-
-void QueueFieldShadeRow(const void* boundary, int x, int y, int width,
-                        std::uint8_t brightness) {
-  if (!session || !session->building || !boundary) {
-    throw std::logic_error("field row without a frame or layer");
-  }
-  if (width <= 0 || x < 0 || x >= kWidth || width > kWidth - x) {
-    throw std::invalid_argument("field row outside its target");
-  }
-  if (y < 0 || y >= kHeight) return;
-  const auto row =
-      SpriteVertices({static_cast<unsigned>(x), static_cast<unsigned>(y),
-                      static_cast<unsigned>(width), 1},
-                     x, y, brightness);
-  // The information box emits disjoint scanlines at one boundary. They
-  // sample one snapshot, not the results of the adjacent scanlines.
-  auto& ops = session->pending[boundary];
-  auto* previous = ops.empty() ? nullptr : std::get_if<Feedback>(&ops.back());
-  if (previous && !previous->rows.empty()) {
-    previous->rows.push_back(row);
-  } else {
-    ops.emplace_back(Feedback{.rows = {row}});
-  }
 }
 
 void QueueFieldCapture(const void* start, const void* end,

@@ -54,12 +54,18 @@ bool SameRows(std::span<const score::GazetteRecordRow> left,
   });
 }
 
-class PacketQueue final : public render::PacketQueue {
+class PacketQueue final : public render::PacketQueue,
+                          public render::VariableGlyphTarget {
  public:
   std::vector<Packet> packets;
   std::size_t capacity = 2048;
   std::uint32_t head = 0x123456;
   std::uint32_t ChainLink() const override { return head; }
+  std::vector<render::InterfaceSample> glyphs;
+  void DrawGlyph(render::InterfaceSample sample,
+                 const render::InterfaceSprite&) override {
+    glyphs.push_back(sample);
+  }
   bool Emit(std::span<const std::uint32_t> packet) override {
     if (packets.size() >= capacity) return false;
     packets.emplace_back(packet.begin(), packet.end());
@@ -668,7 +674,7 @@ TEST_CASE("F02815 title output reaches existing scrolling and glyph renderers",
   CHECK(fixture.host.raster.arrows == 2);
   CHECK(fixture.host.raster.lines == 24);
   CHECK(fixture.host.raster.reflections == 24);
-  CHECK(fixture.host.raster.queue.packets.size() == 4);
+  CHECK(fixture.host.raster.queue.glyphs.size() == 4);
   CHECK(fixture.host.digit_target.queue.packets.size() == 16);
   CHECK(fixture.host.raster.refusals == 0);
 }
@@ -684,6 +690,6 @@ TEST_CASE("F02825 alignment uses actual pinned font widths and scroll renderer",
   CHECK(fixture.host.creates[1].text[1] == 118);
   CHECK(fixture.host.raster.arrows == 1);
   CHECK(fixture.host.raster.lines == 24);
-  CHECK(fixture.host.raster.queue.packets.size() == 5);
+  CHECK(fixture.host.raster.queue.glyphs.size() == 5);
   CHECK(fixture.host.raster.refusals == 0);
 }

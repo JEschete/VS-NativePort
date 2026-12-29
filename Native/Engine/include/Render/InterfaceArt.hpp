@@ -18,12 +18,18 @@ struct CompactFont;
 
 namespace VS::Render {
 enum class OverlayLayer : std::size_t;
-enum class InterfaceSheet : std::uint8_t { kHud, kMenu, kVariable };
+enum class InterfaceSheet : std::uint8_t {
+  kHud,
+  kMenu,
+  kVariable,
+  kDialogFrame
+};
 
 // The primary, secondary and debug font images each own sixteen color rows.
 enum class InterfacePalette : std::uint8_t {
   kDigits = 12,
   kStatWord = 13,
+  kInformationHeader = 13,
   kCompact = 14,
   kDimmedDigit = 15,
   kStatus = 28,
@@ -33,6 +39,7 @@ enum class InterfacePalette : std::uint8_t {
   kFadingStatus = 32,
   kShortcut = 33,
   kMarker = 34,
+  kDialogFrame = 34,
   kCompassLetter = 35,
   kTimingCue = 36,
   kCompassNorth = 36,
@@ -75,7 +82,7 @@ class InterfaceArt {
       bool translucent = false) const;
 
  private:
-  static constexpr std::size_t kSheetCount = 3;
+  static constexpr std::size_t kSheetCount = 4;
   std::array<std::shared_ptr<const TextureInstance>, kSheetCount> sheets_{};
 };
 

@@ -34,6 +34,7 @@
 #include "Menu/TextBoxUpdateLive.hpp"
 #include "Menu/TextBoxUpdateLiveRestore.hpp"
 #include "Render/EncodedTextLive.hpp"
+#include "Render/FrameDrawListProbe.hpp"
 #include "Render/NativeTextLayout.hpp"
 #include "State/Timers.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
@@ -402,6 +403,21 @@ TEST_CASE("Live untimed notification polls text completion without ticking",
   CHECK(menu::sceneNotificationTimer == 77);
 }
 
+namespace {
+void CheckClosingBackdrop(int prior_state) {
+  auto* cursor = VS::Render::FrameScratchpad().primitive_cursor;
+  menu::UpdateLiveTextBoxes();
+  CHECK(menu::ReadLiveTextBox(kFirstBox).state < prior_state);
+  CHECK(VS::Render::FrameScratchpad().primitive_cursor == cursor);
+  const auto draws = render_tests::ListedItems();
+  CHECK(std::ranges::any_of(draws, [](const auto& item) {
+    return item.slot == 12 &&
+           item.polygon.material.picture ==
+               VS::Render::PictureSample{VS::Render::Picture::kShadeRow};
+  }));
+}
+}  // namespace
+
 TEST_CASE(
     "Live notification release detaches its text while the backdrop closes",
     "[scene-notifications-live][F01381]") {
@@ -414,10 +430,7 @@ TEST_CASE(
   const auto closing = menu::ReadLiveTextBox(kFirstBox);
   CHECK(closing.state < 0);
   CHECK(closing.text == nullptr);
-  auto* cursor = VS::Render::FrameScratchpad().primitive_cursor;
-  menu::UpdateLiveTextBoxes();
-  CHECK(menu::ReadLiveTextBox(kFirstBox).state < closing.state);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor != cursor);
+  CheckClosingBackdrop(closing.state);
   CHECK(menu::sceneNotificationTimer == 120);
   CHECK(menu::sceneNotificationTimed == 1);
 }

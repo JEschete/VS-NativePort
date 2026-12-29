@@ -17,8 +17,7 @@ struct CompactFont;
 // The menu and dialogue fonts. The variable-width font draws game-encoded
 // glyphs from a 21-glyph-wide sheet of 12x12 cells in two 189-glyph tables
 // with a FontStyle; the compact font draws ASCII through its width, kerning
-// and cell tables. Both build packets as words for a PacketQueue, so the
-// policies reach no global render state (GameFontLive.hpp binds them).
+// and cell tables. The policies reach no global render state.
 namespace VS::Render {
 inline constexpr std::uint32_t kVariableFontGlyphsPerTable = 189;
 // The final alternate continuation cell is blank but addressable. Padding and
@@ -52,11 +51,18 @@ void SetMenuFontStyle(FontStyle& style, std::uint8_t palette_offset) noexcept;
 [[nodiscard]] std::optional<InterfaceSample> VariableGlyphSample(
     const FontStyle& style, std::uint32_t glyph) noexcept;
 
+class VariableGlyphTarget {
+ public:
+  virtual ~VariableGlyphTarget() = default;
+  virtual void DrawGlyph(InterfaceSample sample,
+                         const InterfaceSprite& sprite) = 0;
+};
+
 // BATTLE.PRG vs_battle_printVariableWidthFontChar (5BF94.c:1678): queues the
 // glyph's sprite at (x, y) and returns the next pen x. Space advances six
 // pixels without drawing. A glyph whose table entry is past the width table
 // is neither drawn nor advanced (the original read past it).
-int DrawVariableWidthGlyph(PacketQueue& queue, const FontStyle& style,
+int DrawVariableWidthGlyph(VariableGlyphTarget& target, const FontStyle& style,
                            std::span<const std::uint16_t> glyph_widths,
                            std::uint32_t glyph, int x, int y);
 

@@ -142,6 +142,7 @@ static bool DrawTrackedFrameFixture(int index, const void* shape,
 }
 
 int Tests_ScaledDialogueGlyphs(void) {
+  hud_rendering_fixture::InterfaceScene scene;
   unsigned char* memory = static_cast<unsigned char*>(malloc(0x20010));
   if (memory == nullptr) return 0;
   memset(memory, 0xA5, 0x20010);
@@ -156,7 +157,7 @@ int Tests_ScaledDialogueGlyphs(void) {
   const VS::Menu::TextBoxState saved_box = VS::Menu::textBoxes[2];
   std::uint8_t* saved_shape = VS::Event::textBoxFrameStyles[0];
   VS::Menu::SessionTextBoxOrdering().Begin(0);
-  std::uint32_t* ordering = VS::Menu::SessionTextBoxOrdering().Active().data();
+  auto& layers = VS::Menu::SessionTextBoxOrdering().Box(2);
   VS::Render::legacyPrimitiveBuffers[0] = memory + 8;
   VS::Render::frameBuf = 0;
   VS::Render::FrameScratchpad().primitive_cursor = memory + 8;
@@ -164,25 +165,30 @@ int Tests_ScaledDialogueGlyphs(void) {
       .table_select = 0, .palette_offset = 0, .color = 0x2C808080};
   widths.at(5) = 7;
   widths.at(0x8F) = 6;
-  // Box 2's glyphs go in front of the last of its four layers.
-  VS::Render::LiveScaledGlyphTarget target(&ordering[11]);
+  VS::Render::LiveScaledGlyphTarget target(scene.field.Art(), layers.glyphs);
   const VS::Render::ScaledFontStyle style{.glyph_widths = widths,
                                           .table_select = 0,
                                           .palette_offset = 0,
                                           .color = 0x2C808080};
   int next_x = VS::Render::DrawScaledFontChar(5, 10 << 16, 20 << 16, 12 << 16,
                                               12 << 16, 1 << 16, style, target);
-  POLY_FT4* glyph = reinterpret_cast<POLY_FT4*>((memory + 8));
-  int passed = next_x == 17 << 16 && glyph->x0 == 10 && glyph->y0 == 20 &&
-               glyph->x3 == 22 && glyph->y3 == 32 && glyph->u0 == 60 &&
-               glyph->v0 == 0 && glyph->u3 == 72 && glyph->v3 == 12 &&
-               glyph->clut == 0x37B4 && glyph->tpage == 13 &&
-               nextPrim(&ordering[11]) == glyph;
+  int passed = next_x == 17 << 16 && layers.glyphs.size() == 1;
+  if (passed) {
+    const auto& glyph = layers.glyphs.front();
+    constexpr VS::Render::DrawCorner kStart{10, 20, 128, 128, 128, 60, 0};
+    constexpr VS::Render::DrawCorner kEnd{22, 32, 128, 128, 128, 72, 12};
+    passed = glyph.corners.front() == kStart && glyph.corners.back() == kEnd &&
+             glyph.material.native_texture ==
+                 scene.field.Art().Material(
+                     VS::Render::InterfaceSheet::kVariable,
+                     static_cast<VS::Render::InterfacePalette>(8));
+  }
   void* end = VS::Render::FrameScratchpad().primitive_cursor;
   passed = passed &&
            VS::Render::DrawScaledFontChar(0x8F, next_x, 0, 0, 0, 1 << 16, style,
                                           target) == 23 << 16 &&
-           VS::Render::FrameScratchpad().primitive_cursor == end;
+           VS::Render::FrameScratchpad().primitive_cursor == end &&
+           layers.glyphs.size() == 1;
   // The text box drawers draw only the dialogue text boxes.
   VS::Menu::TextBoxState& box = VS::Menu::textBoxes[2];
   box = {};
@@ -196,20 +202,22 @@ int Tests_ScaledDialogueGlyphs(void) {
   box.frame_x = 10;
   box.frame_y = 20;
   VS::Render::FrameScratchpad().primitive_cursor = memory + 8;
-  ClearOTag(ordering, 34);
+  VS::Menu::SessionTextBoxOrdering().Begin(0);
   VS::Menu::DrawLiveScaledTextBoxText(&box, 1 << 16);
-  passed = passed &&
-           VS::Render::FrameScratchpad().primitive_cursor == glyph + 3 &&
-           glyph[1].x0 == 23 && glyph[2].x0 == 10 && glyph[2].y0 == 33 &&
-           memory[0] == 0xA5 && memory[0x2000F] == 0xA5;
+  passed =
+      passed && VS::Render::FrameScratchpad().primitive_cursor == memory + 8 &&
+      layers.glyphs.size() == 3 && layers.glyphs[1].corners.front().x == 23 &&
+      layers.glyphs[2].corners.front().x == 10 &&
+      layers.glyphs[2].corners.front().y == 33 && memory[0] == 0xA5 &&
+      memory[0x2000F] == 0xA5;
   VS::Render::FrameScratchpad().primitive_cursor = memory + 8;
-  ClearOTag(ordering, 34);
+  VS::Menu::SessionTextBoxOrdering().Begin(0);
   box.speed = 100;
   box.speaker_pause = 1;
   VS::Menu::DrawLiveProgressiveTextBoxText(&box);
   passed = passed && box.flags.done && box.previous_chunks == 4 &&
-           VS::Render::FrameScratchpad().primitive_cursor ==
-               memory + 8 + std::size_t{3} * 6 * sizeof(std::uint32_t);
+           layers.glyphs.size() == 3 &&
+           VS::Render::FrameScratchpad().primitive_cursor == memory + 8;
   unsigned shape[] = {0x01040004, 0x00FF0000, 0xFFFFFF00, 0x03020100};
   VS::Menu::textBoxes[2] = {};
   VS::Menu::textBoxes[2].frame_x = 10;
@@ -218,11 +226,11 @@ int Tests_ScaledDialogueGlyphs(void) {
   VS::Menu::textBoxes[2].frame_height = 64;
   VS::Menu::textBoxes[2].brightness = 128;
   VS::Render::FrameScratchpad().primitive_cursor = memory + 8;
-  ClearOTag(ordering, 34);
+  VS::Menu::SessionTextBoxOrdering().Begin(0);
   passed = DrawTrackedFrameFixture(2, shape, sizeof shape) && passed;
-  passed = passed && (ordering[9] >> 24) == 0 && (ordering[10] >> 24) == 0 &&
-           nextPrim(&ordering[9]) != nullptr &&
-           nextPrim(&ordering[10]) != nullptr && GpuWalkList(ordering) > 34;
+  passed = passed && layers.backdrop.size() == 5 && layers.frame.size() == 5 &&
+           layers.glyphs.empty() &&
+           VS::Render::FrameScratchpad().primitive_cursor == memory + 8;
   VS::Menu::textBoxes[2] = saved_box;
   VS::Event::textBoxFrameStyles[0] = saved_shape;
   VS::Render::FrameScratchpad() = saved_frame;

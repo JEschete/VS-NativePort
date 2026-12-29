@@ -1,5 +1,7 @@
 #include "Menu/TextBoxFramesLive.hpp"
 
+#include <algorithm>
+#include <array>
 #include <bit>
 #include <cinttypes>
 #include <cstddef>
@@ -7,6 +9,8 @@
 #include <iterator>
 #include <new>
 #include <span>
+#include <utility>
+#include <vector>
 
 #include "Content/ModuleData.hpp"
 #include "Core/Diagnostics.hpp"
@@ -18,13 +22,9 @@
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxFrames.hpp"
 #include "Menu/TextBoxStateLive.hpp"
-#include "Render/Display.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/FieldText.hpp"
-#include "Render/Frame.hpp"
-#include "Render/Render.hpp"
-#include "Render/Sprites.hpp"
-#include "Render/UiPacketsLive.hpp"
-#include "Render/UiPrimitives.hpp"
+#include "Render/InterfaceArt.hpp"
 
 namespace VS::Menu {
 namespace {
@@ -41,78 +41,112 @@ void RefuseFrame(int index, int reason) {
   }
 }
 
-// Box `index`'s tag `layer` in the bound text box ordering buffer, or null
-// while none is bound.
-std::uint32_t* BoxTag(std::size_t index, std::size_t layer) {
-  const auto tags = SessionTextBoxOrdering().Active();
-  const auto entry = index * kTextBoxOrderingTagsPerBox + layer;
-  return entry < tags.size() ? &tags[entry] : nullptr;
-}
-
-std::uint32_t PackHalfwords(std::int32_t low, std::int32_t high) {
-  constexpr int kHalfwordBits = 16;
-  return static_cast<std::uint16_t>(low) |
-         (static_cast<std::uint32_t>(high) << kHalfwordBits);
-}
-
 class LiveInformationBoxWorld final : public InformationBoxWorld {
  public:
-  explicit LiveInformationBoxWorld(std::size_t index)
-      : index_(index),
-        backdrop_(BoxTag(index, 1)),
-        headers_(static_cast<std::uint32_t*>(
-            VS::Render::FrameScratchpad().overlay_ordering_table)) {}
+  explicit LiveInformationBoxWorld(std::size_t index) : index_(index) {}
 
   TextBox ReadBox() const override { return ReadLiveTextBox(index_); }
-  bool AlternateFramebuffer() const override {
-    return VS::Render::frameBuf != 0;
-  }
 
   bool DrawHeader(std::size_t kind, std::int32_t x, std::int32_t y) override {
-    const Render::SpriteRequest request{
-        Render::kDefaultSpriteDrawMode, Render::kDefaultSpriteBrightness,
-        std::bit_cast<std::int32_t>(PackHalfwords(x, y)),
-        informationHeaderPositions[kind]};
-    auto packet = Render::BuildSpritePacket(request, headers_.ChainLink());
-    packet[Render::kSpriteTextureWord] = kInformationHeaderSpriteWords[kind];
-    return headers_.Emit(packet);
+    const auto* field = Render::LiveFieldText();
+    constexpr auto kHeaderColors = 0x37F5U;
+    constexpr auto kHalfBits = 16;
+    const auto texture = std::span(kInformationHeaderSpriteWords)[kind];
+    if (!field || (texture >> kHalfBits) != kHeaderColors) return false;
+    const auto position = static_cast<std::uint16_t>(x) |
+                          (static_cast<std::uint32_t>(y) << kHalfBits);
+    const auto draw = field->Art().Sprite(
+        {.palette = Render::InterfacePalette::kInformationHeader,
+         .uv = static_cast<std::uint16_t>(texture)},
+        {.packed_position = static_cast<std::int32_t>(position),
+         .packed_size = std::span(informationHeaderPositions)[kind]});
+    return Render::SubmitFieldOverlay(Render::OverlayLayer::kMenuFront,
+                                      std::span(&draw, 1));
   }
 
   bool DrawFramebufferRow(std::int32_t x, std::int32_t y, std::int32_t width,
-                          std::int32_t source_x,
                           std::uint8_t brightness) override {
-    if (Render::LiveFieldText()) {
-      const auto* boundary = VS::Legacy::GpuPointer(backdrop_.ChainLink());
-      if (!boundary) return false;
-      Render::QueueFieldShadeRow(boundary, x, y, width, brightness);
-      return true;
-    }
-    constexpr std::uint32_t kFramebufferMode = 0xE1000100;
-    constexpr int kTexturePageShift = 6;
-    constexpr int kTextureYShift = 8;
-    const Render::SpriteRequest request{
-        kFramebufferMode |
-            (static_cast<std::uint32_t>(source_x) >> kTexturePageShift),
-        brightness, std::bit_cast<std::int32_t>(PackHalfwords(x, y)),
-        std::bit_cast<std::int32_t>(PackHalfwords(width, 1))};
-    auto packet = Render::BuildSpritePacket(request, backdrop_.ChainLink());
-    packet[Render::kSpriteTextureWord] = static_cast<std::uint32_t>(y)
-                                         << kTextureYShift;
-    return backdrop_.Emit(packet);
+    constexpr unsigned kGray = 0x010101;
+    auto draw = Render::SolidRectangle(
+        {static_cast<std::int16_t>(x), static_cast<std::int16_t>(y),
+         static_cast<std::int16_t>(width), 1},
+        brightness * kGray);
+    draw.material = {
+        .gouraud = true,
+        .textured = true,
+        .dither = false,
+        .picture = Render::PictureSample{Render::Picture::kShadeRow}};
+    backdrop_.push_back(std::move(draw));
+    return true;
   }
 
   bool DrawBlackFill(std::int32_t x, std::int32_t y, std::int32_t width,
                      std::int32_t height) override {
-    constexpr std::uint32_t kBlackTile = 0x60000000;
-    return Render::InsertThreeWordPrimitive(
-        backdrop_,
-        {kBlackTile, PackHalfwords(x, y), PackHalfwords(width, height)});
+    backdrop_.push_back(Render::SolidRectangle(
+        {static_cast<std::int16_t>(x), static_cast<std::int16_t>(y),
+         static_cast<std::int16_t>(width), static_cast<std::int16_t>(height)},
+        0));
+    return true;
+  }
+  void Publish() {
+    auto& destination = SessionTextBoxOrdering().Box(index_).backdrop;
+    destination.append_range(std::move(backdrop_));
   }
 
  private:
   std::size_t index_;
-  Render::LivePacketQueue backdrop_;
-  Render::LivePacketQueue headers_;
+  std::vector<Render::DrawPolygon> backdrop_;
+};
+
+Render::DrawPolygon Edge(Render::DrawCorner start, Render::DrawCorner end) {
+  return {
+      .material = {.solid_blend = Render::BlendMode::kAverage, .dither = false},
+      .corner_count = Render::kFieldLineEndpoints,
+      .corners = {start, end}};
+}
+
+class LiveFrameTarget final : public FrameTarget {
+ public:
+  LiveFrameTarget(TextBoxDraws& box, const Render::InterfaceArt& art)
+      : box_(box), art_(art) {}
+  bool DrawEdge(Render::ScreenVertex start, Render::ScreenVertex end) override {
+    constexpr std::uint8_t kGray = 48;
+    box_.frame.push_back(Edge({start.x, start.y, kGray, kGray, kGray},
+                              {end.x, end.y, kGray, kGray, kGray}));
+    return true;
+  }
+  bool DrawFace(std::span<const Render::DrawCorner> corners) override {
+    Render::DrawPolygon face{
+        .material = {.textured = true,
+                     .native_texture =
+                         art_.Material(Render::InterfaceSheet::kDialogFrame,
+                                       Render::InterfacePalette::kDialogFrame),
+                     .dither = false},
+        .corner_count = static_cast<std::uint8_t>(corners.size())};
+    std::ranges::copy(corners, face.corners.begin());
+    box_.frame.push_back(face);
+    Render::DrawPolygon shadow{
+        .material = {.solid_blend = Render::BlendMode::kAverage,
+                     .dither = false},
+        .corner_count = face.corner_count};
+    for (std::size_t i = 0; i < corners.size(); ++i) {
+      shadow.corners.at(i) = {static_cast<std::int16_t>(corners[i].x + 2),
+                              static_cast<std::int16_t>(corners[i].y + 2)};
+    }
+    const auto& v = shadow.corners;
+    const auto& tip =
+        corners.size() == Render::kDrawQuadCorners ? v.back() : v[1];
+    box_.backdrop.push_back(Edge(v[2], v[0]));
+    box_.backdrop.push_back(Edge(tip, v[2]));
+    box_.backdrop.push_back(Edge(v[1], tip));
+    box_.backdrop.push_back(Edge(v[0], v[1]));
+    box_.backdrop.push_back(shadow);
+    return true;
+  }
+
+ private:
+  TextBoxDraws& box_;
+  const Render::InterfaceArt& art_;
 };
 
 FrameBytes SourceTail(FrameBytes source, const void* pointer) {
@@ -150,8 +184,9 @@ FrameBytes CompatibilityStyleBytes(const void* pointer) {
 }
 
 void DrawFrame(int index) {
+  const auto* field = Render::LiveFieldText();
   if (index < 0 || static_cast<std::size_t>(index) >= std::size(textBoxes) ||
-      !SessionTextBoxOrdering().Bound()) {
+      !SessionTextBoxOrdering().Bound() || !field) {
     RefuseFrame(index, -1);
     return;
   }
@@ -180,13 +215,11 @@ void DrawFrame(int index) {
       box.brightness,
       box.flags.frame_part};
   const auto box_index = static_cast<std::size_t>(index);
-  VS::Render::LivePacketQueue foreground(BoxTag(box_index, 2));
-  VS::Render::LivePacketQueue shadow(BoxTag(box_index, 1));
+  LiveFrameTarget target(SessionTextBoxOrdering().Box(box_index), field->Art());
   const auto result =
       frame != nullptr
-          ? VS::Menu::DrawTextBoxFrameDefinition(foreground, shadow, *frame,
-                                                 request)
-          : VS::Menu::DrawTextBoxFrame(foreground, shadow, bytes, request);
+          ? VS::Menu::DrawTextBoxFrameDefinition(target, *frame, request)
+          : VS::Menu::DrawTextBoxFrame(target, bytes, request);
   if (!result) {
     RefuseFrame(index, static_cast<int>(result.error()));
   }
@@ -202,14 +235,17 @@ void DrawLiveInformationBoxHeader(std::int32_t y, std::uint32_t kind) {
 }
 
 void DrawLiveInformationBoxBackdrop(std::int32_t index) {
-  if (index < 0 || static_cast<std::size_t>(index) >= std::size(textBoxes)) {
+  if (index < 0 || static_cast<std::size_t>(index) >= std::size(textBoxes) ||
+      !SessionTextBoxOrdering().Bound()) {
     RefuseFrame(index, -1);
     return;
   }
   LiveInformationBoxWorld world(static_cast<std::size_t>(index));
   if (!DrawInformationBoxBackdrop(world)) {
     RefuseFrame(index, static_cast<int>(FrameDecodeError::kCapacity));
+    return;
   }
+  world.Publish();
 }
 
 std::int32_t FlipLiveTextBoxShapePoint(std::int32_t packed_shape_point,

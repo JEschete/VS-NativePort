@@ -29,6 +29,7 @@
 #include "Menu/Inventory/Inventory.hpp"
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxUpdateLive.hpp"
+#include "Menu/TextBoxUpdateLiveRestore.hpp"
 #include "Render/EncodedTextLive.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "State/Timers.hpp"
@@ -53,6 +54,7 @@ using TickFunction = int (*)(int);
 using DiscardTickFunction = int (*)(std::optional<dialogs::DiscardEntry>);
 
 struct DialogLiveFixture : equipment::LiveFixture {
+  text_box_tests::HeaderArt headers;
   container_transfers_tests::LiveFixture containers;
   std::vector<std::byte> heap_bytes = std::vector<std::byte>(kDialogHeapBytes);
   VS::Core::Memory::ScopedLiveGameHeap heap{heap_bytes};
@@ -196,20 +198,12 @@ struct DialogLiveFixture : equipment::LiveFixture {
     const auto cursor = reinterpret_cast<std::uintptr_t>(
         VS::Render::FrameScratchpad().primitive_cursor);
     const auto table = reinterpret_cast<std::uintptr_t>(ordering.data());
-    const auto text_tables = VS::Menu::SessionTextBoxOrdering().Tables();
-    const auto text_table =
-        reinterpret_cast<std::uintptr_t>(text_tables.data());
     const auto bytes = words * sizeof(std::uint32_t);
     if (first >= primitive && first <= cursor && bytes <= cursor - first) {
       return true;
     }
-    if (first >= table && first <= table + sizeof ordering &&
-        bytes <= table + sizeof ordering - first) {
-      return true;
-    }
-    return first >= text_table &&
-           first <= text_table + text_tables.size_bytes() &&
-           bytes <= text_table + text_tables.size_bytes() - first;
+    return first >= table && first <= table + sizeof ordering &&
+           bytes <= table + sizeof ordering - first;
   }
 };
 

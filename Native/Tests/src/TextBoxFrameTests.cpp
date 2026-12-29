@@ -5,10 +5,14 @@
 #include <limits>
 #include <memory>
 #include <random>
+#include <span>
+#include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Event/ScriptProgram.hpp"
 #include "Event/ScriptVmLive.hpp"
@@ -17,12 +21,18 @@
 #include "Menu/TextBoxFrames.hpp"
 #include "Menu/TextBoxFramesLive.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Menu/TextBoxUpdateLiveRestore.hpp"
 #include "Render/Display.hpp"
+#include "Render/FieldDraws.hpp"
 #include "Render/Frame.hpp"
+#include "Render/InterfaceArt.hpp"
 #include "Render/Render.hpp"
+#include "Render/UiPackets.hpp"
 #include "Render/UiPrimitives.hpp"
 
 namespace {
+namespace r = VS::Render;
+namespace menu = VS::Menu;
 
 class FrameQueue final : public VS::Render::PacketQueue {
  public:
@@ -48,6 +58,82 @@ class FrameQueue final : public VS::Render::PacketQueue {
   }
 };
 
+// Reconstruct the historical frame digest only in the test. The live binding
+// supplies its actual shadow points as well as its foreground vertices.
+class FrameObservation final : public menu::FrameTarget {
+ public:
+  FrameObservation(FrameQueue& foreground, FrameQueue& shadow)
+      : foreground_(foreground), shadow_(shadow) {}
+
+  bool DrawEdge(r::ScreenVertex a, r::ScreenVertex b) override {
+    return r::InsertThreeWordPrimitive(foreground_,
+                                       {0x40303030, Position(a), Position(b)});
+  }
+  bool DrawFace(std::span<const r::DrawCorner> corners) override {
+    std::array<r::DrawCorner, 4> shadow{};
+    for (std::size_t i = 0; i < corners.size(); ++i) {
+      shadow.at(i) = {static_cast<std::int16_t>(corners[i].x + 2),
+                      static_cast<std::int16_t>(corners[i].y + 2)};
+    }
+    return Record(corners, shadow);
+  }
+  bool Record(std::span<const r::DrawCorner> corners,
+              const std::array<r::DrawCorner, 4>& shadow) {
+    if (!BeginFaces()) return false;
+    const bool quad = corners.size() == 4;
+    const unsigned code = quad ? 0x2C : 0x24;
+    const auto& first = corners.front();
+    std::vector<std::uint32_t> words{
+        static_cast<unsigned>((corners.size() * 2 + 1) << 24) |
+            foreground_.ChainLink(),
+        r::PackColorCommand(code, first.red, first.green, first.blue)};
+    for (const auto& v : corners) {
+      words.push_back(Position({v.x, v.y}));
+      words.push_back(v.u | (std::uint32_t{v.v} << 8));
+    }
+    words.at(3) |= 0x373E0000U;
+    words.at(5) |= 0x00170000U;
+    if (!foreground_.Emit(words)) return false;
+    std::array<std::uint32_t, 4> xy{};
+    for (std::size_t i = 0; i < corners.size(); ++i) {
+      xy.at(i) = Position({shadow.at(i).x, shadow.at(i).y});
+    }
+    return shadow_.Emit(std::array<std::uint32_t, 13>{
+        0x0C000000U | shadow_.ChainLink(), quad ? 0x28000000U : 0x20000000U,
+        xy[0], xy[1], xy[2], xy[3], 0x48000000U, xy[0], xy[1],
+        quad ? xy[3] : xy[1], xy[2], xy[0], 0x55555555});
+  }
+  bool Finish() {
+    return BeginFaces() && r::InsertThreeWordPrimitive(
+                               foreground_, {0xE1000017U, 0xE2000318U, 0});
+  }
+
+ private:
+  static std::uint32_t Position(r::ScreenVertex p) {
+    return static_cast<std::uint32_t>(r::PackScreenWord(p.x, p.y));
+  }
+  bool BeginFaces() {
+    if (faces_) return true;
+    faces_ = r::InsertDrawModeCommand(foreground_, 0xE2000000U);
+    return faces_;
+  }
+  FrameQueue& foreground_;
+  FrameQueue& shadow_;
+  bool faces_ = false;
+};
+
+std::expected<void, menu::FrameDecodeError> ObserveFrame(
+    FrameQueue& foreground, FrameQueue& shadow,
+    std::span<const std::uint8_t> bytes, const menu::FrameRequest& request) {
+  FrameObservation observation(foreground, shadow);
+  auto result = menu::DrawTextBoxFrame(observation, bytes, request);
+  if (!result) return result;
+  if (!observation.Finish()) {
+    return std::unexpected(menu::FrameDecodeError::kCapacity);
+  }
+  return {};
+}
+
 struct InformationCommand {
   enum class Kind : std::uint8_t { kHeader, kRow, kFill };
   Kind kind;
@@ -59,22 +145,19 @@ struct InformationCommand {
 class InformationWorld final : public VS::Menu::InformationBoxWorld {
  public:
   VS::Menu::TextBox box;
-  bool alternate = false;
   bool open_when_drawn = false;
   std::size_t capacity = std::numeric_limits<std::size_t>::max();
   std::vector<InformationCommand> commands;
 
   VS::Menu::TextBox ReadBox() const override { return box; }
-  bool AlternateFramebuffer() const override { return alternate; }
   bool DrawHeader(std::size_t kind, std::int32_t x, std::int32_t y) override {
     return Record({InformationCommand::Kind::kHeader,
                    {static_cast<std::int32_t>(kind), x, y}});
   }
   bool DrawFramebufferRow(std::int32_t x, std::int32_t y, std::int32_t width,
-                          std::int32_t source_x,
                           std::uint8_t brightness) override {
     return Record(
-        {InformationCommand::Kind::kRow, {x, y, width, source_x, brightness}});
+        {InformationCommand::Kind::kRow, {x, y, width, x, brightness}});
   }
   bool DrawBlackFill(std::int32_t x, std::int32_t y, std::int32_t width,
                      std::int32_t height) override {
@@ -115,7 +198,7 @@ class LiveFrameFixture {
   ~LiveFrameFixture() {
     VS::Menu::textBoxes[0] = saved_box_;
     std::ranges::copy(saved_styles_, VS::Event::textBoxFrameStyles);
-    VS::Menu::SessionTextBoxOrdering() = saved_ordering_;
+    VS::Menu::SessionTextBoxOrdering() = std::move(saved_ordering_);
     VS::Render::FrameScratchpad() = saved_frame_;
     VS::Render::legacyPrimitiveBuffers[slot_] = saved_buffer_;
   }
@@ -133,7 +216,7 @@ class LiveFrameFixture {
 
   std::vector<std::vector<std::uint32_t>> DrawSource(
       const std::uint8_t* source, const VS::Menu::FrameRequest& request,
-      unsigned style = 0, std::size_t capacity_words = kPrimitiveWords) {
+      unsigned style = 0) {
     VS::Menu::textBoxes[0] = {};
     auto& box = VS::Menu::textBoxes[0];
     box.flags.frame_shape = style;
@@ -145,44 +228,53 @@ class LiveFrameFixture {
     box.frame_height = static_cast<std::int16_t>(request.height);
     box.brightness = request.brightness;
     VS::Event::textBoxFrameStyles[style] = const_cast<std::uint8_t*>(source);
-    const auto* start = BeginDraw(capacity_words);
+    BeginDraw();
     VS::Menu::DrawLiveTextBoxFrame(0);
-    return ReadPackets(start);
+    return ReadDraws();
   }
 
-  std::vector<std::vector<std::uint32_t>> DrawBackdrop(
-      const VS::Menu::TextBox& box,
-      std::size_t capacity_words = kPrimitiveWords) {
+  void DrawBackdrop(const VS::Menu::TextBox& box) {
     VS::Menu::WriteLiveTextBox(0, box);
-    const auto* start = BeginDraw(capacity_words);
+    BeginDraw();
     VS::Menu::DrawLiveInformationBoxBackdrop(0);
-    return ReadPackets(start);
   }
 
  private:
-  std::uint32_t* BeginDraw(std::size_t capacity_words) {
-    REQUIRE(capacity_words <= kPrimitiveWords);
+  void BeginDraw() {
     ordering_.fill(0xFFFFFF);
+    scene_.Open(ordering_);
     VS::Menu::SessionTextBoxOrdering().Begin(0);
-    auto* start = storage_.data() + kPrimitiveWords - capacity_words;
-    VS::Render::FrameScratchpad().primitive_cursor = start;
-    VS::Render::FrameScratchpad().overlay_ordering_table = ordering_.data();
-    return start;
+    VS::Render::FrameScratchpad().primitive_cursor = storage_.data();
+    VS::Render::FrameScratchpad().ordering_table = ordering_.data() + 18;
   }
 
-  std::vector<std::vector<std::uint32_t>> ReadPackets(
-      const std::uint32_t* start) {
+  std::vector<std::vector<std::uint32_t>> ReadDraws() {
+    const auto& box = menu::SessionTextBoxOrdering().Box(0);
+    if (box.frame.empty()) return {};
     std::vector<std::vector<std::uint32_t>> packets;
-    const auto* end = static_cast<const std::uint32_t*>(
-        VS::Render::FrameScratchpad().primitive_cursor);
-    REQUIRE(end <= storage_.data() + storage_.size());
-    for (const auto* cursor = start; cursor < end;) {
-      const auto words = (*cursor >> 24) + 1;
-      REQUIRE(words <= static_cast<std::size_t>(end - cursor));
-      packets.emplace_back(cursor, cursor + words);
-      packets.back()[0] &= 0xFF000000;
-      cursor += words;
+    FrameQueue foreground, shadow;
+    foreground.emitted = shadow.emitted = &packets;
+    FrameObservation observation(foreground, shadow);
+    std::size_t offset = 0;
+    for (const auto& draw : box.frame) {
+      const auto& v = draw.corners;
+      if (r::IsFieldLine(draw)) {
+        REQUIRE(observation.DrawEdge({v[0].x, v[0].y}, {v[1].x, v[1].y}));
+      } else {
+        REQUIRE(draw.material.native_texture ==
+                scene_.field.Art().Material(r::InterfaceSheet::kDialogFrame,
+                                            r::InterfacePalette::kDialogFrame));
+        const auto& fill = box.backdrop.at(offset + 4);
+        REQUIRE(fill.corner_count == draw.corner_count);
+        REQUIRE(observation.Record(std::span(v).first(draw.corner_count),
+                                   fill.corners));
+        offset += 5;
+      }
     }
+    REQUIRE(offset == box.backdrop.size());
+    REQUIRE(observation.Finish());
+    REQUIRE(r::FrameScratchpad().primitive_cursor == storage_.data());
+    for (auto& packet : packets) packet.front() &= 0xFF000000U;
     return packets;
   }
 
@@ -198,8 +290,8 @@ class LiveFrameFixture {
   int slot_;
   void* saved_buffer_;
   std::vector<std::uint32_t> storage_;
-  // The information headers' overlay tags.
-  std::array<std::uint32_t, 4> ordering_{};
+  std::array<std::uint32_t, 32> ordering_{};
+  hud_rendering_fixture::InterfaceScene scene_;
 };
 
 VS::Menu::FrameRequest RandomFrameRequest(std::mt19937& random) {
@@ -221,7 +313,7 @@ void CompareFramePackets(LiveFrameFixture& original,
   FrameQueue shadow;
   foreground.emitted = &actual;
   shadow.emitted = &actual;
-  REQUIRE(VS::Menu::DrawTextBoxFrame(foreground, shadow, bytes, request));
+  REQUIRE(ObserveFrame(foreground, shadow, bytes, request));
   for (auto& packet : actual) {
     packet[0] &= 0xFF000000;
   }
@@ -277,19 +369,19 @@ TEST_CASE("Information headers select only the three artwork entries",
   CHECK_FALSE(VS::Menu::DrawInformationBoxHeader(world, 42, 1));
 }
 
-TEST_CASE("Information backdrops shade both framebuffer strips toward the edge",
+TEST_CASE("Information backdrops shade full native rows toward the edge",
           "[text-box-frame][information-box]") {
   InformationWorld world;
   world.box.line_count = 1;
   world.box.frame_height = 10;
   REQUIRE(VS::Menu::DrawInformationBoxBackdrop(world));
-  REQUIRE(world.commands.size() == 15);
+  REQUIRE(world.commands.size() == 8);
   CHECK(world.commands[0] == InformationCommand{InformationCommand::Kind::kRow,
-                                                {256, 10, 64, 576, 112}});
-  CHECK(world.commands[1] == InformationCommand{InformationCommand::Kind::kRow,
-                                                {0, 10, 256, 320, 112}});
-  CHECK(world.commands[13].values ==
-        std::array<std::int32_t, 5>{0, 4, 256, 320, 16});
+                                                {0, 10, 320, 0, 112}});
+  CHECK(world.commands[1] ==
+        InformationCommand{InformationCommand::Kind::kRow, {0, 9, 320, 0, 96}});
+  CHECK(world.commands[6].values ==
+        std::array<std::int32_t, 5>{0, 4, 320, 0, 16});
   CHECK(world.commands.back() ==
         InformationCommand{InformationCommand::Kind::kFill, {0, 0, 320, 4}});
 }
@@ -297,7 +389,6 @@ TEST_CASE("Information backdrops shade both framebuffer strips toward the edge",
 TEST_CASE("Information backdrops clamp unsigned rows and reread header state",
           "[text-box-frame][information-box]") {
   InformationWorld world;
-  world.alternate = true;
   world.open_when_drawn = true;
   world.box.y = 1;
   world.box.line_count = 1;
@@ -305,10 +396,10 @@ TEST_CASE("Information backdrops clamp unsigned rows and reread header state",
   world.box.open_duration = -1;
   world.box.flags.frame_shape = 2;
   REQUIRE(VS::Menu::DrawInformationBoxBackdrop(world));
-  REQUIRE(world.commands.size() == 34);
+  REQUIRE(world.commands.size() == 18);
   CHECK(world.commands.front().values ==
-        std::array<std::int32_t, 5>{256, 220, 64, 256, 120});
-  CHECK(world.commands[32] ==
+        std::array<std::int32_t, 5>{0, 220, 320, 0, 120});
+  CHECK(world.commands[16] ==
         InformationCommand{InformationCommand::Kind::kFill, {0, 236, 320, 4}});
   CHECK(world.commands.back() ==
         InformationCommand{InformationCommand::Kind::kHeader, {1, 10, 229}});
@@ -320,7 +411,7 @@ TEST_CASE("Information backdrops clamp unsigned rows and reread header state",
   world.box.frame_height = 3289;
   world.box.state = 0;
   REQUIRE(VS::Menu::DrawInformationBoxBackdrop(world));
-  REQUIRE(world.commands.size() == 2);
+  REQUIRE(world.commands.size() == 1);
   CHECK(world.commands.front().values[4] == 102);
 }
 
@@ -331,9 +422,9 @@ TEST_CASE("Expanded information backdrops shade toward their own screen edge",
   world.box.frame_height = 134;
   world.box.y = 1;
   REQUIRE(VS::Menu::DrawInformationBoxBackdrop(world));
-  REQUIRE(world.commands.size() == 9);
+  REQUIRE(world.commands.size() == 5);
   CHECK(world.commands[0].values[1] == 106);
-  CHECK(world.commands[6].values[1] == 109);
+  CHECK(world.commands[3].values[1] == 109);
   CHECK(
       world.commands.back() ==
       InformationCommand{InformationCommand::Kind::kFill, {0, 110, 320, 130}});
@@ -341,8 +432,8 @@ TEST_CASE("Expanded information backdrops shade toward their own screen edge",
   world.commands.clear();
   world.box.y = 0;
   REQUIRE(VS::Menu::DrawInformationBoxBackdrop(world));
-  REQUIRE(world.commands.size() == 9);
-  CHECK(world.commands[6].values[1] == 131);
+  REQUIRE(world.commands.size() == 5);
+  CHECK(world.commands[3].values[1] == 131);
   CHECK(world.commands.back() ==
         InformationCommand{InformationCommand::Kind::kFill, {0, 0, 320, 131}});
 }
@@ -352,11 +443,12 @@ TEST_CASE("Information backdrops stop at screen and output capacity boundaries",
   InformationWorld world;
   world.box.line_count = 4;
   REQUIRE(VS::Menu::DrawInformationBoxBackdrop(world));
-  REQUIRE(world.commands.size() == 2);
+  REQUIRE(world.commands.size() == 1);
   CHECK(world.commands[0].values[1] == 0);
 
   world.commands.clear();
   world.capacity = 1;
+  world.box.frame_height = 2;
   CHECK_FALSE(VS::Menu::DrawInformationBoxBackdrop(world));
   CHECK(world.commands.size() == 1);
 }
@@ -374,7 +466,7 @@ TEST_CASE("Text box shape reflection preserves packed coordinate word behavior",
   CHECK(VS::Menu::FlipLiveTextBoxShapePoint(-1, 1) == 0x100FF);
 }
 
-TEST_CASE("Live information backdrops emit bounded strips fill and header",
+TEST_CASE("Live information backdrops emit native shade rows fill and header",
           "[text-box-frame][information-box]") {
   LiveFrameFixture frame;
   VS::Menu::TextBox box;
@@ -384,21 +476,19 @@ TEST_CASE("Live information backdrops emit bounded strips fill and header",
   box.open_duration = 3;
   box.state = 4;
   box.flags.frame_shape = 2;
-  const auto packets = frame.DrawBackdrop(box);
-  REQUIRE(packets.size() == 34);
-  CHECK(packets[0][3] == 0x00DC0100);
-  CHECK(packets[0][4] == 0x0000DC00);
-  CHECK(packets[32][1] == 0x60000000);
-  CHECK(packets[32][3] == 0x00040140);
-  CHECK(packets[33][3] == 0x00E5000A);
-  for (std::size_t capacity = 0; capacity <= 202; ++capacity) {
-    const auto bounded = frame.DrawBackdrop(box, capacity);
-    std::size_t written = 0;
-    for (const auto& packet : bounded) {
-      written += packet.size();
-    }
-    CHECK(written <= capacity);
-  }
+  text_box_tests::HeaderArt headers;
+  frame.DrawBackdrop(box);
+  const auto& rows = menu::SessionTextBoxOrdering().Box(0).backdrop;
+  REQUIRE(rows.size() == 17);
+  CHECK(rows[0].material.picture == r::PictureSample{r::Picture::kShadeRow});
+  CHECK(rows[0].corners.front() == r::DrawCorner{0, 220, 120, 120, 120});
+  CHECK(rows[0].corners.back().x == 320);
+  CHECK(rows[16].corners.front() == r::DrawCorner{0, 236});
+  CHECK(rows[16].corners.back() == r::DrawCorner{320, 240});
+  const auto header = render_tests::ListedItemAt(0);
+  CHECK(header.slot == 2);
+  CHECK(header.polygon.corners.front() ==
+        r::DrawCorner{10, 229, 128, 128, 128, 96, 153});
   VS::Menu::DrawLiveInformationBoxBackdrop(-1);
   VS::Menu::DrawLiveInformationBoxBackdrop(8);
 }
@@ -448,7 +538,7 @@ TEST_CASE("Text box frame triangle packets preserve fill and shadow words",
   FrameQueue foreground;
   FrameQueue shadow;
   const VS::Menu::FrameRequest request{10, 20, 256, 256, 0, 128, 0};
-  REQUIRE(VS::Menu::DrawTextBoxFrame(foreground, shadow, kTriangle, request));
+  REQUIRE(ObserveFrame(foreground, shadow, kTriangle, request));
   REQUIRE(foreground.packets.size() == 6);
   CHECK(foreground.packets[0] ==
         std::vector<std::uint32_t>{0x03000001, 0x40303030, 0x0014000A,
@@ -475,14 +565,16 @@ TEST_CASE("Text box frame refusal does not emit malformed geometry",
   FrameQueue shadow;
   VS::Menu::FrameRequest request;
   request.part = 16;
-  CHECK(VS::Menu::DrawTextBoxFrame(foreground, shadow, kTriangle, request)
-            .error() == VS::Menu::FrameDecodeError::kSelectedPart);
+  const auto invalid = ObserveFrame(foreground, shadow, kTriangle, request);
+  if (invalid) FAIL("invalid frame part accepted");
+  CHECK(invalid.error() == VS::Menu::FrameDecodeError::kSelectedPart);
   CHECK(foreground.packets.empty());
   CHECK(shadow.packets.empty());
   request.part = 0;
   foreground.capacity = 15;
-  CHECK(VS::Menu::DrawTextBoxFrame(foreground, shadow, kTriangle, request)
-            .error() == VS::Menu::FrameDecodeError::kCapacity);
+  const auto short_frame = ObserveFrame(foreground, shadow, kTriangle, request);
+  if (short_frame) FAIL("incomplete frame accepted");
+  CHECK(short_frame.error() == VS::Menu::FrameDecodeError::kCapacity);
   CHECK(foreground.words == 14);
   CHECK(shadow.packets.empty());
 }
@@ -493,14 +585,13 @@ TEST_CASE(
   const VS::Menu::FrameRequest base{10, 20, 256, 256, 0, 128, 0};
   FrameQueue expected_foreground;
   FrameQueue expected_shadow;
-  REQUIRE(VS::Menu::DrawTextBoxFrame(expected_foreground, expected_shadow,
-                                     kTriangle, base));
+  REQUIRE(ObserveFrame(expected_foreground, expected_shadow, kTriangle, base));
   for (std::size_t part = 1; part < 16; ++part) {
     FrameQueue foreground;
     FrameQueue shadow;
     auto request = base;
     request.part = part;
-    REQUIRE(VS::Menu::DrawTextBoxFrame(foreground, shadow, kTriangle, request));
+    REQUIRE(ObserveFrame(foreground, shadow, kTriangle, request));
     CHECK(foreground.packets == expected_foreground.packets);
     CHECK(shadow.packets == expected_shadow.packets);
   }
@@ -515,9 +606,8 @@ TEST_CASE("Frame vertex storage may include an unused alignment slot",
   FrameQueue shadow;
   FrameQueue expected_foreground;
   FrameQueue expected_shadow;
-  REQUIRE(VS::Menu::DrawTextBoxFrame(foreground, shadow, padded, {}));
-  REQUIRE(VS::Menu::DrawTextBoxFrame(expected_foreground, expected_shadow,
-                                     kTriangle, {}));
+  REQUIRE(ObserveFrame(foreground, shadow, padded, {}));
+  REQUIRE(ObserveFrame(expected_foreground, expected_shadow, kTriangle, {}));
   CHECK(foreground.packets == expected_foreground.packets);
   CHECK(shadow.packets == expected_shadow.packets);
 }
@@ -531,7 +621,7 @@ TEST_CASE("Frame part faces may share transformed extra storage slots",
   FrameQueue foreground;
   FrameQueue shadow;
   const VS::Menu::FrameRequest request{10, 20, 256, 256, 0, 128, 1};
-  REQUIRE(VS::Menu::DrawTextBoxFrame(foreground, shadow, shared, request));
+  REQUIRE(ObserveFrame(foreground, shadow, shared, request));
   REQUIRE(foreground.packets.size() == 8);
   CHECK(foreground.packets[6][6] == 0x0034002A);
 }
@@ -542,8 +632,7 @@ TEST_CASE("Text box frame queues respect every foreground capacity boundary",
     FrameQueue foreground;
     FrameQueue shadow;
     foreground.capacity = capacity;
-    const auto result =
-        VS::Menu::DrawTextBoxFrame(foreground, shadow, kTriangle, {});
+    const auto result = ObserveFrame(foreground, shadow, kTriangle, {});
     CHECK(foreground.words <= capacity);
     CHECK(result.has_value() == (capacity == 26));
     if (!result) {
@@ -554,8 +643,7 @@ TEST_CASE("Text box frame queues respect every foreground capacity boundary",
     FrameQueue foreground;
     FrameQueue shadow;
     shadow.capacity = capacity;
-    const auto result =
-        VS::Menu::DrawTextBoxFrame(foreground, shadow, kTriangle, {});
+    const auto result = ObserveFrame(foreground, shadow, kTriangle, {});
     CHECK(shadow.words <= capacity);
     CHECK(result.has_value() == (capacity == 13));
   }
@@ -576,7 +664,7 @@ TEST_CASE("Text box frame faces cannot leave initialized vertex storage",
         VS::Menu::FrameDecodeError::kFace);
   FrameQueue foreground;
   FrameQueue shadow;
-  CHECK_FALSE(VS::Menu::DrawTextBoxFrame(foreground, shadow, bytes, {}));
+  CHECK_FALSE(ObserveFrame(foreground, shadow, bytes, {}));
   CHECK(foreground.packets.empty());
   CHECK(shadow.packets.empty());
   bytes[25] = 4;
@@ -622,7 +710,7 @@ TEST_CASE("Live text box frames refuse untracked style bytes",
   CHECK(frame.DrawSource(nullptr, {}).empty());
 }
 
-TEST_CASE("Live text box frames bound every primitive write",
+TEST_CASE("Live text box frames reject partial field capacity",
           "[text-box-frame]") {
   LiveFrameFixture frame;
   std::vector<std::uint8_t> bytes(kTriangle.begin(), kTriangle.end());
@@ -630,13 +718,14 @@ TEST_CASE("Live text box frames bound every primitive write",
       VS::Core::Memory::AllocateLiveFromHighEnd(bytes.size()));
   REQUIRE(source != nullptr);
   std::ranges::copy(bytes, source);
-  for (std::size_t capacity = 0; capacity < 40; ++capacity) {
-    const auto packets = frame.DrawSource(source, {}, 0, capacity);
-    std::size_t emitted_words = 0;
-    for (const auto& packet : packets) {
-      emitted_words += packet.size();
-    }
-    CHECK(emitted_words <= capacity);
+  const auto filler = r::SolidRectangle({0, 0, 1, 1}, 0);
+  for (std::size_t capacity = 0; capacity <= 9; ++capacity) {
+    REQUIRE_FALSE(frame.DrawSource(source, {}).empty());
+    std::vector<r::DrawPolygon> fill(r::RemainingFieldDraws() - capacity,
+                                     filler);
+    REQUIRE(r::SubmitSceneOverlay(0, fill));
+    CHECK(menu::SessionTextBoxOrdering().Submit(-6) == (capacity == 9));
+    CHECK(r::RemainingFieldDraws() == (capacity == 9 ? 0 : capacity));
   }
   VS::Core::Memory::FreeLiveFromHighEnd(source);
 }

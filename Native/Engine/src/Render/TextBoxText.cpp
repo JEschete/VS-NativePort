@@ -314,7 +314,7 @@ class ProgressiveTextDrawer {
   ProgressiveTextDrawer(TextBoxText& box, const TextBoxInput& input,
                         FontStyle& style, Advances glyph_widths,
                         const EncodedTextArguments& arguments,
-                        PacketQueue& glyphs,
+                        VariableGlyphTarget& glyphs,
                         InformationTextTarget* information) noexcept
       : box_(box),
         input_(input),
@@ -478,7 +478,7 @@ class ProgressiveTextDrawer {
   }
 
   void DrawCell(std::uint32_t glyph) {
-    // The packet keeps only the low half of the coordinate. Narrow before
+    // The sprite keeps only the low half of the coordinate. Narrow before
     // adding the advance so even an extreme authored offset cannot overflow.
     const int x = box_.dialog ? static_cast<std::int16_t>(x_) : x_;
     x_ = DrawVariableWidthGlyph(glyphs_, style_, widths_, glyph, x, y_);
@@ -674,7 +674,7 @@ class ProgressiveTextDrawer {
   const TextBoxInput& input_;
   FontStyle& style_;
   Advances widths_;
-  PacketQueue& glyphs_;
+  VariableGlyphTarget& glyphs_;
   InformationTextTarget* information_;
   const EncodedTextArguments& arguments_;
   TextCursor cursor_;
@@ -933,7 +933,7 @@ class FramebufferTextBlender {
 ProgressiveTextResult DrawProgressiveTextBoxText(
     TextBoxText& box, const TextBoxInput& input, FontStyle& style,
     std::span<const std::uint16_t> glyph_widths,
-    const EncodedTextArguments& arguments, PacketQueue& glyphs,
+    const EncodedTextArguments& arguments, VariableGlyphTarget& glyphs,
     InformationTextTarget* information) {
   if (box.speed == 0) {
     return {};

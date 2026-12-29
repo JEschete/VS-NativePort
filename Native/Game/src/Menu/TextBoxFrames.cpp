@@ -11,41 +11,11 @@ namespace {
 constexpr std::size_t kRecordBytes = 4;
 constexpr std::size_t kMaximumEncodedPart = 15;
 constexpr std::uint8_t kTriangleSentinel = 255;
-constexpr std::uint32_t kOutlineColor = 0x40303030;
-constexpr std::uint32_t kFrameClut = 0x373E;
-constexpr std::uint32_t kFramePage = 0x17;
-constexpr std::uint32_t kClearTextureWindow = 0xE2000000;
-constexpr std::uint32_t kFrameTextureWindow = 0xE2000318;
-constexpr std::uint32_t kFrameDrawMode = 0xE1000000 | kFramePage;
-constexpr std::uint32_t kShadowOutline = 0x48000000;
-constexpr std::uint32_t kPolylineEnd = 0x55555555;
-constexpr std::size_t kShadowWords = 13;
 constexpr int kByteBits = 8;
-constexpr int kHalfwordBits = 16;
 constexpr std::size_t kTriangleCorners = 3;
 constexpr std::size_t kBaseFacesOffset = 3;
-constexpr std::size_t kFirstPositionWord = 2;
-constexpr std::size_t kFirstTextureWord = 3;
-constexpr std::size_t kVertexWordStride = 2;
-constexpr std::uint32_t kTexturedTriangle = 0x24000000;
-constexpr std::uint32_t kTexturedQuad = 0x2C000000;
-constexpr std::uint32_t kShadowTriangle = 0x20000000;
-constexpr std::uint32_t kShadowQuad = 0x28000000;
-constexpr std::uint32_t kBrightnessChannels = 0x010101;
-
-struct FramePoint {
-  std::int16_t x = 0;
-  std::int16_t y = 0;
-};
-
+using FramePoint = Render::ScreenVertex;
 using FramePoints = std::vector<FramePoint>;
-
-std::uint32_t PackPoint(FramePoint point, int offset = 0) {
-  return static_cast<std::uint16_t>(point.x + offset) |
-         (static_cast<std::uint32_t>(
-              static_cast<std::uint16_t>(point.y + offset))
-          << kHalfwordBits);
-}
 
 std::int16_t ScalePoint(std::int32_t origin, int coordinate,
                         std::int32_t extent) {
@@ -96,46 +66,33 @@ FramePoints TransformPoints(const FrameDefinition& frame,
   return points;
 }
 
-bool EmitLine(Render::PacketQueue& queue, FramePoint start, FramePoint end) {
-  return Render::InsertThreeWordPrimitive(
-      queue, {kOutlineColor, PackPoint(start), PackPoint(end)});
-}
-
-bool DrawOutline(Render::PacketQueue& queue, const FrameDefinition& frame,
+bool DrawOutline(FrameTarget& target, const FrameDefinition& frame,
                  const FramePoints& points, std::size_t selected) {
   const FramePart* part = selected == 0 ? nullptr : &frame.parts[selected - 1];
   for (std::size_t edge = 0; edge < frame.base_vertices; ++edge) {
     if (part != nullptr && edge == part->start_edge) {
       for (std::size_t added = part->first_vertex;
            added < part->first_vertex + part->vertex_count; ++added) {
-        if (!EmitLine(queue, points[edge], points[added])) {
+        if (!target.DrawEdge(points[edge], points[added])) {
           return false;
         }
         edge = added;
       }
-      if (!EmitLine(queue, points[part->resume_edge], points[edge])) {
+      if (!target.DrawEdge(points[part->resume_edge], points[edge])) {
         return false;
       }
       edge = part->resume_edge;
     }
-    if (!EmitLine(queue, points[edge],
-                  points[(edge + 1) % frame.base_vertices])) {
+    if (!target.DrawEdge(points[edge],
+                         points[(edge + 1) % frame.base_vertices])) {
       return false;
     }
   }
-  return Render::InsertDrawModeCommand(queue, kClearTextureWindow);
+  return true;
 }
 
-std::uint32_t TextureCoordinate(FramePoint point, FramePoint origin) {
-  constexpr std::uint32_t kByteMask = 255;
-  return (static_cast<std::uint32_t>(point.x - origin.x) & kByteMask) |
-         ((static_cast<std::uint32_t>(point.y - origin.y) & kByteMask)
-          << kByteBits);
-}
-
-bool DrawFace(Render::PacketQueue& foreground, Render::PacketQueue& shadow,
-              const FramePoints& points, const FrameFace& face,
-              std::uint8_t brightness) {
+bool DrawFace(FrameTarget& target, const FramePoints& points,
+              const FrameFace& face, std::uint8_t brightness) {
   const bool quad = face[kTriangleCorners] != kTriangleSentinel;
   const std::size_t corners = quad ? kFrameFaceCorners : kTriangleCorners;
   std::array<FramePoint, kFrameFaceCorners> vertices{};
@@ -149,45 +106,18 @@ bool DrawFace(Render::PacketQueue& foreground, Render::PacketQueue& shadow,
   const FramePoint origin{
       static_cast<std::int16_t>((minimum.x >> 6) * kTextureTileSize),
       static_cast<std::int16_t>((minimum.y >> 6) * kTextureTileSize)};
-  constexpr std::size_t kMaximumFillWords = 10;
-  std::array<std::uint32_t, kMaximumFillWords> fill{};
-  fill[0] = foreground.ChainLink() & Render::kPacketLinkMask;
-  const std::size_t fill_words =
-      corners * kVertexWordStride + kFirstPositionWord;
-  fill[0] |= static_cast<std::uint32_t>(fill_words - 1)
-             << Render::kPacketLengthShift;
-  fill[1] = (quad ? kTexturedQuad : kTexturedTriangle) |
-            (static_cast<std::uint32_t>(brightness) * kBrightnessChannels);
+  std::array<Render::DrawCorner, kFrameFaceCorners> fill{};
   for (std::size_t corner = 0; corner < corners; ++corner) {
-    fill[kFirstPositionWord + corner * kVertexWordStride] =
-        PackPoint(vertices[corner]);
-    fill[kFirstTextureWord + corner * kVertexWordStride] =
-        TextureCoordinate(vertices[corner], origin);
+    const auto& point = vertices.at(corner);
+    fill.at(corner) = {point.x,
+                       point.y,
+                       brightness,
+                       brightness,
+                       brightness,
+                       static_cast<std::uint8_t>(point.x - origin.x),
+                       static_cast<std::uint8_t>(point.y - origin.y)};
   }
-  fill[kFirstTextureWord] |= kFrameClut << kHalfwordBits;
-  fill[kFirstTextureWord + kVertexWordStride] |= kFramePage << kHalfwordBits;
-  if (!foreground.Emit(std::span(fill).first(fill_words))) {
-    return false;
-  }
-  const auto first = PackPoint(vertices[0], 2);
-  const auto second = PackPoint(vertices[1], 2);
-  const auto third = PackPoint(vertices[2], 2);
-  const auto fourth = quad ? PackPoint(vertices[kTriangleCorners], 2) : 0;
-  const std::array<std::uint32_t, kShadowWords> packet{
-      (shadow.ChainLink() & Render::kPacketLinkMask) | 0x0C000000U,
-      quad ? kShadowQuad : kShadowTriangle,
-      first,
-      second,
-      third,
-      fourth,
-      kShadowOutline,
-      first,
-      second,
-      quad ? fourth : second,
-      third,
-      first,
-      kPolylineEnd};
-  return shadow.Emit(packet);
+  return target.DrawFace(std::span(fill).first(corners));
 }
 
 bool ValidFace(const FrameFace& face, std::size_t initialized_vertices) {
@@ -217,7 +147,6 @@ bool DrawInformationBoxHeader(InformationBoxWorld& world, std::int32_t y,
 bool DrawInformationBoxBackdrop(InformationBoxWorld& world) {
   constexpr std::int32_t kScreenWidth = 320;
   constexpr std::int32_t kScreenHeight = 240;
-  constexpr std::int32_t kTextureBoundary = 256;
   constexpr std::uint32_t kMinimumRows = 4;
   constexpr std::uint32_t kMaximumRows = 16;
   constexpr std::uint32_t kFullBrightness = 128;
@@ -229,7 +158,6 @@ bool DrawInformationBoxBackdrop(InformationBoxWorld& world) {
   // Wrapped text can put the inner edge on the far half of the screen.
   const bool top = box.y == 0;
   std::int32_t y = top ? edge : kScreenHeight - edge;
-  const auto source_x = world.AlternateFramebuffer() ? 0 : kScreenWidth;
   // The original loads these byte fields unsigned, then clamps an unsigned
   // count.
   const auto requested = static_cast<std::uint32_t>(
@@ -238,11 +166,7 @@ bool DrawInformationBoxBackdrop(InformationBoxWorld& world) {
   for (std::uint32_t row = 0; row < count; ++row) {
     const auto brightness = static_cast<std::uint8_t>(
         ((count - row) * kFullBrightness) / (count + 1));
-    if (!world.DrawFramebufferRow(kTextureBoundary, y,
-                                  kScreenWidth - kTextureBoundary,
-                                  source_x + kTextureBoundary, brightness) ||
-        !world.DrawFramebufferRow(0, y, kTextureBoundary, source_x,
-                                  brightness)) {
+    if (!world.DrawFramebufferRow(0, y, kScreenWidth, brightness)) {
       return false;
     }
     y += top ? -1 : 1;
@@ -375,18 +299,18 @@ std::expected<void, FrameDecodeError> ValidateTextBoxFrame(
 
 // decomp: BATTLE.PRG func_800CD3E4 (src/BATTLE/BATTLE.PRG/5BF94.c:4280).
 std::expected<void, FrameDecodeError> DrawTextBoxFrame(
-    Render::PacketQueue& foreground, Render::PacketQueue& shadow,
-    std::span<const std::uint8_t> bytes, const FrameRequest& request) {
+    FrameTarget& target, std::span<const std::uint8_t> bytes,
+    const FrameRequest& request) {
   const auto frame = DecodeTextBoxFrame(bytes);
   if (!frame) {
     return std::unexpected(frame.error());
   }
-  return DrawTextBoxFrameDefinition(foreground, shadow, *frame, request);
+  return DrawTextBoxFrameDefinition(target, *frame, request);
 }
 
 std::expected<void, FrameDecodeError> DrawTextBoxFrameDefinition(
-    Render::PacketQueue& foreground, Render::PacketQueue& shadow,
-    const FrameDefinition& frame_definition, const FrameRequest& request) {
+    FrameTarget& target, const FrameDefinition& frame_definition,
+    const FrameRequest& request) {
   if (const auto valid = ValidateTextBoxFrame(frame_definition); !valid) {
     return std::unexpected(valid.error());
   }
@@ -399,7 +323,7 @@ std::expected<void, FrameDecodeError> DrawTextBoxFrameDefinition(
     effective.part = 0;
   }
   const auto points = TransformPoints(*frame, effective);
-  if (!DrawOutline(foreground, *frame, points, effective.part)) {
+  if (!DrawOutline(target, *frame, points, effective.part)) {
     return std::unexpected(FrameDecodeError::kCapacity);
   }
   for (std::size_t index = 0; index < frame->faces.size(); ++index) {
@@ -409,14 +333,10 @@ std::expected<void, FrameDecodeError> DrawTextBoxFrameDefinition(
       selected =
           index >= part.first_face && index - part.first_face < part.face_count;
     }
-    if (selected && !DrawFace(foreground, shadow, points, frame->faces[index],
-                              request.brightness)) {
+    if (selected &&
+        !DrawFace(target, points, frame->faces[index], request.brightness)) {
       return std::unexpected(FrameDecodeError::kCapacity);
     }
-  }
-  if (!Render::InsertThreeWordPrimitive(
-          foreground, {kFrameDrawMode, kFrameTextureWindow, 0})) {
-    return std::unexpected(FrameDecodeError::kCapacity);
   }
   return {};
 }

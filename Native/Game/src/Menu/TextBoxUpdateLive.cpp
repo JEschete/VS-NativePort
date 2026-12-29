@@ -11,16 +11,13 @@
 #include "Core/Diagnostics.hpp"
 #include "Core/RandomLive.hpp"
 #include "Effects/ScreenDistortion/ScreenOverlaysLive.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxFramesLive.hpp"
 #include "Menu/TextBoxStateLive.hpp"
 #include "Menu/TextBoxTextLive.hpp"
 #include "Menu/TextBoxUpdate.hpp"
-#include "Render/UiPacketsLive.hpp"
+#include "Render/FieldDraws.hpp"
 #include "State/Timers.hpp"
-
-using VS::Legacy::AddPrims;
 
 namespace VS::Menu {
 namespace {
@@ -41,9 +38,7 @@ void RefuseUpdate() {
 
 class LiveUpdateHost final : public TextBoxUpdateHost {
  public:
-  // The ordering must be bound: SubmitOrdering submits its active buffer.
-  LiveUpdateHost(std::uint32_t* destination, TextBoxOrdering& ordering)
-      : destination_(destination), ordering_(ordering) {}
+  explicit LiveUpdateHost(TextBoxOrdering& ordering) : ordering_(ordering) {}
 
   TextBox ReadBox(std::size_t index) const override {
     return ReadLiveTextBox(index);
@@ -68,8 +63,7 @@ class LiveUpdateHost final : public TextBoxUpdateHost {
     DrawLiveScaledTextBoxText(&std::span(textBoxes)[index], scale);
   }
   void SubmitOrdering() override {
-    const auto tags = ordering_.Active();
-    AddPrims(destination_, tags.data(), &tags.back());
+    if (!ordering_.Submit(kTextOrderingSlot)) RefuseUpdate();
   }
   std::uint8_t OrderingBufferIndex() const override {
     return ordering_.Buffer();
@@ -89,21 +83,18 @@ class LiveUpdateHost final : public TextBoxUpdateHost {
   void AdvanceRandomBits() override { Core::NextLiveInterfaceRandomBits(0); }
 
  private:
-  std::uint32_t* destination_;
   TextBoxOrdering& ordering_;
 };
 }  // namespace
 
 // decomp: F01392 func_800CB83C (src/BATTLE/BATTLE.PRG/5BF94.c:3502).
 void UpdateLiveTextBoxes() {
-  auto* destination = Render::LiveFrameOrderingEntry(
-      Render::LiveOrderingBase::kScene, kTextOrderingSlot);
   auto& ordering = SessionTextBoxOrdering();
-  if (destination == nullptr || !ordering.Bound()) {
+  if (!Render::SceneOverlayLayer(kTextOrderingSlot) || !ordering.Bound()) {
     RefuseUpdate();
     return;
   }
-  LiveUpdateHost host(destination, ordering);
+  LiveUpdateHost host(ordering);
   if (UpdateTextBoxes(host) != TextBoxUpdateStatus::kComplete) {
     RefuseUpdate();
   }

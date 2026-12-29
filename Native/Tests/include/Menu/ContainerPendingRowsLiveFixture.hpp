@@ -21,6 +21,7 @@
 #include "Menu/Framework/Program.hpp"
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxUpdateLive.hpp"
+#include "Menu/TextBoxUpdateLiveRestore.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "State/Timers.hpp"
 
@@ -39,6 +40,7 @@ inline constexpr std::size_t kPacketLimit = 4096;
 using RowWorkspace = rows::ItemRowsWorkspace;
 
 struct PendingRowsLiveFixture : equipment::LiveFixture {
+  text_box_tests::HeaderArt headers;
   container_transfers_tests::LiveFixture containers;
   std::vector<std::byte> heap_bytes = std::vector<std::byte>(kHeapBytes);
   VS::Core::Memory::ScopedLiveGameHeap heap{heap_bytes};
@@ -124,11 +126,9 @@ struct PendingRowsLiveFixture : equipment::LiveFixture {
       const auto end = reinterpret_cast<std::uintptr_t>(last);
       return address >= begin && address <= end && bytes <= end - address;
     };
-    const auto text_tables = VS::Menu::SessionTextBoxOrdering().Tables();
     return within(primitives.data() + 1,
                   VS::Render::FrameScratchpad().primitive_cursor) ||
-           within(ordering.data(), ordering.data() + ordering.size()) ||
-           within(text_tables.data(), text_tables.data() + text_tables.size());
+           within(ordering.data(), ordering.data() + ordering.size());
   }
   std::vector<std::vector<std::uint32_t>> Packets() const {
     const auto cursor = reinterpret_cast<std::uintptr_t>(
