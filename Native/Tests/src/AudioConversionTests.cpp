@@ -31,6 +31,7 @@
 #include "Audio/Stream.hpp"
 #include "Audio/StreamLive.hpp"
 #include "Content/AudioBank.hpp"
+#include "Content/AudioBankJson.hpp"
 #include "Content/AudioBankLoading.hpp"
 #include "Content/AudioStream.hpp"
 #include "Content/AudioStreamJson.hpp"
@@ -1619,7 +1620,78 @@ std::size_t CheckPackageStreams(const fs::path& root, const fs::path& package) {
   return streams->size();
 }
 
+void CheckBankEdit(const fs::path& root, const AudioRoot& edited,
+                   std::uint32_t id) {
+  const auto original = Content::LoadAudioBank(root, id);
+  if (!original) FAIL(original.error());
+  auto document = Content::AudioBankJson(*original);
+  if (!document) FAIL(document.error());
+  auto expected = original->instruments;
+  REQUIRE_FALSE(expected.empty());
+  REQUIRE(expected.front().available);
+  ++expected.front().root_note;
+  document->at("instruments").at(0).at("root_note") =
+      expected.front().root_note;
+  const auto text = Content::FormatJsonText(*document);
+  edited.Write(std::format("audio/banks/{}/bank.json", id),
+               std::as_bytes(std::span(text)));
+  const auto loaded = Content::LoadAudioBank(edited.Root(), id);
+  if (!loaded) FAIL(loaded.error());
+  CHECK(loaded->instruments == expected);
+  CHECK(Content::AudioBankJson(*loaded) == document);
+}
+
+Content::AudioStreamAsset SeedStream(const fs::path& root,
+                                     const Content::ConversionOutput& owner) {
+  auto source = Extract::ReadSource(root, owner.source);
+  if (!source) FAIL(source.error());
+  const auto bytes = Unsigned(source->bytes);
+  const auto blocks = Content::FindEffectAudioStreams(bytes);
+  if (!blocks) FAIL(blocks.error());
+  REQUIRE(blocks->size() == 1);
+  auto stream = Content::DecodeAudioStream(blocks->front().bytes);
+  if (!stream) FAIL(stream.error());
+  REQUIRE(Content::LoadAudioStreamInfo(root, stream->info.id) == stream->info);
+  REQUIRE(stream->channels.size() == 1);
+  return *std::move(stream);
+}
 }  // namespace
+
+TEST_CASE("Seeded bank edits change only the selected instrument on reload",
+          "[audio-cold-read][native-wave-bank][extract]") {
+  const auto root = ExtractedData();
+  if (!root) SKIP("Extracted Native/data is unavailable");
+  const AudioRoot edited;
+  for (const auto id : {95U, 52U, 41U, 80U, 77U}) {
+    CAPTURE(id);
+    CheckBankEdit(*root, edited, id);
+  }
+}
+
+TEST_CASE("Seeded effect streams accept native PCM lengths and loop points",
+          "[audio-cold-read][stream-native][extract]") {
+  const auto root = ExtractedData();
+  if (!root) SKIP("Extracted Native/data is unavailable");
+  const auto manifest = ManifestAt(*root);
+  const AudioRoot edited;
+  for (const auto id :
+       {"effect.meteor-1", "effect.clearance", "effect.snake-venom",
+        "effect.judgment", "effect.demonscale"}) {
+    CAPTURE(id);
+    const auto* owner = manifest.Find(id);
+    if (!owner) FAIL("unregistered effect");
+    auto stream = SeedStream(*root, *owner);
+    auto& info = stream.info;
+    auto& channel = stream.channels.front();
+    channel.pcm.push_back(0);
+    ++info.frames;
+    channel.repeat = info.repeat = true;
+    channel.loop_frame = info.loop_frame = 14;
+    REQUIRE(Content::ExportAudioStream(stream, edited.Root()));
+    CHECK_FALSE(Content::AudioStreamHeaderOf(info));
+    CHECK(Content::ValidateAudioStreamAssets(info, edited.Root()));
+  }
+}
 
 TEST_CASE("Extracted sound banks hold their WAVE files' exact ADPCM decode",
           "[content-audio][extract]") {

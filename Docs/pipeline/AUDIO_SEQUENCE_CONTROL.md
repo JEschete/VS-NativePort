@@ -18,6 +18,34 @@ role does not imply exclusive use. Former source IDs remain direct aliases. Empt
 still map to their source placeholders. The driver uses `bank_id` and instrument index for sample
 paths; these selectors are not filenames to author in scripts.
 
+### Sample and stream cold read
+
+The `[audio-cold-read]` cases use `random.Random("520:audio-banks")` and
+`random.Random("520:audio-streams")`, sampling five sorted directory names under `audio/banks` and
+`audio/streams/akao` respectively. Sort as strings. The original control for a stream is its block 13
+content ID; shared samples are not a separate stream for each package.
+
+For each bank, raise instrument 0's `root_note` one semitone. The same note now plays lower. Keep
+the pitch scale `fine_tune`, envelope, SFZ sample and byte offsets unchanged. `first_instrument`
+is 64 in these banks; the sample's directory index is zero, not 64.
+
+| Bank | Cue role | Original root note | Fine tune | ADPCM loop offset |
+|---|---|---:|---:|---:|
+| 95 | Undercity West 2 | 36 | -28265 | 4688 |
+| 52 | 18-channel ensemble | 72 | -15804 | 4704 |
+| 41 | Forest pursuit | 72 | -15804 | 6352 |
+| 80 | 27-channel boss | 90 | -448 | 16 |
+| 77 | 32-channel boss | 48 | 25856 | 9984 |
+
+The sampled stream prefixes `86a95aa0`, `f9b2f830`, `82807622`, `404868d0`, `b1e264fa`
+belong to Meteor 1, Clearance, Snake Venom, Judgment and Demonscale respectively.
+Each is mono, 28,588 PCM frames at pitch 2048 (22,050 Hz), non-repeating, with unread
+`start_page` 2048. Append one zero frame and loop from frame 14: set `repeat`, `frames` and
+`loop_frame` on the stream and matching channel, then export the WAV, SFZ and metadata together.
+Neither that length nor that loop can be exported as an original header.
+
+### Track format
+
 `vs.audio-sequence` version 1 uses the [operation schema](../../Native/Content/schemas/audio/sequence.schema.json).
 Each track lists events in playback order. An event can have a `label`; branches
 and calls name that label, never a byte position. Labels are unique across the

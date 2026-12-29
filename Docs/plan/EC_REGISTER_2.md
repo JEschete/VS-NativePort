@@ -45,9 +45,9 @@ replace the effect data copies ([#502](https://github.com/JEschete/VS-NativePort
 
 ##### EC-04 asset T-shim ledger
 
-These are **active migration debt**, not completed native adoption. This register uses the existing EC-04 owner and
-issue structure rather than a second status ledger. Preservation, production behavior and retirement remain separate
-claims.
+Retirement below applies to each named load path, not to EC-04 as a whole. The
+[authoring gate](https://github.com/JEschete/VS-NativePort/issues/520) distinguishes native consumers
+from offline reconstruction, diagnostic imports and the remaining compatibility selectors.
 
 | T-shim ID | Existing runtime bridge / constraint | Retirement issue(s) | Required typed destination |
 |---|---|---|---|
@@ -66,17 +66,17 @@ claims.
 | EC-04-T-HF0 | Retired (#212, [#500](https://github.com/JEschete/VS-NativePort/issues/500)). `Content::LoadHelpPage` resolves `ui\help\<topic>.json` to owned catalog tokens, atlas sprites, palette IDs and diagram lines. Text box zero owns the visible layout. No HF0 read, page repack or game-text encoding occurs in the runtime. Original reconstruction is offline; native layers place illustrations (#636). | #212, #500 | Help pages by topic from editable JSON and text IDs; no HF0 bytes between the loader and the manual. |
 | EC-04-T-ARM | Retired (#201). The map terminal opens areas from `Content::LoadAreaMaps` (`areas\<slug>.json`, `area.<slug>` ids) and builds an owned `Menu::map::AreaScene` (F00774): rooms by id with zone and map number, plan geometry, markers with kinds, exit destinations and lock states, NEXT/BACK links and game-text names. The save summary names the saved room from the same catalog. The SCEN/DUMMY ARM disc table (`_sceneArmFiles`), the scene buffer, its disc request and the in-place record resolution are gone; a room past 256 vertices or with a name past 32 bytes reaches the map and the save screen. `EncodeAreaMapBytes` / `DecodeAreaMapBytes` are conversion-only. The field minimap reads the room's typed minimap records (#198). | #201 | Area maps by semantic id; no ARM records, offsets or byte buffers between the loader and the map terminal or save summary. |
 | EC-04-T-P | Load path retired (#216). `effects\<slug>.json` (`p-json` 5) binds sprites, programs, timelines, curves, particles, scripts, parameters, transforms, vibrations and [sound sequences](../pipeline/AUDIO_SEQUENCE_CONTROL.md) by role, palettes and pages by image id and renderer behaviors by name. The P-file binders, purge tables and EFFPURGE, PLG, FBT and FBC reads are gone; the overlay phases acquire only workspace. `DecodeEffectPackage` / `EncodeEffectPackage` are conversion-only. Actions and scripts name effects by ID; playback still needs a published package number. | #216, #501 | Effects by id with typed definitions and named native behaviors; no P bytes, purge tables, plugin addresses or sectors between the loader and playback, and no package-number limit on native effects. |
-| EC-04-T-AKAO | [Native scores](../pipeline/AUDIO_SEQUENCE_CONTROL.md) replace disc requests for music and SFX programs, the EFFECT00 buffer and model, room and effect-package byte banks. Channels hold program leases and event positions. Source execution remains a comparison control; the mixer, sample banks and script selectors are separate. | #501 | Resolve owned tracks and their controls without encoding a byte program for playback. |
-| EC-04-T-SYD | Directed item/material lookups replace runtime matrices; `DenseWorkshopTables` is offline-only. Native-width results display through [#643](https://github.com/JEschete/VS-NativePort/issues/643). Results bind to shared items without requiring aliases. Original model and unused armor bytes stay in import provenance (#648). | #542, #648 | Verify native-only presentation through the live workshop. |
+| EC-04-T-AKAO | Load path retired. [Native scores](../pipeline/AUDIO_SEQUENCE_CONTROL.md) replace disc requests for music and SFX programs, the EFFECT00 buffer and embedded byte banks. Channels hold program leases and event positions. Effect stream playback uses PCM frames without header packing ([#733](https://github.com/JEschete/VS-NativePort/issues/733)). Source execution remains a comparison control. | #501, #733 | Resolve owned tracks and their controls without encoding a byte program for playback. |
+| EC-04-T-SYD | Retired. Directed item/material lookups replace runtime matrices; `DenseWorkshopTables` is offline-only. Native-width results display through [#643](https://github.com/JEschete/VS-NativePort/issues/643). Results bind to shared items without requiring aliases. Original model and unused armor bytes stay in import provenance ([#648](https://github.com/JEschete/VS-NativePort/issues/648)). | #542, #648 | Verify native-only presentation through the live workshop. |
 | EC-04-T-ACTION | Retired ([#647](https://github.com/JEschete/VS-NativePort/issues/647#issuecomment-8097647045)). Battle, AI, presentation and diagnostics read `Content::ActionRule` directly. Unlocks use semantic identities. AI retains full indices; categories resolve named policies and per-ID masks. Native hit dispatch replaces G00032. | #647, #646 | The packed action layout is offline-only. |
 
-Partial typed adoptions that do **not** retire any row above:
+Related catalog and presentation contracts:
 
 - **Bestiary (#499/#500):** the Gazette builds an owned encyclopedia session from immutable SQLite definitions and the
   shared native text catalog instead of parsing `SMALL/MON.BIN`; original reconstruction stays offline. The 72
   out-of-list records are provenance, not invented enemies; native-only entries have explicit identity, preview and
-  unlock policies. The preview-table index, BATTLE defeat/cursor storage and model/actor loading remain
-  #199/#200/#203/#55 dependencies. Native layers draw the glyphs (#636).
+  unlock policies. Preview archetypes are named; the original defeat and cursor mappings are compatibility
+  state, not definition IDs. Native layers draw the glyphs (#636).
 - **Native text (#54/[#500](https://github.com/JEschete/VS-NativePort/issues/500)):** the indexed PRG tables,
   manual pages and file-picker notices and choices use semantic IDs and owned layouts.
   The action-name projection, map caption cache, MCMAN table rebuilder and room summary encoder are retired.
