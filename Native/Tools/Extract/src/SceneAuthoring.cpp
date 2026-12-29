@@ -20,12 +20,14 @@
 #include "Content/ActorArchetype.hpp"
 #include "Content/AnimationSet.hpp"
 #include "Content/AnimationSetRequests.hpp"
+#include "Content/BestiaryCatalog.hpp"
 #include "Content/CatalogTable.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EffectPackage.hpp"
 #include "Content/EffectTemplates.hpp"
 #include "Content/EmbeddedAudio.hpp"
 #include "Content/EnemyCatalogLoading.hpp"
+#include "Content/EnemyPreviews.hpp"
 #include "Content/EtmFile.hpp"
 #include "Content/EventScript.hpp"
 #include "Content/ImageFiles.hpp"
@@ -33,6 +35,7 @@
 #include "Content/JsonText.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Content/ShpModelFiles.hpp"
+#include "Content/SpeciesCatalog.hpp"
 #include "Content/TextFile.hpp"
 #include "Content/WepModelFiles.hpp"
 #include "Extract/ActionConversion.hpp"
@@ -469,16 +472,85 @@ Result<void> MoveWeaponShape(const fs::path& root, Output& output,
   return {};
 }
 
+Result<void> MoveLoadout(const fs::path& root, Output& output,
+                         const std::string& id, Pending& pending) {
+  const auto path = [](std::string_view key) {
+    return std::format("{}/{}.json", Content::kArchetypeDirectory,
+                       ModelFileStem(key));
+  };
+  const auto from = path(output.id);
+  const auto target = path(id);
+  if (output.files.size() != 1 || output.files.front() != from) {
+    return std::unexpected(output.id + ": unexpected archetype files");
+  }
+  if (fs::exists(root / Platform::Utf8Path(target)) ||
+      pending.contains(target)) {
+    return std::unexpected(target + ": refusing to replace existing archetype");
+  }
+  auto bytes = ReadFileBytes(root / Platform::Utf8Path(from));
+  if (!bytes) return std::unexpected(bytes.error());
+  auto doc = Content::ParseJsonText(*bytes, from);
+  if (!doc) return std::unexpected(doc.error());
+  if (!doc->contains("source") || doc->at("source") != output.source ||
+      !doc->contains("source_sha256") ||
+      doc->at("source_sha256") != output.source_sha256) {
+    return std::unexpected(from + ": mismatched archetype provenance");
+  }
+  pending.emplace(target, *std::move(bytes));
+  output.id = id;
+  output.files.front() = target;
+  return {};
+}
+
+Result<void> StagePreviewSchema(const fs::path& root, const Changes& changes,
+                                Pending& pending) {
+  const auto path = Content::kBestiarySchemaPath;
+  auto bytes = ReadFileBytes(root / Platform::Utf8Path(path));
+  if (!bytes) return std::unexpected(bytes.error());
+  auto doc = Content::ParseJsonText(*bytes, path);
+  if (!doc) return std::unexpected(doc.error());
+  if (!doc->contains("columns") || !doc->at("columns").is_array()) {
+    return std::unexpected(std::string(path) + ": invalid bestiary schema");
+  }
+  for (auto& column : doc->at("columns")) {
+    if (!column.contains("name") || column.at("name") != "preview_archetype") {
+      continue;
+    }
+    const Json::json_pointer first("/enum/0");
+    if (!column.contains(first) || !column.at(first).is_string()) break;
+    const auto it = changes.find(column.at(first).get<std::string>());
+    if (it != changes.end()) {
+      column.at(first) = it->second;
+      pending.emplace(path, AsBytes(Content::FormatJsonText(*doc) + "\n"));
+    }
+    if (column.at(first).get<std::string>() ==
+        Content::EnemyPreviewArchetype(0)) {
+      return {};
+    }
+    break;
+  }
+  return std::unexpected(std::string(path) + ": unexpected preview default");
+}
+
 Result<void> StageEquipment(const fs::path& root, const Output& output,
                             const Changes& changes, Pending& pending) {
   for (const auto& path : output.files) {
     if (path.ends_with(".csv")) {
       auto text = Content::ReadTextFile(root / Platform::Utf8Path(path));
       if (!text) return std::unexpected(text.error());
-      if (!text->contains("model.weapon.untitled-")) continue;
-      auto renamed = RenameColumnIds(*text, path, "model", changes);
+      if (!text->contains("untitled-")) continue;
+      const auto column =
+          path == Content::kBestiaryPath ? "preview_archetype"
+          : path == Content::kEnemiesPath || path == Content::kSpeciesPath
+              ? "archetype"
+              : "model";
+      auto renamed = RenameColumnIds(*text, path, column, changes);
       if (!renamed) return std::unexpected(renamed.error());
       if (*renamed) pending.emplace(path, AsBytes(**renamed));
+    } else if (path == Content::kBestiarySchemaPath) {
+      if (auto schema = StagePreviewSchema(root, changes, pending); !schema) {
+        return schema;
+      }
     } else if (output.converter == Content::kZudArchetypeConverterName &&
                path.ends_with(".json") &&
                !path.ends_with(Content::kImageSidecarSuffix)) {
@@ -513,16 +585,18 @@ Result<void> StageSceneOutput(const fs::path& root, const Output& previous,
       output.note = "Compatibility alias of " + target->second;
     }
   } else if (auto name = changes.find(output.id); name != changes.end()) {
-    const auto move = output.converter == Content::kEffectPackageConverter.name
-                          ? MoveEffect
-                      : output.converter == Content::kWepModelConverterName
-                          ? MoveWeaponShape
-                          : MoveSceneResource;
+    const auto move =
+        output.converter == Content::kEffectPackageConverter.name ? MoveEffect
+        : output.converter == Content::kZudArchetypeConverterName ? MoveLoadout
+        : output.converter == Content::kWepModelConverterName
+            ? MoveWeaponShape
+            : MoveSceneResource;
     if (auto moved = move(root, output, name->second, pending); !moved) {
       return moved;
     }
     batch.outputs.push_back(AliasOutputOf(output, previous.id));
   } else if (output.id == Content::kItemOutputId ||
+             output.id == Content::kBestiaryId ||
              output.id == Content::kEnemyCatalogOutputId ||
              output.converter == Content::kZudArchetypeConverterName) {
     if (auto staged = StageEquipment(root, output, changes, pending); !staged) {
@@ -700,6 +774,43 @@ Result<std::size_t> UpgradeWeaponShapeIds(const fs::path& root) {
   constexpr std::array kConverters{
       Content::kWepModelConverterName, Content::kZudArchetypeConverterName,
       Content::kItemConverterName, Content::kEnemyCatalogConverter.name};
+  return PublishSceneChanges(root, manifest, changes, kConverters);
+}
+
+Result<std::size_t> UpgradeArchetypeRoles(const fs::path& root) {
+  auto previous = Content::LoadConversionManifest(root);
+  if (!previous) return std::unexpected(previous.error());
+  const auto unnamed = [](const Output& output) {
+    return output.alias_of.empty() &&
+           output.converter == Content::kZudArchetypeConverterName &&
+           output.id.starts_with("archetype.untitled-");
+  };
+  if (!*previous || std::ranges::none_of((**previous).outputs, unnamed)) {
+    return 0;
+  }
+  const auto& manifest = **previous;
+  auto entries = DataStore::LoadManifest(root);
+  if (!entries) return std::unexpected(entries.error());
+  auto names = ReadArchetypeIdentities(root, *entries);
+  if (!names) return std::unexpected(names.error());
+  Changes changes;
+  for (const auto& output : manifest.outputs) {
+    if (!unnamed(output)) continue;
+    const auto found = names->find(output.source);
+    if (found == names->end()) continue;
+    const auto& id = found->second.id;
+    auto old = PreviousArchetypeId(output.source, id);
+    if (!old) return std::unexpected(old.error());
+    if (old->empty()) continue;
+    if (*old != output.id || manifest.Find(id)) {
+      return std::unexpected(output.id +
+                             ": conflicting archetype registration");
+    }
+    changes.emplace(output.id, id);
+  }
+  constexpr std::array kConverters{Content::kZudArchetypeConverterName,
+                                   Content::kBestiaryConverter,
+                                   Content::kEnemyCatalogConverter.name};
   return PublishSceneChanges(root, manifest, changes, kConverters);
 }
 

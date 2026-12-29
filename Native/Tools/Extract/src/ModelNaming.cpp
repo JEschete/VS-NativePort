@@ -1023,6 +1023,46 @@ Result<PathIdentities> NameArchetypes(
   return NamePaths(zuds, names, kArchetypeIdPrefix, UntitledModelSlug);
 }
 
+namespace {
+struct ArchetypeRole {
+  std::string_view source;
+  std::uint8_t body;
+  std::uint8_t blade;
+  std::uint8_t material;
+  std::string_view slug;
+};
+
+// Verified template bodies with an accented name or an empty name. Identical
+// imported bundles must still be independently editable.
+constexpr auto kArchetypeRoles = std::to_array<ArchetypeRole>({
+    {"MAP/Z003U00.ZUD", 133, 13, 3, "mullenkamp-soldier-bronze-spatha"},
+    {"MAP/Z003U01.ZUD", 135, 13, 3, "mullenkamp-soldier-2-bronze-spatha"},
+    {"MAP/Z027U00.ZUD", 0, 0, 0, "player-body-local-common"},
+    {"MAP/Z027U02.ZUD", 0, 0, 0, "player-body-local-common-2"},
+    {"MAP/Z056U03.ZUD", 0, 0, 0, "player-body-local-common-3"},
+    {"MAP/Z096U00.ZUD", 133, 0, 0, "mullenkamp-soldier-unarmed"},
+    {"MAP/Z097U00.ZUD", 133, 14, 0, "mullenkamp-soldier-scimitar"},
+    {"MAP/Z098U00.ZUD", 133, 14, 0, "mullenkamp-soldier-scimitar-2"},
+    {"MAP/Z099U01.ZUD", 133, 14, 0, "mullenkamp-soldier-scimitar-3"},
+    {"MAP/Z212U00.ZUD", 133, 14, 3, "mullenkamp-soldier-bronze-scimitar"},
+    {"MAP/Z212U01.ZUD", 135, 14, 4, "mullenkamp-soldier-2-iron-scimitar"},
+    {"MAP/Z250U00.ZUD", 133, 0, 0, "mullenkamp-soldier-unarmed-2"},
+});
+}  // namespace
+
+Result<std::string> PreviousArchetypeId(std::string_view source,
+                                        std::string_view id) {
+  const auto role =
+      std::ranges::find(kArchetypeRoles, source, &ArchetypeRole::source);
+  if (role == kArchetypeRoles.end() ||
+      id != std::format("{}{}", kArchetypeIdPrefix, role->slug)) {
+    return {};
+  }
+  const auto previous = UntitledModelSlug(source);
+  if (!previous) return std::unexpected(previous.error());
+  return std::string(kArchetypeIdPrefix) + *previous;
+}
+
 Result<PathIdentities> ReadArchetypeIdentities(
     const fs::path& root, std::span<const DataStore::Entry> entries) {
   std::vector<std::string> zuds;
@@ -1051,7 +1091,25 @@ Result<PathIdentities> ReadArchetypeIdentities(
       }
     }
   }
-  return NameArchetypes(zuds, templates);
+  auto names = NameArchetypes(zuds, templates);
+  if (!names) return std::unexpected(names.error());
+  for (const auto& role : kArchetypeRoles) {
+    auto found = names->find(role.source);
+    if (found == names->end() || !found->second.display_name.empty()) continue;
+    auto source = ReadSource(root, role.source);
+    if (!source) return std::unexpected(source.error());
+    auto bundle = Content::DecodeZudFile(source->bytes);
+    if (!bundle) return std::unexpected(found->first + ": " + bundle.error());
+    const auto header = Content::ArchetypeHeaderOf(bundle->identity);
+    if (header.model_id != role.body || header.blade_item_id != role.blade ||
+        header.weapon_material != role.material) {
+      continue;
+    }
+    found->second.id = std::format("{}{}", kArchetypeIdPrefix, role.slug);
+    found->second.display_name = role.slug;
+    std::ranges::replace(found->second.display_name, '-', ' ');
+  }
+  return names;
 }
 
 Result<const PathIdentity*> IdentityOf(const PathIdentities& identities,

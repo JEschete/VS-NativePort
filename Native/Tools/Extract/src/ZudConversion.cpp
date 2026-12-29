@@ -946,6 +946,10 @@ std::expected<ModelConversionReport, std::string> ConvertDiscArchetypes(
     auto legacy = ArchetypeIdForDiscPath(zud.path);
     if (!legacy) return std::unexpected(legacy.error());
     std::string id = (*identity)->id;
+    std::vector<std::string> aliases{*std::move(legacy)};
+    auto previous = PreviousArchetypeId(zud.path, id);
+    if (!previous) return std::unexpected(previous.error());
+    if (!previous->empty()) aliases.push_back(*std::move(previous));
     auto conversion =
         PlanConversion(std::move(zud), *sources, start->previous, events, root);
     if (!conversion) return std::unexpected(conversion.error());
@@ -955,7 +959,7 @@ std::expected<ModelConversionReport, std::string> ConvertDiscArchetypes(
     if (!expected) return std::unexpected(expected.error());
     jobs.push_back({.expected = std::move(*expected),
                     .companions = {},
-                    .aliases = {*std::move(legacy)},
+                    .aliases = std::move(aliases),
                     .companion_aliases = {},
                     .convert = [conversion = std::move(*conversion)] {
                       return ConvertZudArchetype(conversion);

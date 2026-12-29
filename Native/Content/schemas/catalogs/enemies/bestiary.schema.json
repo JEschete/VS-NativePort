@@ -48,7 +48,7 @@
       "type": "enum",
       "legacy_name": "preview_table_index",
       "enum": {
-        "0": "archetype.untitled-z003u00",
+        "0": "archetype.mullenkamp-soldier-bronze-spatha",
         "4": "archetype.zombie-2",
         "6": "archetype.mummy",
         "11": "archetype.ghoul",

@@ -24,7 +24,7 @@ struct EnemyPreview {
 
 // decomp: zudLbas (src/MENU/MENU9.PRG/592C.c:28; was _zudLbas)
 inline constexpr auto kEnemyPreviewArchetypes = std::to_array<EnemyPreview>({
-    {0, "archetype.untitled-z003u00", "archetype.map.z003u00"},
+    {0, "archetype.mullenkamp-soldier-bronze-spatha", "archetype.map.z003u00"},
     {4, "archetype.zombie-2", "archetype.map.z009u16"},
     {6, "archetype.mummy", "archetype.map.z013u15"},
     {11, "archetype.ghoul", "archetype.map.z009u03"},

@@ -149,6 +149,7 @@ int Usage() {
       "  VS.Extract effect-authoring <datadir>\n"
       "  VS.Extract weapon-shape-authoring <datadir>\n"
       "  VS.Extract actor-role-authoring <datadir>\n"
+      "  VS.Extract archetype-authoring <datadir>\n"
       "  VS.Extract workshop-authoring <datadir>\n"
       "      Form 1 files are copied as they are; movies (*.STR) are converted "
       "to Matroska (AV1 + FLAC)\n"
@@ -422,6 +423,10 @@ int UpgradeAuthoring(const fs::path& root) {
   }
   if (auto bestiary = Extract::ConvertBestiary(root, false); !bestiary) {
     VS::Core::LogError("extract", "bestiary: {}", bestiary.error());
+    return 1;
+  }
+  if (auto roles = Extract::UpgradeArchetypeRoles(root); !roles) {
+    VS::Core::LogError("extract", "archetype roles: {}", roles.error());
     return 1;
   }
   const auto bestiary_authoring = Extract::UpgradeBestiaryAuthoring(root);
@@ -1201,6 +1206,24 @@ using TableConverter = TableResult (*)(const fs::path&, bool);
 
 // <command> <datadir> [--force] converters of one table set; a command with
 // a report name also logs its counts.
+struct RoleCommand {
+  std::string_view command;
+  std::string_view label;
+  decltype(&Extract::UpgradeSceneSetIds) upgrade;
+};
+constexpr std::array kRoleCommands{
+    RoleCommand{"scene-set-authoring", "scene sets",
+                &Extract::UpgradeSceneSetIds},
+    RoleCommand{"effect-authoring", "scene effects",
+                &Extract::UpgradeSceneEffectIds},
+    RoleCommand{"actor-role-authoring", "actor roles",
+                &Extract::UpgradeActorRoles},
+    RoleCommand{"weapon-shape-authoring", "weapon shapes",
+                &Extract::UpgradeWeaponShapeIds},
+    RoleCommand{"archetype-authoring", "archetype roles",
+                &Extract::UpgradeArchetypeRoles},
+};
+
 struct TableCommand {
   std::string_view name;
   TableConverter convert;
@@ -1351,34 +1374,10 @@ int Run(int argc, char** argv) {
     if (!result) VS::Core::LogError("extract", "{}", result.error());
     return result ? 0 : 1;
   }
-  if (cmd == "actor-role-authoring") {
+  for (const auto& [command, label, upgrade] : kRoleCommands) {
+    if (cmd != command) continue;
     if (argc != kCatalogArguments) return Usage();
-    const auto result = Extract::UpgradeActorRoles(Platform::Utf8Path(argv[2]));
-    if (!result) {
-      VS::Core::LogError("extract", "actor roles: {}", result.error());
-      return 1;
-    }
-    VS::Core::LogInfo("extract", "actor roles: {} files updated", *result);
-    return 0;
-  }
-  if (cmd == "weapon-shape-authoring") {
-    if (argc != kCatalogArguments) return Usage();
-    const auto result =
-        Extract::UpgradeWeaponShapeIds(Platform::Utf8Path(argv[2]));
-    if (!result) {
-      VS::Core::LogError("extract", "weapon shapes: {}", result.error());
-      return 1;
-    }
-    VS::Core::LogInfo("extract", "weapon shapes: {} files updated", *result);
-    return 0;
-  }
-  if (cmd == "scene-set-authoring" || cmd == "effect-authoring") {
-    if (argc != kCatalogArguments) return Usage();
-    const bool sets = cmd == "scene-set-authoring";
-    const auto upgrade =
-        sets ? Extract::UpgradeSceneSetIds : Extract::UpgradeSceneEffectIds;
     const auto result = upgrade(Platform::Utf8Path(argv[2]));
-    const auto label = sets ? "scene sets" : "scene effects";
     if (!result) {
       VS::Core::LogError("extract", "{}: {}", label, result.error());
       return 1;

@@ -141,19 +141,23 @@ TEST_CASE("Extracted models are named and keep their disc ids as aliases",
   if (conversions == nullptr) FAIL("missing conversion manifest");
 
   // Each pair: a disc-path id and the semantic id it aliases.
-  constexpr std::array<std::pair<std::string_view, std::string_view>, 10>
-      kAliases{{{"model.obj.00", "model.character.ashley-riot"},
-                {"model.obj.83", "model.character.sydney"},
-                {"model.obj.1b", "model.character.ghost-secondary-body"},
-                {"model.character.untitled-145",
-                 "model.character.picnic-vision-texture-borrower"},
-                {"animation.untitled-145.sword",
-                 "animation.picnic-vision-texture-borrower.sword"},
-                {"animation.obj.00_bt1", "animation.ashley-riot.dagger"},
-                {"animation.obj.83_bt2", "animation.sydney.sword"},
-                {"model.obj.4f.wep", "model.weapon.voulge"},
-                {"archetype.map.z001u00", "archetype.guildenstern"},
-                {"archetype.map.z009u16", "archetype.zombie-2"}}};
+  constexpr std::array<std::pair<std::string_view, std::string_view>, 12>
+      kAliases{
+          {{"model.obj.00", "model.character.ashley-riot"},
+           {"model.obj.83", "model.character.sydney"},
+           {"model.obj.1b", "model.character.ghost-secondary-body"},
+           {"model.character.untitled-145",
+            "model.character.picnic-vision-texture-borrower"},
+           {"animation.untitled-145.sword",
+            "animation.picnic-vision-texture-borrower.sword"},
+           {"animation.obj.00_bt1", "animation.ashley-riot.dagger"},
+           {"animation.obj.83_bt2", "animation.sydney.sword"},
+           {"model.obj.4f.wep", "model.weapon.voulge"},
+           {"archetype.untitled-z003u00",
+            "archetype.mullenkamp-soldier-bronze-spatha"},
+           {"archetype.map.z027u02", "archetype.player-body-local-common-2"},
+           {"archetype.map.z001u00", "archetype.guildenstern"},
+           {"archetype.map.z009u16", "archetype.zombie-2"}}};
   for (const auto& [legacy, id] : kAliases) {
     CheckAlias(*conversions, legacy, id);
   }
@@ -192,7 +196,7 @@ TEST_CASE(
         "model.weapon.gastraph-bow-shape-15");
 }
 
-TEST_CASE("Extracted models leave only the unnamed ones untitled",
+TEST_CASE("All extracted model owners are named and keep previous aliases",
           "[content-models][model-naming][extract]") {
   const auto models = VS::test_support::ExtractedModels();
   if (!models) SKIP("Extracted Native/data is unavailable");
@@ -221,14 +225,12 @@ TEST_CASE("Extracted models leave only the unnamed ones untitled",
     CHECK(output.id.starts_with(prefix->second));
     if (output.id.contains(".untitled-")) ++untitled[output.converter];
   }
-  const std::map<std::string, std::size_t, std::less<>> expected_untitled{
-      {std::string(content::kZudArchetypeConverterName), 12}};
   const std::map<std::string, std::size_t, std::less<>> expected_aliases{
       {std::string(content::kSeqAnimationConverterName), 913},
       {std::string(content::kShpModelConverterName), 296},
       {std::string(content::kWepModelConverterName), 148},
-      {std::string(content::kZudArchetypeConverterName), 455}};
-  CHECK(untitled == expected_untitled);
+      {std::string(content::kZudArchetypeConverterName), 467}};
+  CHECK(untitled.empty());
   CHECK(aliases == expected_aliases);
 }
 

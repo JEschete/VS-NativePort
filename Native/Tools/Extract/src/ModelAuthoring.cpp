@@ -1212,6 +1212,9 @@ std::expected<ModelAuthoringReport, std::string> UpgradeModelAuthoring(
   const auto roles = UpgradeActorRoles(root);
   if (!roles) return std::unexpected(roles.error());
   report.written += *roles;
+  const auto loadouts = UpgradeArchetypeRoles(root);
+  if (!loadouts) return std::unexpected(loadouts.error());
+  report.written += *loadouts;
   return report;
 }
 

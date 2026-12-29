@@ -47,8 +47,8 @@
 //
 // Each MAP\*.ZUD enemy bundle is archetype.<slug> (#200), after the name of
 // the first enemy template, in zone file path then template order, that loads
-// it, as MAP/Z009U00.ZUD is archetype.mandel; one no template names is
-// archetype.untitled-<stem> (archetype.untitled-z003u00). A repeated id takes
+// it, as MAP/Z009U00.ZUD is archetype.mandel. Otherwise a reviewed body
+// and loadout supply the role before any untitled fallback. A repeated id takes
 // the next free -2, -3 suffix in path order. Its files are
 // models\archetypes\<slug>.*, and a body of its own is
 // model.archetype.<slug> with the texture image.archetype.<slug>. The id the
@@ -134,6 +134,9 @@ struct TemplateArchetype {
 [[nodiscard]] std::expected<PathIdentities, std::string>
 ReadArchetypeIdentities(const std::filesystem::path& root,
                         std::span<const Content::DataStore::Entry> entries);
+
+[[nodiscard]] std::expected<std::string, std::string> PreviousArchetypeId(
+    std::string_view source, std::string_view id);
 
 // The identity of `path`, or an error naming it.
 [[nodiscard]] std::expected<const PathIdentity*, std::string> IdentityOf(
