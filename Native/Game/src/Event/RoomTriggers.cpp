@@ -1,6 +1,5 @@
 #include "Event/RoomTriggers.hpp"
 
-#include <array>
 #include <limits>
 #include <memory>
 #include <new>
@@ -13,7 +12,8 @@
 namespace VS::Event {
 namespace {
 
-using Operands = std::span<const std::uint8_t>;
+using ConditionType = Content::TriggerTest;
+using Content::TriggerArguments;
 using EventIdLimits = std::numeric_limits<std::int16_t>;
 
 constexpr std::uint16_t kDirectActorBit = 0x1000;
@@ -21,39 +21,7 @@ constexpr std::uint16_t kActorSlotMask = 0x1F;
 constexpr std::uint32_t kPlayerTriggerBlockFlags = 0x104000;
 constexpr int kWorldUnitsPerHeight = 128;
 constexpr int kFacingQuarterShift = 2;
-// Each condition's MPD size: its type byte and then its operands.
-constexpr auto kConditionBytes = std::to_array<std::size_t>(
-    {0, 3, 5, 4, 3, 4, 5, 5, 3, 1, 5, 6, 5, 5, 7, 4, 3});
-constexpr std::size_t kFollowingHalfwordOperand = 2;
 constexpr std::uint32_t kLargestEventId = EventIdLimits::max();
-
-enum class ConditionType : std::uint8_t {
-  kPlayerTile = 1,
-  kPlayerRectangle = 2,
-  kFlagImmediate = 3,
-  kActorPresence = 4,
-  kDispositionCount = 5,
-  kActorPair = 6,
-  kActorHp = 7,
-  kContextTile = 8,
-  kPlayerState = 9,
-  kInventoryCount = 10,
-  kGimmickPosition = 11,
-  kGimmickHeight = 12,
-  kActorTile = 13,
-  kActorRectangle = 14,
-  kFlagPair = 15,
-  kActorRetention = 16,
-};
-
-enum class Comparison : std::uint8_t {
-  kLessOrEqual = 0x00,
-  kGreaterOrEqual = 0x10,
-  kEqual = 0x20,
-  kNotEqual = 0x30,
-  kLess = 0x40,
-  kGreater = 0x50,
-};
 
 enum class ConditionResult {
   kNoMatch,
@@ -62,71 +30,38 @@ enum class ConditionResult {
   kRefused,
 };
 
-// The operand byte at `index` of a condition whose size was checked.
-std::uint8_t OperandByte(Operands operands, std::size_t index) {
-  return operands[index];
-}
-
-// The little-endian 16-bit operand at `index` of a condition whose size was
-// checked.
-std::int16_t OperandHalf(Operands operands, std::size_t index) {
-  constexpr unsigned kByteBits = 8;
-  return static_cast<std::int16_t>(
-      static_cast<unsigned>(operands[index]) |
-      (static_cast<unsigned>(operands[index + 1]) << kByteBits));
-}
-
 ConditionResult Result(bool matches) {
   return matches ? ConditionResult::kMatch : ConditionResult::kNoMatch;
 }
 
-bool AtTile(const TriggerPlacement& placement, Operands operands,
-            std::size_t index) {
-  return placement.tile.x == OperandByte(operands, index) &&
-         placement.tile.z == OperandByte(operands, index + 1);
+bool AtTile(const TriggerPlacement& placement, const TriggerArguments& args) {
+  return placement.tile.x == args.tile_x && placement.tile.z == args.tile_z;
 }
 
-bool InRectangle(const TriggerPlacement& placement, Operands operands,
-                 std::size_t index) {
-  constexpr std::size_t kRectangleHeightOffset = 3;
-  const int left = OperandByte(operands, index);
-  const int top = OperandByte(operands, index + 1);
-  return placement.tile.x >= left &&
-         placement.tile.x < left + OperandByte(operands, index + 2) &&
-         placement.tile.z >= top &&
-         placement.tile.z <
-             top + OperandByte(operands, index + kRectangleHeightOffset);
+bool InRectangle(const TriggerPlacement& placement,
+                 const TriggerArguments& args) {
+  return placement.tile.x >= args.tile_x &&
+         placement.tile.x < args.tile_x + args.width &&
+         placement.tile.z >= args.tile_z &&
+         placement.tile.z < args.tile_z + args.height;
 }
 
-ConditionResult StoreOrTest(RoomTriggerHost& host, Operands operands,
-                            std::size_t flag_index, int value) {
+ConditionResult StoreOrTest(RoomTriggerHost& host, const TriggerArguments& args,
+                            int value) {
   const std::int16_t narrowed = static_cast<std::int16_t>(value);
-  const std::int16_t flag = OperandHalf(operands, flag_index);
-  if (flag != 0) {
-    host.SetFlag(flag, narrowed);
+  if (args.store_flag != 0) {
+    host.SetFlag(args.store_flag, narrowed);
     return ConditionResult::kMatch;
   }
   return Result(narrowed != 0);
 }
 
-ConditionResult CompareFlags(RoomTriggerHost& host, Operands operands,
-                             bool flag_pair) {
-  constexpr int kFlagHighMask = 0xF;
-  constexpr int kFlagHighShift = 6;
-  constexpr int kFlagLowShift = 2;
-  constexpr int kSecondFlagHighMask = 3;
-  constexpr int kByteBits = 8;
-  constexpr int kComparisonMask = 0xF0;
-  const int left_id =
-      ((OperandByte(operands, 0) & kFlagHighMask) << kFlagHighShift) |
-      (OperandByte(operands, 1) >> kFlagLowShift);
-  const int left = host.Flag(left_id);
-  const int right =
-      flag_pair ? host.Flag(((OperandByte(operands, 1) & kSecondFlagHighMask)
-                             << kByteBits) |
-                            OperandByte(operands, 2))
-                : OperandByte(operands, 2);
-  switch (static_cast<Comparison>(OperandByte(operands, 0) & kComparisonMask)) {
+ConditionResult CompareFlags(RoomTriggerHost& host,
+                             const TriggerArguments& args, bool flag_pair) {
+  using Comparison = Content::TriggerComparison;
+  const int left = host.Flag(args.flag);
+  const int right = flag_pair ? host.Flag(args.other_flag) : args.immediate;
+  switch (static_cast<Comparison>(args.comparison)) {
     case Comparison::kLessOrEqual:
       return Result(left <= right);
     case Comparison::kGreaterOrEqual:
@@ -145,35 +80,31 @@ ConditionResult CompareFlags(RoomTriggerHost& host, Operands operands,
 }
 
 ConditionResult ActorPosition(RoomTriggerHost& host, int actor,
-                              Operands operands, std::size_t index,
-                              bool rectangle, std::size_t location) {
+                              const TriggerArguments& args, bool rectangle,
+                              std::size_t location) {
   const auto placement = host.ActorPlacement(actor);
   if (!placement) {
     host.Refuse(RoomTriggerRefusal::kMissingPlacement, location);
     return ConditionResult::kRefused;
   }
-  return Result(rectangle ? InRectangle(*placement, operands, index)
-                          : AtTile(*placement, operands, index));
+  return Result(rectangle ? InRectangle(*placement, args)
+                          : AtTile(*placement, args));
 }
 
 ConditionResult ReferencedActor(RoomTriggerHost& host, ConditionType type,
-                                Operands operands, std::size_t location) {
-  const auto actor =
-      host.ResolveActor(static_cast<std::uint16_t>(OperandHalf(operands, 0)));
+                                const TriggerArguments& args,
+                                std::size_t location) {
+  const auto actor = host.ResolveActor(static_cast<std::uint16_t>(args.actor));
   if (!actor) {
     return ConditionResult::kUnresolvedActor;
   }
-  constexpr std::size_t kActorPositionIndex = 2;
   switch (type) {
     case ConditionType::kActorHp:
-      return StoreOrTest(host, operands, kActorPositionIndex,
-                         host.ActorHpPercentage(*actor));
+      return StoreOrTest(host, args, host.ActorHpPercentage(*actor));
     case ConditionType::kActorTile:
-      return ActorPosition(host, *actor, operands, kActorPositionIndex, false,
-                           location);
     case ConditionType::kActorRectangle:
-      return ActorPosition(host, *actor, operands, kActorPositionIndex, true,
-                           location);
+      return ActorPosition(host, *actor, args,
+                           type == ConditionType::kActorRectangle, location);
     case ConditionType::kActorRetention:
       return Result(host.ActorRetainedAfterDefeat(*actor));
     default:
@@ -181,57 +112,47 @@ ConditionResult ReferencedActor(RoomTriggerHost& host, ConditionType type,
   }
 }
 
-ConditionResult ActorPair(RoomTriggerHost& host, Operands operands,
+ConditionResult ActorPair(RoomTriggerHost& host, const TriggerArguments& args,
                           const RoomTriggerContext& context) {
   const auto* pair = std::get_if<TriggerActorPair>(&context);
   if (pair == nullptr) {
     return ConditionResult::kNoMatch;
   }
-  const auto actor =
-      host.ResolveActor(static_cast<std::uint16_t>(OperandHalf(operands, 0)));
-  constexpr std::size_t kOtherActorIndex = 2;
-  const auto other = host.ResolveActor(
-      static_cast<std::uint16_t>(OperandHalf(operands, kOtherActorIndex)));
+  const auto actor = host.ResolveActor(static_cast<std::uint16_t>(args.actor));
+  const auto other =
+      host.ResolveActor(static_cast<std::uint16_t>(args.other_actor));
   return Result(actor && other && *actor == pair->actor &&
                 *other == pair->other);
 }
 
-ConditionResult GimmickPosition(RoomTriggerHost& host, Operands operands) {
-  const auto placement = host.GimmickPlacement(OperandByte(operands, 0));
+ConditionResult GimmickPosition(RoomTriggerHost& host,
+                                const TriggerArguments& args) {
+  const auto placement = host.GimmickPlacement(args.gimmick);
   if (!placement) {
     return ConditionResult::kNoMatch;
   }
-  constexpr std::size_t kTileIndex = 1;
-  constexpr std::size_t kHeightIndex = 3;
-  constexpr std::size_t kFacingIndex = 4;
-  const int height = OperandByte(operands, kHeightIndex);
-  const int facing = OperandByte(operands, kFacingIndex);
-  return Result(AtTile(*placement, operands, kTileIndex) &&
-                (height == 0 ||
-                 -(placement->world_y / kWorldUnitsPerHeight) + 1 == height) &&
-                (facing == 0 ||
-                 (placement->facing >> kFacingQuarterShift) + 1 == facing));
+  return Result(
+      AtTile(*placement, args) &&
+      (args.level == 0 ||
+       -(placement->world_y / kWorldUnitsPerHeight) + 1 == args.level) &&
+      (args.facing == 0 ||
+       (placement->facing >> kFacingQuarterShift) + 1 == args.facing));
 }
 
-// The condition's type and operand count were checked against
-// kConditionBytes.
-ConditionResult CheckCondition(RoomTriggerHost& host,
-                               const Content::RoomTriggerCondition& condition,
+ConditionResult CheckCondition(RoomTriggerHost& host, ConditionType type,
+                               const TriggerArguments& args,
                                const RoomTriggerContext& context,
                                std::size_t location) {
-  const auto type = static_cast<ConditionType>(condition.type);
-  const Operands operands = condition.operands;
   switch (type) {
     case ConditionType::kPlayerTile:
     case ConditionType::kPlayerRectangle:
-      return ActorPosition(host, 0, operands, 0,
+      return ActorPosition(host, 0, args,
                            type == ConditionType::kPlayerRectangle, location);
     case ConditionType::kFlagImmediate:
     case ConditionType::kFlagPair:
-      return CompareFlags(host, operands, type == ConditionType::kFlagPair);
+      return CompareFlags(host, args, type == ConditionType::kFlagPair);
     case ConditionType::kActorPresence: {
-      const auto reference =
-          static_cast<std::uint16_t>(OperandHalf(operands, 0));
+      const auto reference = static_cast<std::uint16_t>(args.actor);
       return Result(
           (reference & kDirectActorBit) != 0
               ? host.ActorPresent(reference & kActorSlotMask)
@@ -239,34 +160,31 @@ ConditionResult CheckCondition(RoomTriggerHost& host,
                     .has_value());
     }
     case ConditionType::kDispositionCount:
-      return StoreOrTest(
-          host, operands, 1,
-          host.CountActorsByDisposition(OperandByte(operands, 0)));
+      return StoreOrTest(host, args,
+                         host.CountActorsByDisposition(args.disposition));
     case ConditionType::kActorPair:
-      return ActorPair(host, operands, context);
+      return ActorPair(host, args, context);
     case ConditionType::kActorHp:
     case ConditionType::kActorTile:
     case ConditionType::kActorRectangle:
     case ConditionType::kActorRetention:
-      return ReferencedActor(host, type, operands, location);
+      return ReferencedActor(host, type, args, location);
     case ConditionType::kContextTile: {
       const auto* tile = std::get_if<TriggerTile>(&context);
-      return Result(tile != nullptr && tile->x == OperandByte(operands, 0) &&
-                    tile->z == OperandByte(operands, 1));
+      return Result(tile != nullptr && tile->x == args.tile_x &&
+                    tile->z == args.tile_z);
     }
     case ConditionType::kPlayerState:
       return Result((host.ActorStateFlags(0) & kPlayerTriggerBlockFlags) == 0);
     case ConditionType::kInventoryCount:
-      return StoreOrTest(host, operands, kFollowingHalfwordOperand,
-                         host.CountInventoryItem(OperandHalf(operands, 0)));
+      return StoreOrTest(host, args, host.CountInventoryItem(args.item));
     case ConditionType::kGimmickPosition:
-      return GimmickPosition(host, operands);
+      return GimmickPosition(host, args);
     case ConditionType::kGimmickHeight:
       // Narrow only after division; negating INT_MIN directly is undefined.
       return StoreOrTest(
-          host, operands, kFollowingHalfwordOperand,
-          -(host.GimmickSupportHeight(
-                {OperandByte(operands, 0), OperandByte(operands, 1)}) /
+          host, args,
+          -(host.GimmickSupportHeight({args.tile_x, args.tile_z}) /
             kWorldUnitsPerHeight));
     default:
       host.Refuse(RoomTriggerRefusal::kCondition, location);
@@ -293,15 +211,19 @@ RoomTriggerResult EvaluateTrigger(RoomTriggerHost& host,
                                   std::size_t index,
                                   const RoomTriggerContext& context) {
   for (const auto& condition : trigger.conditions) {
-    if (condition.type == 0 || condition.type >= kConditionBytes.size()) {
+    if (condition.type == 0 ||
+        condition.type > Content::kTriggerConditionTypes) {
       host.Refuse(RoomTriggerRefusal::kCondition, index);
       return RoomTriggerResult::kRefused;
     }
-    if (condition.operands.size() + 1 != kConditionBytes[condition.type]) {
+    if (!condition.arguments || !Content::room_gameplay::ValidTriggerArguments(
+                                    condition.type, *condition.arguments)) {
       host.Refuse(RoomTriggerRefusal::kConditionOperands, index);
       return RoomTriggerResult::kRefused;
     }
-    const auto result = CheckCondition(host, condition, context, index);
+    const auto result =
+        CheckCondition(host, static_cast<ConditionType>(condition.type),
+                       *condition.arguments, context, index);
     if (result == ConditionResult::kRefused) {
       return RoomTriggerResult::kRefused;
     }

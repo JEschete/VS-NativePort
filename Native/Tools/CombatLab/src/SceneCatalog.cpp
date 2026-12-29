@@ -22,6 +22,7 @@
 #include "Content/EventScriptLoading.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Content/RoomGameplay.hpp"
+#include "Content/RoomGameplayJsonFormat.hpp"
 #include "Event/ScriptControlOpcodes.hpp"
 #include "Event/ScriptVm.hpp"
 #include "Event/ScriptVmLive.hpp"
@@ -189,9 +190,11 @@ nlohmann::json DescribeTriggers(
                                 {"conditions", nlohmann::json::array()}};
     if (!door) described["event"] = Content::EventId(trigger.target);
     for (const auto& condition : trigger.conditions) {
-      described["conditions"].push_back({{"type", condition.type},
-                                         {"negated", condition.negated},
-                                         {"operands", condition.operands}});
+      described["conditions"].push_back(
+          {{"type", condition.type},
+           {"negated", condition.negated},
+           {"operands",
+            Content::room_gameplay_json::TriggerArgumentsJson(condition, {})}});
     }
     result.push_back(std::move(described));
   }

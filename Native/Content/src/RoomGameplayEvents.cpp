@@ -38,10 +38,44 @@ constexpr std::uint32_t kDoorSelectorMask = 0xF;
 constexpr std::uint32_t kEventFileMax = 0x7FFF;
 constexpr std::int64_t kRequestsMax = 0xFF;  // a byte
 constexpr std::size_t kSectionAlignment = 4;
-// RoomTriggers.cpp kConditionBytes: the type byte and its operands.
-constexpr std::array<std::uint8_t, kTriggerConditionTypes + 1> kConditionBytes{
-    0, 3, 5, 4, 3, 4, 5, 5, 3, 1, 5, 6, 5, 5, 7, 4, 3,
-};
+constexpr unsigned kByteBits = 8;
+constexpr unsigned kTestShift = 4;
+constexpr unsigned kFlagSplit = 6;
+constexpr unsigned kLowFlagShift = 2;
+constexpr int kHighFlagMask = 0xF;
+constexpr int kSecondFlagMask = 3;
+constexpr int kFlagMax = 1023;
+constexpr std::size_t kFlagComparisonBytes = 3;
+
+bool IsHalf(TriggerFieldKind kind) {
+  return kind == TriggerFieldKind::kActor || kind == TriggerFieldKind::kItem ||
+         kind == TriggerFieldKind::kStoreFlag;
+}
+
+bool ComparesFlags(std::uint32_t type) {
+  const auto test = static_cast<TriggerTest>(type);
+  return test == TriggerTest::kFlagImmediate || test == TriggerTest::kFlagPair;
+}
+
+void AppendArguments(std::uint32_t type, const TriggerArguments& args,
+                     Bytes& out) {
+  if (ComparesFlags(type)) {
+    AppendU8(out, static_cast<std::uint8_t>((args.comparison << kTestShift) |
+                                            (args.flag >> kFlagSplit)));
+    AppendU8(out, static_cast<std::uint8_t>((args.flag << kLowFlagShift) |
+                                            (args.other_flag >> kByteBits)));
+    AppendU8(out, static_cast<std::uint8_t>(args.other_flag | args.immediate));
+    return;
+  }
+  for (const auto& field : TriggerFields(type)) {
+    const auto value = args.*field.member;
+    if (IsHalf(field.kind)) {
+      AppendU16(out, static_cast<std::uint16_t>(value));
+    } else {
+      AppendU8(out, static_cast<std::uint8_t>(value));
+    }
+  }
+}
 
 constexpr std::size_t kDoorScriptEntries = 16;
 constexpr std::size_t kDoorTableBytes = kDoorScriptEntries * kHalfBytes;
@@ -93,13 +127,12 @@ class TriggerReader {
             std::format("{}: condition type {} is unknown", where_, type));
       }
       if (at_ + operands > section_.size()) return Overrun();
-      RoomTriggerCondition condition;
-      condition.type = type;
-      condition.negated = negated;
-      for (std::size_t operand = 0; operand < operands; ++operand) {
-        condition.operands.push_back(U8(section_, at_++));
-      }
-      trigger.conditions.push_back(std::move(condition));
+      const auto args =
+          DecodeTriggerArguments(type, section_.subspan(at_, operands));
+      if (!args) return Overrun();
+      trigger.conditions.push_back(
+          {.type = type, .negated = negated, .arguments = args});
+      at_ += operands;
       negated = false;
     }
   }
@@ -134,17 +167,14 @@ std::expected<void, std::string> AppendTrigger(const RoomTrigger& trigger,
   AppendU16(section, static_cast<std::uint16_t>(
                          door ? kDoorEvent | trigger.target : trigger.target));
   for (const RoomTriggerCondition& condition : trigger.conditions) {
-    if (condition.type == 0 || condition.type > kTriggerConditionTypes ||
-        condition.operands.size() != TriggerOperandBytes(condition.type)) {
+    if (!condition.arguments ||
+        !ValidTriggerArguments(condition.type, *condition.arguments)) {
       return std::unexpected(std::format(
-          "{}: condition type {} with {} operands has no MPD encoding", where,
-          condition.type, condition.operands.size()));
+          "{}: condition type {} has no MPD encoding", where, condition.type));
     }
     if (condition.negated) AppendU8(section, kNegateNext);
     AppendU8(section, static_cast<std::uint8_t>(condition.type));
-    for (const std::uint8_t operand : condition.operands) {
-      AppendU8(section, operand);
-    }
+    AppendArguments(condition.type, *condition.arguments, section);
   }
   AppendU8(section, kConditionsEnd);
   return {};
@@ -206,9 +236,118 @@ std::expected<void, std::string> CheckEventDomains(
   return {};
 }
 
+std::span<const TriggerField> TriggerFields(std::uint32_t type) {
+  using enum TriggerFieldKind;
+  using Args = TriggerArguments;
+  static constexpr TriggerField kX{"tile_x", &Args::tile_x};
+  static constexpr TriggerField kZ{"tile_z", &Args::tile_z};
+  static constexpr TriggerField kWidth{"width", &Args::width};
+  static constexpr TriggerField kHeight{"height", &Args::height};
+  static constexpr TriggerField kWho{"actor", &Args::actor, kActor};
+  static constexpr TriggerField kStore{"store_flag", &Args::store_flag,
+                                       kStoreFlag};
+  static constexpr TriggerField kCompare{"test", &Args::comparison, kTest};
+  static constexpr TriggerField kLeft{"flag", &Args::flag, kFlag};
+  static constexpr std::array kTile{kX, kZ};
+  static constexpr std::array kRectangle{kX, kZ, kWidth, kHeight};
+  static constexpr std::array kImmediate{
+      kCompare, kLeft, TriggerField{"immediate", &Args::immediate}};
+  static constexpr std::array kFlags{
+      kCompare, kLeft, TriggerField{"other_flag", &Args::other_flag, kFlag}};
+  static constexpr std::array kSingle{kWho};
+  static constexpr std::array kCount{
+      TriggerField{"disposition", &Args::disposition, kDisposition}, kStore};
+  static constexpr std::array kPair{
+      kWho, TriggerField{"other_actor", &Args::other_actor, kActor}};
+  static constexpr std::array kHp{kWho, kStore};
+  static constexpr std::array kInventory{
+      TriggerField{"item", &Args::item, kItem}, kStore};
+  static constexpr std::array kGimmick{TriggerField{"gimmick", &Args::gimmick},
+                                       kX, kZ,
+                                       TriggerField{"level", &Args::level},
+                                       TriggerField{"facing", &Args::facing}};
+  static constexpr std::array kSupport{kX, kZ, kStore};
+  static constexpr std::array kActorTile{kWho, kX, kZ};
+  static constexpr std::array kActorRectangle{kWho, kX, kZ, kWidth, kHeight};
+  static constexpr std::array<std::span<const TriggerField>,
+                              kTriggerConditionTypes>
+      kFields{kTile,      kRectangle,      kImmediate,
+              kSingle,    kCount,          kPair,
+              kHp,        kTile,           std::span<const TriggerField>{},
+              kInventory, kGimmick,        kSupport,
+              kActorTile, kActorRectangle, kFlags,
+              kSingle};
+  return kFields.at(type - 1);
+}
+
 std::size_t TriggerOperandBytes(std::uint32_t type) {
   if (type == 0 || type > kTriggerConditionTypes) return 0;
-  return kConditionBytes.at(type) - 1u;
+  if (ComparesFlags(type)) return kFlagComparisonBytes;
+  std::size_t count = 0;
+  for (const auto& field : TriggerFields(type)) {
+    count += IsHalf(field.kind) ? kHalfBytes : 1;
+  }
+  return count;
+}
+
+bool ValidTriggerArguments(std::uint32_t type, const TriggerArguments& args) {
+  if (type == 0 || type > kTriggerConditionTypes) return false;
+  TriggerArguments used;
+  for (const auto& field : TriggerFields(type)) {
+    const auto value = args.*field.member;
+    used.*field.member = value;
+    switch (field.kind) {
+      case TriggerFieldKind::kTest:
+        if (value < 0 || value > kHighFlagMask) return false;
+        break;
+      case TriggerFieldKind::kFlag:
+        if (value < 0 || value > kFlagMax) return false;
+        break;
+      case TriggerFieldKind::kActor:
+        if (!std::in_range<std::uint16_t>(value)) return false;
+        break;
+      case TriggerFieldKind::kItem:
+      case TriggerFieldKind::kStoreFlag:
+        if (!std::in_range<std::int16_t>(value)) return false;
+        break;
+      default:
+        if (!std::in_range<std::uint8_t>(value)) return false;
+    }
+  }
+  return used == args;
+}
+
+std::optional<TriggerArguments> DecodeTriggerArguments(std::uint32_t type,
+                                                       ByteSpan bytes) {
+  if (type == 0 || type > kTriggerConditionTypes ||
+      bytes.size() != TriggerOperandBytes(type)) {
+    return std::nullopt;
+  }
+  TriggerArguments result;
+  if (ComparesFlags(type)) {
+    result.comparison = U8(bytes, 0) >> kTestShift;
+    result.flag = ((U8(bytes, 0) & kHighFlagMask) << kFlagSplit) |
+                  (U8(bytes, 1) >> kLowFlagShift);
+    if (static_cast<TriggerTest>(type) == TriggerTest::kFlagPair) {
+      result.other_flag =
+          ((U8(bytes, 1) & kSecondFlagMask) << kByteBits) | U8(bytes, 2);
+    } else {
+      result.immediate = U8(bytes, 2);
+    }
+    return result;
+  }
+  std::size_t at = 0;
+  for (const auto& field : TriggerFields(type)) {
+    auto& value = result.*field.member;
+    if (IsHalf(field.kind)) {
+      value = field.kind == TriggerFieldKind::kActor ? U16(bytes, at)
+                                                     : S16(bytes, at);
+      at += kHalfBytes;
+    } else {
+      value = U8(bytes, at++);
+    }
+  }
+  return result;
 }
 
 std::expected<std::vector<RoomTrigger>, std::string> DecodeTriggers(

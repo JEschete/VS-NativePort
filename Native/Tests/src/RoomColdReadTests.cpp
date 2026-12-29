@@ -315,6 +315,18 @@ TEST_CASE("Each seeded room cold-read edit reads back and loads",
   }
 }
 
+TEST_CASE("Seeded trigger edits round trip through the live room instance",
+          "[room-play][scene-authoring][extract]") {
+  content::DataStore::ScopedOverride restore;
+  const auto& store = ExtractedStore();
+  const auto fixture =
+      VS::test_support::JsonFixture("rooms/cold-read-edits.json");
+  REQUIRE(fixture.at("conditions").size() == 5);
+  for (const auto& record : fixture.at("conditions")) {
+    CheckColdReadEdit(store, record);
+  }
+}
+
 TEST_CASE("A converted room refuses an enemy the enemy catalog lacks",
           "[content-tables][mpd][room][extract]") {
   content::DataStore::ScopedOverride restore;

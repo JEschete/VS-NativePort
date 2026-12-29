@@ -137,8 +137,11 @@ content::RoomTrigger SampleTrigger(content::RoomTriggerRun run,
   trigger.target = target;
   // Type 1 (player tile) takes two operands, type 9 (player state) none.
   trigger.conditions.push_back(
-      {.type = 1, .negated = false, .operands = {3, 4}});
-  trigger.conditions.push_back({.type = 9, .negated = true, .operands = {}});
+      {.type = 1,
+       .negated = false,
+       .arguments = content::TriggerArguments{.tile_x = 3, .tile_z = 4}});
+  trigger.conditions.push_back(
+      {.type = 9, .negated = true, .arguments = content::TriggerArguments{}});
   return trigger;
 }
 
@@ -740,6 +743,41 @@ TEST_CASE(
              ContainsSubstring("unknown event id"));
 }
 
+TEST_CASE("Named room conditions preserve packed flags and signed queries",
+          "[room-play][scene-authoring]") {
+  const auto references = SampleReferences();
+  auto json = Required(content::RoomGameplayJson(BoundGameplay(), references));
+  auto& when = json.at("triggers").at(0).at("when");
+  when = content::JsonDocument::parse(R"([
+    {"condition":"flag-pair","not":false,"operands":[47,255,255]},
+    {"condition":"flag-immediate","not":true,"operands":[80,4,255]},
+    {"condition":"inventory-count","not":false,"operands":[1,0,255,255]},
+    {"condition":"actor-pair","not":false,"operands":[31,16,64,0]},
+    {"condition":"gimmick-position","not":false,"operands":[8,1,2,3,4]}
+  ])");
+  const auto parsed = Required(ReadGameplay(json, references));
+  const auto named = Required(content::RoomGameplayJson(parsed, references));
+  const auto& rows = named.at("triggers").at(0).at("when");
+  CHECK(rows.at(0).at("operands") ==
+        content::JsonDocument::parse(
+            R"({"test":"equal","flag":1023,"other_flag":1023})"));
+  CHECK(rows.at(1).at("operands") ==
+        content::JsonDocument::parse(
+            R"({"test":"greater","flag":1,"immediate":255})"));
+  CHECK(rows.at(2).at("operands") ==
+        content::JsonDocument::parse(
+            R"({"item":"blade.battle-knife","store_flag":-1})"));
+  CHECK(rows.at(3).at("operands") ==
+        content::JsonDocument::parse(
+            R"({"actor":{"slot":31},"other_actor":{"model":64}})"));
+  CHECK(rows.at(4).at("operands") ==
+        content::JsonDocument::parse(
+            R"({"gimmick":8,"tile_x":1,"tile_z":2,"level":3,"facing":4})"));
+  CHECK(Required(ReadGameplay(named, references)) == parsed);
+  CHECK(Required(Decode(Encoded(parsed, nullptr))).records.triggers ==
+        parsed.triggers);
+}
+
 TEST_CASE("An enemy placed by its definition alone has no MPD form",
           "[content-tables][mpd][room-play]") {
   content::RoomGameplay authored = BoundGameplay();
@@ -784,6 +822,26 @@ void CheckReaderEdits(const std::vector<ReaderEdit>& edits) {
 
 }  // namespace
 
+TEST_CASE("Named trigger tests reject missing, foreign and out-of-range fields",
+          "[room-play][scene-authoring]") {
+  using content::JsonDocument;
+  CheckReaderEdits({
+      {"/triggers/0/when/0/operands/tile_z", 256, "operands.tile_z"},
+      {"/triggers/0/when/0/operands", JsonDocument::parse(R"({"tile_x":1})"),
+       "tile_z"},
+      {"/triggers/0/when/1/operands", JsonDocument::parse(R"({"flag":1})"),
+       "unknown member 'flag'"},
+      {"/triggers/0/when/0",
+       JsonDocument::parse(
+           R"({"condition":"flag-pair","not":false,"operands":{"flag":0,"test":"equal","other_flag":1024}})"),
+       "operands.other_flag"},
+      {"/triggers/0/when/0",
+       JsonDocument::parse(
+           R"({"condition":"actor-retention","not":true,"operands":{"actor":{"slot":32}}})"),
+       "operands.actor.slot"},
+  });
+}
+
 TEST_CASE("The gameplay JSON reader names the member at fault",
           "[content-tables][mpd][room-play]") {
   using content::JsonDocument;
@@ -812,7 +870,8 @@ TEST_CASE("The gameplay JSON reader names the member at fault",
       {"/triggers/0/run/door_script", 0,
        "triggers record 0: door event selects empty door script 0"},
       {"/triggers/0/when/0/operands", JsonDocument::parse("[3]"),
-       "triggers record 0: condition 0 type 1 takes 2 operands, not 1"},
+       "gameplay.triggers[0].when[0].operands: condition type 1 takes 2 "
+       "operands, not 1"},
       {"/entry_script/instructions/1/op", "wait_forever",
        "'wait_forever' is not an operation"},
       {"/placements/0/disposition", "angry",

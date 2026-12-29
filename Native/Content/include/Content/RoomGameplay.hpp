@@ -266,14 +266,57 @@ inline constexpr std::uint32_t kTriggerRequests = 0x3F;
 // RoomTriggers.cpp Condition: 1 player-tile .. 16 actor-retention.
 inline constexpr std::uint32_t kTriggerConditionTypes = 16;
 
+enum class TriggerTest : std::uint32_t {
+  kPlayerTile = 1,
+  kPlayerRectangle,
+  kFlagImmediate,
+  kActorPresence,
+  kDispositionCount,
+  kActorPair,
+  kActorHp,
+  kContextTile,
+  kPlayerState,
+  kInventoryCount,
+  kGimmickPosition,
+  kGimmickHeight,
+  kActorTile,
+  kActorRectangle,
+  kFlagPair,
+  kActorRetention,
+};
+
+enum class TriggerComparison : std::int32_t {
+  kLessOrEqual,
+  kGreaterOrEqual,
+  kEqual,
+  kNotEqual,
+  kLess,
+  kGreater
+};
+
+struct TriggerArguments {
+  std::int32_t tile_x = 0, tile_z = 0, width = 0, height = 0;
+  std::int32_t actor = 0, other_actor = 0, disposition = 0;
+  std::int32_t comparison = 0, flag = 0, immediate = 0, other_flag = 0;
+  std::int32_t store_flag = 0, item = 0;
+  std::int32_t gimmick = 0, level = 0, facing = 0;
+  friend bool operator==(const TriggerArguments&,
+                         const TriggerArguments&) = default;
+};
+
 struct RoomTriggerCondition {
   std::uint32_t type = 0;
   bool negated = false;
-  // The operand bytes after the type; their count follows from the type.
-  std::vector<std::uint8_t> operands;
+  // A failed decode must never turn into an all-zero test, even when negated.
+  std::optional<TriggerArguments> arguments;
   friend bool operator==(const RoomTriggerCondition&,
                          const RoomTriggerCondition&) = default;
 };
+
+namespace room_gameplay {
+[[nodiscard]] bool ValidTriggerArguments(std::uint32_t type,
+                                         const TriggerArguments& arguments);
+}  // namespace room_gameplay
 
 enum class RoomTriggerRun : std::uint8_t { kDoorScript, kEventFile };
 

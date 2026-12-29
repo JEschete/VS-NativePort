@@ -28,6 +28,7 @@
 #include "Content/JsonText.hpp"
 #include "Content/NativeText.hpp"
 #include "Content/RoomDefinition.hpp"
+#include "Content/RoomGameplayJsonFormat.hpp"
 #include "Content/TextFile.hpp"
 #include "Content/VariableFont.hpp"
 #include "Core/Log.hpp"
@@ -749,7 +750,35 @@ Result NameChainedEvents(Json& script, const std::string& path) {
   return {};
 }
 
-Result NameRoomEvents(Json& room, const std::string& path) {
+Result NameTriggers(Json& json, const Content::RoomReferences& references,
+                    const std::string& path) {
+  namespace format = Content::room_gameplay_json;
+  format::JsonErrors errors;
+  const auto triggers =
+      format::TriggersOf(errors, json, references, path + ".gameplay.triggers");
+  if (errors.Failed()) return std::unexpected(errors.Error());
+  for (std::size_t index = 0; index < triggers.size(); ++index) {
+    auto& trigger = json.at(index);
+    auto& run = trigger.at("run");
+    if (run.contains("event")) {
+      if (auto named = NameReference(run.at("event"), true, path); !named) {
+        return named;
+      }
+    }
+    auto& when = trigger.at("when");
+    const auto& conditions = triggers[index].conditions;
+    for (std::size_t i = 0; i < conditions.size(); ++i) {
+      auto& operands = when.at(i).at("operands");
+      if (operands.is_array()) {
+        operands = format::TriggerArgumentsJson(conditions[i], references);
+      }
+    }
+  }
+  return {};
+}
+
+Result NameRoomEvents(Json& room, const Content::RoomReferences& references,
+                      const std::string& path) {
   const auto gameplay = room.find("gameplay");
   if (gameplay == room.end() || !gameplay->contains("entry_script") ||
       !gameplay->contains("door_scripts") ||
@@ -766,14 +795,7 @@ Result NameRoomEvents(Json& room, const std::string& path) {
       return named;
     }
   }
-  for (auto& trigger : gameplay->at("triggers")) {
-    const auto run = trigger.find("run");
-    if (run == trigger.end() || !run->contains("event")) continue;
-    if (auto named = NameReference(run->at("event"), true, path); !named) {
-      return named;
-    }
-  }
-  return {};
+  return NameTriggers(gameplay->at("triggers"), references, path);
 }
 
 Result NameScene(Json& doc, const Content::ConversionOutput& output,
@@ -795,6 +817,7 @@ Result NameScene(Json& doc, const Content::ConversionOutput& output,
 
 Result PrepareScene(const std::filesystem::path& root,
                     const Content::ConversionOutput& output,
+                    const Content::RoomReferences& references,
                     const std::string& path, EventTexts& pending) {
   if (!std::ranges::contains(output.files, path)) {
     return std::unexpected(path + ": not owned by " + output.id);
@@ -816,8 +839,8 @@ Result PrepareScene(const std::filesystem::path& root,
     return std::unexpected(path + ": room identity mismatch");
   }
   const auto original = *doc;
-  auto named =
-      room ? NameRoomEvents(*doc, path) : NameScene(*doc, output, path);
+  auto named = room ? NameRoomEvents(*doc, references, path)
+                    : NameScene(*doc, output, path);
   if (!named) return named;
   if (*doc != original) {
     pending.emplace_back(path, Content::FormatJsonText(*doc) + "\n");
@@ -857,6 +880,8 @@ std::expected<std::size_t, std::string> UpgradeEventAuthoring(
   if (!*manifest) {
     return std::unexpected("event authoring requires a converted data root");
   }
+  auto references = Content::ReadEventReferences(root);
+  if (!references) return std::unexpected(references.error());
   EventTexts pending;
   for (const auto& output : (*manifest)->outputs) {
     if (!output.alias_of.empty()) continue;
@@ -881,7 +906,7 @@ std::expected<std::size_t, std::string> UpgradeEventAuthoring(
     } else {
       continue;
     }
-    auto prepared = PrepareScene(root, output, path, pending);
+    auto prepared = PrepareScene(root, output, *references, path, pending);
     if (!prepared) return std::unexpected(prepared.error());
     if (pending.size() != begin) {
       auto changed = output;

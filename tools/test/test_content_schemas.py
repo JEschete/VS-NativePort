@@ -971,6 +971,17 @@ class RoomGameplaySchemaTests(SchemaChecks, unittest.TestCase):
             "an operand past a byte": lambda d: condition(d).update(
                 operands=[3, 256]
             ),
+            "missing tile axis": lambda d: condition(d)["operands"].pop("tile_z"),
+            "foreign trigger operand": lambda d: condition(d)["operands"].update(
+                actor={"slot": 2}
+            ),
+            "unknown comparison": lambda d: condition(d).update(
+                condition="flag-immediate",
+                operands={"test": "near", "flag": 1, "immediate": 3},
+            ),
+            "actor slot past the roster": lambda d: condition(d).update(
+                condition="actor-retention", operands={"actor": {"slot": 32}}
+            ),
             "an unknown script operation": lambda d: d["entry_script"][
                 "instructions"
             ][0].update(op="wait_forever"),
@@ -1468,8 +1479,20 @@ class RoomColdReadTests(unittest.TestCase):
         ]
         self.assertEqual(recorded, sampled)
 
+    def test_seed_selects_the_recorded_trigger_conditions(self) -> None:
+        pool = []
+        for path in sorted(EXTRACTED_ROOMS.glob("*/room.json")):
+            room = load(path)
+            for index, trigger in enumerate(room["gameplay"]["triggers"]):
+                for item in range(len(trigger["when"])):
+                    pointer = f"/gameplay/triggers/{index}/when/{item}"
+                    pool.append((room["id"], pointer))
+        sampled = random.Random(self.fixture["trigger_seed"]).sample(pool, 5)
+        recorded = [(r["room"], r["record"]) for r in self.fixture["conditions"]]
+        self.assertEqual(recorded, sampled)
+
     def test_each_edit_changes_its_record_and_stays_valid(self) -> None:
-        for record in self.fixture["records"]:
+        for record in self.fixture["records"] + self.fixture["conditions"]:
             with self.subTest(record["room"], record=record["record"]):
                 directory = EXTRACTED_ROOMS / record["room"].removeprefix("room.")
                 document = load(directory / record["file"])

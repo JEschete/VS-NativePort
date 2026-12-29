@@ -169,10 +169,13 @@ template <std::size_t kCount>
                                                    const JsonDocument& json,
                                                    const std::string& where,
                                                    const ImageFileReader& read);
-[[nodiscard]] JsonDocument TriggersJson(std::span<const RoomTrigger> triggers);
-[[nodiscard]] std::vector<RoomTrigger> TriggersOf(JsonErrors& errors,
-                                                  const JsonDocument& json,
-                                                  const std::string& where);
+[[nodiscard]] JsonDocument TriggerArgumentsJson(
+    const RoomTriggerCondition& condition, const RoomReferences& references);
+[[nodiscard]] JsonDocument TriggersJson(std::span<const RoomTrigger> triggers,
+                                        const RoomReferences& references);
+[[nodiscard]] std::vector<RoomTrigger> TriggersOf(
+    JsonErrors& errors, const JsonDocument& json,
+    const RoomReferences& references, const std::string& where);
 [[nodiscard]] JsonDocument ScriptJson(
     const std::optional<RoomEventScript>& script,
     const RoomReferences& references);

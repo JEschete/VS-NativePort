@@ -5,10 +5,12 @@
 #include <cstdint>
 #include <iterator>
 #include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
 #include "Content/RoomGameplay.hpp"
+#include "Content/RoomGameplayFormat.hpp"
 #include "Event/ScriptProgram.hpp"
 
 // A room's trigger and event script records for event tests
@@ -66,12 +68,17 @@ inline constexpr std::uint8_t kEndOpcode = 0xFF;  // end
 
 [[nodiscard]] inline Content::RoomTriggerCondition If(
     std::uint32_t type, std::vector<std::uint8_t> operands = {}) {
-  return {.type = type, .negated = false, .operands = std::move(operands)};
+  return {.type = type,
+          .negated = false,
+          .arguments = Content::room_gameplay::DecodeTriggerArguments(
+              type, std::as_bytes(std::span(operands)))};
 }
 
 [[nodiscard]] inline Content::RoomTriggerCondition Not(
     std::uint32_t type, std::vector<std::uint8_t> operands = {}) {
-  return {.type = type, .negated = true, .operands = std::move(operands)};
+  auto condition = If(type, std::move(operands));
+  condition.negated = true;
+  return condition;
 }
 
 // A trigger answering `requests` (by default the actor-state request).

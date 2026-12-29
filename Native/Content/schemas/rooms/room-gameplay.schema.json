@@ -157,8 +157,69 @@
       "description": "The id of audio/sfx/<id>.seq.json relative to this room. The sequence must define exactly one sound at index zero with one to four pairs."
     },
     "condition": {
+      "oneOf": [{"$ref": "#/$defs/named_condition"}, {"$ref": "#/$defs/legacy_condition"}],
+      "description": "Author a named condition. The array spelling is accepted for migration only."
+    },
+    "trigger_actor": {
+      "oneOf": [
+        {"type": "object", "additionalProperties": false, "required": ["model"], "properties": {"model": {"type": "integer", "minimum": 0, "maximum": 4095}}},
+        {"type": "object", "additionalProperties": false, "required": ["slot"], "properties": {"slot": {"type": "integer", "minimum": 0, "maximum": 31}}},
+        {"type": "object", "additionalProperties": false, "required": ["reference"], "properties": {"reference": {"type": "integer", "minimum": 4128, "maximum": 65535}}}
+      ],
+      "description": "Match an actor by model or directly by slot. Other imported reference forms retain their exact value."
+    },
+    "trigger_flag": {"type": "integer", "minimum": 0, "maximum": 1023},
+    "trigger_store": {"type": "integer", "minimum": -32768, "maximum": 32767, "description": "Zero tests for nonzero. Otherwise store the signed result in the indicated flag before negation."},
+    "trigger_test": {
+      "oneOf": [{"enum": ["less-or-equal", "greater-or-equal", "equal", "not-equal", "less", "greater"]}, {"type": "integer", "minimum": 6, "maximum": 15}],
+      "description": "Flag comparison. Unhandled source codes 6-15 always fail before negation."
+    },
+    "trigger_disposition": {
+      "oneOf": [{"enum": ["leader", "neutral", "hostile", "peaceful", "auxiliary"]}, {"$ref": "#/$defs/byte", "not": {"enum": [1, 2, 4, 8, 16]}}],
+      "description": "Exact actor kind, not a mask: leader 1, neutral 2, hostile 4, peaceful 8, auxiliary 16. Preserve other imported kinds numerically."
+    },
+    "named_condition": {
       "type": "object", "additionalProperties": false, "required": ["condition", "not", "operands"],
-      "description": "One trigger condition (RoomTriggers.cpp conditions 1-16). Operands stay raw bytes until #202 names them.",
+      "properties": {
+        "condition": {"type": "string"},
+        "not": {"type": "boolean"},
+        "operands": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "tile_x": {"$ref": "#/$defs/byte"}, "tile_z": {"$ref": "#/$defs/byte"},
+            "width": {"$ref": "#/$defs/byte"}, "height": {"$ref": "#/$defs/byte"},
+            "actor": {"$ref": "#/$defs/trigger_actor"}, "other_actor": {"$ref": "#/$defs/trigger_actor"},
+            "test": {"$ref": "#/$defs/trigger_test"}, "flag": {"$ref": "#/$defs/trigger_flag"},
+            "immediate": {"$ref": "#/$defs/byte"}, "other_flag": {"$ref": "#/$defs/trigger_flag"},
+            "disposition": {"$ref": "#/$defs/trigger_disposition"},
+            "store_flag": {"$ref": "#/$defs/trigger_store"},
+            "item": {"oneOf": [{"$ref": "#/$defs/id"}, {"type": "integer", "minimum": -32768, "maximum": 32767}]},
+            "gimmick": {"$ref": "#/$defs/byte"},
+            "level": {"$ref": "#/$defs/byte", "description": "Zero accepts any height, otherwise 1 minus world Y divided by 128."},
+            "facing": {"$ref": "#/$defs/byte", "description": "Zero accepts any facing, otherwise one plus the orientation divided by four."}
+          }
+        }
+      },
+      "oneOf": [
+        {"properties": {"condition": {"enum": ["player-tile", "context-tile"]}, "operands": {"required": ["tile_x", "tile_z"], "maxProperties": 2}}},
+        {"properties": {"condition": {"const": "player-rectangle"}, "operands": {"required": ["tile_x", "tile_z", "width", "height"], "maxProperties": 4}}},
+        {"properties": {"condition": {"const": "flag-immediate"}, "operands": {"required": ["test", "flag", "immediate"], "maxProperties": 3}}},
+        {"properties": {"condition": {"enum": ["actor-presence", "actor-retention"]}, "operands": {"required": ["actor"], "maxProperties": 1}}},
+        {"properties": {"condition": {"const": "disposition-count"}, "operands": {"required": ["disposition", "store_flag"], "maxProperties": 2}}},
+        {"properties": {"condition": {"const": "actor-pair"}, "operands": {"required": ["actor", "other_actor"], "maxProperties": 2}}},
+        {"properties": {"condition": {"const": "actor-hp"}, "operands": {"required": ["actor", "store_flag"], "maxProperties": 2}}},
+        {"properties": {"condition": {"const": "player-state"}, "operands": {"maxProperties": 0}}},
+        {"properties": {"condition": {"const": "inventory-count"}, "operands": {"required": ["item", "store_flag"], "maxProperties": 2}}},
+        {"properties": {"condition": {"const": "gimmick-position"}, "operands": {"required": ["gimmick", "tile_x", "tile_z", "level", "facing"], "maxProperties": 5}}},
+        {"properties": {"condition": {"const": "gimmick-height"}, "operands": {"required": ["tile_x", "tile_z", "store_flag"], "maxProperties": 3}}},
+        {"properties": {"condition": {"const": "actor-tile"}, "operands": {"required": ["actor", "tile_x", "tile_z"], "maxProperties": 3}}},
+        {"properties": {"condition": {"const": "actor-rectangle"}, "operands": {"required": ["actor", "tile_x", "tile_z", "width", "height"], "maxProperties": 5}}},
+        {"properties": {"condition": {"const": "flag-pair"}, "operands": {"required": ["test", "flag", "other_flag"], "maxProperties": 3}}}
+      ]
+    },
+    "legacy_condition": {
+      "type": "object", "additionalProperties": false, "required": ["condition", "not", "operands"],
+      "description": "Original condition byte arrays for existing data roots. Upgrade with VS.Extract event-authoring.",
       "properties": {
         "condition": {"enum": ["player-tile", "player-rectangle", "flag-immediate", "actor-presence", "disposition-count", "actor-pair", "actor-hp", "context-tile", "player-state", "inventory-count", "gimmick-position", "gimmick-height", "actor-tile", "actor-rectangle", "flag-pair", "actor-retention"], "description": "The test (Event/RoomTriggers.cpp ConditionType 1 to 16): Ashley's tile or tile rectangle; a flag against a constant or another flag; an actor's presence; the count of actors of a disposition; the request's actor pair; an actor's HP percentage, tile, tile rectangle or retention after defeat; the request's tile; Ashley free to act; an inventory count; a gimmick's position or support height."},
         "not": {"type": "boolean", "description": "True: the condition holds when its test fails."},

@@ -321,8 +321,8 @@ void ReadMembers(JsonErrors& errors, JsonFields& fields,
                                     references, fields.Where("containers"));
   records.sound_effects = SoundOf(errors, fields.Member("sound_effects"),
                                   fields.Where("sound_effects"), read);
-  records.triggers =
-      TriggersOf(errors, fields.Member("triggers"), fields.Where("triggers"));
+  records.triggers = TriggersOf(errors, fields.Member("triggers"), references,
+                                fields.Where("triggers"));
   records.entry_script = ScriptOf(errors, fields.Member("entry_script"),
                                   references, fields.Where("entry_script"));
   const std::string where = fields.Where("door_scripts");
@@ -473,7 +473,7 @@ JsonDocument GameplayJson(const RoomGameplay& records,
       {"tiled_background", BackgroundJson(records.tiled_background)},
       {"containers", ContainersJson(records.containers, references)},
       {"sound_effects", SoundJson(records.sound_effects)},
-      {"triggers", TriggersJson(records.triggers)},
+      {"triggers", TriggersJson(records.triggers, references)},
       {"entry_script", ScriptJson(records.entry_script, references)},
       {"door_scripts", door_scripts},
       {"placements", PlacementsJson(records.placements, references)},

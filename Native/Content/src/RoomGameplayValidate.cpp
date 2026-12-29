@@ -147,12 +147,10 @@ Result CheckTrigger(const RoomTrigger& trigger, std::size_t index,
       return Fail(std::format("{}: condition {} type {} is unknown", where, at,
                               condition.type));
     }
-    const std::size_t operands =
-        room_gameplay::TriggerOperandBytes(condition.type);
-    if (condition.operands.size() != operands) {
-      return Fail(std::format(
-          "{}: condition {} type {} takes {} operands, not {}", where, at,
-          condition.type, operands, condition.operands.size()));
+    if (!condition.arguments || !room_gameplay::ValidTriggerArguments(
+                                    condition.type, *condition.arguments)) {
+      return Fail(std::format("{}: condition {} type {} has invalid arguments",
+                              where, at, condition.type));
     }
   }
   return {};

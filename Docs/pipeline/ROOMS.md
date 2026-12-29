@@ -26,6 +26,7 @@ converter `mpd-room` version 16 (`Extract/RoomConversion.hpp`) into `rooms\<slug
   Optional `additional_drops` is an ordered array of further guaranteed stacks, e.g.
   `[{"item":"consumable.tonic","count":2}]`. It consumes no draws and precedes the random roll.
   Native-only items and extra guarantees have no MPD export; neither creates a numeric event or lock alias.
+  Room triggers use [named conditions](#trigger-conditions) and [scene roles](EVENTS.md#authoring).
   An enemy placement names its definition (`enemy`, `catalogs\enemies\enemies.csv`) and keeps its zone template's
   `enemy-imports.csv` row as `template`, from which the converter binds the definition
   ([placements](ENEMY_IDENTITY.md#placements)); direct MPD decoding has only the template slot. Room spawning builds
@@ -111,3 +112,27 @@ room validation or a persistent encounter cache ([#562](https://github.com/JEsch
 
 §6.3.1 ([ROOMS_COLD_READ](ROOMS_COLD_READ.md#631-seeded-room-cold-read)) reads five seeded records of each family
 and checks an authoring edit to each through the reader, the write-back, the room file and the room instance.
+
+#### Trigger conditions
+
+Use `VS.Extract event-authoring <datadir>` on an existing converted root. It migrates
+the old operand arrays to objects. `gameplay.triggers[].when` is ordered: each
+condition must hold, applying `not` after evaluation. An unresolved actor in an
+HP, tile, rectangle or retention test does not match even under negation.
+For example, `{"condition":"flag-immediate","not":false,"operands":{"test":"equal","flag":40,"immediate":1}}`
+checks flag 40 against 1. The JSON [schema](../../Native/Content/schemas/rooms/room-gameplay.schema.json)
+lists the fields for each test. `RoomGameplayEvents.cpp` handles MPD packing;
+`Event/RoomTriggers.cpp` evaluates the named values directly.
+
+| Condition | Meaning |
+|---|---|
+| `player-tile`, `context-tile`, `actor-tile` | Match `tile_x`, `tile_z` against the player, interaction request or resolved actor. |
+| `player-rectangle`, `actor-rectangle` | Start at that tile and include `width` by `height` tiles. The far edges are exclusive. |
+| `flag-immediate`, `flag-pair` | Compare `flag` to `immediate` (0-255) or `other_flag`. Flag IDs range from 0 to 1023. |
+| `actor-presence`, `actor-retention`, `actor-pair` | Test existence, retention after defeat, or the ordered request pair `actor`, `other_actor`. Use `{"slot":2}` for an instance and `{"model":65}` for a model lookup. |
+| `disposition-count`, `actor-hp`, `inventory-count` | Count actors of an exact kind, read actor HP percent, or count the requested item. `store_flag: 0` tests for nonzero. Otherwise the signed result is stored before negation. |
+| `player-state` | The player's trigger-blocking flags must be clear. Use an empty object. |
+| `gimmick-position`, `gimmick-height` | Match the gimmick's tile, optional level and facing, or test/store the support height at a tile. Zero accepts any level/facing. A level is one minus world Y divided by 128; facing is one plus orientation divided by four. |
+
+Keep door script indexes local to their room. External `run.event` targets name
+a [scene](EVENTS.md#authoring). Do not copy an animation's actor slot into a model field.

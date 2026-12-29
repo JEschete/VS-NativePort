@@ -78,3 +78,18 @@ converter change that moves the sampled records fails it, and the records are re
   standard viewer still shows the preview bound to the old palette.
 - No controller run has used these cold-read edits; the MAP027 production edit on #198 did play an edited room. The
   owner covers runtime behaviour by playtesting.
+
+#### Trigger conditions
+
+`random.Random("520:trigger-conditions:1").sample(pool, 5)` selects from `room.json`
+files in sorted path order, then trigger and condition order. The [same fixture](../../Native/Tests/data/rooms/cold-read-edits.json)
+records the changes under `conditions`. Indices in this table are zero-based.
+Each row changes one predicate; a trigger still requires its other conditions.
+
+| Room, trigger / condition | Meaning and edit |
+|---|---|
+| `the-beasts-domain` 1 / 3 | On actor-state change, door script 1 needs slot 3's HP percentage to be zero (`not`, no store). Test slot 2 instead. |
+| `the-fallen-hall` 5 / 3 | Door script 1 needs no hostile actors. Change the count to `neutral`, keeping negation. |
+| `untitled-003` 1 / 1 | Door script 2 checks for zero HP percent in slot 2. Change to slot 3. An absent actor is not a zero reading. |
+| `the-chair-of-spikes` 2 / 1 | Door script 1 needs an interaction at (15, 1). Move the interaction one tile left to (14, 1). |
+| `the-heros-winehall` 2 / 0 | `event.heros-winehall-camera-roll` checks the player in X 0-4, Z 6-9. Reduce width from 5 to 4 to exclude X 4. |

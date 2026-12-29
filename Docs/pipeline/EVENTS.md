@@ -104,7 +104,8 @@ indices, and Debug and Release agree; the scene evidence is on [#202](https://gi
 
 #### Authoring
 
-`VS.Extract event-authoring <datadir>` updates existing event IDs, chains and room triggers together.
+`VS.Extract event-authoring <datadir>` updates existing event IDs, chains and
+[room trigger arguments](ROOMS.md#trigger-conditions) together.
 It also runs in `authoring`. This migration stages the owned documents before writing, retaining
 edits, labels, file names, import records and the original VM numbers. A conflicting ID, schema
 or owner stops publication. A second run on the migrated tree writes nothing.

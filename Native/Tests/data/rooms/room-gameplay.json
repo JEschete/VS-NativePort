@@ -129,12 +129,12 @@
         {
           "condition": "player-tile",
           "not": false,
-          "operands": [3, 4]
+          "operands": {"tile_x": 3, "tile_z": 4}
         },
         {
           "condition": "player-state",
           "not": true,
-          "operands": []
+          "operands": {}
         }
       ]
     },
@@ -147,12 +147,12 @@
         {
           "condition": "player-tile",
           "not": false,
-          "operands": [3, 4]
+          "operands": {"tile_x": 3, "tile_z": 4}
         },
         {
           "condition": "player-state",
           "not": true,
-          "operands": []
+          "operands": {}
         }
       ]
     }

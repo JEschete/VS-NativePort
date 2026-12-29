@@ -1,5 +1,33 @@
 {
   "seed": "198:room-<family>:1",
+  "trigger_seed": "520:trigger-conditions:1",
+  "conditions": [
+    {
+      "room": "room.the-beasts-domain", "file": "room.json",
+      "record": "/gameplay/triggers/1/when/3",
+      "edits": [{"pointer": "/gameplay/triggers/1/when/3/operands/actor/slot", "from": 3, "to": 2}]
+    },
+    {
+      "room": "room.the-fallen-hall", "file": "room.json",
+      "record": "/gameplay/triggers/5/when/3",
+      "edits": [{"pointer": "/gameplay/triggers/5/when/3/operands/disposition", "from": "hostile", "to": "neutral"}]
+    },
+    {
+      "room": "room.untitled-003", "file": "room.json",
+      "record": "/gameplay/triggers/1/when/1",
+      "edits": [{"pointer": "/gameplay/triggers/1/when/1/operands/actor/slot", "from": 2, "to": 3}]
+    },
+    {
+      "room": "room.the-chair-of-spikes", "file": "room.json",
+      "record": "/gameplay/triggers/2/when/1",
+      "edits": [{"pointer": "/gameplay/triggers/2/when/1/operands/tile_x", "from": 15, "to": 14}]
+    },
+    {
+      "room": "room.the-heros-winehall", "file": "room.json",
+      "record": "/gameplay/triggers/2/when/0",
+      "edits": [{"pointer": "/gameplay/triggers/2/when/0/operands/width", "from": 5, "to": 4}]
+    }
+  ],
   "records": [
     {
       "family": "geometry",

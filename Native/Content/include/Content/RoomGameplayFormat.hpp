@@ -122,8 +122,23 @@ DecodePlacements(ByteSpan section);
 [[nodiscard]] std::expected<Bytes, std::string> EncodeEventScript(
     const RoomEventScript& script, std::string_view where);
 
-// The operand bytes each trigger condition type takes (RoomTriggers.cpp
-// kConditionBytes less the type byte); 0 for an unknown type.
+enum class TriggerFieldKind {
+  kByte,
+  kActor,
+  kDisposition,
+  kItem,
+  kStoreFlag,
+  kTest,
+  kFlag
+};
+struct TriggerField {
+  std::string_view name;
+  std::int32_t TriggerArguments::* member;
+  TriggerFieldKind kind = TriggerFieldKind::kByte;
+};
+[[nodiscard]] std::span<const TriggerField> TriggerFields(std::uint32_t type);
+[[nodiscard]] std::optional<TriggerArguments> DecodeTriggerArguments(
+    std::uint32_t type, ByteSpan bytes);
 [[nodiscard]] std::size_t TriggerOperandBytes(std::uint32_t type);
 
 // Loot record fields, shared by the codec and the JSON form. An enum field

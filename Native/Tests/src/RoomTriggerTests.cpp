@@ -283,7 +283,7 @@ TEST_CASE("Unknown trigger conditions are refused at their trigger",
   const auto type = GENERATE(0U, 17U, 255U);
   const bool negated = GENERATE(false, true);
   const content::RoomTriggerCondition condition{
-      .type = type, .negated = negated, .operands = {}};
+      .type = type, .negated = negated, .arguments = {}};
   CHECK(Run(host, Triggers{Trigger({}, 1, 4), Trigger({condition})}) ==
         Result::kRefused);
   CHECK(host.refusals ==
