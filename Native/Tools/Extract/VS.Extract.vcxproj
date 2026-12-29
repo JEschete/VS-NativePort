@@ -178,7 +178,6 @@
     <ClInclude Include="include\Extract\SaveScreenConversion.hpp" />
     <ClInclude Include="include\Extract\SaveTextConversion.hpp" />
     <ClInclude Include="include\Extract\SceneAuthoring.hpp" />
-    <ClInclude Include="include\Extract\SequenceNames.hpp" />
     <ClInclude Include="include\Extract\ShpModelConversion.hpp" />
     <ClInclude Include="include\Extract\StatusConversion.hpp" />
     <ClInclude Include="include\Extract\SystemImageConversion.hpp" />

@@ -15,8 +15,8 @@
 
 #include "Content/AudioSequenceImport.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/SequenceNames.hpp"
 #include "Extract/ConverterBatch.hpp"
-#include "Extract/SequenceNames.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Extract {
@@ -108,12 +108,11 @@ struct AudioBatch {
           {{"source", file.path}, {"reason", "one-byte zero placeholder"}});
       return {};
     }
-    const auto name =
-        std::ranges::find(kSequenceNames, file.path, &SequenceName::source);
-    if (name == kSequenceNames.end()) {
+    const auto name = Content::ImportedAudioId(file.path);
+    if (name.empty()) {
       return std::unexpected(file.path + ": no verified sequence identity");
     }
-    const std::string id(name->id);
+    const std::string id(name);
     const auto folder = file.path.starts_with(kMusic) ? "music" : "sfx";
     const auto path = std::format("audio/{}/{}.seq.json", folder, id);
     const auto metadata = std::format("audio/import/{}.json", id);

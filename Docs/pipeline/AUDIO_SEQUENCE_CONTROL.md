@@ -6,10 +6,17 @@
 
 Run `VS.Extract audio-sequences <datadir>` without `--force`. Look up a cue
 in `audio\sequences.json` and edit its `.seq.json` file, not the index.
-The [source aliases](../../Native/Tools/Extract/include/Extract/SequenceNames.hpp)
+The [source aliases](../../Native/Content/include/Content/SequenceNames.hpp)
 pin scene and zone bindings. Where there is no verified title, the imported
 name describes the ensemble, bank or sound set. Changing its contents does
 not rename it. The index also identifies one-byte zero placeholders.
+
+`VS.Extract audio-role-authoring <datadir>` migrates the asset and audio catalogs, zone
+selections, event and room scripts and bank registrations together. Select a cue with `asset.` plus
+its sequence ID. A bank takes a verified cue or menu role, otherwise its instrument profile. The
+role does not imply exclusive use. Former source IDs remain direct aliases. Empty selector slots
+still map to their source placeholders. The driver uses `bank_id` and instrument index for sample
+paths; these selectors are not filenames to author in scripts.
 
 `vs.audio-sequence` version 1 uses the [operation schema](../../Native/Content/schemas/audio/sequence.schema.json).
 Each track lists events in playback order. An event can have a `label`; branches

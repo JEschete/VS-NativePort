@@ -19,7 +19,7 @@ The game plays music and sound effects by sequencing sampled instruments at runt
   ([#501](https://github.com/JEschete/VS-NativePort/issues/501)).
 - **Bank import:** `VS.Extract banks Native\data` (also called by `extract`) converts every bank through the
   `wave-bank` converter; one-byte zero files are placeholders (unused bank slots) that it and the runtime skip.
-  Each bank is a manifest output (`audio.bank.<wave file>`) listing its `bank.json`, `.wav` and `.sfz` files with
+  Each bank is a manifest output (`audio.bank.zone.wine-cellar`, for example) listing its `bank.json`, `.wav` and `.sfz` files with
   the source hash, so a rerun keeps unchanged banks, `--force` rewrites them, and two banks writing one bank id are
   refused. Exact-end records and equal start/loop offsets in erased, final DMA padding are explicitly unavailable,
   not fabricated silence. Active ADPCM remains strictly validated. WAVE0032's older 64-byte (AKAO 3.0) articulation
@@ -29,6 +29,7 @@ The game plays music and sound effects by sequencing sampled instruments at runt
   16-byte record are not stored: every bit is a named member, and the writer refuses the unused upper bit 13.
   Original data/provenance remain import sources, not a new authoring-format requirement.
   Reimport after upgrading: existing SFZ files need the unsmoothed, extended pitch-bend range for FM.
+- **Source identities:** [Upgrade audio references](AUDIO_SEQUENCE_CONTROL.md#authoring-tracks) with `audio-role-authoring`.
 - **Bank upgrade:** `VS.Extract authoring <datadir>`, or a `banks`/`extract` run without `--force`, rewrites each
   version 1 `bank.json` (numbered `adsr_lower`/`adsr_upper`, `source_record`) in place, keeping labels, once its
   named form reads back to the same bank; it records `wave-bank` version 2 last, so an interrupted run resumes.

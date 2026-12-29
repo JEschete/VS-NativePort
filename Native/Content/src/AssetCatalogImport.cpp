@@ -22,6 +22,7 @@
 #include "Content/AssetCatalog.hpp"
 #include "Content/BackgroundAssets.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/SequenceNames.hpp"
 #include "Platform/AtomicFile.hpp"
 #include "Platform/Paths.hpp"
 #include "nlohmann/json.hpp"
@@ -138,6 +139,12 @@ std::uint32_t WholeSectorBytes(std::uint32_t bytes) {
   return record.LoadBytes();
 }
 
+std::optional<std::string> NamedAsset(const DataStore::Entry& entry) {
+  const auto role = ImportedAudioId(entry.path);
+  if (!role.empty() && entry.size > 1) return std::format("asset.{}", role);
+  return BackgroundSourceAssetId(entry.path);
+}
+
 class Importer {
  public:
   explicit Importer(std::span<const DataStore::Entry> entries)
@@ -154,7 +161,7 @@ class Importer {
             entry.path));
       }
       assets.push_back(
-          {{"id", BackgroundSourceAssetId(entry.path).value_or(*id)},
+          {{"id", NamedAsset(entry).value_or(*id)},
            {"file", "disc/" + entry.path},
            {"bytes", entry.size},
            {"provenance", {{"disc_path", entry.path}, {"lba", entry.lba}}}});
@@ -223,7 +230,7 @@ class Importer {
       return std::unexpected(
           std::format("{} cannot be named as an asset", entry.path));
     }
-    return *id;
+    return NamedAsset(entry).value_or(*id);
   }
 
   std::span<const DataStore::Entry> entries_;
@@ -292,7 +299,7 @@ std::expected<AssetCatalogTexts, std::string> ImportAssetCatalogs(
                   {"aliases", Json::object()}};
   for (const auto& entry : entries) {
     if (entry.form != "raw") continue;
-    const auto semantic = BackgroundSourceAssetId(entry.path);
+    const auto semantic = NamedAsset(entry);
     const auto legacy = AssetIdForDiscPath(entry.path);
     if (semantic && legacy) catalog["aliases"][*legacy] = *semantic;
   }

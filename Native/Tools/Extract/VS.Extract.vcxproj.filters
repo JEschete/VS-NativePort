@@ -399,9 +399,6 @@
     <ClInclude Include="include\Extract\SceneAuthoring.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>
-    <ClInclude Include="include\Extract\SequenceNames.hpp">
-      <Filter>include\Extract</Filter>
-    </ClInclude>
     <ClInclude Include="include\Extract\ShpModelConversion.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>

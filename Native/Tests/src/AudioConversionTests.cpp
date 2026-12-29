@@ -1329,7 +1329,8 @@ BankCounts CheckStoreBanks(const Content::DataStore& store,
     }
     const auto output = std::ranges::find_if(
         manifest.outputs, [&entry](const Content::ConversionOutput& candidate) {
-          return candidate.converter == Content::kWaveBankConverterName &&
+          return candidate.alias_of.empty() &&
+                 candidate.converter == Content::kWaveBankConverterName &&
                  candidate.source == entry.path;
         });
     INFO(entry.path);
@@ -1648,6 +1649,13 @@ TEST_CASE(
     if (output.converter != Content::kWaveBankConverterName) continue;
     CAPTURE(output.id);
     CheckNativeBankResource(*store, output.id);
+    if (!output.alias_of.empty()) {
+      const auto* owner = store->Conversions()->Find(output.alias_of);
+      if (!owner) FAIL("unregistered bank target");
+      CHECK(owner->source == output.source);
+      continue;
+    }
+    CHECK_FALSE(output.id.starts_with("audio.bank.wave"));
     ++count;
   }
   CHECK(count == 83);

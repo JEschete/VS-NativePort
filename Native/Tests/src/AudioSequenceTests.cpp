@@ -18,11 +18,11 @@
 #include "Content/EffectPackage.hpp"
 #include "Content/EmbeddedAudio.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/SequenceNames.hpp"
 #include "Content/ShpFile.hpp"
 #include "Content/ZudFile.hpp"
 #include "Extract/AudioSequenceConversion.hpp"
 #include "Extract/ConverterBatch.hpp"
-#include "Extract/SequenceNames.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
 
@@ -203,7 +203,7 @@ TEST_CASE(
   CHECK(index.contains("one-byte zero placeholder"));
   auto manifest = ReadTestFile(root.Root() / "manifest.json");
   const auto path = std::format("audio/music/{}.seq.json",
-                                extract::kSequenceNames.front().id);
+                                content::kSequenceNames.front().id);
   auto edited = ReplacedOnce(ReadTestFile(root.Root() / path), R"("ticks": 48)",
                              R"("ticks": 768)");
   root.Write(path, edited);
@@ -264,9 +264,9 @@ TEST_CASE(
     CAPTURE(edit.file);
     const auto file = Required(extract::ReadSource(root, edit.file));
     const auto kind = KindOf(edit.file);
-    const auto name = std::ranges::find(extract::kSequenceNames, edit.file,
-                                        &extract::SequenceName::source);
-    if (name == extract::kSequenceNames.end()) FAIL("missing sequence binding");
+    const auto name = std::ranges::find(content::kSequenceNames, edit.file,
+                                        &content::SequenceName::source);
+    if (name == content::kSequenceNames.end()) FAIL("missing sequence binding");
     auto score =
         Required(content::ImportAudioSequence(file.bytes, kind, name->id));
     const auto json = Required(content::FormatAudioSequence(score.sequence));
@@ -293,7 +293,7 @@ TEST_CASE("Music and effect sequence documents rebuild every standalone source",
   const auto root = DataRoot();
   std::size_t music = 0;
   std::size_t banks = 0;
-  for (const auto& entry : extract::kSequenceNames) {
+  for (const auto& entry : content::kSequenceNames) {
     CAPTURE(entry.source, entry.id);
     const auto file = Required(extract::ReadSource(root, entry.source));
     const auto kind = KindOf(entry.source);

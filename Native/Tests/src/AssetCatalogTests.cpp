@@ -33,6 +33,7 @@
 #include "Content/DiscReaderLive.hpp"
 #include "Content/SplashImages.hpp"
 #include "Extract/NamedSources.hpp"
+#include "Extract/SceneAuthoring.hpp"
 #include "State/PlayTime.hpp"
 #include "nlohmann/json.hpp"
 
@@ -250,6 +251,42 @@ TEST_CASE(
   CHECK(catalog->Find("asset.compat.music") == catalog->Find(canonical));
   CHECK(catalog->Audio().music.front() == Required(catalog->Find(canonical)));
   CHECK(catalog->Size() == kFiles.size());
+}
+
+TEST_CASE("Audio authoring refuses occupied role IDs",
+          "[asset-catalog][audio-roles]") {
+  const DataRoot root;
+  auto assets = AssetsJson();
+  constexpr auto kRole = "asset.sequence.music.ensemble.19-channels.bank-64";
+  assets["schema_version"] = 2;
+  assets["aliases"] = {{kRole, IdOf(kFiles.at(1).path)}};
+  root.WriteCatalogs(assets, AudioJson());
+  CHECK_FALSE(VS::Extract::UpgradeAudioRoles(root.Path()));
+  const auto catalog = Content::AssetCatalog::Load(root.Path(), 1);
+  if (!catalog) FAIL(catalog.error());
+  CHECK(catalog->Find(kRole) != catalog->Find(IdOf(kFiles.front().path)));
+}
+
+TEST_CASE("Audio authoring keeps custom redirects on repeated migration",
+          "[asset-catalog][audio-roles]") {
+  const DataRoot root;
+  auto assets = AssetsJson();
+  auto audio = AudioJson();
+  const auto first = IdOf(kFiles.front().path);
+  constexpr auto kRole = "asset.sequence.music.ensemble.19-channels.bank-64";
+  assets["schema_version"] = 2;
+  assets["aliases"] = {{"asset.custom.cue", first}};
+  audio["music"][1]["asset"] = "asset.custom.cue";
+  root.WriteCatalogs(assets, audio);
+  REQUIRE(VS::Extract::UpgradeAudioRoles(root.Path()) == 2);
+  const auto catalog = Content::AssetCatalog::Load(root.Path(), 1);
+  if (!catalog) FAIL(catalog.error());
+  const auto handle = Required(catalog->Find(kRole));
+  CHECK(catalog->Find(first) == handle);
+  CHECK(catalog->Audio().music.at(1) == handle);
+  CHECK(catalog->Audio().menu.effect_sample_bank ==
+        catalog->Find("asset.audio.bank.menu.effects"));
+  CHECK(VS::Extract::UpgradeAudioRoles(root.Path()) == 0);
 }
 
 TEST_CASE(
@@ -929,10 +966,10 @@ TEST_CASE("Imported audio catalogs keep one table entry per line",
   const auto texts = Content::ImportAssetCatalogs(RawEntries(), Executable());
   REQUIRE(texts.has_value());
   // A re-import then diffs by entry.
-  CHECK(
-      texts->audio.find(
-          "\n    {\"legacyId\":0,\"asset\":\"asset.music.music000.dat\"},\n") !=
-      std::string::npos);
+  CHECK(texts->audio.find("\n    "
+                          "{\"legacyId\":0,\"asset\":\"asset.sequence.music."
+                          "ensemble.19-channels.bank-64\"},\n") !=
+        std::string::npos);
 }
 
 TEST_CASE("The importer refuses an executable that cannot hold the tables",

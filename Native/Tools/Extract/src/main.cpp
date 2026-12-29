@@ -153,6 +153,7 @@ int Usage() {
       "  VS.Extract archetype-authoring <datadir>\n"
       "  VS.Extract world-authoring <datadir>\n"
       "  VS.Extract zone-image-authoring <datadir>\n"
+      "  VS.Extract audio-role-authoring <datadir>\n"
       "  VS.Extract action-role-authoring <datadir>\n"
       "  VS.Extract enemy-role-authoring <datadir>\n"
       "  VS.Extract workshop-authoring <datadir>\n"
@@ -477,6 +478,10 @@ int UpgradeAuthoring(const fs::path& root) {
     return workshop;
   if (const int assets = UpgradeAssetAuthoring(root); assets != 0) {
     return assets;
+  }
+  if (auto audio = Extract::UpgradeAudioRoles(root); !audio) {
+    VS::Core::LogError("extract", "audio roles: {}", audio.error());
+    return 1;
   }
   return UpgradeNamedReferences(root);
 }
@@ -811,6 +816,10 @@ int WriteCatalogs(const fs::path& root) {
   const auto written = Content::WriteAssetCatalogs(root);
   if (!written) {
     VS::Core::LogError("extract", "{}", written.error());
+    return 1;
+  }
+  if (auto audio = Extract::UpgradeAudioRoles(root); !audio) {
+    VS::Core::LogError("extract", "audio roles: {}", audio.error());
     return 1;
   }
   VS::Core::LogInfo("extract", "wrote {} with {} assets",
@@ -1232,6 +1241,8 @@ struct RoleCommand {
   decltype(&Extract::UpgradeSceneSetIds) upgrade;
 };
 constexpr std::array kRoleCommands{
+    RoleCommand{"audio-role-authoring", "audio roles",
+                &Extract::UpgradeAudioRoles},
     RoleCommand{"effect-image-authoring", "effect images",
                 &Extract::UpgradeEffectImages},
     RoleCommand{"enemy-role-authoring", "enemy roles",

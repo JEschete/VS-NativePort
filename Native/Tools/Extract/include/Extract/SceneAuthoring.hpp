@@ -35,6 +35,9 @@ RenameColumnIds(std::string_view text, std::string_view path,
 [[nodiscard]] std::expected<std::size_t, std::string> UpgradeActionRoles(
     const std::filesystem::path& root);
 
+[[nodiscard]] std::expected<std::size_t, std::string> UpgradeAudioRoles(
+    const std::filesystem::path& root);
+
 [[nodiscard]] std::map<std::string, std::string, std::less<>>
 ImportedEffectRenames();
 

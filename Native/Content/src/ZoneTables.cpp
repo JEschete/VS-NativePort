@@ -1156,15 +1156,17 @@ void BuildZonesLayout(TableLayout& zones) {
                     std::numeric_limits<std::int32_t>::max(),
                     "the music number event scripts and encounters "
                     "compare; the music column names what the zone plays"));
-  zones.Lead(AssetColumn("music",
-                         "the music sequence the zone plays: an asset of the "
-                         "audio catalog's music table "
-                         "(asset.music.music016.dat); empty for none"));
-  zones.Lead(AssetColumn("wave_bank",
-                         "the wave bank the music plays with: an asset of "
-                         "the audio catalog's wave_banks table "
-                         "(asset.sound.wave0069.dat); empty exactly when "
-                         "music is"));
+  zones.Lead(
+      AssetColumn("music",
+                  "the music sequence the zone plays: an asset of the "
+                  "audio catalog's music table "
+                  "(asset.sequence.music.zone.wine-cellar); empty for none"));
+  zones.Lead(
+      AssetColumn("wave_bank",
+                  "the wave bank the music plays with: an asset of "
+                  "the audio catalog's wave_banks table "
+                  "(asset.audio.bank.zone.wine-cellar); empty exactly when "
+                  "music is"));
   zones.Lead(IntegerColumn("room_slots", 0, kMaxRoomSlots,
                            "the room table's length, used slots or not"));
   zones.key = {"id"};

@@ -733,6 +733,32 @@ TEST_CASE("Event script ids refuse rooms of another zone and unknown ids",
             .contains("no zone ids are loaded"));
 }
 
+TEST_CASE("Event audio source aliases retain their catalog slots",
+          "[event-script][audio-roles]") {
+  using VS::test_support::Required;
+  auto references = SampleReferences();
+  REQUIRE(references.Add(content::kMusicDomain, 57,
+                         "asset.sequence.music.zone.wine-cellar-2"));
+  REQUIRE(references.Add(content::kSoundBankDomain, 8,
+                         "asset.sequence.sfx.scene.sydney-objective"));
+  const auto text = ReferenceDocument(
+      R"({"op":"load_music_slot","music":"asset.music.music057.dat","slot":1},)"
+      R"({"op":"load_sound_bank","bank":"asset.se.sep00008.dat","slot":1},)"
+      R"({"op":"finish_event_ff"})");
+  const auto loaded =
+      Required(content::ParseEventDocument(Bytes(text), "legacy", &references));
+  const auto written = content::FormatEventDocument(loaded, &references);
+  CHECK(written.contains("asset.sequence.music.zone.wine-cellar-2"));
+  CHECK(written.contains("asset.sequence.sfx.scene.sydney-objective"));
+  CHECK(Required(
+            content::ParseEventDocument(Bytes(written), "named", &references))
+            .script == loaded.script);
+  REQUIRE(references.Add(content::kMusicDomain, 7, "asset.music.music057.dat"));
+  CHECK(
+      Required(content::ParseEventDocument(Bytes(text), "custom", &references))
+          .script != loaded.script);
+}
+
 TEST_CASE("Event splash references migrate source aliases to semantic artwork",
           "[event-script][content-gim]") {
   auto references = SampleReferences();

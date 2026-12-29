@@ -282,12 +282,12 @@
         {
           "column": "music",
           "from": "",
-          "to": "asset.music.music057.dat"
+          "to": "asset.sequence.music.zone.wine-cellar-2"
         },
         {
           "column": "wave_bank",
           "from": "",
-          "to": "asset.sound.wave0011.dat"
+          "to": "asset.audio.bank.zone.wine-cellar"
         }
       ]
     },

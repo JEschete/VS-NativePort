@@ -1,9 +1,10 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <string_view>
 
-namespace VS::Extract {
+namespace VS::Content {
 // Pinned source aliases. Named uses come from the zone and event bindings
 // and GameClearLifecycle. Otherwise describe the ensemble or bank rather
 // than inventing a title. Editing a cue does not recompute its identity.
@@ -298,4 +299,105 @@ inline constexpr auto kSequenceNames = std::to_array<SequenceName>({
     {"SE/SEP00076.DAT", "sequence.sfx.scene.succession-test"},
     {"SE/SEP00077.DAT", "sequence.sfx.bank.13-sounds.31-pairs"},
 });
-}  // namespace VS::Extract
+
+// One original consumer per sample bank, not an exclusive assignment. The
+// ensemble profile describes that cue. Banks without a cue keep the verified
+// menu role or articulation/slot profile; distinct instrument sets stay apart.
+inline constexpr auto kWaveBankNames = std::to_array<SequenceName>({
+    {"SOUND/WAVE0000.DAT", "audio.bank.menu.base"},
+    {"SOUND/WAVE0005.DAT", "audio.bank.menu.additional"},
+    {"SOUND/WAVE0010.DAT", "audio.bank.zone.city-walls-north"},
+    {"SOUND/WAVE0011.DAT", "audio.bank.zone.wine-cellar"},
+    {"SOUND/WAVE0012.DAT", "audio.bank.ensemble.16-channels.bank-12"},
+    {"SOUND/WAVE0013.DAT", "audio.bank.zone.catacombs-2"},
+    {"SOUND/WAVE0014.DAT", "audio.bank.zone.the-keep"},
+    {"SOUND/WAVE0015.DAT", "audio.bank.ensemble.8-channels.bank-15"},
+    {"SOUND/WAVE0016.DAT", "audio.bank.ensemble.8-channels.bank-16"},
+    {"SOUND/WAVE0017.DAT", "audio.bank.ensemble.8-channels.bank-17"},
+    {"SOUND/WAVE0018.DAT", "audio.bank.scene.lost-command"},
+    {"SOUND/WAVE0019.DAT", "audio.bank.zone.snowfly-forest-east"},
+    {"SOUND/WAVE0020.DAT", "audio.bank.ensemble.8-channels.bank-20"},
+    {"SOUND/WAVE0021.DAT", "audio.bank.ensemble.16-channels.bank-21"},
+    {"SOUND/WAVE0022.DAT", "audio.bank.zone.town-center-east-3"},
+    {"SOUND/WAVE0023.DAT", "audio.bank.ensemble.16-channels.bank-23"},
+    {"SOUND/WAVE0024.DAT", "audio.bank.ensemble.8-channels.bank-24"},
+    {"SOUND/WAVE0025.DAT", "audio.bank.ensemble.16-channels.bank-25"},
+    {"SOUND/WAVE0032.DAT", "audio.bank.legacy-articulation.6-playable"},
+    {"SOUND/WAVE0036.DAT", "audio.bank.instrument-set.32-slots.bank-36"},
+    {"SOUND/WAVE0037.DAT", "audio.bank.instrument-set.32-slots.bank-37"},
+    {"SOUND/WAVE0038.DAT", "audio.bank.scene.false-memories"},
+    {"SOUND/WAVE0039.DAT", "audio.bank.ensemble.24-channels.bank-39"},
+    {"SOUND/WAVE0040.DAT", "audio.bank.ensemble.32-channels.bank-40"},
+    {"SOUND/WAVE0041.DAT", "audio.bank.scene.forest-pursuit"},
+    {"SOUND/WAVE0042.DAT", "audio.bank.ensemble.29-channels.bank-42"},
+    {"SOUND/WAVE0043.DAT", "audio.bank.ensemble.31-channels.bank-43"},
+    {"SOUND/WAVE0044.DAT", "audio.bank.scene.succession-test"},
+    {"SOUND/WAVE0045.DAT", "audio.bank.scene.family-farewell"},
+    {"SOUND/WAVE0046.DAT", "audio.bank.ensemble.15-channels.bank-46"},
+    {"SOUND/WAVE0047.DAT", "audio.bank.ensemble.21-channels.bank-47"},
+    {"SOUND/WAVE0049.DAT", "audio.bank.ensemble.17-channels.bank-49"},
+    {"SOUND/WAVE0050.DAT", "audio.bank.scene.unexpected-partner"},
+    {"SOUND/WAVE0051.DAT", "audio.bank.ensemble.22-channels.bank-51"},
+    {"SOUND/WAVE0052.DAT", "audio.bank.ensemble.18-channels.bank-52"},
+    {"SOUND/WAVE0053.DAT", "audio.bank.ensemble.25-channels.bank-53"},
+    {"SOUND/WAVE0054.DAT", "audio.bank.ensemble.30-channels.bank-54"},
+    {"SOUND/WAVE0055.DAT", "audio.bank.boss.32-channels.bank-55"},
+    {"SOUND/WAVE0056.DAT", "audio.bank.zone.iron-maiden-b2"},
+    {"SOUND/WAVE0057.DAT", "audio.bank.zone.iron-maiden-b1"},
+    {"SOUND/WAVE0058.DAT", "audio.bank.zone.forgotten-pathway"},
+    {"SOUND/WAVE0059.DAT", "audio.bank.zone.escapeway"},
+    {"SOUND/WAVE0060.DAT", "audio.bank.zone.undercity-east"},
+    {"SOUND/WAVE0061.DAT", "audio.bank.ensemble.30-channels.bank-61"},
+    {"SOUND/WAVE0062.DAT", "audio.bank.zone.temple-of-kiltia"},
+    {"SOUND/WAVE0063.DAT", "audio.bank.scene.prisoner-summoning"},
+    {"SOUND/WAVE0064.DAT", "audio.bank.scene.rosencrantz-challenge"},
+    {"SOUND/WAVE0065.DAT", "audio.bank.ensemble.25-channels.bank-65"},
+    {"SOUND/WAVE0066.DAT", "audio.bank.ensemble.26-channels.bank-66"},
+    {"SOUND/WAVE0067.DAT", "audio.bank.ensemble.23-channels.bank-67"},
+    {"SOUND/WAVE0068.DAT", "audio.bank.scene.manor-occupation"},
+    {"SOUND/WAVE0069.DAT", "audio.bank.scene.manor-standoff"},
+    {"SOUND/WAVE0070.DAT", "audio.bank.zone.catacombs-3"},
+    {"SOUND/WAVE0071.DAT", "audio.bank.instrument-set.48-slots"},
+    {"SOUND/WAVE0072.DAT", "audio.bank.boss.26-channels.bank-72"},
+    {"SOUND/WAVE0073.DAT", "audio.bank.zone.abandoned-mines-b1"},
+    {"SOUND/WAVE0074.DAT", "audio.bank.boss.23-channels.bank-74"},
+    {"SOUND/WAVE0075.DAT", "audio.bank.zone.snowfly-forest"},
+    {"SOUND/WAVE0076.DAT", "audio.bank.boss.31-channels.bank-76"},
+    {"SOUND/WAVE0077.DAT", "audio.bank.boss.32-channels.bank-77"},
+    {"SOUND/WAVE0078.DAT", "audio.bank.boss.32-channels.bank-78"},
+    {"SOUND/WAVE0079.DAT", "audio.bank.boss.25-channels.bank-79"},
+    {"SOUND/WAVE0080.DAT", "audio.bank.boss.27-channels.bank-80"},
+    {"SOUND/WAVE0081.DAT", "audio.bank.zone.great-cathedral-b1"},
+    {"SOUND/WAVE0082.DAT", "audio.bank.zone.limestone-quarry"},
+    {"SOUND/WAVE0083.DAT", "audio.bank.zone.abandoned-mines-b2"},
+    {"SOUND/WAVE0084.DAT", "audio.bank.boss.28-channels.bank-84"},
+    {"SOUND/WAVE0085.DAT", "audio.bank.results.default"},
+    {"SOUND/WAVE0086.DAT", "audio.bank.boss.28-channels.bank-86"},
+    {"SOUND/WAVE0087.DAT", "audio.bank.boss.26-channels.bank-87"},
+    {"SOUND/WAVE0088.DAT", "audio.bank.boss.30-channels.bank-88"},
+    {"SOUND/WAVE0089.DAT", "audio.bank.boss.31-channels.bank-89"},
+    {"SOUND/WAVE0090.DAT", "audio.bank.boss.31-channels.bank-90"},
+    {"SOUND/WAVE0091.DAT", "audio.bank.ensemble.23-channels.bank-91"},
+    {"SOUND/WAVE0092.DAT", "audio.bank.scene.picnic-vision"},
+    {"SOUND/WAVE0093.DAT", "audio.bank.ensemble.25-channels.bank-93"},
+    {"SOUND/WAVE0094.DAT", "audio.bank.zone.catacombs"},
+    {"SOUND/WAVE0095.DAT", "audio.bank.zone.undercity-west-2"},
+    {"SOUND/WAVE0096.DAT", "audio.bank.ensemble.17-channels.bank-96"},
+    {"SOUND/WAVE0097.DAT", "audio.bank.ensemble.32-channels.bank-97"},
+    {"SOUND/WAVE0098.DAT", "audio.bank.zone.sanctum"},
+    {"SOUND/WAVE0099.DAT", "audio.bank.scene.gallows-soul"},
+    {"SOUND/WAVE0200.DAT", "audio.bank.menu.effects"},
+});
+
+[[nodiscard]] inline std::string_view ImportedAudioId(std::string_view path) {
+  if (path.starts_with("SOUND/")) {
+    const auto bank =
+        std::ranges::find(kWaveBankNames, path, &SequenceName::source);
+    return bank == kWaveBankNames.end() ? std::string_view{} : bank->id;
+  }
+  if (!path.starts_with("MUSIC/") && !path.starts_with("SE/")) return {};
+  const auto cue =
+      std::ranges::find(kSequenceNames, path, &SequenceName::source);
+  return cue == kSequenceNames.end() ? std::string_view{} : cue->id;
+}
+}  // namespace VS::Content

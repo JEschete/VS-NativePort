@@ -20,6 +20,9 @@ namespace VS::Extract {
 [[nodiscard]] Content::ConversionOutput WaveBankOutput(
     const SourceFile& source);
 
+[[nodiscard]] std::expected<bool, std::string> NameWaveBanks(
+    Content::ConversionManifest& manifest);
+
 struct BankConversionReport {
   std::size_t converted = 0;
   std::size_t unchanged = 0;  // source and converter version match

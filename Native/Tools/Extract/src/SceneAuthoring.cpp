@@ -20,6 +20,7 @@
 #include "Content/ActorArchetype.hpp"
 #include "Content/AnimationSet.hpp"
 #include "Content/AnimationSetRequests.hpp"
+#include "Content/AssetCatalog.hpp"
 #include "Content/BestiaryCatalog.hpp"
 #include "Content/CatalogTable.hpp"
 #include "Content/DataStore.hpp"
@@ -35,12 +36,16 @@
 #include "Content/JsonText.hpp"
 #include "Content/LearningCatalog.hpp"
 #include "Content/RoomDefinition.hpp"
+#include "Content/SequenceNames.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Content/SpeciesCatalog.hpp"
 #include "Content/TextFile.hpp"
 #include "Content/WepModelFiles.hpp"
+#include "Content/ZoneTables.hpp"
 #include "Extract/ActionConversion.hpp"
 #include "Extract/AnimationSetNaming.hpp"
+#include "Extract/AudioBankConversion.hpp"
+#include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/EtmConversion.hpp"
 #include "Extract/ModelNaming.hpp"
@@ -223,6 +228,10 @@ void NameScriptResources(Json& script, const Changes& changes) {
       RenameReference(op, "model", changes);
     } else if (name == "play_actor_effect") {
       RenameReference(op, "effect", changes);
+    } else if (name == "load_sound_bank") {
+      RenameReference(op, "bank", changes);
+    } else if (name == "load_music_slot" || name == "load_wave_bank") {
+      RenameReference(op, "music", changes);
     } else if (name == "run_special_operation" && op.contains("operation") &&
                op.at("operation") == "unlock_action") {
       RenameReference(op, "argument", changes);
@@ -730,6 +739,127 @@ Result<void> StageSceneBatch(const fs::path& root,
   return {};
 }
 
+Result<Changes> NameAudioRecords(Json& assets,
+                                 const Content::AssetCatalog& catalog) {
+  Changes changes;
+  for (auto& record : assets.at("assets")) {
+    const auto source =
+        record.at("provenance").at("disc_path").get<std::string>();
+    const auto role = Content::ImportedAudioId(source);
+    if (role.empty() || record.at("bytes") <= 1) continue;
+    const auto prior = Content::AssetIdForDiscPath(source);
+    if (!prior) return std::unexpected(source + ": invalid audio source");
+    const auto id = std::format("asset.{}", role);
+    if (record.at("id") == id && catalog.Find(*prior) == catalog.Find(id)) {
+      changes.emplace(*prior, id);
+      continue;
+    }
+    if (record.at("id") != *prior) continue;
+    if (catalog.Find(id)) {
+      return std::unexpected(id + ": audio ID already in use");
+    }
+    changes.emplace(*prior, id);
+    record.at("id") = id;
+    assets["schema_version"] = Content::kAssetCatalogSchemaVersion;
+    assets["aliases"][*prior] = id;
+  }
+  if (assets.contains("aliases")) {
+    for (auto& alias : assets.at("aliases")) {
+      const auto found = changes.find(alias.get<std::string>());
+      if (found != changes.end()) alias = found->second;
+    }
+  }
+  return changes;
+}
+
+Result<Changes> StageAudioCatalogs(const fs::path& root, Pending& pending) {
+  const std::string assets_path = std::format(
+      "{}/{}", Content::kCatalogDirectory, Content::kAssetCatalogFile);
+  const std::string audio_path = std::format(
+      "{}/{}", Content::kCatalogDirectory, Content::kAudioCatalogFile);
+  if (!fs::exists(root / Platform::Utf8Path(assets_path))) return Changes{};
+  const auto catalog = Content::AssetCatalog::Load(root, 1);
+  if (!catalog) return std::unexpected(catalog.error());
+  auto load = [&root](const std::string& path) -> Result<Json> {
+    auto bytes = ReadFileBytes(root / Platform::Utf8Path(path));
+    if (!bytes) return std::unexpected(bytes.error());
+    return Content::ParseJsonText(*bytes, path);
+  };
+  auto assets = load(assets_path);
+  if (!assets) return std::unexpected(assets.error());
+  auto audio = load(audio_path);
+  if (!audio) return std::unexpected(audio.error());
+  const auto before = *assets;
+  const auto previous = *audio;
+  auto changes = NameAudioRecords(*assets, *catalog);
+  if (!changes) return std::unexpected(changes.error());
+  for (const auto table : {"music", "sfx_banks", "wave_banks"}) {
+    for (auto& entry : audio->at(table)) {
+      RenameReference(entry, "asset", *changes);
+    }
+  }
+  auto& menu = audio->at("menu");
+  for (auto& sample : menu.at("sample_banks")) {
+    const auto found = changes->find(sample.get<std::string>());
+    if (found != changes->end()) sample = found->second;
+  }
+  RenameReference(menu, "effect_sample_bank", *changes);
+  RenameReference(menu, "effect_programs", *changes);
+  if (before == *assets && previous == *audio) return changes;
+  const auto asset_text = Content::FormatJsonText(*assets) + "\n";
+  const auto audio_text = Content::FormatJsonText(*audio) + "\n";
+  if (auto valid =
+          Content::AssetCatalog::Parse(asset_text, audio_text, root, 1);
+      !valid) {
+    return std::unexpected(valid.error());
+  }
+  if (before != *assets) pending.emplace(assets_path, AsBytes(asset_text));
+  if (previous != *audio) pending.emplace(audio_path, AsBytes(audio_text));
+  return changes;
+}
+
+Result<void> StageZoneAudio(const fs::path& root,
+                            const Content::ConversionManifest& manifest,
+                            const Changes& changes, Pending& pending) {
+  constexpr auto kZones = Content::ZoneTable::kZones;
+  const auto path = Content::ZoneTablePath(kZones);
+  const auto schema = Content::ZoneTableSchemaPath(kZones);
+  const auto owner =
+      std::ranges::find_if(manifest.outputs, [&](const Output& output) {
+        return output.converter == Content::kZndTableConverterName &&
+               std::ranges::contains(output.files, path);
+      });
+  if (owner == manifest.outputs.end()) return {};
+  auto text = Content::ReadTextFile(root / Platform::Utf8Path(path));
+  if (!text) return std::unexpected(text.error());
+  bool changed = false;
+  for (const auto field : {"music", "wave_bank"}) {
+    auto renamed = RenameColumnIds(*text, path, field, changes);
+    if (!renamed) return std::unexpected(renamed.error());
+    if (*renamed) {
+      *text = std::move(**renamed);
+      changed = true;
+    }
+  }
+  if (changed) pending.emplace(path, AsBytes(*text));
+  if (!std::ranges::contains(owner->files, schema)) return {};
+  auto original = Content::ReadTextFile(root / Platform::Utf8Path(schema));
+  if (!original) return std::unexpected(original.error());
+  const auto current =
+      Content::FormatTableSchema(Content::ZoneTableSpec(kZones));
+  auto prior = current;
+  const auto restore = [&](std::string_view id, std::string_view old) {
+    const auto pos = prior.find(id);
+    if (pos != std::string::npos) prior.replace(pos, id.size(), old);
+  };
+  restore("asset.sequence.music.zone.wine-cellar", "asset.music.music016.dat");
+  restore("asset.audio.bank.zone.wine-cellar", "asset.sound.wave0069.dat");
+  if (*original == prior && prior != current) {
+    pending.emplace(schema, AsBytes(current));
+  }
+  return {};
+}
+
 Result<std::size_t> PublishSceneChanges(
     const fs::path& root, const Content::ConversionManifest& manifest,
     const Changes& changes, std::span<const std::string_view> converters) {
@@ -880,6 +1010,47 @@ Result<std::size_t> UpgradeArchetypeRoles(const fs::path& root) {
                                    Content::kBestiaryConverter,
                                    Content::kEnemyCatalogConverter.name};
   return PublishSceneChanges(root, manifest, changes, kConverters);
+}
+
+Result<std::size_t> UpgradeAudioRoles(const fs::path& root) {
+  auto loaded = Content::LoadConversionManifest(root);
+  if (!loaded) return std::unexpected(loaded.error());
+  Pending pending;
+  auto changes = StageAudioCatalogs(root, pending);
+  if (!changes) return std::unexpected(changes.error());
+  if (*loaded) {
+    auto& manifest = **loaded;
+    if (!changes->empty()) {
+      if (auto staged = StageZoneAudio(root, manifest, *changes, pending);
+          !staged) {
+        return std::unexpected(staged.error());
+      }
+      for (const auto converter :
+           {Content::kEventScriptConverter.name, Content::kRoomConverterName}) {
+        const auto version = manifest.converters.find(converter);
+        if (version == manifest.converters.end()) continue;
+        auto batch = StartBatch(manifest, converter, version->second, false);
+        if (auto staged =
+                StageSceneBatch(root, manifest, *changes, batch, pending);
+            !staged) {
+          return std::unexpected(staged.error());
+        }
+      }
+    }
+    auto renamed = NameWaveBanks(manifest);
+    if (!renamed) return std::unexpected(renamed.error());
+    if (*renamed) {
+      auto text = FormatConversionManifest(manifest);
+      if (!text) return std::unexpected(text.error());
+      pending.emplace(Content::kConversionManifestName, AsBytes(*text));
+    }
+  }
+  std::vector<OutputBytes> files;
+  for (const auto& [file, bytes] : pending) files.push_back({file, bytes});
+  if (auto written = WriteOutputFiles(root, files); !written) {
+    return std::unexpected(written.error());
+  }
+  return files.size();
 }
 
 Result<std::size_t> UpgradeActionRoles(const fs::path& root) {

@@ -207,7 +207,7 @@
       "file": "room.json",
       "record": "/gameplay/entry_script",
       "edits": [
-        {"pointer": "/gameplay/entry_script/instructions/0/bank", "from": "asset.se.sep00007.dat", "to": "asset.se.sep00008.dat"}
+        {"pointer": "/gameplay/entry_script/instructions/0/bank", "from": "asset.sequence.sfx.bank.4-sounds.4-pairs", "to": "asset.sequence.sfx.scene.sydney-objective"}
       ]
     },
     {

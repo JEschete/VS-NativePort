@@ -849,6 +849,9 @@
     <ClInclude Include="include\Content\SequenceDirectory.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
+    <ClInclude Include="include\Content\SequenceNames.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
     <ClInclude Include="include\Content\SettingsText.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>

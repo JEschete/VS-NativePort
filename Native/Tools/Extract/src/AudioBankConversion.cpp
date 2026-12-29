@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <format>
 #include <functional>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <optional>
@@ -21,9 +22,11 @@
 #include "Content/AudioBank.hpp"
 #include "Content/AudioBankJson.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/SequenceNames.hpp"
 #include "Core/Log.hpp"
 #include "Extract/AnimationAuthoring.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
+#include "Extract/ShpModelConversion.hpp"
 
 namespace VS::Extract {
 namespace {
@@ -43,7 +46,7 @@ bool IsPlaceholder(std::span<const std::byte> bytes) {
 }
 
 // SOUND/WAVE0005.DAT -> audio.bank.wave0005
-std::string OutputIdOf(std::string_view path) {
+std::string LegacyBankId(std::string_view path) {
   std::string_view stem = path.substr(path.rfind('/') + 1);
   stem = stem.substr(0, stem.rfind('.'));
   std::string id = "audio.bank.";
@@ -52,6 +55,14 @@ std::string OutputIdOf(std::string_view path) {
         static_cast<char>(std::tolower(static_cast<unsigned char>(letter))));
   }
   return id;
+}
+
+void RecordBank(ConverterBatch& batch, ConversionOutput output) {
+  auto old = LegacyBankId(output.source);
+  if (old != output.id) {
+    batch.outputs.push_back(AliasOutputOf(output, std::move(old)));
+  }
+  batch.outputs.push_back(std::move(output));
 }
 
 // Records that `output` writes its files, refusing a file another output of
@@ -246,7 +257,8 @@ bool PlanBankFiles(ConversionManifest& manifest, std::set<std::string>& files) {
 }  // namespace
 
 ConversionOutput WaveBankOutput(const SourceFile& source) {
-  return {.id = OutputIdOf(source.path),
+  const auto role = Content::ImportedAudioId(source.path);
+  return {.id = role.empty() ? LegacyBankId(source.path) : std::string(role),
           .source = source.path,
           .source_sha256 = HashOf(source),
           .converter = std::string(Content::kWaveBankConverterName),
@@ -255,6 +267,36 @@ ConversionOutput WaveBankOutput(const SourceFile& source) {
           .unreferenced = false,
           .note = {},
           .alias_of = {}};
+}
+
+Result<bool> NameWaveBanks(ConversionManifest& manifest) {
+  std::map<std::string, std::string> names;
+  for (const auto& output : manifest.outputs) {
+    if (output.converter != Content::kWaveBankConverterName ||
+        !output.alias_of.empty() || output.id != LegacyBankId(output.source)) {
+      continue;
+    }
+    const auto role = Content::ImportedAudioId(output.source);
+    if (role.empty()) continue;
+    if (manifest.Find(role)) {
+      return std::unexpected(output.id + ": bank role already registered");
+    }
+    names.emplace(output.id, role);
+  }
+  if (names.empty()) return false;
+  std::vector<ConversionOutput> aliases;
+  for (auto& output : manifest.outputs) {
+    if (auto found = names.find(output.alias_of); found != names.end()) {
+      output.alias_of = found->second;
+    }
+    if (auto found = names.find(output.id); found != names.end()) {
+      output.id = found->second;
+      aliases.push_back(AliasOutputOf(output, found->first));
+    }
+  }
+  std::ranges::move(aliases, std::back_inserter(manifest.outputs));
+  std::ranges::sort(manifest.outputs, {}, &ConversionOutput::id);
+  return true;
 }
 
 std::expected<BankConversionReport, std::string> ConvertDiscBanks(
@@ -267,6 +309,9 @@ std::expected<BankConversionReport, std::string> ConvertDiscBanks(
   }
   auto start = StartRun(root);
   if (!start) return std::unexpected(start.error());
+  if (auto named = NameWaveBanks(start->previous); !named) {
+    return std::unexpected(named.error());
+  }
   const ConversionManifest& previous = start->previous;
   ConverterBatch batch = StartBatch(previous, Content::kWaveBankConverterName,
                                     Content::kWaveBankConverterVersion, force);
@@ -292,7 +337,7 @@ std::expected<BankConversionReport, std::string> ConvertDiscBanks(
           !claimed) {
         return std::unexpected(claimed.error());
       }
-      batch.outputs.push_back(*kept);
+      RecordBank(batch, *kept);
       ++report.unchanged;
       continue;
     }
@@ -321,7 +366,7 @@ std::expected<BankConversionReport, std::string> ConvertDiscBanks(
                       entry.path, index);
       }
     }
-    batch.outputs.push_back(std::move(output));
+    RecordBank(batch, std::move(output));
     ++report.converted;
   }
   auto removed =

@@ -19,7 +19,9 @@
 #include "Content/EventScript.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/RoomReferences.hpp"
+#include "Content/SequenceNames.hpp"
 #include "Content/SplashImages.hpp"
+#include "Content/ZoneTables.hpp"
 
 namespace VS::Content {
 namespace {
@@ -519,6 +521,18 @@ std::expected<std::int32_t, std::string> ReferenceOf(
                                     : std::string(id);
   auto legacy =
       references->LegacyOf(home_room ? kHomeZoneRoomDomain : domain, canonical);
+  constexpr std::string_view kSuffix = ".dat";
+  if (!legacy && (domain == kMusicDomain || domain == kSoundBankDomain) &&
+      id.ends_with(kSuffix)) {
+    const auto source = DiscPathOfFileId(
+        "asset", id.substr(0, id.size() - kSuffix.size()), ".DAT");
+    if (source) {
+      const auto cue = ImportedAudioId(*source);
+      if (!cue.empty()) {
+        legacy = references->LegacyOf(domain, std::format("asset.{}", cue));
+      }
+    }
+  }
   if (!legacy && home_room) {
     return std::unexpected(std::format(
         "{} names room '{}', but the zone is the current zone and the "
