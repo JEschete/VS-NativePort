@@ -152,6 +152,7 @@ int Usage() {
       "  VS.Extract actor-role-authoring <datadir>\n"
       "  VS.Extract archetype-authoring <datadir>\n"
       "  VS.Extract world-authoring <datadir>\n"
+      "  VS.Extract zone-image-authoring <datadir>\n"
       "  VS.Extract action-role-authoring <datadir>\n"
       "  VS.Extract enemy-role-authoring <datadir>\n"
       "  VS.Extract workshop-authoring <datadir>\n"
@@ -255,6 +256,10 @@ int UpgradeAssetAuthoring(const fs::path& root) {
   const auto zones = Extract::UpgradeZoneAuthoring(root);
   if (!zones) {
     VS::Core::LogError("extract", "zone authoring: {}", zones.error());
+    return 1;
+  }
+  if (auto images = Extract::UpgradeZoneImages(root); !images) {
+    VS::Core::LogError("extract", "zone images: {}", images.error());
     return 1;
   }
   VS::Core::LogInfo("extract",
@@ -1234,6 +1239,8 @@ constexpr std::array kRoleCommands{
     RoleCommand{"action-role-authoring", "action roles",
                 &UpgradeActionDefinitions},
     RoleCommand{"world-authoring", "world roles", &Extract::UpgradeWorldRoles},
+    RoleCommand{"zone-image-authoring", "zone images",
+                &Extract::UpgradeZoneImages},
     RoleCommand{"scene-set-authoring", "scene sets",
                 &Extract::UpgradeSceneSetIds},
     RoleCommand{"effect-authoring", "scene effects",

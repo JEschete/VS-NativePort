@@ -703,6 +703,9 @@ std::expected<RoomConversionReport, std::string> ConvertDiscRooms(
   if (auto roles = UpgradeWorldRoles(root); !roles) {
     return std::unexpected(roles.error());
   }
+  if (auto images = UpgradeZoneImages(root); !images) {
+    return std::unexpected(images.error());
+  }
   auto start = StartRun(root);
   if (!start) return std::unexpected(start.error());
   const ConversionManifest& previous = start->previous;

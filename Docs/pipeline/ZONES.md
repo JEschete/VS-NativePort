@@ -161,9 +161,10 @@ source reconversion, preserving existing native edits. Unknown enum codes remain
   its reserved bytes.
 - Rows name files by id, never by sector. The rebuild takes each named file's sector and sector-rounded size from `files.tsv` as it is now.
 
-**Zone textures.** The texture table's TIMs become `textures\zone\<ZONE>\<nn>.png` with their sidecars (image id
-`image.map.zone009.00`), using the shared TIM rules (§6.4). Provenance names the zone, its hash and the TIM's byte
-offset. The 16-bit images retain packed texel indices and palette rows. A room's glTF material selects an
+**Zone textures.** `image.zone.wine-cellar.texels-00` names a zone, role (`palette` from column 768,
+otherwise `texels`) and fixed import slot, not the editable upload order. `zone-image-authoring` upgrades
+sidecars, references and glTF materials. The zone owner resolves `textures\zone\<ZONE>\<nn>.png`; previous
+image keys remain import aliases. A room's glTF material selects an
 image and palette, with an indexed preview under `bound\` (§6.3). At runtime `RoomTextures` expands the
 4-bit indices into owned images and applies animated palette rows and texture copies. Placed gimmicks
 share the zone texels while keeping independent normal and pulsed colours per slot

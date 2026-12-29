@@ -21,9 +21,11 @@
 
 #include "Content/CatalogTable.hpp"
 #include "Content/ConversionManifest.hpp"
+#include "Content/ConvertedZones.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EventScript.hpp"
 #include "Content/FieldLocationCatalog.hpp"
+#include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Content/ZoneTables.hpp"
@@ -467,7 +469,7 @@ Result<void> StageWorldTable(const fs::path& root, const std::string& path,
   if (rows->empty()) return std::unexpected(path + ": empty world table");
   const auto& header = rows->front().fields;
   bool changed = false;
-  for (const auto column : {"id", "zone", "room"}) {
+  for (const auto column : {"id", "zone", "room", "image"}) {
     const auto field = std::ranges::find(header, column);
     if (field == header.end()) continue;
     const auto index = static_cast<std::size_t>(field - header.begin());
@@ -710,7 +712,133 @@ Result<void> CheckWorldOwnership(const Manifest& manifest,
   }
   return {};
 }
+
+Result<void> StageZoneImages(const fs::path& root, const Output& owner,
+                             Changes& changes, Pending& pending) {
+  const auto number = Content::ZoneFileNumber(owner.source);
+  if (!number) return std::unexpected(owner.id + ": invalid zone source");
+  const auto first =
+      Content::ZoneTextureLocationOf(Content::ZoneTextureId(*number, 0));
+  if (!first) return std::unexpected(first.error());
+  const auto prefix = first->directory + "/";
+  const auto read =
+      Content::DirectoryFileReader(root / Platform::Utf8Path(first->directory));
+  for (const auto& path : owner.files) {
+    if (!path.ends_with(Content::kImageSidecarSuffix)) continue;
+    if (!path.starts_with(prefix)) {
+      return std::unexpected(path + ": wrong zone image owner");
+    }
+    const auto stem = std::string_view(path).substr(
+        prefix.size(),
+        path.size() - prefix.size() - Content::kImageSidecarSuffix.size());
+    const auto slot = Content::ZoneTextureSlot(stem);
+    if (!slot) {
+      return std::unexpected(path + ": invalid zone image slot");
+    }
+    auto image = Content::DecodeImageSidecar(stem, read);
+    if (!image) return std::unexpected(path + ": " + image.error());
+    const auto& origin = image->provenance;
+    if (!origin.tim || origin.source != owner.source ||
+        origin.source_sha256 != owner.source_sha256) {
+      return std::unexpected(path + ": mismatched zone image source");
+    }
+    const auto old = Content::ZoneTextureId(*number, *slot);
+    const auto id =
+        Content::ZoneTextureRoleId(owner.id, *slot, origin.tim->image);
+    if (!changes.emplace(old, id).second) {
+      return std::unexpected(path + ": duplicate zone image owner");
+    }
+    if (image->id == id) continue;
+    if (image->id != old) {
+      return std::unexpected(path + ": wrong zone image ID");
+    }
+    auto bytes = ReadFileBytes(root / Platform::Utf8Path(path));
+    if (!bytes) return std::unexpected(bytes.error());
+    auto json = Content::ParseJsonText(*bytes, path);
+    if (!json) return std::unexpected(json.error());
+    json->at("id") = id;
+    pending.emplace(path, WorldBytes(Content::FormatJsonText(*json) + "\n"));
+  }
+  return {};
+}
+
+Result<void> StageRoomMaterials(const fs::path& root, const Output& owner,
+                                const Changes& changes, Pending& pending) {
+  auto directory = Content::RoomDirectoryOf(owner.id);
+  if (!directory) return std::unexpected(directory.error());
+  const auto path = *directory + "/geometry.gltf";
+  if (!std::ranges::contains(owner.files, path)) return {};
+  auto bytes = ReadFileBytes(root / Platform::Utf8Path(path));
+  if (!bytes) return std::unexpected(bytes.error());
+  auto json = Content::ParseJsonText(*bytes, path);
+  if (!json) return std::unexpected(json.error());
+  if (!json->contains("materials")) return {};
+  auto& materials = json->at("materials");
+  if (!materials.is_array()) {
+    return std::unexpected(path + ": invalid materials");
+  }
+  bool changed = false;
+  const Json::json_pointer extras("/extras/vs");
+  for (auto& material : materials) {
+    if (!material.contains(extras)) continue;
+    auto& fields = material.at(extras);
+    for (const auto key : {"image", "palette"}) {
+      auto value = fields.find(key);
+      if (value == fields.end() || !value->is_string()) continue;
+      const auto next = changes.find(value->get<std::string>());
+      if (next == changes.end()) continue;
+      *value = next->second;
+      changed = true;
+    }
+  }
+  if (changed) {
+    pending.emplace(path, WorldBytes(Content::FormatJsonText(*json) + "\n"));
+  }
+  return {};
+}
 }  // namespace
+
+Result<std::size_t> UpgradeZoneImages(const fs::path& root) {
+  auto previous = Content::LoadConversionManifest(root);
+  if (!previous) return std::unexpected(previous.error());
+  if (!*previous) return 0;
+  const auto& manifest = **previous;
+  const auto table = Content::ZoneTablePath(Content::ZoneTable::kTextures);
+  Changes changes;
+  Pending pending;
+  for (const auto& owner : manifest.outputs) {
+    if (owner.converter != Content::kZndTableConverterName ||
+        !owner.alias_of.empty() || !std::ranges::contains(owner.files, table)) {
+      continue;
+    }
+    if (auto staged = StageZoneImages(root, owner, changes, pending); !staged) {
+      return std::unexpected(staged.error());
+    }
+  }
+  if (changes.empty()) return 0;
+  if (auto staged = StageWorldTable(root, table, changes, pending); !staged) {
+    return std::unexpected(staged.error());
+  }
+  if (pending.empty()) return 0;
+  for (const auto& owner : manifest.outputs) {
+    if (owner.converter == Content::kRoomConverterName &&
+        owner.alias_of.empty()) {
+      if (auto staged = StageRoomMaterials(root, owner, changes, pending);
+          !staged) {
+        return std::unexpected(staged.error());
+      }
+    }
+  }
+  if (auto valid = CheckWorldOwnership(manifest, {}, pending); !valid) {
+    return std::unexpected(valid.error());
+  }
+  std::vector<OutputBytes> files;
+  for (const auto& [path, bytes] : pending) files.push_back({path, bytes});
+  if (auto written = WriteOutputFiles(root, files); !written) {
+    return std::unexpected(written.error());
+  }
+  return files.size();
+}
 
 Result<std::size_t> UpgradeWorldRoles(const fs::path& root) {
   auto previous = Content::LoadConversionManifest(root);

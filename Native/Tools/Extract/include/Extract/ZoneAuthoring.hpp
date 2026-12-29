@@ -28,4 +28,7 @@ UpgradeZoneAuthoring(const std::filesystem::path& root);
 [[nodiscard]] std::expected<std::size_t, std::string> UpgradeWorldRoles(
     const std::filesystem::path& root);
 
+[[nodiscard]] std::expected<std::size_t, std::string> UpgradeZoneImages(
+    const std::filesystem::path& root);
+
 }  // namespace VS::Extract

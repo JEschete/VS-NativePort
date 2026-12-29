@@ -103,13 +103,14 @@ std::expected<Content::ImageDepth, std::string> DepthOf(
 
 struct ConvertedTexture {
   std::string id;
+  Content::ZoneTextureLocation location;
   std::vector<ImageFile> files;
 };
 
 // The image files of the texture table's TIM `index`, which starts `offset`
 // bytes into the zone.
 std::expected<ConvertedTexture, std::string> ConvertTexture(
-    const SourceFile& zone, std::uint32_t legacy_zone, std::size_t index,
+    const SourceFile& zone, const ZoneRecord& record, std::size_t index,
     std::span<const std::byte> payload, std::size_t offset) {
   const std::string where = std::format("{} texture {}", zone.path, index);
   auto decoded = Content::DecodeTim(payload);
@@ -129,8 +130,10 @@ std::expected<ConvertedTexture, std::string> ConvertTexture(
   if (!image) {
     return std::unexpected(std::format("{}: {}", where, image.error()));
   }
-  const std::string id = Content::ZoneTextureId(legacy_zone, index);
-  auto location = Content::ZoneTextureLocationOf(id);
+  const auto id =
+      Content::ZoneTextureRoleId(record.id, index, decoded->tim.image.rect);
+  auto location = Content::ZoneTextureLocationOf(
+      Content::ZoneTextureId(record.legacy_zone, index));
   if (!location) return std::unexpected(location.error());
   const ImageDocument document{
       .id = id,
@@ -153,16 +156,15 @@ std::expected<ConvertedTexture, std::string> ConvertTexture(
                        .bytes = {payload.begin(), payload.end()}};
   auto read_back = DecodeConvertedFiles(document, location->stem, *files, tim);
   if (!read_back) return std::unexpected(read_back.error());
-  return ConvertedTexture{.id = id, .files = std::move(*files)};
+  return ConvertedTexture{
+      .id = id, .location = *std::move(location), .files = std::move(*files)};
 }
 
 // The TIM bytes a converted texture's files rebuild.
 std::expected<std::vector<std::byte>, std::string> TextureBytesOf(
     const ConvertedTexture& texture) {
-  auto location = Content::ZoneTextureLocationOf(texture.id);
-  if (!location) return std::unexpected(location.error());
   auto document = Content::DecodeImageFiles(
-      location->stem, Content::FileListReader(texture.files));
+      texture.location.stem, Content::FileListReader(texture.files));
   if (!document) return std::unexpected(document.error());
   if (!document->provenance.tim) {
     return std::unexpected(std::format("{} records no source TIM", texture.id));
@@ -552,8 +554,7 @@ std::expected<std::vector<ConvertedTexture>, std::string> ConvertTextures(
     for (std::size_t index = 0; index < zone.textures->size(); ++index) {
       const std::vector<std::byte>& payload = zone.textures->at(index);
       offset += kWordBytes;
-      auto texture =
-          ConvertTexture(source, record.legacy_zone, index, payload, offset);
+      auto texture = ConvertTexture(source, record, index, payload, offset);
       if (!texture) return std::unexpected(texture.error());
       record.textures.push_back(texture->id);
       textures.push_back(std::move(*texture));
@@ -859,12 +860,9 @@ std::expected<ConvertedZone, std::string> ConvertZone(
       !rebuilt) {
     return std::unexpected(rebuilt.error());
   }
-  auto location =
-      textures->empty()
-          ? std::expected<Content::ZoneTextureLocation, std::string>{}
-          : Content::ZoneTextureLocationOf(textures->front().id);
-  if (!location) return std::unexpected(location.error());
-  converted.image_directory = location->directory;
+  if (!textures->empty()) {
+    converted.image_directory = textures->front().location.directory;
+  }
   for (ConvertedTexture& texture : *textures) {
     for (ImageFile& file : texture.files) {
       converted.output.files.push_back(
@@ -888,6 +886,19 @@ bool NeedsAuthoringUpgrade(const ConversionManifest& previous, bool force) {
   return !force && version != previous.converters.end() &&
          version->second >= 1 &&
          version->second < Content::kZndTableConverterVersion;
+}
+
+std::expected<ZoneConversionReport, std::string> ReuseZoneImages(
+    const fs::path& root, const ConversionManifest& previous,
+    ConverterBatch& batch, std::vector<ConversionOutput> kept,
+    ZoneConversionReport report) {
+  if (auto images = UpgradeZoneImages(root); !images) {
+    return std::unexpected(images.error());
+  }
+  auto removed = PublishUnchanged(root, previous, batch, std::move(kept));
+  if (!removed) return std::unexpected(removed.error());
+  report.removed = *removed;
+  return report;
 }
 
 // Each zone's output, which also writes the shared zone tables, and its
@@ -948,10 +959,7 @@ std::expected<ZoneConversionReport, std::string> ConvertDiscZones(
   if (batch.reuse && tables_present &&
       AllUnchanged(previous, root, *inputs, kept, report)) {
     report.unchanged = inputs->size();
-    auto removed = PublishUnchanged(root, previous, batch, std::move(kept));
-    if (!removed) return std::unexpected(removed.error());
-    report.removed = *removed;
-    return report;
+    return ReuseZoneImages(root, previous, batch, std::move(kept), report);
   }
   report.dependencies_recorded = 0;
   auto catalog = LoadAudioCatalog(root);

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -14,6 +15,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -26,6 +28,7 @@
 #include "Content/ImageFiles.hpp"
 #include "Content/NativeImage.hpp"
 #include "Content/RoomDefinition.hpp"
+#include "Content/RoomGeometry.hpp"
 #include "Content/TextFile.hpp"
 #include "Content/TimFile.hpp"
 #include "Content/ZndFile.hpp"
@@ -193,6 +196,25 @@ std::expected<FoundZone, std::string> FindZoneRecord(const DataStore& store,
 
 }  // namespace
 
+std::string ZoneTextureRoleId(std::string_view zone_id, std::size_t slot,
+                              const TimRect& rect) {
+  const bool palette = std::cmp_greater_equal(rect.x, kRoomPaletteFirstColumn);
+  return std::format("image.{}.{}-{:02}", zone_id,
+                     palette ? "palette" : "texels", slot);
+}
+
+std::optional<std::size_t> ZoneTextureSlot(std::string_view stem) {
+  if (stem.empty()) return std::nullopt;
+  std::size_t slot = 0;
+  const auto [ptr, error] =
+      std::from_chars(stem.data(), stem.data() + stem.size(), slot);
+  if (error != std::errc() || ptr != stem.data() + stem.size() ||
+      std::format("{:02}", slot) != stem) {
+    return std::nullopt;
+  }
+  return slot;
+}
+
 std::string ZoneTextureId(std::uint32_t legacy_zone, std::size_t index) {
   return std::format("{}.map.zone{:03}.{:02}", kImageIdKind, legacy_zone,
                      index);
@@ -231,11 +253,56 @@ std::expected<ZoneTextureLocation, std::string> ZoneTextureLocationOf(
 // zone's manifest output.
 namespace {
 
+std::expected<ZoneTextureLocation, std::string> LocateZoneImage(
+    const DataStore& store, std::string_view image_id) {
+  constexpr std::string_view kPrefix = "image.";
+  if (!image_id.starts_with("image.zone.")) {
+    return ZoneTextureLocationOf(image_id);
+  }
+  const auto last = image_id.rfind('.');
+  const auto zone = image_id.substr(kPrefix.size(), last - kPrefix.size());
+  const auto role = image_id.substr(last + 1);
+  const auto* manifest = store.Conversions();
+  const auto* owner = manifest ? manifest->Find(zone) : nullptr;
+  if (!owner || owner->converter != kZndTableConverterName ||
+      !owner->alias_of.empty() ||
+      !(role.starts_with("texels-") || role.starts_with("palette-"))) {
+    return std::unexpected(std::format("unknown zone texture '{}'", image_id));
+  }
+  const auto number = ZoneFileNumber(owner->source);
+  const auto slot = ZoneTextureSlot(role.substr(role.find('-') + 1));
+  if (!number || !slot) {
+    return std::unexpected(std::format("invalid zone texture '{}'", image_id));
+  }
+  auto location = ZoneTextureLocationOf(ZoneTextureId(*number, *slot));
+  if (!location) return std::unexpected(location.error());
+  const auto path = std::format("{}/{}{}", location->directory, location->stem,
+                                kImageSidecarSuffix);
+  if (!std::ranges::contains(owner->files, path)) {
+    return std::unexpected(std::format("{} does not own {}", zone, path));
+  }
+  return location;
+}
+
+bool MatchesZoneImage(const ImageDocument& document, std::string_view requested,
+                      const ConversionOutput& owner,
+                      const ZoneTextureLocation& location) {
+  if (document.id == requested) return true;
+  if (!requested.starts_with("image.map.zone") || !document.provenance.tim) {
+    return false;
+  }
+  const auto number = ZoneFileNumber(owner.source);
+  const auto slot = ZoneTextureSlot(location.stem);
+  return number && slot && requested == ZoneTextureId(*number, *slot) &&
+         document.id ==
+             ZoneTextureRoleId(owner.id, *slot, document.provenance.tim->image);
+}
+
 std::expected<ImageDocument, std::string> CheckedZoneTexture(
     const DataStore& store, std::string_view image_id,
     std::expected<ImageDocument, std::string> (*decode)(
         std::string_view, const ImageFileReader&)) {
-  auto location = ZoneTextureLocationOf(image_id);
+  auto location = LocateZoneImage(store, image_id);
   if (!location) return std::unexpected(location.error());
   auto document =
       decode(location->stem,
@@ -251,7 +318,7 @@ std::expected<ImageDocument, std::string> CheckedZoneTexture(
   }
   auto source = ZoneSource(store, *zone);
   if (!source) return std::unexpected(source.error());
-  if (document->id != image_id ||
+  if (!MatchesZoneImage(*document, image_id, *source->conversion, *location) ||
       document->provenance.source != location->source ||
       document->provenance.source_sha256 != source->conversion->source_sha256) {
     return std::unexpected(

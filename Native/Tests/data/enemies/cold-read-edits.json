@@ -264,8 +264,8 @@
       "edits": [
         {
           "column": "image",
-          "from": "image.map.zone007.07",
-          "to": "image.map.zone007.08"
+          "from": "image.zone.scene-producer-director-credit.palette-07",
+          "to": "image.zone.scene-producer-director-credit.palette-08"
         }
       ]
     },
@@ -310,8 +310,8 @@
       "edits": [
         {
           "column": "image",
-          "from": "image.map.zone012.00",
-          "to": "image.map.zone012.01"
+          "from": "image.zone.wine-cellar-3.texels-00",
+          "to": "image.zone.wine-cellar-3.texels-01"
         }
       ]
     },

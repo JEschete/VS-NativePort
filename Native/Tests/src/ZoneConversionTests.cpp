@@ -685,7 +685,8 @@ void CheckRefusedLoads(const ModelRoot& root) {
   stale.at(at) = stale.at(at) == '0' ? '1' : '0';
   WriteText(sidecar, stale);
   CHECK(ErrorOf(Load(root)) ==
-        "zone.untitled-001: image.map.zone001.00 does not match its "
+        "zone.untitled-001: image.zone.untitled-001.palette-00 does not match "
+        "its "
         "conversion manifest");
   WriteText(sidecar, text);
 }
@@ -853,6 +854,47 @@ TEST_CASE("Zone texture ids name their image files", "[content-tables][znd]") {
                                      .source = "MAP/ZONE009.ZND"});
   CHECK(ErrorOf(content::ZoneTextureLocationOf("image.map.zone009.x")) ==
         "'image.map.zone009.x' is not a zone texture id");
+}
+
+TEST_CASE("Zone image roles validate sidecar ownership before editing tables",
+          "[content-tables][znd][zone-images]") {
+  const ModelRoot root(ZoneSources(Encoded(SampleZone())));
+  RecordArchetype(root.Root());
+  REQUIRE(Convert(root).converted == 1);
+  constexpr std::string_view kPalette = "image.zone.untitled-001.palette-00";
+  constexpr std::string_view kTexels = "image.zone.untitled-001.texels-01";
+  const auto original = OutputFiles(root);
+  const auto path = root.Root() / "textures/zone/ZONE001/00.image.json";
+  auto text = ReadText(path);
+  const auto at = text.find(kPalette);
+  REQUIRE(at != std::string::npos);
+  EditTable(root, ZoneTable::kTextures, kPalette, "image.map.zone001.00");
+  SECTION("wrong sidecar") {
+    WriteText(path, text.replace(at, kPalette.size(), kTexels));
+    const ZoneSnapshot before(root);
+    CHECK_FALSE(extract::UpgradeZoneImages(root.Root()));
+    before.CheckUnchanged(root);
+    return;
+  }
+  WriteText(path, text.replace(at, kPalette.size(), "image.map.zone001.00"));
+  CHECK(Required(extract::UpgradeZoneImages(root.Root())) == 2);
+  CHECK(OutputFiles(root) == original);
+  CHECK(Required(extract::UpgradeZoneImages(root.Root())) == 0);
+}
+
+TEST_CASE("Zone image roles keep imported slots independent of upload order",
+          "[content-tables][znd][zone-images]") {
+  const ModelRoot root(ZoneSources(Encoded(SampleZone())));
+  RecordArchetype(root.Root());
+  REQUIRE(Convert(root).converted == 1);
+  EditTable(root, ZoneTable::kTextures, "image.zone.untitled-001.palette-00",
+            "image.map.zone001.01");
+  auto edited = SampleZone();
+  if (!edited.textures) FAIL("missing fixture texture table");
+  edited.textures->front() = edited.textures->back();
+  CHECK(Loaded(root) == Published(edited));
+  REQUIRE(Convert(root).unchanged == 1);
+  CHECK(Loaded(root) == Published(edited));
 }
 
 TEST_CASE("ZND zones convert to tables that load as their bytes",

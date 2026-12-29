@@ -68,10 +68,10 @@ schemas (`*.schema.json` beside each table) and the native consumers they cite.
 
 | Record | Values | Meaning and edit intent |
 |---|---|---|
-| zone-textures `zone.scene-producer-director-credit/7` | image `image.map.zone007.07` | The zone's eighth texture, loaded into VRAM at its TIM's rectangle when the zone loads. Load the ninth TIM's image there: `image.map.zone007.08`. |
+| zone-textures `zone.scene-producer-director-credit/7` | `image.zone.scene-producer-director-credit.palette-07` | Eighth upload, a palette at (768,224). Select `image.zone.scene-producer-director-credit.palette-08` to load the next palette at (832,224) instead. |
 | zones `zone.scene-dark-coast-transition` | legacy_zone 58; one room slot; no music | Play Wine Cellar's music in it: `music_id` 57, `music` `asset.music.music057.dat`, `wave_bank` `asset.sound.wave0011.dat`. |
 | zone-rooms `zone.city-walls-north/10` | room `room.the-invaders-are-found` | Room slot 10, the room a saved (zone 28, slot 10) location loads. Load slot 18's room there: `room.a-welcome-invasion`. |
-| zone-textures `zone.wine-cellar-3/0` | image `image.map.zone012.00` | Load the zone's second TIM image into the first texture's place: `image.map.zone012.01`. |
+| zone-textures `zone.wine-cellar-3/0` | `image.zone.wine-cellar-3.texels-00` | First upload, texels at (320,0). Load `image.zone.wine-cellar-3.texels-01` at (384,0) instead. |
 | zones `zone.unused-114` | legacy_zone 114; dummy; no room slots | Give the unused zone one empty room slot: `room_slots` 1. |
 
 #### How the edits are checked

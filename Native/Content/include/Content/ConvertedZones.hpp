@@ -5,6 +5,7 @@
 #include <expected>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -26,8 +27,13 @@
 // never converts.
 namespace VS::Content {
 
-// A zone texture's image: image.map.zone009.00 is the first TIM of
-// MAP/ZONE009.ZND, written as textures/zone/ZONE009/00.png and its sidecar.
+// A zone's texel or palette upload. The import slot stays fixed when the
+// authored upload list is reordered or references another zone's image.
+[[nodiscard]] std::string ZoneTextureRoleId(std::string_view zone_id,
+                                            std::size_t slot,
+                                            const TimRect& rect);
+// Compatibility key and physical locator for the original TIM slot.
+[[nodiscard]] std::optional<std::size_t> ZoneTextureSlot(std::string_view stem);
 [[nodiscard]] std::string ZoneTextureId(std::uint32_t legacy_zone,
                                         std::size_t index);
 struct ZoneTextureLocation {
