@@ -19,8 +19,8 @@ namespace VS::Render {
 // 1024x512 image. Shipping frames use owned textures and native targets.
 class PageSpace : public EffectPathTrace {
  public:
-  static constexpr i32 Width = 1024;
-  static constexpr i32 Height = 512;
+  static constexpr i32 kWidth = 1024;
+  static constexpr i32 kHeight = 512;
 
   struct Rect {
     i32 x = 0, y = 0, w = 0, h = 0;
@@ -28,32 +28,21 @@ class PageSpace : public EffectPathTrace {
 
   struct Display {
     Rect area{0, 0, 320,
-              240};     // source rectangle in the page space (w in pixels)
-    i32 screenY = 0;    // first TV line shown
-    i32 screenH = 240;  // TV lines shown
+              240};    // source rectangle in the page space (w in pixels)
+    i32 screen_y = 0;  // first TV line shown
+    i32 screen_height = 240;  // TV lines shown
     bool rgb24 = false;
     bool interlaced = false;
     bool enabled = false;
   };
 
-  // A mixed frame can consume subsequent software fragments as input to a
-  // native pass. The observer never writes the page or changes draw state.
-  class FragmentObserver {
-   public:
-    virtual ~FragmentObserver() = default;
-    virtual void Observe(i32 x, i32 y, u16 source,
-                         std::optional<BlendMode> blend) = 0;
-  };
-  void ObserveFragments(FragmentObserver* observer) {
-    observation_.target = observer;
-  }
   [[nodiscard]] Rect DrawArea() const {
-    return {m_areaX1, m_areaY1, m_areaX2 - m_areaX1 + 1,
-            m_areaY2 - m_areaY1 + 1};
+    return {area_x1_, area_y1_, area_x2_ - area_x1_ + 1,
+            area_y2_ - area_y1_ + 1};
   }
-  [[nodiscard]] i32 DrawOffsetX() const { return m_offX; }
-  [[nodiscard]] i32 DrawOffsetY() const { return m_offY; }
-  [[nodiscard]] bool DitherEnabled() const { return m_dither; }
+  [[nodiscard]] i32 DrawOffsetX() const { return off_x_; }
+  [[nodiscard]] i32 DrawOffsetY() const { return off_y_; }
+  [[nodiscard]] bool DitherEnabled() const { return dither_; }
 
   PageSpace();
 
@@ -62,17 +51,17 @@ class PageSpace : public EffectPathTrace {
             u8 blue);  // ignores draw area and mask, like the GPU fill command
   void Upload(Rect r, const u16* pixels);
   void Download(Rect r, u16* pixels) const;
-  void Copy(Rect src, i32 dstX, i32 dstY);
+  void Copy(Rect src, i32 dst_x, i32 dst_y);
 
   // ---- drawing state (DRAWENV and the E1-E6 commands)
   void SetDrawArea(i32 x1, i32 y1, i32 x2, i32 y2);  // inclusive
   void SetDrawOffset(i32 x, i32 y);
   void SetTexturePage(u16 tpage);  // E1 low bits / polygon tpage field
-  void SetDither(bool on) { m_dither = on; }
+  void SetDither(bool on) { dither_ = on; }
   void SetTextureWindow(u32 word);  // E2 payload
   void SetMask(bool set, bool check) {
-    m_maskSet = set;
-    m_maskCheck = check;
+    mask_set_ = set;
+    mask_check_ = check;
   }
 
   // Executes one packet's command words (the words after the ordering-table
@@ -92,16 +81,16 @@ class PageSpace : public EffectPathTrace {
   bool Draw(const DrawPolygon& polygon, const Rect& target);
 
   // ---- display
-  Display& DisplayState() { return m_display; }
-  const Display& DisplayState() const { return m_display; }
+  Display& DisplayState() { return display_; }
+  const Display& DisplayState() const { return display_; }
   // Converts what the TV shows to RGBA8 (0xAABBGGRR). Returns false when the
   // display is blanked.
   bool Present(std::vector<u32>& rgba, i32& width, i32& height) const;
 
   u16 At(i32 x, i32 y) const {
-    return m_px[(y & (Height - 1)) * Width + (x & (Width - 1))];
+    return px_[(y & (kHeight - 1)) * kWidth + (x & (kWidth - 1))];
   }
-  std::span<const u16> Pixels() const { return m_px; }
+  std::span<const u16> Pixels() const { return px_; }
 
  private:
   struct Vertex {
@@ -131,25 +120,17 @@ class PageSpace : public EffectPathTrace {
   void TransferPixel(i32 x, i32 y, u16 value, bool apply_mask);
   u16 Texel(i32 u, i32 v, u16 clut) const;
 
-  std::vector<u16> m_px;
-  i32 m_areaX1 = 0, m_areaY1 = 0, m_areaX2 = 1023, m_areaY2 = 511;
-  i32 m_offX = 0, m_offY = 0;
-  i32 m_pageX = 0, m_pageY = 0, m_semiMode = 0, m_depth = 0;
-  bool m_dither = false;
-  bool m_maskSet = false, m_maskCheck = false;
-  u32 m_winMaskX = 0, m_winMaskY = 0, m_winOffX = 0, m_winOffY = 0;
-  Display m_display;
-  // Observers belong to the live destination, never to a saved page snapshot.
-  struct Observation {
-    FragmentObserver* target = nullptr;
-    Observation() = default;
-    Observation(const Observation&) {}
-    Observation& operator=(Observation) { return *this; }
-  } observation_;
+  std::vector<u16> px_;
+  i32 area_x1_ = 0, area_y1_ = 0, area_x2_ = 1023, area_y2_ = 511;
+  i32 off_x_ = 0, off_y_ = 0;
+  i32 page_x_ = 0, page_y_ = 0, semi_mode_ = 0, depth_ = 0;
+  bool dither_ = false;
+  bool mask_set_ = false, mask_check_ = false;
+  u32 win_mask_x_ = 0, win_mask_y_ = 0, win_off_x_ = 0, win_off_y_ = 0;
+  Display display_;
 };
 
-// The page space the copied game draws into (libgpu shims) and the host
-// presents.
+// Shared by the historical GPU comparison fixtures.
 PageSpace& GamePages();
 
 }  // namespace VS::Render

@@ -256,7 +256,7 @@ struct DrawListGuard {
 
 void ResetGamePages() {
   PageSpace& pages = GamePages();
-  pages.SetDrawArea(0, 0, PageSpace::Width - 1, PageSpace::Height - 1);
+  pages.SetDrawArea(0, 0, PageSpace::kWidth - 1, PageSpace::kHeight - 1);
   pages.SetDrawOffset(0, 0);
   pages.SetTextureWindow(0);
   pages.SetTexturePage(0);
@@ -779,22 +779,28 @@ TEST_CASE("Invalid native texture materials publish and draw nothing",
   CHECK(list.Close() == 0);
 }
 
-TEST_CASE("Native field layers draw back to front with newest first on ties",
-          "[render][native-field-frame]") {
-  VS::Render::FrameDrawList list;
-  REQUIRE(list.OpenField(2, 8));
+namespace {
+void SubmitInterleavedLayers(VS::Render::FrameDrawList& list) {
   DrawPolygon draw;
   for (auto layer : {2, 0, 2, 7, 1}) {
     draw.corners[0].x = static_cast<std::int16_t>(list.ItemCount());
     REQUIRE(list.SubmitField(draw, layer));
   }
+}
+}  // namespace
+
+TEST_CASE("Native field layers draw back to front with newest first on ties",
+          "[render][native-field-frame]") {
+  VS::Render::FrameDrawList list;
+  REQUIRE(list.OpenField(2, 8));
+  SubmitInterleavedLayers(list);
   std::vector<int> sequence;
   const auto observe = [&](const DrawPolygon& item) {
     sequence.push_back(item.corners[0].x);
   };
   list.Draw(observe);
   CHECK(sequence == std::vector<int>{3, 2, 0, 4, 1});
-  CHECK_FALSE(list.SubmitField(draw, 2));
+  CHECK_FALSE(list.SubmitField({}, 2));
   CHECK_THROWS_AS(list.Draw(observe), std::logic_error);
   CHECK(list.Close() == 0);
   REQUIRE(list.OpenField());

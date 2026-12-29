@@ -181,8 +181,9 @@ void TraceFieldPrimitive(const DrawPolygon& draw, std::uint64_t id) {
 }  // namespace
 
 void FrameDrawList::Draw(const std::function<void(const DrawPolygon&)>& emit) {
-  if (!open_ || drawn_ || !emit)
+  if (!open_ || drawn_ || !emit) {
     throw std::logic_error("invalid field submission");
+  }
   order_.resize(items_.size());
   std::iota(order_.begin(), order_.end(), std::size_t{0});
   std::ranges::sort(order_, [this](std::size_t a, std::size_t b) {
@@ -208,11 +209,13 @@ FrameDrawList& GameFrameDrawList() {
 namespace {
 std::optional<std::size_t> FieldSlot(std::int64_t depth) {
   const auto& list = GameFrameDrawList();
-  if (!list.IsOpen() || !std::in_range<std::int32_t>(depth))
+  if (!list.IsOpen() || !std::in_range<std::int32_t>(depth)) {
     return std::nullopt;
+  }
   const auto slot = static_cast<std::int64_t>(list.Origin()) + depth;
-  if (slot < 0 || !list.Contains(static_cast<std::size_t>(slot)))
+  if (slot < 0 || !list.Contains(static_cast<std::size_t>(slot))) {
     return std::nullopt;
+  }
   return static_cast<std::size_t>(slot);
 }
 }  // namespace

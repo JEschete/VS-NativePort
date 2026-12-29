@@ -691,7 +691,7 @@ class LiveBodyQueueWorld : public LiveBodyGeometryWorld {
     VS::Actors::textureSlotOrigins = saved_origins_;
     Render::InitializeLiveClutAnimation();
     Render::GamePages().Upload(
-        {0, 0, Render::PageSpace::Width, Render::PageSpace::Height},
+        {0, 0, Render::PageSpace::kWidth, Render::PageSpace::kHeight},
         saved_pixels_.data());
     VS::Actors::roomActorScale = saved_room_scale_;
     active = nullptr;

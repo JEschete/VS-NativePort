@@ -1676,8 +1676,8 @@ Render::DrawCorner QuadCorner(const Effects::ParticleQuad& quad,
 // Pages that hold `slot` in the effect CLUT rows and the indexed textures.
 void PrepareIndexedPages(Render::PageSpace& pages,
                          std::span<const std::uint16_t> slot) {
-  pages.SetDrawArea(0, 0, Render::PageSpace::Width - 1,
-                    Render::PageSpace::Height - 1);
+  pages.SetDrawArea(0, 0, Render::PageSpace::kWidth - 1,
+                    Render::PageSpace::kHeight - 1);
   pages.SetDrawOffset(0, 0);
   pages.Upload({.x = 768,
                 .y = kCompositeFirstRow,
@@ -1913,7 +1913,7 @@ void PutClutRows(std::vector<std::uint16_t>& vram, std::int32_t row,
     std::ranges::copy(
         words.subspan(offset, kSlotRowWords),
         vram.begin() + static_cast<std::ptrdiff_t>(
-                           (line * Render::PageSpace::Width) + 768));
+                           (line * Render::PageSpace::kWidth) + 768));
   }
 }
 
@@ -1931,15 +1931,15 @@ TEST_CASE("Later effect CLUTs replace their slot's rows and nothing else",
   Render::PageSpace pages;
   // Non-zero sentinels everywhere, the system palette row 240 included.
   std::vector<std::uint16_t> expected(
-      static_cast<std::size_t>(Render::PageSpace::Width) *
-      Render::PageSpace::Height);
+      static_cast<std::size_t>(Render::PageSpace::kWidth) *
+      Render::PageSpace::kHeight);
   for (std::size_t index = 0; index < expected.size(); ++index) {
     expected[index] = static_cast<std::uint16_t>(1U + (index % 0xFFFFU));
   }
   pages.Upload({.x = 0,
                 .y = 0,
-                .w = Render::PageSpace::Width,
-                .h = Render::PageSpace::Height},
+                .w = Render::PageSpace::kWidth,
+                .h = Render::PageSpace::kHeight},
                expected.data());
   // As E206 then E207 load: a two-row CLUT in slot 1, then a one-row CLUT in
   // the same slot, whose zero fill leaves none of the first's rows behind.

@@ -133,7 +133,7 @@ std::array<render::NativeVertex, 4> NativeVertices(
 
 std::vector<std::uint32_t> VisibleReference(render::PageSpace& reference) {
   reference.DisplayState() = {
-      .area = {0, 0, 32, 24}, .screenH = 24, .enabled = true};
+      .area = {0, 0, 32, 24}, .screen_height = 24, .enabled = true};
   std::vector<std::uint32_t> expected;
   int width = 0;
   int height = 0;
@@ -182,8 +182,8 @@ struct LogoReference {
       commands = commands.subspan(consumed);
     }
     pages.DisplayState() = {.area = {0, 0, 320, 240},
-                            .screenY = 8,
-                            .screenH = 224,
+                            .screen_y = 8,
+                            .screen_height = 224,
                             .enabled = true};
     std::vector<std::uint32_t> result;
     int width = 0;

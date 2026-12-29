@@ -302,15 +302,14 @@ class Layers {
   explicit Layers(bool isolated = false) : isolated_(isolated) {}
 
   void Add(Run run) {
-    constexpr int left = 0, top = 0, right = kWidth, bottom = kHeight;
-    run.ClipFade(top, bottom);
+    run.ClipFade(0, kHeight);
     for (auto& glyph : run.layout.glyphs) {
       const int x = run.x + static_cast<int>(glyph.x);
       const int y = run.y + static_cast<int>(glyph.y);
-      const int x0 = std::max(left, x);
-      const int y0 = std::max(top, y);
-      const int x1 = std::min(right, x + glyph.source.width);
-      const int y1 = std::min(bottom, y + glyph.source.height);
+      const int x0 = std::max(0, x);
+      const int y0 = std::max(0, y);
+      const int x1 = std::min(kWidth, x + glyph.source.width);
+      const int y1 = std::min(kHeight, y + glyph.source.height);
       if (x0 >= x1 || y0 >= y1) {
         glyph.width = 0;
         continue;
@@ -603,32 +602,32 @@ FieldText::Impl* session = nullptr;
 struct FieldText::Impl {
   Impl(FieldText& owner, NativeRenderer& renderer)
       : field(owner), gpu(renderer) {}
-  FieldText& field;
-  NativeRenderer& gpu;
-  FieldGeometry geometry{gpu};
-  InterfaceArt art;
-  std::optional<Dithering> composing;
-  std::shared_ptr<Font> font;
-  std::array<NativeTargetHandle, 2> targets{};
-  std::array<bool, 2> painted{};
-  std::unique_ptr<LoadingPicture> loading;
-  bool visible = true;
-  NativeExtent pixels = kTarget;
   struct WaitingBuffer {
     std::size_t index;
     std::unique_ptr<Layers> layers;
     std::shared_ptr<Font> font;
   };
-  std::optional<WaitingBuffer> waiting;
-  bool standalone = false;
   using Operation = std::variant<Run, Feedback, CaptureBoundary>;
-  std::map<std::size_t, std::vector<Operation>, std::greater<>> pending;
-  std::vector<DrawPolygon> overlay;
+  FieldText& field;
+  NativeRenderer& gpu;
+  std::unique_ptr<LoadingPicture> loading;
   std::unique_ptr<Layers> layers;
   std::unique_ptr<Layers> outer;
   NativeTargetHandle displayed_target = NativeTargetHandle::kNone;
+  std::shared_ptr<Font> font;
+  std::array<NativeTargetHandle, 2> targets{};
+  std::map<std::size_t, std::vector<Operation>, std::greater<>> pending;
+  FieldGeometry geometry{gpu};
+  std::vector<DrawPolygon> overlay;
+  std::optional<WaitingBuffer> waiting;
+  InterfaceArt art;
+  NativeExtent pixels = kTarget;
+  bool visible = true;
+  bool standalone = false;
   bool reported_missing_history = false;
   bool building = false;
+  std::optional<Dithering> composing;
+  std::array<bool, 2> painted{};
 
   void Queue(std::size_t boundary, Run run) {
     if (run.layout.glyphs.empty()) return;

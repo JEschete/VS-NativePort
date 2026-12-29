@@ -45,7 +45,7 @@ u16 NativeTexel(const NativeTextureMaterial& material, i32 u, i32 v) {
 
 }  // namespace
 
-PageSpace::PageSpace() : m_px(static_cast<usize>(Width) * Height, 0) {}
+PageSpace::PageSpace() : px_(static_cast<usize>(kWidth) * kHeight, 0) {}
 
 void PageSpace::TracePrimitive(std::uintptr_t command_address, u32 opcode,
                                std::span<const Vertex> vertices,
@@ -60,7 +60,7 @@ void PageSpace::TracePrimitive(std::uintptr_t command_address, u32 opcode,
     points += std::format(
         "{{\"screen\":[{},{}],\"raster\":[{},{}],"
         "\"uv\":[{},{}],\"rgb\":[{},{},{}]}}",
-        vertex.x - m_offX, vertex.y - m_offY, vertex.x, vertex.y, vertex.u,
+        vertex.x - off_x_, vertex.y - off_y_, vertex.x, vertex.y, vertex.u,
         vertex.v, vertex.r, vertex.g, vertex.b);
   }
   if (primitive.native_texture != nullptr) {
@@ -76,8 +76,8 @@ void PageSpace::TracePrimitive(std::uintptr_t command_address, u32 opcode,
         "\"vertices\":[{}]}}",
         command_address, opcode, primitive.textured, primitive.raw, image.width,
         image.height, material.palette_row, Content::BitsPerPixel(image.depth),
-        static_cast<int>(material.blend), m_dither, m_offX, m_offY, m_areaX1,
-        m_areaY1, m_areaX2, m_areaY2, points);
+        static_cast<int>(material.blend), dither_, off_x_, off_y_, area_x1_,
+        area_y1_, area_x2_, area_y2_, points);
     return;
   }
   VS::Core::LogTrace(
@@ -90,10 +90,10 @@ void PageSpace::TracePrimitive(std::uintptr_t command_address, u32 opcode,
       "\"display_lines\":[{},{}],"
       "\"vertices\":[{}]}}",
       command_address, opcode, primitive.textured, primitive.raw,
-      primitive.clut, m_pageX, m_pageY, m_depth, m_semiMode, m_dither, m_offX,
-      m_offY, m_areaX1, m_areaY1, m_areaX2, m_areaY2, m_display.area.x,
-      m_display.area.y, m_display.area.w, m_display.area.h, m_display.screenY,
-      m_display.screenH, points);
+      primitive.clut, page_x_, page_y_, depth_, semi_mode_, dither_, off_x_,
+      off_y_, area_x1_, area_y1_, area_x2_, area_y2_, display_.area.x,
+      display_.area.y, display_.area.w, display_.area.h, display_.screen_y,
+      display_.screen_height, points);
 }
 
 PageSpace& GamePages() {
@@ -105,14 +105,11 @@ PageSpace& GamePages() {
 // transfers
 
 void PageSpace::TransferPixel(i32 x, i32 y, u16 value, bool apply_mask) {
-  x &= Width - 1;
-  y &= Height - 1;
-  auto& pixel = m_px[y * Width + x];
-  if (apply_mask && m_maskCheck && (pixel & 0x8000)) return;
-  pixel = static_cast<u16>(value | (apply_mask && m_maskSet ? 0x8000 : 0));
-  if (observation_.target) {
-    observation_.target->Observe(x, y, pixel, std::nullopt);
-  }
+  x &= kWidth - 1;
+  y &= kHeight - 1;
+  auto& pixel = px_[y * kWidth + x];
+  if (apply_mask && mask_check_ && (pixel & 0x8000)) return;
+  pixel = static_cast<u16>(value | (apply_mask && mask_set_ ? 0x8000 : 0));
 }
 
 void PageSpace::Fill(Rect r, u8 red, u8 green, u8 blue) {
@@ -141,39 +138,39 @@ void PageSpace::Download(Rect r, u16* pixels) const {
   }
 }
 
-void PageSpace::Copy(Rect src, i32 dstX, i32 dstY) {
+void PageSpace::Copy(Rect src, i32 dst_x, i32 dst_y) {
   std::vector<u16> tmp(static_cast<usize>(src.w) * src.h);
   Download(src, tmp.data());
-  Upload({dstX, dstY, src.w, src.h}, tmp.data());
+  Upload({dst_x, dst_y, src.w, src.h}, tmp.data());
 }
 
 // ------------------------------------------------------------------------------------------------
 // state
 
 void PageSpace::SetDrawArea(i32 x1, i32 y1, i32 x2, i32 y2) {
-  m_areaX1 = Clamp(x1, 0, Width - 1);
-  m_areaY1 = Clamp(y1, 0, Height - 1);
-  m_areaX2 = Clamp(x2, 0, Width - 1);
-  m_areaY2 = Clamp(y2, 0, Height - 1);
+  area_x1_ = Clamp(x1, 0, kWidth - 1);
+  area_y1_ = Clamp(y1, 0, kHeight - 1);
+  area_x2_ = Clamp(x2, 0, kWidth - 1);
+  area_y2_ = Clamp(y2, 0, kHeight - 1);
 }
 
 void PageSpace::SetDrawOffset(i32 x, i32 y) {
-  m_offX = x;
-  m_offY = y;
+  off_x_ = x;
+  off_y_ = y;
 }
 
 void PageSpace::SetTexturePage(u16 tpage) {
-  m_pageX = (tpage & 0xF) * 64;
-  m_pageY = (tpage & 0x10) ? 256 : 0;
-  m_semiMode = (tpage >> 5) & 3;
-  m_depth = (tpage >> 7) & 3;
+  page_x_ = (tpage & 0xF) * 64;
+  page_y_ = (tpage & 0x10) ? 256 : 0;
+  semi_mode_ = (tpage >> 5) & 3;
+  depth_ = (tpage >> 7) & 3;
 }
 
 void PageSpace::SetTextureWindow(u32 w) {
-  m_winMaskX = (w & 0x1F) * 8;
-  m_winMaskY = ((w >> 5) & 0x1F) * 8;
-  m_winOffX = ((w >> 10) & 0x1F) * 8;
-  m_winOffY = ((w >> 15) & 0x1F) * 8;
+  win_mask_x_ = (w & 0x1F) * 8;
+  win_mask_y_ = ((w >> 5) & 0x1F) * 8;
+  win_off_x_ = ((w >> 10) & 0x1F) * 8;
+  win_off_y_ = ((w >> 15) & 0x1F) * 8;
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -186,8 +183,8 @@ usize PageSpace::Execute(std::span<const u32> w) {
   const u32 cmd = w[0] >> 24;
   auto color = [](u32 word) { return word & 0xFFFFFF; };
   auto vertexAt = [&](u32 xy, u32 col) {
-    return Vertex{Sext11(xy) + m_offX,
-                  Sext11(xy >> 16) + m_offY,
+    return Vertex{Sext11(xy) + off_x_,
+                  Sext11(xy >> 16) + off_y_,
                   static_cast<i32>(col & 0xFF),
                   static_cast<i32>((col >> 8) & 0xFF),
                   static_cast<i32>((col >> 16) & 0xFF),
@@ -349,24 +346,24 @@ usize PageSpace::Execute(std::span<const u32> w) {
   switch (cmd) {
     case 0xE1:
       SetTexturePage(static_cast<u16>(w[0] & 0x1FF));
-      m_dither = (w[0] >> 9) & 1;
+      dither_ = (w[0] >> 9) & 1;
       return 1;
     case 0xE2:
       SetTextureWindow(w[0]);
       return 1;
     case 0xE3:
-      m_areaX1 = static_cast<i32>(w[0] & 0x3FF);
-      m_areaY1 = static_cast<i32>((w[0] >> 10) & 0x1FF);
+      area_x1_ = static_cast<i32>(w[0] & 0x3FF);
+      area_y1_ = static_cast<i32>((w[0] >> 10) & 0x1FF);
       return 1;
     case 0xE4:
-      m_areaX2 = static_cast<i32>(w[0] & 0x3FF);
-      m_areaY2 = static_cast<i32>((w[0] >> 10) & 0x1FF);
+      area_x2_ = static_cast<i32>(w[0] & 0x3FF);
+      area_y2_ = static_cast<i32>((w[0] >> 10) & 0x1FF);
       return 1;
     case 0xE5:
-      m_offX = Sext11(w[0]), m_offY = Sext11(w[0] >> 11);
+      off_x_ = Sext11(w[0]), off_y_ = Sext11(w[0] >> 11);
       return 1;
     case 0xE6:
-      m_maskSet = w[0] & 1, m_maskCheck = (w[0] >> 1) & 1;
+      mask_set_ = w[0] & 1, mask_check_ = (w[0] >> 1) & 1;
       return 1;
     case 0x00:
     case 0x01:
@@ -410,8 +407,8 @@ bool PageSpace::DrawAt(const DrawPolygon& polygon,
   for (usize k = 0; k < n; ++k) {
     const DrawCorner& corner = polygon.corners[k];
     const DrawCorner& shade = p.gouraud ? corner : polygon.corners[0];
-    v[k] = Vertex{Sext11(static_cast<u16>(corner.x)) + m_offX,
-                  Sext11(static_cast<u16>(corner.y)) + m_offY,
+    v[k] = Vertex{Sext11(static_cast<u16>(corner.x)) + off_x_,
+                  Sext11(static_cast<u16>(corner.y)) + off_y_,
                   shade.red,
                   shade.green,
                   shade.blue,
@@ -434,16 +431,16 @@ bool PageSpace::DrawAt(const DrawPolygon& polygon,
 bool PageSpace::Draw(const DrawPolygon& polygon) { return DrawAt(polygon, 0); }
 
 bool PageSpace::Draw(const DrawPolygon& polygon, const Rect& target) {
-  const i32 x1 = m_areaX1, y1 = m_areaY1, x2 = m_areaX2, y2 = m_areaY2;
-  m_areaX1 = std::max(x1, target.x);
-  m_areaY1 = std::max(y1, target.y);
-  m_areaX2 = std::min(x2, target.x + target.w - 1);
-  m_areaY2 = std::min(y2, target.y + target.h - 1);
+  const i32 x1 = area_x1_, y1 = area_y1_, x2 = area_x2_, y2 = area_y2_;
+  area_x1_ = std::max(x1, target.x);
+  area_y1_ = std::max(y1, target.y);
+  area_x2_ = std::min(x2, target.x + target.w - 1);
+  area_y2_ = std::min(y2, target.y + target.h - 1);
   const bool drawn = DrawAt(polygon, 0);
-  m_areaX1 = x1;
-  m_areaY1 = y1;
-  m_areaX2 = x2;
-  m_areaY2 = y2;
+  area_x1_ = x1;
+  area_y1_ = y1;
+  area_x2_ = x2;
+  area_y2_ = y2;
   return drawn;
 }
 
@@ -451,34 +448,34 @@ bool PageSpace::Draw(const DrawPolygon& polygon, const Rect& target) {
 // pixels
 
 u16 PageSpace::Texel(i32 u, i32 v, u16 clut) const {
-  u = (u & ~static_cast<i32>(m_winMaskX)) |
-      static_cast<i32>(m_winOffX & m_winMaskX);
-  v = (v & ~static_cast<i32>(m_winMaskY)) |
-      static_cast<i32>(m_winOffY & m_winMaskY);
+  u = (u & ~static_cast<i32>(win_mask_x_)) |
+      static_cast<i32>(win_off_x_ & win_mask_x_);
+  v = (v & ~static_cast<i32>(win_mask_y_)) |
+      static_cast<i32>(win_off_y_ & win_mask_y_);
   u &= 0xFF;
   v &= 0xFF;
   const i32 cx = (clut & 0x3F) * 16, cy = (clut >> 6) & 0x1FF;
-  switch (m_depth) {
+  switch (depth_) {
     case 0: {
-      const u16 word = At(m_pageX + u / 4, m_pageY + v);
+      const u16 word = At(page_x_ + u / 4, page_y_ + v);
       return At(cx + ((word >> ((u & 3) * 4)) & 0xF), cy);
     }
     case 1: {
-      const u16 word = At(m_pageX + u / 2, m_pageY + v);
+      const u16 word = At(page_x_ + u / 2, page_y_ + v);
       return At(cx + ((word >> ((u & 1) * 8)) & 0xFF), cy);
     }
     default:
-      return At(m_pageX + u, m_pageY + v);
+      return At(page_x_ + u, page_y_ + v);
   }
 }
 
 void PageSpace::Plot(i32 x, i32 y, i32 r, i32 g, i32 b, i32 u, i32 v,
                      const Prim& p, bool dither) {
-  if (x < m_areaX1 || x > m_areaX2 || y < m_areaY1 || y > m_areaY2) {
+  if (x < area_x1_ || x > area_x2_ || y < area_y1_ || y > area_y2_) {
     return;
   }
-  u16& d = m_px[(y & (Height - 1)) * Width + (x & (Width - 1))];
-  if (m_maskCheck && (d & 0x8000)) {
+  u16& d = px_[(y & (kHeight - 1)) * kWidth + (x & (kWidth - 1))];
+  if (mask_check_ && (d & 0x8000)) {
     return;
   }
   i32 rr, gg, bb;
@@ -511,12 +508,7 @@ void PageSpace::Plot(i32 x, i32 y, i32 r, i32 g, i32 b, i32 u, i32 v,
   bb = Clamp(bb, 0, 255) >> 3;
   const int mode = p.native_texture != nullptr
                        ? static_cast<int>(p.native_texture->blend)
-                       : m_semiMode;
-  if (observation_.target) {
-    observation_.target->Observe(
-        x, y, static_cast<u16>(rr | (gg << 5) | (bb << 10)),
-        blend ? std::optional{static_cast<BlendMode>(mode)} : std::nullopt);
-  }
+                       : semi_mode_;
   if (blend) {
     const i32 dr = d & 31, dg = (d >> 5) & 31, db = (d >> 10) & 31;
     switch (mode) {
@@ -538,7 +530,7 @@ void PageSpace::Plot(i32 x, i32 y, i32 r, i32 g, i32 b, i32 u, i32 v,
     }
   }
   d = static_cast<u16>(rr | (gg << 5) | (bb << 10) | top |
-                       (m_maskSet ? 0x8000 : 0));
+                       (mask_set_ ? 0x8000 : 0));
 }
 
 void PageSpace::Triangle(const Vertex& a, const Vertex& b, const Vertex& c,
@@ -573,9 +565,9 @@ void PageSpace::Triangle(const Vertex& a, const Vertex& b, const Vertex& c,
   };
   const i64 b0 = bias(v1, v2), b1 = bias(v2, v0), b2 = bias(v0, v1);
   const bool shade = p.gouraud;
-  const bool dither = m_dither && (shade || (p.textured && !p.raw));
-  const i32 x0 = std::max(minX, m_areaX1), x1 = std::min(maxX, m_areaX2);
-  const i32 y0 = std::max(minY, m_areaY1), y1 = std::min(maxY, m_areaY2);
+  const bool dither = dither_ && (shade || (p.textured && !p.raw));
+  const i32 x0 = std::max(minX, area_x1_), x1 = std::min(maxX, area_x2_);
+  const i32 y0 = std::max(minY, area_y1_), y1 = std::min(maxY, area_y2_);
   for (i32 y = y0; y <= y1; ++y) {
     for (i32 x = x0; x <= x1; ++x) {
       const i64 w0 = edge(v1, v2, x, y), w1 = edge(v2, v0, x, y),
@@ -602,8 +594,8 @@ void PageSpace::Rectangle(i32 x, i32 y, i32 w, i32 h, i32 u, i32 v, u32 color,
   const i32 r = static_cast<i32>(color & 0xFF);
   const i32 g = static_cast<i32>((color >> 8) & 0xFF);
   const i32 b = static_cast<i32>((color >> 16) & 0xFF);
-  const i32 xs = std::max(x, m_areaX1), xe = std::min(x + w - 1, m_areaX2);
-  const i32 ys = std::max(y, m_areaY1), ye = std::min(y + h - 1, m_areaY2);
+  const i32 xs = std::max(x, area_x1_), xe = std::min(x + w - 1, area_x2_);
+  const i32 ys = std::max(y, area_y1_), ye = std::min(y + h - 1, area_y2_);
   for (i32 py = ys; py <= ye; ++py) {
     for (i32 px = xs; px <= xe; ++px) {
       Plot(px, py, r, g, b, u + (px - x), v + (py - y), p, false);
@@ -617,7 +609,7 @@ void PageSpace::Line(Vertex a, Vertex b, const Prim& p) {
     return;
   }
   const i32 steps = std::max(std::abs(dx), std::abs(dy));
-  const bool dither = m_dither && p.gouraud;
+  const bool dither = dither_ && p.gouraud;
   for (i32 s = 0; s <= steps; ++s) {
     const i32 x =
         steps ? a.x + (dx * s + (dx >= 0 ? steps / 2 : -steps / 2)) / steps
@@ -640,7 +632,7 @@ void PageSpace::Line(Vertex a, Vertex b, const Prim& p) {
 // display
 
 bool PageSpace::Present(std::vector<u32>& rgba, i32& width, i32& height) const {
-  const Display& d = m_display;
+  const Display& d = display_;
   width = std::max(1, d.area.w);
   height = d.interlaced ? 480 : 240;
   rgba.assign(static_cast<usize>(width) * height, 0xFF000000u);
@@ -648,9 +640,9 @@ bool PageSpace::Present(std::vector<u32>& rgba, i32& width, i32& height) const {
     return false;
   }
   const i32 scale = d.interlaced ? 2 : 1;
-  const i32 lines = std::min(d.screenH * scale, std::max(0, d.area.h));
+  const i32 lines = std::min(d.screen_height * scale, std::max(0, d.area.h));
   for (i32 row = 0; row < lines; ++row) {
-    const i32 outY = d.screenY * scale + row;
+    const i32 outY = d.screen_y * scale + row;
     if (outY < 0 || outY >= height) {
       continue;
     }

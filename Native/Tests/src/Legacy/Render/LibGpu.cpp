@@ -331,8 +331,8 @@ int GpuWalkList(const void* p) {
 DISPENV* PutDispEnv(DISPENV* env) {
   PageSpace::Display& d = GamePages().DisplayState();
   d.area = ToRect(&env->disp);
-  d.screenY = env->screen.y;
-  d.screenH = env->screen.h ? env->screen.h : 240;
+  d.screen_y = env->screen.y;
+  d.screen_height = env->screen.h ? env->screen.h : 240;
   d.rgb24 = env->isrgb24 != 0;
   d.interlaced = env->isinter != 0;
   return env;

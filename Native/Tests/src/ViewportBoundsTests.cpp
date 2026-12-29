@@ -27,7 +27,7 @@ TEST_CASE("Presentation excludes poisoned storage around both framebuffers",
   const int source_x = GENERATE(0, 320);
   const bool mask = GENERATE(false, true);
   PageSpace pages;
-  pages.Fill({0, 0, PageSpace::Width, PageSpace::Height}, 255, 0, 255);
+  pages.Fill({0, 0, PageSpace::kWidth, PageSpace::kHeight}, 255, 0, 255);
   pages.SetDrawArea(source_x, 0, source_x + 319, 223);
   pages.SetDrawOffset(source_x, 0);
   pages.SetMask(mask, false);
@@ -36,8 +36,8 @@ TEST_CASE("Presentation excludes poisoned storage around both framebuffers",
   REQUIRE(pages.Execute(rectangle) == rectangle.size());
   auto& display = pages.DisplayState();
   display.area = {source_x, 0, 320, 224};
-  display.screenY = 8;
-  display.screenH = 224;
+  display.screen_y = 8;
+  display.screen_height = 224;
   display.enabled = true;
   std::vector<u32> frame;
   int width = 0, height = 0;

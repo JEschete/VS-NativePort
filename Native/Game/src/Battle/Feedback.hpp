@@ -14,7 +14,8 @@
 #include "Core/Math/Records.hpp"
 
 namespace VS::Battle {
-static_assert(sizeof(FloatingLabelAtlasRect) == 4 * sizeof(std::int16_t));
+inline constexpr std::size_t kLabelAtlasRectBytes = 8;
+static_assert(sizeof(FloatingLabelAtlasRect) == kLabelAtlasRectBytes);
 
 inline constexpr std::size_t kValueCaptionRectWords = 17;
 inline constexpr std::size_t kLockedLabelHalfHeightCount = 22;

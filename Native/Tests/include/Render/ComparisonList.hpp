@@ -24,7 +24,7 @@ namespace VS::Render::comparison {
 // the walk still apply to them.
 struct DrawTarget {
   PageSpace* surface = nullptr;
-  PageSpace::Rect area{0, 0, PageSpace::Width, PageSpace::Height};
+  PageSpace::Rect area{0, 0, PageSpace::kWidth, PageSpace::kHeight};
 };
 
 // Typed polygons a frame submits to its scene ordering table instead of

@@ -697,8 +697,8 @@ VS::Render::DrawCorner Corner(std::int16_t x, std::int16_t y, std::uint8_t u,
 std::array<std::uint16_t, 4> Composite(const Words& pixels, const Words& clut,
                                        bool semi) {
   VS::Render::PageSpace pages;
-  pages.SetDrawArea(0, 0, VS::Render::PageSpace::Width - 1,
-                    VS::Render::PageSpace::Height - 1);
+  pages.SetDrawArea(0, 0, VS::Render::PageSpace::kWidth - 1,
+                    VS::Render::PageSpace::kHeight - 1);
   pages.SetDrawOffset(0, 0);
   pages.Fill({0, 400, 16, 4}, 128, 64, 32);
   pages.Upload({512, 0, 2, 1}, pixels.data());

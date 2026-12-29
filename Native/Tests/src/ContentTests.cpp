@@ -1012,7 +1012,7 @@ struct MovieScope {
   void Restore() {
     session.reset();
     Render::GamePages().Upload(
-        {0, 0, Render::PageSpace::Width, Render::PageSpace::Height},
+        {0, 0, Render::PageSpace::kWidth, Render::PageSpace::kHeight},
         pixels.data());
     if (!temporary.empty()) {
       std::error_code error;
@@ -1230,7 +1230,8 @@ TEST_CASE("Converted intro movie decodes without changing page ownership",
                    : Content::DataStore::OpenShared(root);
   REQUIRE(opened.has_value());
   Render::GamePages().Fill(
-      {0, 0, Render::PageSpace::Width, Render::PageSpace::Height}, 255, 0, 255);
+      {0, 0, Render::PageSpace::kWidth, Render::PageSpace::kHeight}, 255, 0,
+      255);
   const u16 before = Render::GamePages().At(0, 0);
   auto frame = scope.Update(600);
   if (!frame) FAIL(frame.error());

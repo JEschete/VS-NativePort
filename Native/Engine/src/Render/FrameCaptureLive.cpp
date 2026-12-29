@@ -25,8 +25,9 @@ bool SubmitFieldCapture(int depth,
 }
 
 bool SubmitFieldHistory(const FramebufferEffectFrame& frame) {
-  if (!LiveFieldText() || !GameFrameDrawList().Contains(frame.depth))
+  if (!LiveFieldText() || !GameFrameDrawList().Contains(frame.depth)) {
     return false;
+  }
   QueueFieldHistory(frame.depth, frame);
   return true;
 }
