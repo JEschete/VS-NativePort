@@ -1668,6 +1668,17 @@ int func_800F9800(void) {
                 f"{stem}.h is a retired generated C ABI",
             )
 
+    def test_interface_packet_comparisons_are_not_live_caller_bindings(self):
+        root = Path(__file__).resolve().parents[2] / "Native"
+        helpers = copy_fixups.NATIVE_HELPER_HEADERS
+        self.assertIn("VS::Render::DrawLiveCompactTextAt", helpers)
+        for name in ("DrawLiveCompactText", "DrawLiveCompactTextColor"):
+            self.assertNotIn(f"VS::Render::{name}", helpers)
+        for header in ("SpritesLive.hpp", "UiPacketsLive.hpp"):
+            self.assertFalse((root / "Engine" / "include" / "Render" / header).exists())
+            self.assertTrue((root / "Tests" / "include" / "Render" / header).is_file())
+            self.assertNotIn(header, {Path(path).name for path in helpers.values()})
+
     def test_promoted_distance_slice_has_typed_callers_and_no_address_entries(self):
         owned = self.owned_items()
         for rid, name in {

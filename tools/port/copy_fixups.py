@@ -62,7 +62,7 @@ _CORE_MATH_LIVE = {
         "InterpolateLiveLagrangeScalar", "EvaluateLiveEase"),
 }
 
-# #276 slice A4 (render display, camera and HUD packets, #279): Live adapters keeping the original call shape
+# #276 slice A4 (render display and camera, #279): Live adapters keeping the original call shape
 # over the typed VS::Render cores, by header and owned row.
 _RENDER_LIVE = {
     "DisplayControlLive.hpp": (
@@ -74,17 +74,6 @@ _RENDER_LIVE = {
         ("SetLiveCameraProjectionDistance", "F00287"), ("SetLiveCameraFarClip", "F00288"),
         ("PrepareLiveActorCameraMatrices", "F01006")),
     "DepthCueLive.hpp": (("ApplyLiveDepthCueColor", "F03404"), ("SetLiveFogNearDistance", "F03408")),
-    "UiPacketsLive.hpp": (
-        ("AppendLiveOverlayPrimitive", "F00200"), ("DrawLiveNumericGlyph", "F01351"),
-        ("DrawLiveIntegerRightAligned", "F01352"), ("DrawLiveStatGauge", "F01353"),
-        ("InsertLiveThreeWordPrimitive", "F01405"), ("InsertLiveDrawModeCommand", "F01406"),
-        ("UploadLiveImageRectangle", "F01408"),
-        # #276 row 6 (render textures): the texture move, the ENDING texture-page command, the file menus'
-        # packed-rectangle uploads and reads and the immediate sprite.
-        ("QueueLiveTextureRectangleMove", "F00971"), ("AppendLiveTexturePage", "F02421"),
-        ("UploadLiveImageRectangle", "F02717"), ("UploadLiveImageRectangle", "F03584"),
-        ("ReadLiveImageRectangle", "F02718"), ("ReadLiveImageRectangle", "F03585"),
-        ("DrawLiveImmediateSprite", "F02739")),
     # #276 row 6 (render textures): the texture-page reservations and the TIM parse.
     "TexturePagesLive.hpp": (
         ("InitializeLiveTexturePages", "F00329"), ("AdvanceLiveTexturePageRetirements", "F00330"),
@@ -116,7 +105,6 @@ _RENDER_LIVE = {
     # Game's (#43 GAME_TEXT_LIVE_BINDINGS).
     "EncodedTextLive.hpp": (("MeasureLiveEncodedTextLine", "F01331"),),
     "GameFontLive.hpp": (
-        ("DrawLiveCompactTextColor", "F01325"), ("DrawLiveCompactText", "F01326"),
         ("DrawLiveVariableWidthGlyph", "F01332"), ("SetLiveMenuFontStyle", "F01333")),
 }
 
@@ -506,9 +494,7 @@ NATIVE_HELPER_HEADERS = {
     "VS::Field::LiveRoomCollisionMap": r"Native\Game\include\Field\CollisionSampling.hpp",
     "VS::Audio::Seq::ReleaseLiveSavedVoiceConflicts": r"Native\Engine\include\Audio\MusicVoiceConflicts.hpp",
     "VS::Audio::Driver::ResetLivePlaybackState": r"Native\Engine\include\Audio\PlaybackResetLive.hpp",
-    **{name: r"Native\Engine\include\Render\SpritesLive.hpp"
-       for name in ("VS::Render::QueueLiveDefaultSprite", "VS::Render::QueueLiveSpriteWithTexturePage",
-                    "VS::Render::QueueLiveSprite")},
+    "VS::Render::DrawLiveCompactTextAt": r"Native\Engine\include\Render\GameFontLive.hpp",
     **{f"VS::Render::{name}": r"Native\Engine\include\Render\ModelGeometryLive.hpp"
        for name in ("ProjectLiveGimmickModel", "DrawLiveGimmickGouraudPolygons",
                     "DrawLiveGimmickGouraudPolygonsWithOverrides", "ProjectLiveWeaponModel",
@@ -5525,12 +5511,6 @@ REGEX_FIXES: list[tuple[str, str, str, str]] = [
     (r"", r"\bVS::Actors::BlendActorPose\(\s*&(\w+)->blendPose, &\1->pose, ",
      r"VS::Actors::BlendLiveActorPose(\1->blendPose, \1->pose, ",
      "F01016 #46 typed promotion: the pose binding blends typed keys and skips zero-length blends (#261)"),
-    (r"", r"\bVS::Render::QueueDefaultSprite\(", r"VS::Render::QueueLiveDefaultSprite(",
-     "F04190 #46 typed promotion: the sprite binding bounds packets by the frame primitive buffer (#265)"),
-    (r"", r"\bVS::Render::QueueSpriteWithTexturePage\(", r"VS::Render::QueueLiveSpriteWithTexturePage(",
-     "F04191 #46 typed promotion: the sprite binding bounds packets by the frame primitive buffer (#265)"),
-    (r"", r"\bVS::Render::QueueSprite\(", r"VS::Render::QueueLiveSprite(",
-     "F04192 #46 typed promotion: the sprite binding bounds packets by the frame primitive buffer (#265)"),
     (r"", r"\bVS::Render::TintRoomGeometryPrimitives\(([^,;]+), ([^,;]+), &(\w+), ",
      r"VS::Render::TintLiveRoomGeometryPrimitives(\1, \2, \3, ",
      "F00769 #46 typed promotion: the room binding tints only packets inside the current frame buffer"),
