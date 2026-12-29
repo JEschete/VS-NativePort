@@ -1827,9 +1827,16 @@ int func_800F9800(void) {
                 "VS.Game", r"src\Effects\ScreenDistortion\RadialWarpLive.cpp"
             )
         )
-        self.assertTrue(
+        self.assertFalse(
             scaffold["needs_c_headers"]("VS.Engine", r"src\Render\FrameWarpLive.cpp")
         )
+        renderer = (root / r"Native\Engine\src\Render\FrameWarpLive.cpp").read_text(encoding="utf-8")
+        self.assertIn("GameFrameDrawList().WarpFieldItems(warp)", renderer)
+        self.assertIn("WarpPolygon(warp, item.polygon)", renderer)
+        for retired in ("Legacy/", "GpuPointer", "WarpPacketPolygon", "PrimitivePacketCursor"):
+            self.assertNotIn(retired, renderer)
+        reference = (root / r"Native\Tests\src\WarpReference.cpp").read_text(encoding="utf-8")
+        self.assertIn("WarpPacketPolygon(warp, packets)", reference)
         self.assertEqual(
             self.owned_items()["F02458"]["path"],
             r"Native\Game\src\Effects\ScreenDistortion\RadialWarp.cpp",
@@ -1862,6 +1869,7 @@ int func_800F9800(void) {
         live = (
             root / r"Native\Game\src\Effects\ScreenDistortion\RadialWarpLive.cpp"
         ).read_text(encoding="utf-8")
+        self.assertIn("WarpPolygonVertices(settings, Render::WarpFieldScene)", live)
         self.assertNotIn("ScratchBase", live)
         self.assertNotIn("0x1F800", live)
         self.assertIn("Core::Math::MaskedVectorLength(", core)
