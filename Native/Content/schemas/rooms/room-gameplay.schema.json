@@ -162,13 +162,13 @@
     },
     "trigger_actor": {
       "oneOf": [
-        {"type": "object", "additionalProperties": false, "required": ["model"], "properties": {"model": {"type": "integer", "minimum": 0, "maximum": 4095}}},
-        {"type": "object", "additionalProperties": false, "required": ["slot"], "properties": {"slot": {"type": "integer", "minimum": 0, "maximum": 31}}},
-        {"type": "object", "additionalProperties": false, "required": ["reference"], "properties": {"reference": {"type": "integer", "minimum": 4128, "maximum": 65535}}}
+        {"type": "object", "additionalProperties": false, "required": ["model"], "properties": {"model": {"type": "integer", "minimum": 0, "maximum": 4095, "description": "Find the live actor by its model number."}}},
+        {"type": "object", "additionalProperties": false, "required": ["slot"], "properties": {"slot": {"type": "integer", "minimum": 0, "maximum": 31, "description": "Direct actor slot; slot 0 is the player."}}},
+        {"type": "object", "additionalProperties": false, "required": ["reference"], "properties": {"reference": {"type": "integer", "minimum": 4128, "maximum": 65535, "description": "Original selector outside the canonical model and slot ranges; preserves the full reference."}}}
       ],
       "description": "Match an actor by model or directly by slot. Other imported reference forms retain their exact value."
     },
-    "trigger_flag": {"type": "integer", "minimum": 0, "maximum": 1023},
+    "trigger_flag": {"type": "integer", "minimum": 0, "maximum": 1023, "description": "Script flag ID, including both high index bits; not the value stored in it."},
     "trigger_store": {"type": "integer", "minimum": -32768, "maximum": 32767, "description": "Zero tests for nonzero. Otherwise store the signed result in the indicated flag before negation."},
     "trigger_test": {
       "oneOf": [{"enum": ["less-or-equal", "greater-or-equal", "equal", "not-equal", "less", "greater"]}, {"type": "integer", "minimum": 6, "maximum": 15}],
@@ -179,42 +179,49 @@
       "description": "Exact actor kind, not a mask: leader 1, neutral 2, hostile 4, peaceful 8, auxiliary 16. Preserve other imported kinds numerically."
     },
     "named_condition": {
+      "description": "A predicate in the ordered room trigger list. All predicates must succeed after their individual negations.",
       "type": "object", "additionalProperties": false, "required": ["condition", "not", "operands"],
       "properties": {
-        "condition": {"type": "string"},
-        "not": {"type": "boolean"},
+        "condition": {"type": "string", "description": "The operation to evaluate. Its name selects the exact operand fields."},
+        "not": {"type": "boolean", "description": "Invert the test after any store. A missing actor in a resolved actor test is not a successful negation."},
         "operands": {
+          "description": "Only the named inputs for this operation. Use an empty object for player-state.",
           "type": "object", "additionalProperties": false,
           "properties": {
-            "tile_x": {"$ref": "#/$defs/byte"}, "tile_z": {"$ref": "#/$defs/byte"},
-            "width": {"$ref": "#/$defs/byte"}, "height": {"$ref": "#/$defs/byte"},
-            "actor": {"$ref": "#/$defs/trigger_actor"}, "other_actor": {"$ref": "#/$defs/trigger_actor"},
-            "test": {"$ref": "#/$defs/trigger_test"}, "flag": {"$ref": "#/$defs/trigger_flag"},
-            "immediate": {"$ref": "#/$defs/byte"}, "other_flag": {"$ref": "#/$defs/trigger_flag"},
-            "disposition": {"$ref": "#/$defs/trigger_disposition"},
-            "store_flag": {"$ref": "#/$defs/trigger_store"},
-            "item": {"oneOf": [{"$ref": "#/$defs/id"}, {"type": "integer", "minimum": -32768, "maximum": 32767}]},
-            "gimmick": {"$ref": "#/$defs/byte"},
+            "tile_x": {"$ref": "#/$defs/byte", "description": "Room tile X, or the inclusive left edge of a rectangle."},
+            "tile_z": {"$ref": "#/$defs/byte", "description": "Room tile Z, or the inclusive top edge of a rectangle."},
+            "width": {"$ref": "#/$defs/byte", "description": "Number of tiles along positive X."},
+            "height": {"$ref": "#/$defs/byte", "description": "Number of tiles along positive Z, not elevation."},
+            "actor": {"$ref": "#/$defs/trigger_actor", "description": "Actor tested, or the first member of an ordered pair."},
+            "other_actor": {"$ref": "#/$defs/trigger_actor", "description": "Second member of the requested actor pair."},
+            "test": {"$ref": "#/$defs/trigger_test", "description": "Compare the named flag's value to the right operand."},
+            "flag": {"$ref": "#/$defs/trigger_flag", "description": "Read this flag on the left side of the comparison."},
+            "immediate": {"$ref": "#/$defs/byte", "description": "Unsigned constant on the right, including 128 through 255."},
+            "other_flag": {"$ref": "#/$defs/trigger_flag", "description": "Read this flag on the right side of the comparison."},
+            "disposition": {"$ref": "#/$defs/trigger_disposition", "description": "Count actors whose entire kind equals this value."},
+            "store_flag": {"$ref": "#/$defs/trigger_store", "description": "Result flag, or zero to test the result instead of storing it."},
+            "item": {"oneOf": [{"$ref": "#/$defs/id"}, {"type": "integer", "minimum": -32768, "maximum": 32767}], "description": "Item identity with a signed inventory query number, or the original unmapped query."},
+            "gimmick": {"$ref": "#/$defs/byte", "description": "Room gimmick placement index."},
             "level": {"$ref": "#/$defs/byte", "description": "Zero accepts any height, otherwise 1 minus world Y divided by 128."},
             "facing": {"$ref": "#/$defs/byte", "description": "Zero accepts any facing, otherwise one plus the orientation divided by four."}
           }
         }
       },
       "oneOf": [
-        {"properties": {"condition": {"enum": ["player-tile", "context-tile"]}, "operands": {"required": ["tile_x", "tile_z"], "maxProperties": 2}}},
-        {"properties": {"condition": {"const": "player-rectangle"}, "operands": {"required": ["tile_x", "tile_z", "width", "height"], "maxProperties": 4}}},
-        {"properties": {"condition": {"const": "flag-immediate"}, "operands": {"required": ["test", "flag", "immediate"], "maxProperties": 3}}},
-        {"properties": {"condition": {"enum": ["actor-presence", "actor-retention"]}, "operands": {"required": ["actor"], "maxProperties": 1}}},
-        {"properties": {"condition": {"const": "disposition-count"}, "operands": {"required": ["disposition", "store_flag"], "maxProperties": 2}}},
-        {"properties": {"condition": {"const": "actor-pair"}, "operands": {"required": ["actor", "other_actor"], "maxProperties": 2}}},
-        {"properties": {"condition": {"const": "actor-hp"}, "operands": {"required": ["actor", "store_flag"], "maxProperties": 2}}},
-        {"properties": {"condition": {"const": "player-state"}, "operands": {"maxProperties": 0}}},
-        {"properties": {"condition": {"const": "inventory-count"}, "operands": {"required": ["item", "store_flag"], "maxProperties": 2}}},
-        {"properties": {"condition": {"const": "gimmick-position"}, "operands": {"required": ["gimmick", "tile_x", "tile_z", "level", "facing"], "maxProperties": 5}}},
-        {"properties": {"condition": {"const": "gimmick-height"}, "operands": {"required": ["tile_x", "tile_z", "store_flag"], "maxProperties": 3}}},
-        {"properties": {"condition": {"const": "actor-tile"}, "operands": {"required": ["actor", "tile_x", "tile_z"], "maxProperties": 3}}},
-        {"properties": {"condition": {"const": "actor-rectangle"}, "operands": {"required": ["actor", "tile_x", "tile_z", "width", "height"], "maxProperties": 5}}},
-        {"properties": {"condition": {"const": "flag-pair"}, "operands": {"required": ["test", "flag", "other_flag"], "maxProperties": 3}}}
+        {"properties": {"condition": {"enum": ["player-tile", "context-tile"], "description": "Match the player or the incoming interaction tile."}, "operands": {"required": ["tile_x", "tile_z"], "maxProperties": 2, "description": "Both tile coordinates must match."}}},
+        {"properties": {"condition": {"const": "player-rectangle", "description": "Check that the player is inside the rectangle."}, "operands": {"required": ["tile_x", "tile_z", "width", "height"], "maxProperties": 4, "description": "Tile origin and extents, excluding the far edges."}}},
+        {"properties": {"condition": {"const": "flag-immediate", "description": "Compare a script flag with a literal."}, "operands": {"required": ["test", "flag", "immediate"], "maxProperties": 3, "description": "Read the flag, then compare with the immediate value."}}},
+        {"properties": {"condition": {"enum": ["actor-presence", "actor-retention"], "description": "Check presence or retention after defeat."}, "operands": {"required": ["actor"], "maxProperties": 1, "description": "Actor to find by model or slot."}}},
+        {"properties": {"condition": {"const": "disposition-count", "description": "Count live actors of one kind."}, "operands": {"required": ["disposition", "store_flag"], "maxProperties": 2, "description": "Count an exact kind and store or test the result."}}},
+        {"properties": {"condition": {"const": "actor-pair", "description": "Match an actor-pair request."}, "operands": {"required": ["actor", "other_actor"], "maxProperties": 2, "description": "Both references must resolve and match in this order."}}},
+        {"properties": {"condition": {"const": "actor-hp", "description": "Read the actor's HP percentage."}, "operands": {"required": ["actor", "store_flag"], "maxProperties": 2, "description": "Store the percentage or check for a nonzero percentage."}}},
+        {"properties": {"condition": {"const": "player-state", "description": "Check that player state bits 0x104000 are clear."}, "operands": {"maxProperties": 0, "description": "The state mask is fixed; there are no arguments."}}},
+        {"properties": {"condition": {"const": "inventory-count", "description": "Count an inventory item."}, "operands": {"required": ["item", "store_flag"], "maxProperties": 2, "description": "Store the signed count or test for a nonzero count."}}},
+        {"properties": {"condition": {"const": "gimmick-position", "description": "Match a room gimmick's placement."}, "operands": {"required": ["gimmick", "tile_x", "tile_z", "level", "facing"], "maxProperties": 5, "description": "Check tile, level and facing. Level and facing each accept zero as a wildcard."}}},
+        {"properties": {"condition": {"const": "gimmick-height", "description": "Read the support height under a gimmick."}, "operands": {"required": ["tile_x", "tile_z", "store_flag"], "maxProperties": 3, "description": "Query the tile, negate world Y divided by 128, then store or test."}}},
+        {"properties": {"condition": {"const": "actor-tile", "description": "Match a resolved actor's tile."}, "operands": {"required": ["actor", "tile_x", "tile_z"], "maxProperties": 3, "description": "Actor reference and both coordinates of the required tile."}}},
+        {"properties": {"condition": {"const": "actor-rectangle", "description": "Match a resolved actor inside a rectangle."}, "operands": {"required": ["actor", "tile_x", "tile_z", "width", "height"], "maxProperties": 5, "description": "Actor, inclusive starting tile and dimensions in tiles."}}},
+        {"properties": {"condition": {"const": "flag-pair", "description": "Compare two script flag values."}, "operands": {"required": ["test", "flag", "other_flag"], "maxProperties": 3, "description": "Use flag as the left operand and other_flag as the right."}}}
       ]
     },
     "legacy_condition": {
