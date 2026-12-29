@@ -235,15 +235,17 @@ Result<std::vector<WorkshopModelName>> ReadWorkshopModels(
     std::vector<std::uint8_t> models(table->blades.size() +
                                      table->pieces.size());
     for (const auto& entry : *reserved) {
-      if (entry.offset == kSydModelByte)
+      if (entry.offset == kSydModelByte) {
         models.at(entry.legacy_id) = entry.value;
+      }
     }
     const auto base = kind == WorkshopKind::kBlade ? 0U : kEquipmentItemBase;
     for (std::uint32_t legacy = 1; legacy < models.size(); ++legacy) {
       const auto id = legacy + base;
       if (kind == WorkshopKind::kBlade && models[legacy] == 0 &&
-          item(id) == kUntitledName)
+          item(id) == kUntitledName) {
         continue;
+      }
       names.push_back(
           {.name = item(id), .weapon = WeaponPath(models[legacy]), .item = id});
     }
@@ -762,8 +764,69 @@ Result<ModelIdentities> NameModels(
       NamePaths(weapons, weapon_names, kWeaponModelIdPrefix, UntitledModelSlug);
   if (!named_weapons) return std::unexpected(named_weapons.error());
   return ModelIdentities{.characters = *std::move(named_characters),
-                         .weapons = *std::move(named_weapons)};
+                         .weapons = *std::move(named_weapons),
+                         .previous_ids = {}};
 }
+
+namespace {
+using Shapes = std::map<std::string, Content::WepFile>;
+
+// Palettes and pixels can differ even when the complete articulated shape
+// matches. Two different named owners would not establish a unique role.
+const PathIdentity* MatchingShape(const Content::WepFile& weapon,
+                                  const Shapes& shapes,
+                                  const PathIdentities& names) {
+  const PathIdentity* match = nullptr;
+  for (const auto& [path, candidate] : shapes) {
+    const Content::ShpModel& geometry = candidate;
+    if (geometry != static_cast<const Content::ShpModel&>(weapon) ||
+        candidate.rotations != weapon.rotations) {
+      continue;
+    }
+    if (match) return nullptr;
+    match = &names.at(path);
+  }
+  return match;
+}
+
+Check NameWeaponShapes(const fs::path& root, ModelIdentities& models) {
+  auto& names = models.weapons;
+  const auto unnamed = [](const auto& pair) {
+    return pair.second.display_name.empty();
+  };
+  if (std::ranges::none_of(names, unnamed) ||
+      std::ranges::all_of(names, unnamed)) {
+    return {};
+  }
+  Shapes shapes;
+  Shapes variants;
+  std::set<std::string> taken;
+  for (const auto& [path, name] : names) {
+    auto file = ReadSource(root, path);
+    if (!file) return std::unexpected(file.error());
+    auto weapon = Content::DecodeWep(file->bytes);
+    if (!weapon) return std::unexpected(path + ": " + weapon.error());
+    auto& group = name.display_name.empty() ? variants : shapes;
+    group.emplace(path, *std::move(weapon));
+    taken.insert(name.id);
+  }
+  for (const auto& [path, weapon] : variants) {
+    const auto* match = MatchingShape(weapon, shapes, names);
+    if (!match) continue;
+    const auto base = match->id + "-shape";
+    auto id = base;
+    for (std::size_t suffix = 2; taken.contains(id); ++suffix) {
+      id = std::format("{}-{}", base, suffix);
+    }
+    taken.insert(id);
+    auto& name = names.at(path);
+    models.previous_ids.emplace(id, name.id);
+    name = {.id = std::move(id),
+            .display_name = match->display_name + " shape"};
+  }
+  return {};
+}
+}  // namespace
 
 Result<ModelIdentities> ReadModelIdentities(
     const fs::path& root, std::span<const DataStore::Entry> entries) {
@@ -794,7 +857,12 @@ Result<ModelIdentities> ReadModelIdentities(
   }
   auto workshop = ReadWorkshopModels(root, entries);
   if (!workshop) return std::unexpected(workshop.error());
-  return NameModels(characters, weapons, templates, *workshop);
+  auto models = NameModels(characters, weapons, templates, *workshop);
+  if (!models) return std::unexpected(models.error());
+  if (auto named = NameWeaponShapes(root, *models); !named) {
+    return std::unexpected(named.error());
+  }
+  return models;
 }
 
 Result<PathIdentities> NameArchetypes(

@@ -146,6 +146,7 @@ int Usage() {
       "  VS.Extract event-authoring <datadir>\n"
       "  VS.Extract scene-set-authoring <datadir>\n"
       "  VS.Extract effect-authoring <datadir>\n"
+      "  VS.Extract weapon-shape-authoring <datadir>\n"
       "  VS.Extract workshop-authoring <datadir>\n"
       "      Form 1 files are copied as they are; movies (*.STR) are converted "
       "to Matroska (AV1 + FLAC)\n"
@@ -1347,6 +1348,17 @@ int Run(int argc, char** argv) {
             : Extract::ConvertBestiary(Platform::Utf8Path(argv[2]), *force);
     if (!result) VS::Core::LogError("extract", "{}", result.error());
     return result ? 0 : 1;
+  }
+  if (cmd == "weapon-shape-authoring") {
+    if (argc != kCatalogArguments) return Usage();
+    const auto result =
+        Extract::UpgradeWeaponShapeIds(Platform::Utf8Path(argv[2]));
+    if (!result) {
+      VS::Core::LogError("extract", "weapon shapes: {}", result.error());
+      return 1;
+    }
+    VS::Core::LogInfo("extract", "weapon shapes: {} files updated", *result);
+    return 0;
   }
   if (cmd == "scene-set-authoring" || cmd == "effect-authoring") {
     if (argc != kCatalogArguments) return Usage();

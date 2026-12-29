@@ -32,8 +32,8 @@ bits of its angles (4096 to a turn) and places it at its parent's tip (`ModelRen
 
 | Record | Values | Meaning and edit intent |
 |---|---|---|
-| `model.weapon.untitled-126` ("Equipment model OBJ/7E.WEP") `/asset/extras/vs/bone_rotations/1` | `x` 0, `y` 0, `z` 0 | Bone 1's rest turn. Bone 1 holds the whole model (x -16 to 192); bone 2 (`length` -30) holds no vertex. Turn the weapon a quarter turn about Z in the hand: `z` 1024. Node `bone1` gains the rotation (0, 0, 0.7071, 0.7071). |
-| `model.weapon.untitled-091` ("Equipment model OBJ/5B.WEP") `/asset/extras/vs/bones/1` | `length` -153, `parent` 0, `tag` 0, `body_part` null, `limb_group` null, `auxiliary_tag` 0, `pose_lock_slot` 0 | The shaft. Bone 1 holds the grip (x -30 to 138); bone 2, turned `z` 3970, holds the head (x 165 to 205) 153 units out. Lengthen the shaft by 27: `length` -180. Node `bone2` moves to x 180, and bone 2's inverse bind matrix and vertex positions move 27 with it. |
+| `model.weapon.gastraph-bow-shape-15` ("Equipment model OBJ/7E.WEP") `/asset/extras/vs/bone_rotations/1` | `x` 0, `y` 0, `z` 0 | Bone 1's rest turn. Bone 1 holds the whole model (x -16 to 192); bone 2 (`length` -30) holds no vertex. Turn the weapon a quarter turn about Z in the hand: `z` 1024. Node `bone1` gains the rotation (0, 0, 0.7071, 0.7071). |
+| `model.weapon.arbalest-shape` ("Equipment model OBJ/5B.WEP") `/asset/extras/vs/bones/1` | `length` -153, `parent` 0, `tag` 0, `body_part` null, `limb_group` null, `auxiliary_tag` 0, `pose_lock_slot` 0 | The shaft. Bone 1 holds the grip (x -30 to 138); bone 2, turned `z` 3970, holds the head (x 165 to 205) 153 units out. Lengthen the shaft by 27: `length` -180. Node `bone2` moves to x 180, and bone 2's inverse bind matrix and vertex positions move 27 with it. |
 | `model.weapon.sabre-mace` (Sabre Mace) `/asset/extras/vs/bone_rotations/1` | `x` 0, `y` 4095, `z` 0 | Bone 1's rest turn: one 4096th of a turn about Y. Bone 2 holds the head (x 234 to 303). Flip the mace over its length: `x` 2048, a half turn about X. |
 | `model.weapon.chamkaq` (Chamkaq) `/asset/extras/vs/bones/1` | `length` -132, `parent` 0, `tag` 0, `body_part` null, `limb_group` null, `auxiliary_tag` 0, `pose_lock_slot` 0 | The hilt. Bone 1 holds the grip (x -39 to 131); bone 2, turned `z` 3815, holds the blade (x 133 to 289). Shorten the hilt by 20: `length` -112. Node `bone2` moves to x 112, and bone 2's vertices move -20 with it. |
 | `model.weapon.siege-bow` (Siege Bow) `/asset/extras/vs/bone_rotations/1` | `x` 0, `y` 4095, `z` 0 | Bone 1's rest turn, as on the Sabre Mace. Bone 1 holds the bow (x -31 to 149), bone 2 the part beyond it (x 156 to 183). Turn the bow a quarter turn about Y: `y` 3072. |
@@ -93,10 +93,11 @@ fixture.
   polygon entries, so only the native reader enforces this.
 - Footman's Mace model 2 (OBJ/43) keeps magenta (255, 0, 255) at entries 16-32 and 64 of its bronze row, and no texel
   uses them: placeholder colours the import preserves.
-- Two models name nothing (OBJ/7E and OBJ/5B: ids `untitled-126` and `untitled-091`); the readings identify them by
-  what they hold. The labeller gave 25 named weapons, among them the Siege Bow and the Jazeraint Shield, their file
-  label as `display_name`, because it named weapons only from enemies and enemy parts; it now also takes the workshop's
-  blade and shield names, the names their ids come from (`AssetLabels.cpp` `IndexResults`, `ModelNaming.cpp`
-  `ReadWorkshop`). Only the 21 untitled weapons keep file labels.
+- For models without an item or enemy name, `-shape` identifies the single named weapon with identical
+  geometry, joint data and rest rotations, not an item assignment. OBJ/5B–5F match the Arbalest;
+  OBJ/70–7F match the Gastraph Bow shape but use different texture data (48 rather than 96 palette
+  colours per row). Each keeps its own editable files, original selector and both old aliases.
+  `VS.Extract weapon-shape-authoring <datadir>` moves registered files and updates bindings together.
+  The source path determines sample order, not the spelling of the new ID.
 - No controller run has used these cold-read edits. The native palette edit on #204 changed a weapon's appearance in
   game; the owner covers runtime behaviour by playtesting.

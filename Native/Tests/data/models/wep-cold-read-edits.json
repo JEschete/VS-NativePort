@@ -4,7 +4,7 @@
     {
       "family": "skeleton",
       "kind": "rotation",
-      "model": "model.weapon.untitled-126",
+      "model": "model.weapon.gastraph-bow-shape-15",
       "record": "/asset/extras/vs/bone_rotations/1",
       "edits": [
         {"pointer": "/asset/extras/vs/bone_rotations/1/z", "from": 0, "to": 1024}
@@ -16,7 +16,7 @@
     {
       "family": "skeleton",
       "kind": "bone",
-      "model": "model.weapon.untitled-091",
+      "model": "model.weapon.arbalest-shape",
       "record": "/asset/extras/vs/bones/1",
       "moves": [
         {"bone": 2, "x": 27}

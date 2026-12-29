@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "Content/ActionCatalog.hpp"
+#include "Content/ActorArchetype.hpp"
 #include "Content/AnimationSet.hpp"
 #include "Content/AnimationSetRequests.hpp"
 #include "Content/CatalogTable.hpp"
@@ -24,16 +25,21 @@
 #include "Content/EffectPackage.hpp"
 #include "Content/EffectTemplates.hpp"
 #include "Content/EmbeddedAudio.hpp"
+#include "Content/EnemyCatalogLoading.hpp"
 #include "Content/EtmFile.hpp"
 #include "Content/EventScript.hpp"
 #include "Content/ImageFiles.hpp"
+#include "Content/ItemCatalog.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/RoomDefinition.hpp"
+#include "Content/ShpModelFiles.hpp"
 #include "Content/TextFile.hpp"
+#include "Content/WepModelFiles.hpp"
 #include "Extract/ActionConversion.hpp"
 #include "Extract/AnimationSetNaming.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/EtmConversion.hpp"
+#include "Extract/ModelNaming.hpp"
 #include "Extract/ShpModelConversion.hpp"
 #include "Platform/Paths.hpp"
 
@@ -389,6 +395,114 @@ Result<void> MoveEffect(const fs::path& root, Output& output,
   return {};
 }
 
+Result<void> RenameShapeDocument(Bytes& bytes, const std::string& path,
+                                 const std::string& previous,
+                                 const std::string& id) {
+  auto doc = Content::ParseJsonText(bytes, path);
+  if (!doc) return std::unexpected(doc.error());
+  const auto image = ModelImageId(previous);
+  if (path.ends_with(Content::kImageSidecarSuffix)) {
+    if (!doc->contains("id") || doc->at("id") != image) {
+      return std::unexpected(path + ": mismatched image identity");
+    }
+    doc->at("id") = ModelImageId(id);
+  } else {
+    const Json::json_pointer owner("/asset/extras/vs/id");
+    const Json::json_pointer texture("/asset/extras/vs/texture/image");
+    if (!doc->contains(owner) || doc->at(owner) != previous ||
+        !doc->contains(texture) || doc->at(texture) != image) {
+      return std::unexpected(path + ": mismatched model or texture identity");
+    }
+    doc->at(owner) = id;
+    doc->at(texture) = ModelImageId(id);
+    const auto stem = ModelFileStem(previous);
+    const auto target = ModelFileStem(id);
+    for (const auto key : {"meshes", "buffers", "images"}) {
+      if (!doc->contains(key) || !doc->at(key).is_array()) {
+        return std::unexpected(path + ": missing " + key);
+      }
+      for (auto& entry : doc->at(key)) {
+        if (entry.contains("name") && entry.at("name") == stem) {
+          entry.at("name") = target;
+        }
+        if (!entry.contains("uri") || !entry.at("uri").is_string()) continue;
+        const auto uri = entry.at("uri").get<std::string>();
+        if (uri.starts_with(stem + ".")) {
+          entry.at("uri") = target + uri.substr(stem.size());
+        }
+      }
+    }
+  }
+  bytes = AsBytes(Content::FormatJsonText(*doc) + "\n");
+  return {};
+}
+
+Result<void> MoveWeaponShape(const fs::path& root, Output& output,
+                             const std::string& id, Pending& pending) {
+  const auto prefix = std::format("{}/{}.", Content::kWepModelDirectory,
+                                  ModelFileStem(output.id));
+  const auto dest =
+      std::format("{}/{}.", Content::kWepModelDirectory, ModelFileStem(id));
+  for (auto& file : output.files) {
+    if (!file.starts_with(prefix)) {
+      return std::unexpected(output.id + ": unexpected file " + file);
+    }
+    const auto target = dest + file.substr(prefix.size());
+    if (fs::exists(root / Platform::Utf8Path(target)) ||
+        pending.contains(target)) {
+      return std::unexpected(target +
+                             ": refusing to replace existing weapon file");
+    }
+    auto bytes = ReadFileBytes(root / Platform::Utf8Path(file));
+    if (!bytes) return std::unexpected(bytes.error());
+    if (file.ends_with(Content::kGltfSuffix) ||
+        file.ends_with(Content::kImageSidecarSuffix)) {
+      if (auto named = RenameShapeDocument(*bytes, file, output.id, id);
+          !named) {
+        return named;
+      }
+    }
+    pending.emplace(target, *std::move(bytes));
+    file = target;
+  }
+  output.id = id;
+  return {};
+}
+
+Result<void> StageEquipment(const fs::path& root, const Output& output,
+                            const Changes& changes, Pending& pending) {
+  for (const auto& path : output.files) {
+    if (path.ends_with(".csv")) {
+      auto text = Content::ReadTextFile(root / Platform::Utf8Path(path));
+      if (!text) return std::unexpected(text.error());
+      if (!text->contains("model.weapon.untitled-")) continue;
+      auto renamed = RenameColumnIds(*text, path, "model", changes);
+      if (!renamed) return std::unexpected(renamed.error());
+      if (*renamed) pending.emplace(path, AsBytes(**renamed));
+    } else if (output.converter == Content::kZudArchetypeConverterName &&
+               path.ends_with(".json") &&
+               !path.ends_with(Content::kImageSidecarSuffix)) {
+      auto bytes = ReadFileBytes(root / Platform::Utf8Path(path));
+      if (!bytes) return std::unexpected(bytes.error());
+      auto doc = Content::ParseJsonText(*bytes, path);
+      if (!doc) return std::unexpected(doc.error());
+      bool changed = false;
+      for (const auto key : {"/weapon/model", "/shield/model"}) {
+        const Json::json_pointer ref(key);
+        if (!doc->contains(ref) || !doc->at(ref).is_string()) continue;
+        const auto it = changes.find(doc->at(ref).get<std::string>());
+        if (it == changes.end()) continue;
+        doc->at(ref) = it->second;
+        changed = true;
+      }
+      if (changed) {
+        pending.emplace(path, AsBytes(Content::FormatJsonText(*doc) + "\n"));
+      }
+    }
+  }
+  return {};
+}
+
 Result<void> StageSceneOutput(const fs::path& root, const Output& previous,
                               const Changes& changes, ConverterBatch& batch,
                               Pending& pending) {
@@ -401,11 +515,19 @@ Result<void> StageSceneOutput(const fs::path& root, const Output& previous,
   } else if (auto name = changes.find(output.id); name != changes.end()) {
     const auto move = output.converter == Content::kEffectPackageConverter.name
                           ? MoveEffect
+                      : output.converter == Content::kWepModelConverterName
+                          ? MoveWeaponShape
                           : MoveSceneResource;
     if (auto moved = move(root, output, name->second, pending); !moved) {
       return moved;
     }
     batch.outputs.push_back(AliasOutputOf(output, previous.id));
+  } else if (output.id == Content::kItemOutputId ||
+             output.id == Content::kEnemyCatalogOutputId ||
+             output.converter == Content::kZudArchetypeConverterName) {
+    if (auto staged = StageEquipment(root, output, changes, pending); !staged) {
+      return staged;
+    }
   } else if (output.id == Content::kActionOutputId) {
     if (auto staged = StageEffectActions(root, output, changes, pending);
         !staged) {
@@ -543,6 +665,41 @@ Result<std::size_t> UpgradeSceneEffectIds(const fs::path& root) {
                                    Content::kActionCatalogConverter.name,
                                    Content::kEventScriptConverter.name,
                                    Content::kRoomConverterName};
+  return PublishSceneChanges(root, manifest, changes, kConverters);
+}
+
+Result<std::size_t> UpgradeWeaponShapeIds(const fs::path& root) {
+  const auto previous = Content::LoadConversionManifest(root);
+  if (!previous) return std::unexpected(previous.error());
+  const auto unnamed = [](const Output& output) {
+    return output.alias_of.empty() &&
+           output.converter == Content::kWepModelConverterName &&
+           output.id.starts_with("model.weapon.untitled-");
+  };
+  if (!*previous || std::ranges::none_of((**previous).outputs, unnamed)) {
+    return 0;
+  }
+  const auto& manifest = **previous;
+  const auto entries = DataStore::LoadManifest(root);
+  if (!entries) return std::unexpected(entries.error());
+  const auto names = ReadModelIdentities(root, *entries);
+  if (!names) return std::unexpected(names.error());
+  Changes changes;
+  for (const auto& output : manifest.outputs) {
+    if (!unnamed(output)) continue;
+    const auto model = names->weapons.find(output.source);
+    if (model == names->weapons.end()) continue;
+    const auto& id = model->second.id;
+    const auto old = names->previous_ids.find(id);
+    if (old == names->previous_ids.end()) continue;
+    if (old->second != output.id || manifest.Find(id)) {
+      return std::unexpected(output.id + ": conflicting weapon registration");
+    }
+    changes.emplace(output.id, id);
+  }
+  constexpr std::array kConverters{
+      Content::kWepModelConverterName, Content::kZudArchetypeConverterName,
+      Content::kItemConverterName, Content::kEnemyCatalogConverter.name};
   return PublishSceneChanges(root, manifest, changes, kConverters);
 }
 

@@ -31,6 +31,7 @@
 #include "Content/WepModelFiles.hpp"
 #include "Extract/AnimationAuthoring.hpp"
 #include "Extract/ModelNaming.hpp"
+#include "Extract/SceneAuthoring.hpp"
 #include "Extract/ShpModelConversion.hpp"
 #include "Extract/ZudConversion.hpp"
 
@@ -1205,6 +1206,9 @@ std::expected<ModelAuthoringReport, std::string> UpgradeModelAuthoring(
   if (!archetypes) return std::unexpected(archetypes.error());
   report.named += archetypes->renamed;
   report.written += archetypes->written;
+  const auto shapes = UpgradeWeaponShapeIds(root);
+  if (!shapes) return std::unexpected(shapes.error());
+  report.written += *shapes;
   return report;
 }
 

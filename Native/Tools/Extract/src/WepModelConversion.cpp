@@ -285,10 +285,15 @@ std::expected<ModelConversionReport, std::string> ConvertDiscWeapons(
     // The id the disc file suggests stays a compatibility alias.
     auto legacy = WepModelIdForDiscPath(entry.path);
     if (!legacy) return std::unexpected(legacy.error());
+    std::vector<std::string> aliases{*std::move(legacy)};
+    const auto previous = identities->previous_ids.find((*identity)->id);
+    if (previous != identities->previous_ids.end()) {
+      aliases.push_back(previous->second);
+    }
     jobs.push_back(
         {.expected = WeaponOutputOf(*source, (*identity)->id),
          .companions = {},
-         .aliases = {*std::move(legacy)},
+         .aliases = std::move(aliases),
          .companion_aliases = {},
          .convert = [source = std::move(*source), id = (*identity)->id] {
            return ConvertWepModel(source, id);

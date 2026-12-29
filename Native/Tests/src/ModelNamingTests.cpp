@@ -160,6 +160,34 @@ TEST_CASE("Extracted models are named and keep their disc ids as aliases",
                          ->wep);
 }
 
+TEST_CASE(
+    "Unassigned weapon shapes retain independent appearances and selectors",
+    "[content-models][model-naming][wep][extract]") {
+  const auto models = VS::test_support::ExtractedModels();
+  if (!models) SKIP("Extracted Native/data is unavailable");
+  content::DataStore::ScopedOverride restore;
+  const auto& store = VS::test_support::ExtractedSharedStore(*models);
+  const auto* manifest = store.Conversions();
+  if (!manifest) FAIL("missing model registrations");
+  const auto read = [&store](std::string_view id) {
+    return Required(content::LoadWeaponModelDefinition(store, id));
+  };
+  CheckAlias(*manifest, "model.weapon.untitled-091",
+             "model.weapon.arbalest-shape");
+  CheckAlias(*manifest, "model.obj.7e.wep",
+             "model.weapon.gastraph-bow-shape-15");
+  CHECK(read("model.weapon.arbalest-shape")->wep ==
+        read("model.weapon.arbalest")->wep);
+  const auto base = read("model.weapon.gastraph-bow");
+  const auto variant = read("model.weapon.untitled-126");
+  CHECK(static_cast<const content::ShpModel&>(base->wep) ==
+        static_cast<const content::ShpModel&>(variant->wep));
+  CHECK(base->wep.rotations == variant->wep.rotations);
+  CHECK(base->wep.texture != variant->wep.texture);
+  CHECK(Required(content::ImportedWeaponModelId(*manifest, 126)) ==
+        "model.weapon.gastraph-bow-shape-15");
+}
+
 TEST_CASE("Extracted models leave only the unnamed ones untitled",
           "[content-models][model-naming][extract]") {
   const auto models = VS::test_support::ExtractedModels();
@@ -169,8 +197,8 @@ TEST_CASE("Extracted models leave only the unnamed ones untitled",
       VS::test_support::ExtractedSharedStore(*models).Conversions();
   if (conversions == nullptr) FAIL("missing conversion manifest");
 
-  // Each named output keeps exactly its disc-path alias. The counts are the
-  // models, banks and archetypes no template, workshop result or slot names.
+  // All disc-path aliases remain. Newly identified shapes also retain their
+  // previous authoring identities.
   std::map<std::string, std::size_t, std::less<>> untitled;
   std::map<std::string, std::size_t, std::less<>> aliases;
   const std::map<std::string_view, std::string_view> prefixes{
@@ -192,12 +220,11 @@ TEST_CASE("Extracted models leave only the unnamed ones untitled",
   const std::map<std::string, std::size_t, std::less<>> expected_untitled{
       {std::string(content::kSeqAnimationConverterName), 213},
       {std::string(content::kShpModelConverterName), 94},
-      {std::string(content::kWepModelConverterName), 21},
       {std::string(content::kZudArchetypeConverterName), 12}};
   const std::map<std::string, std::size_t, std::less<>> expected_aliases{
       {std::string(content::kSeqAnimationConverterName), 700},
       {std::string(content::kShpModelConverterName), 202},
-      {std::string(content::kWepModelConverterName), 127},
+      {std::string(content::kWepModelConverterName), 148},
       {std::string(content::kZudArchetypeConverterName), 455}};
   CHECK(untitled == expected_untitled);
   CHECK(aliases == expected_aliases);

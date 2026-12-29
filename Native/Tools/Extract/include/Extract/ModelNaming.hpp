@@ -24,7 +24,9 @@
 // model.character.guildenstern. Each OBJ\<NN>.WEP is model.weapon.<slug>,
 // after the first workshop blade (BLADE.SYD, by item) or shield (SHIELD.SYD)
 // that has it as its model, else the weapon name of the first template whose
-// ZUD weapon is that model. Names read as the game's text (DecodeAssetName).
+// ZUD weapon is that model. Otherwise a unique match to a named weapon's
+// geometry and rotations supplies a shape role, never a shared texture owner.
+// Names read as the game's text (DecodeAssetName).
 // A model no name reaches is untitled-<nnn>, its stem's hexadecimal number in
 // decimal (the number the game loads it by: OBJ/1B.SHP -> untitled-027). A
 // repeated id takes the next free -2, -3 suffix in path order. A model's
@@ -75,6 +77,7 @@ inline constexpr std::uint32_t kNamedWepModelVersion = 4;
 struct ModelIdentities {
   PathIdentities characters;
   PathIdentities weapons;
+  std::map<std::string, std::string> previous_ids;
 };
 
 // One enemy template's names and the models its ZUD holds (disc paths; empty
