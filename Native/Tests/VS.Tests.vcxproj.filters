@@ -810,6 +810,9 @@
     <ClCompile Include="src\GimmickPlacementTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\GimReference.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\GimRenderTestCases.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1750,6 +1753,9 @@
       <Filter>include\Menu</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\FrameDrawListProbe.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Render\GimReference.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\TestSupport\ActionAnimationsFixture.hpp">

@@ -2,15 +2,14 @@
 
 ## Current work
 
-`main` revision `d049c7535`: [MENUF results](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8173687005)
-use retained artwork without page loans. Game Over and the shared file picker
-now use native layers; title files swap independent targets, while Data and
-in-game loading draw on the waiting field picture.
+`main` revision `5dcbbf782`: [Game Over and the shared file picker](https://github.com/JEschete/VS-NativePort/issues/636#issuecomment-8174837069)
+use native layers. The current slice binds GIM artwork by image and palette,
+including column crossfades and empty swaps during room transitions.
 
 ## Next step
 
 Continue [EC-01](plan/EC_REGISTER.md#ec-01-gpu-packet-interpreter-and-page-image-renderer)
-with [GIM splash images and remaining shared UI](https://github.com/JEschete/VS-NativePort/issues/636) before
+with [event scanlines and remaining shared UI](https://github.com/JEschete/VS-NativePort/issues/636) before
 [host integration and retirement](https://github.com/JEschete/VS-NativePort/issues/637).
 
 ## Open limits

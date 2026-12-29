@@ -427,6 +427,36 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "Empty transition frames retain painted pictures and never show a blank "
+    "resize target",
+    "[native-renderer][gpu][field-geometry]") {
+  FieldFixture fixture;
+  auto& gpu = fixture.gpu.renderer;
+  render::FieldText field(gpu);
+  const auto swap = [&](int index, void (*paint)(std::uint32_t*)) {
+    field.Begin();
+    render::ComposeFieldText(index, {0, 0, 320, 224}, paint, nullptr);
+  };
+  const auto empty = +[](std::uint32_t*) {};
+  swap(0, [](std::uint32_t*) {
+    render::VisitFieldPolygon(render::SolidRectangle({0, 0, 320, 224}, 0xFF));
+  });
+  swap(1, [](std::uint32_t*) {
+    render::VisitFieldPolygon(render::SolidRectangle({0, 0, 320, 224}, 0xFF00));
+  });
+  CHECK(Pixel(fixture.Displayed(), 10, 10) == 0xFF0000FFU);
+  swap(0, empty);
+  CHECK(Pixel(fixture.Displayed(), 10, 10) == 0xFF00FF00U);
+  swap(1, empty);
+  CHECK(Pixel(fixture.Displayed(), 10, 10) == 0xFF0000FFU);
+  REQUIRE(field.Reconfigure({640, 480}));
+  swap(0, empty);
+  CHECK(Pixel(fixture.Displayed(), 20, 20) == 0xFF0000FFU);
+  field.Reset();
+  CheckReleased(gpu);
+}
+
+TEST_CASE(
     "Native field triangles respect per-draw clipping and ordered overlays",
     "[native-renderer][gpu][field-geometry]") {
   FieldFixture fixture;

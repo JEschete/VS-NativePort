@@ -103,15 +103,14 @@ The manifest registers one composition and two atlas image outputs per
 source; the 8-bit palette image is present only when the source owns a separate
 palette.
 
-The story/credits renderer loads those typed assets, never raw GIM bytes or a
-reconstructed GIM. Nonempty texture ranges must be reserved before any upload;
-a refused reservation leaves the set unusable, and a crossfade without its
-workspace does not draw. Zero-strip black artwork needs no texture pages.
-Reset retires reservations even before the image reaches ready. Missing,
-invalid or stale assets are reported without a raw-file fallback.
-The remaining page-space rendering backend is EC-01 compatibility, not a
-GIM-format loader. Preservation, authoring and runtime acceptance are tracked
-separately on [#209](https://github.com/JEschete/VS-NativePort/issues/209).
+The story renderer binds the converted sheets and palette rows directly.
+The event's source page number does not place the artwork. Wipes keep signed
+scanline edges; crossfades weight each five-bit input separately and preserve
+marked pixels between overlapping layers. The two script load steps remain.
+An invalid composition publishes no partial layers but still releases script
+waits. Reset drops the set without revoking queued draws. The original packet
+comparison runs only in tests ([#209](https://github.com/JEschete/VS-NativePort/issues/209),
+[#636](https://github.com/JEschete/VS-NativePort/issues/636)).
 
 **Effect FBC palettes (#215):** `VS.Extract images` reads each raw FBC as rows of 256 little-endian 16-bit colour
 words and writes an editable direct-colour PNG (one row per CLUT row, in source order) plus the standard

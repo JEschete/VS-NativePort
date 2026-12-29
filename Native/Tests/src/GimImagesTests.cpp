@@ -5,6 +5,7 @@
 #include <expected>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -14,6 +15,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/GimComposition.hpp"
 #include "Content/NativeImage.hpp"
@@ -23,30 +25,27 @@
 #include "Extract/ImageFilesWriter.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
+#include "Render/FieldDraws.hpp"
+#include "Render/FieldTextLive.hpp"
 #include "Render/Frame.hpp"
 #include "Render/GimImages.hpp"
 #include "Render/GimImagesLive.hpp"
+#include "Render/GimReference.hpp"
+#include "Render/InterfaceArt.hpp"
 #include "Render/PageSpace.hpp"
-#include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
-#include "Render/TexturePagesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
 #include "Render/UiPrimitives.hpp"
+#include "TestSupport/NativeGpu.hpp"
 
 using VS::Core::Math::kQ12Unit;
-using VS::Legacy::ClearOTagR;
 using VS::Legacy::getClut;
 using VS::Legacy::getTPage;
-using VS::Legacy::LoadImage;
-using VS::Legacy::nextPrim;
-using VS::Legacy::RECT;
-using VS::Legacy::setRECT;
-using VS::Legacy::StoreImage;
 
 // Contracts of the #276 row 6 GIM slice: the event scripts' tiled images
 // (BATTLE.PRG 5BF94.c:2347-4449, 4A0A8.c:609-905).
 namespace {
 namespace Render = VS::Render;
+namespace oracle = VS::Render::gim_reference;
 using Packet = std::vector<std::uint32_t>;
 
 constexpr std::uint32_t kLink = 0x123456;
@@ -105,11 +104,11 @@ struct TileCase {
 };
 
 // Every tile numbered from 1, 8-bit texels, pages from 18.
-Render::GimLayer NumberedLayer(const TileCase& c, int brightness) {
-  Render::GimLayer layer;
+oracle::GimLayer NumberedLayer(const TileCase& c, int brightness) {
+  oracle::GimLayer layer;
   layer.columns = static_cast<std::uint8_t>(c.columns);
   layer.rows = static_cast<std::uint8_t>(c.rows);
-  layer.depth = Render::GimTexelDepth::kEightBit;
+  layer.depth = oracle::GimTexelDepth::kEightBit;
   layer.placement = {.offset_x = static_cast<std::int16_t>(c.offset_x),
                      .offset_y = static_cast<std::int16_t>(c.offset_y),
                      .scale_and_order = static_cast<std::int16_t>(c.scale),
@@ -122,7 +121,7 @@ Render::GimLayer NumberedLayer(const TileCase& c, int brightness) {
   return layer;
 }
 
-Render::GimTexture Texture(int framebuffer = 0) {
+oracle::GimTexture Texture(int framebuffer = 0) {
   return {.clut_word = kClut,
           .first_page = 18,
           .page_count = 2,
@@ -208,7 +207,7 @@ TEST_CASE("GIM tiles keep the original's fixed-point grid and packet words",
   for (const TileCase& c : cases) {
     CAPTURE(c.columns, c.rows, c.scale, c.offset_x, c.offset_y);
     FakeQueue queue;
-    CHECK(Render::DrawGimTiles(queue, NumberedLayer(c, 128), Texture()));
+    CHECK(oracle::DrawGimTiles(queue, NumberedLayer(c, 128), Texture()));
     CHECK(queue.packets == ExpectedTiles(c, 128, 0));
   }
 }
@@ -220,7 +219,7 @@ TEST_CASE("GIM scaled tiles clip offscreen rows and columns", "[render-gim]") {
     CAPTURE(x, y);
     const TileCase c{5, 16, 8192, x, y};
     FakeQueue queue;
-    CHECK(Render::DrawGimTiles(queue, NumberedLayer(c, 128), Texture()));
+    CHECK(oracle::DrawGimTiles(queue, NumberedLayer(c, 128), Texture()));
     CHECK(queue.packets == ExpectedTiles(c, 128, 0));
   }
 }
@@ -242,7 +241,7 @@ TEST_CASE("GIM native grids exceed the legacy tile table within a bound",
     CAPTURE(columns, rows);
     const TileCase c{columns, rows, 0, 0, 0};
     FakeQueue queue;
-    CHECK(Render::DrawGimTiles(queue, NumberedLayer(c, 128), Texture()) ==
+    CHECK(oracle::DrawGimTiles(queue, NumberedLayer(c, 128), Texture()) ==
           (static_cast<std::size_t>(columns) * static_cast<std::size_t>(rows) <=
            VS::Content::kGimMaxCompositionCells));
     CHECK(queue.packets == ExpectedTiles(c, 128, 0));
@@ -251,8 +250,8 @@ TEST_CASE("GIM native grids exceed the legacy tile table within a bound",
 
 // A 2x2 grid at half scale spans x 128-192 and y 112-127; only tile 0 has an
 // image.
-Render::GimLayer BackdropLayer() {
-  Render::GimLayer layer = NumberedLayer({2, 2, 2048, 0, 0}, 64);
+oracle::GimLayer BackdropLayer() {
+  oracle::GimLayer layer = NumberedLayer({2, 2, 2048, 0, 0}, 64);
   layer.tiles.assign(4, 0);
   layer.tiles[0] = 5;
   layer.backdrop_color = 0x1234;
@@ -264,7 +263,7 @@ constexpr std::uint32_t kHalfBackdrop = 0x60104450;
 
 TEST_CASE("GIM backdrops border the grid", "[render-gim]") {
   FakeQueue queue;
-  REQUIRE(Render::DrawGimTiles(queue, BackdropLayer(), Texture()));
+  REQUIRE(oracle::DrawGimTiles(queue, BackdropLayer(), Texture()));
   REQUIRE(queue.packets.size() == 8);
   CHECK(queue.packets[0] == Tile(kHalfBackdrop, 0, 320 | (112 << 16)));
   CHECK(queue.packets[1] == Tile(kHalfBackdrop, 127 << 16, 320 | (113 << 16)));
@@ -274,7 +273,7 @@ TEST_CASE("GIM backdrops border the grid", "[render-gim]") {
 
 TEST_CASE("GIM backdrops fill the grid's empty tiles", "[render-gim]") {
   FakeQueue queue;
-  REQUIRE(Render::DrawGimTiles(queue, BackdropLayer(), Texture()));
+  REQUIRE(oracle::DrawGimTiles(queue, BackdropLayer(), Texture()));
   REQUIRE(queue.packets.size() == 8);
   CHECK(queue.packets[4].size() == 11);
   CHECK(queue.packets[5] ==
@@ -287,14 +286,14 @@ TEST_CASE("GIM backdrops fill the grid's empty tiles", "[render-gim]") {
 
 TEST_CASE("GIM transparent black fills empty tiles only when not blending",
           "[render-gim]") {
-  Render::GimLayer layer = BackdropLayer();
+  oracle::GimLayer layer = BackdropLayer();
   layer.backdrop_color = 0x8000;
   FakeQueue opaque;
-  REQUIRE(Render::DrawGimTiles(opaque, layer, Texture()));
+  REQUIRE(oracle::DrawGimTiles(opaque, layer, Texture()));
   CHECK(opaque.packets.size() == 8);
   CHECK(opaque.packets[0][1] == 0x60000000);
   FakeQueue blended;
-  REQUIRE(Render::DrawGimFramebufferFade(blended, layer, Texture()));
+  REQUIRE(oracle::DrawGimFramebufferFade(blended, layer, Texture()));
   REQUIRE(blended.packets.size() == 7);
   CHECK(blended.packets[0][1] == 0x62000000);
   CHECK(blended.packets[4].size() == 11);
@@ -306,7 +305,7 @@ TEST_CASE("GIM unit-scale sprites keep the unmasked left edge",
   // Columns start at x -200, -136, -72, -8, 56 and 120.
   const TileCase c{5, 1, kQ12Unit, -200, 0};
   FakeQueue queue;
-  REQUIRE(Render::DrawGimTiles(queue, NumberedLayer(c, 128), Texture()));
+  REQUIRE(oracle::DrawGimTiles(queue, NumberedLayer(c, 128), Texture()));
   REQUIRE(queue.packets.size() == 2);
   // The original OR'd the sign-extended x into the y half.
   CHECK(queue.packets[0][3] == 0xFFFFFFF8);
@@ -328,7 +327,7 @@ TEST_CASE("GIM framebuffer fades blend the tiles over the other framebuffer",
     AppendFadeSprites(expected, brightness, framebuffer);
   }
   FakeQueue queue;
-  CHECK(Render::DrawGimFramebufferFade(queue, NumberedLayer(c, brightness),
+  CHECK(oracle::DrawGimFramebufferFade(queue, NumberedLayer(c, brightness),
                                        Texture(framebuffer)));
   CHECK(queue.packets == expected);
 }
@@ -336,23 +335,23 @@ TEST_CASE("GIM framebuffer fades blend the tiles over the other framebuffer",
 TEST_CASE("GIM wipes and crossfades fall back to the tiles", "[render-gim]") {
   const TileCase unit{5, 16, 4096, 0, 0};
   FakeQueue wipe;
-  CHECK(Render::DrawGimScanlineWipe(wipe, NumberedLayer(unit, 32), Texture()));
+  CHECK(oracle::DrawGimScanlineWipe(wipe, NumberedLayer(unit, 32), Texture()));
   CHECK(wipe.packets == ExpectedTiles(unit, 128, 0));
   for (const int scale : {4096, 2048}) {
     const TileCase c{5, 16, scale, 0, 0};
     FakeQueue crossfade;
     CHECK(
-        Render::DrawGimCrossfade(crossfade, NumberedLayer(c, 128), Texture()));
+        oracle::DrawGimCrossfade(crossfade, NumberedLayer(c, 128), Texture()));
     CHECK(crossfade.packets == ExpectedTiles(c, 128, 0));
   }
 }
 
 // Lines 0 and 16 are 126 wide; tile 4 is page 1, atlas row 1, atlas column 2.
-Render::GimLayer WipeLayer(int scale, int brightness) {
-  Render::GimLayer layer;
+oracle::GimLayer WipeLayer(int scale, int brightness) {
+  oracle::GimLayer layer;
   layer.columns = 5;
   layer.rows = 16;
-  layer.depth = Render::GimTexelDepth::kEightBit;
+  layer.depth = oracle::GimTexelDepth::kEightBit;
   layer.backdrop_color = 0x7C1F;
   layer.placement.scale_and_order = static_cast<std::int16_t>(scale);
   layer.placement.brightness = static_cast<std::uint8_t>(brightness);
@@ -372,7 +371,7 @@ TEST_CASE("GIM scanline wipes split odd starts and draw empty tiles as lines",
           "[render-gim]") {
   // Half scale shows half of each width: 63 texels from the right.
   FakeQueue queue;
-  REQUIRE(Render::DrawGimScanlineWipe(queue, WipeLayer(2048, 1), Texture()));
+  REQUIRE(oracle::DrawGimScanlineWipe(queue, WipeLayer(2048, 1), Texture()));
   REQUIRE(queue.packets.size() == 3);
   CHECK(queue.packets[0] == Sprite(WipeTileMode(), 128, Position(257, 0),
                                    1 | (1 << 16),
@@ -389,7 +388,7 @@ TEST_CASE("GIM scanline wipes past unit scale recede from the left",
   // Lines 0 and 16 show x 63-319 and the others all of it, one packet per
   // column.
   FakeQueue queue;
-  REQUIRE(Render::DrawGimScanlineWipe(queue, WipeLayer(0x1800, 0), Texture()));
+  REQUIRE(oracle::DrawGimScanlineWipe(queue, WipeLayer(0x1800, 0), Texture()));
   REQUIRE(queue.packets.size() == std::size_t{240} * 5);
   CHECK(queue.packets[0] == Tile(0x40F800F8, Position(63, 0), Position(63, 0)));
   CHECK(queue.packets[4] == Sprite(WipeTileMode(), 128, Position(256, 0),
@@ -400,8 +399,8 @@ TEST_CASE("GIM scanline wipes past unit scale recede from the left",
 TEST_CASE("GIM draw areas switch between the workspace and the framebuffer",
           "[render-gim]") {
   FakeQueue queue;
-  REQUIRE(Render::SetGimWorkspaceDrawArea(queue, 0x100));
-  REQUIRE(Render::SetGimFramebufferDrawArea(queue, 320));
+  REQUIRE(oracle::SetGimWorkspaceDrawArea(queue, 0x100));
+  REQUIRE(oracle::SetGimFramebufferDrawArea(queue, 320));
   REQUIRE(queue.packets.size() == 2);
   CHECK(queue.packets[0] == Tile(0xE3040100, 0xE407FD3F, 0xE5080100));
   CHECK(queue.packets[1] == Tile(0xE3000140, 0xE403BE7F, 0xE5000140));
@@ -409,15 +408,15 @@ TEST_CASE("GIM draw areas switch between the workspace and the framebuffer",
 
 TEST_CASE("GIM crossfades compose each column in the workspace page",
           "[render-gim]") {
-  Render::GimLayer layer;
+  oracle::GimLayer layer;
   layer.columns = 1;
   layer.rows = 1;
-  layer.depth = Render::GimTexelDepth::kEightBit;
+  layer.depth = oracle::GimTexelDepth::kEightBit;
   layer.placement.brightness = 64;
   layer.tiles.resize(1);
   layer.tiles[0] = 0x106;
   FakeQueue queue;
-  REQUIRE(Render::DrawGimCrossfade(queue, layer, Texture()));
+  REQUIRE(oracle::DrawGimCrossfade(queue, layer, Texture()));
 
   // The workspace is page 20 (x 256); the other framebuffer is at x 320. The
   // column is 15 lines high from y 113.
@@ -463,13 +462,13 @@ TEST_CASE("GIM crossfades compose each column in the workspace page",
 
   layer.columns = 251;
   FakeQueue refused;
-  CHECK_FALSE(Render::DrawGimCrossfade(refused, layer, Texture()));
+  CHECK_FALSE(oracle::DrawGimCrossfade(refused, layer, Texture()));
   CHECK(refused.packets.empty());
 }
 
 // --- Loading -------------------------------------------------------------
 
-class FakeHost final : public Render::GimHost {
+class FakeHost final : public oracle::GimHost {
  public:
   struct Upload {
     Render::ScreenRect area;
@@ -486,7 +485,7 @@ class FakeHost final : public Render::GimHost {
   std::vector<std::pair<std::uint32_t, std::uint32_t>> retired;
   std::uint32_t random_value = 0;
   std::vector<int> random_requests;
-  std::vector<Render::GimRefusal> refusals;
+  std::vector<oracle::GimRefusal> refusals;
 
   void UploadImage(const Render::ScreenRect& area,
                    std::span<const std::uint16_t> pixels) override {
@@ -508,7 +507,7 @@ class FakeHost final : public Render::GimHost {
     random_requests.push_back(bit_count);
     return random_value;
   }
-  void Refuse(Render::GimRefusal refusal) override {
+  void Refuse(oracle::GimRefusal refusal) override {
     refusals.push_back(refusal);
   }
 };
@@ -688,7 +687,7 @@ std::vector<std::uint16_t> OriginalGimWords(const std::filesystem::path& root,
 }
 
 struct OriginalGim {
-  Render::GimImageSet set = Render::MakeGimImageSet(25);
+  oracle::GimImageSet set = oracle::MakeGimImageSet(25);
   FakeHost host;
   std::size_t layer_count = 0;
 };
@@ -706,8 +705,8 @@ void OriginalGimUpload(FakeHost& host, const std::vector<std::uint16_t>& words,
 OriginalGim OriginalGimInputs(const std::vector<std::uint16_t>& words) {
   OriginalGim original;
   original.layer_count = words.at(3) + 1;
-  REQUIRE(original.layer_count <= Render::kGimLayerCount);
-  std::array<std::uint16_t, Render::kGimLayerCount> modes{};
+  REQUIRE(original.layer_count <= oracle::kGimLayerCount);
+  std::array<std::uint16_t, oracle::kGimLayerCount> modes{};
   std::size_t offset = 0;
   for (std::size_t index = 0; index < original.layer_count; ++index) {
     auto& layer = original.set.layers.at(index);
@@ -725,8 +724,8 @@ OriginalGim OriginalGimInputs(const std::vector<std::uint16_t>& words) {
   for (std::size_t index = 0; index < original.layer_count; ++index) {
     auto& layer = original.set.layers.at(index);
     const auto mode = modes.at(index);
-    layer.depth = mode == 0 ? Render::GimTexelDepth::kFourBit
-                            : Render::GimTexelDepth::kEightBit;
+    layer.depth = mode == 0 ? oracle::GimTexelDepth::kFourBit
+                            : oracle::GimTexelDepth::kEightBit;
     layer.owns_palette = mode == 2;
     layer.backdrop_color = words.at(palette + (mode == 0   ? index * 16
                                                : mode == 1 ? 64
@@ -749,13 +748,13 @@ OriginalGim OriginalGimInputs(const std::vector<std::uint16_t>& words) {
                        static_cast<std::int16_t>(height)});
   }
   original.set.usable = true;
-  original.set.phase = Render::GimLoadPhase::kReady;
+  original.set.phase = oracle::GimLoadPhase::kReady;
   return original;
 }
 
 void CheckImportedGimLayer(const VS::Content::GimCompositionLayer& composition,
-                           const Render::GimLayer& expected,
-                           const Render::GimLayer& actual) {
+                           const oracle::GimLayer& expected,
+                           const oracle::GimLayer& actual) {
   CHECK(actual.columns == expected.columns);
   CHECK(actual.rows == expected.rows);
   CHECK(actual.depth == expected.depth);
@@ -769,7 +768,7 @@ void CheckImportedGimLayer(const VS::Content::GimCompositionLayer& composition,
 
 void CheckImportedGimLayers(const VS::Content::GimCompositionAssets& assets,
                             const OriginalGim& original,
-                            const Render::GimImageSet& loaded) {
+                            const oracle::GimImageSet& loaded) {
   REQUIRE(assets.composition.layers.size() == original.layer_count);
   CHECK(loaded.page_count == original.set.page_count);
   for (std::size_t index = 0; index < original.layer_count; ++index) {
@@ -794,24 +793,127 @@ Render::PageSpace GimPageSpace(const FakeHost& host) {
 }
 
 struct GimPresentation {
-  Render::GimDrawRoutine routine;
-  Render::GimPlacement placement;
+  oracle::GimDrawRoutine routine;
+  oracle::GimPlacement placement;
 };
 
+struct NativeGimHost final : Render::GimHost {
+  std::vector<Render::GimRefusal> refusals;
+  std::uint32_t RandomBits(int) override { return 0; }
+  void Refuse(Render::GimRefusal value) override { refusals.push_back(value); }
+};
+
+Render::GimImageSet NativeSet(const VS::Content::GimCompositionAssets& assets) {
+  NativeGimHost host;
+  auto set = Render::MakeGimImageSet();
+  REQUIRE_FALSE(Render::UpdateGimImageSet(set, &assets, host));
+  REQUIRE(set.usable);
+  REQUIRE_FALSE(Render::UpdateGimImageSet(set, nullptr, host));
+  REQUIRE(Render::UpdateGimImageSet(set, nullptr, host));
+  REQUIRE(host.refusals.empty());
+  return set;
+}
+
+struct NativeGimRenderer {
+  VS::test_support::GpuFixture gpu;
+  Render::FieldText field{gpu.renderer};
+  Render::PageSpace saved = std::move(Render::GamePages());
+  std::array<std::uint32_t, 32> slots{};
+  NativeGimRenderer() {
+    Render::GamePages() = Render::PageSpace{};
+    Render::GamePages().DisplayState().enabled = true;
+    Render::GamePages().SetDrawArea(0, 0, 319, 223);
+  }
+  ~NativeGimRenderer() {
+    static_cast<void>(Render::GameFrameDrawList().Abandon());
+    Render::GamePages() = std::move(saved);
+  }
+
+  static void Queue(Render::GimImageSet& set, const GimPresentation& spec,
+                    std::size_t index) {
+    auto& layer = set.layers.at(index);
+    if (layer.cells.empty()) return;
+    const auto& p = spec.placement;
+    NativeGimHost host;
+    const Render::GimLayerSetup setup{
+        static_cast<Render::GimDrawRoutine>(spec.routine),
+        {p.offset_x, p.offset_y, p.scale_and_order, p.brightness}};
+    REQUIRE(Render::ConfigureGimLayer(set, index, setup, host));
+    Render::GimDraws draws;
+    REQUIRE(Render::DrawGimLayer(draws, set, index));
+    const auto order = Render::GimLayerOrder(set, index);
+    if (!draws.empty()) {
+      REQUIRE(Render::SubmitFieldOverlay(
+          static_cast<Render::OverlayLayer>(order.depth), draws));
+    }
+  }
+
+  Render::NativePixels Draw(Render::GimImageSet& set,
+                            const GimPresentation& spec, int framebuffer,
+                            std::optional<std::size_t> only_layer) {
+    VS::Legacy::ClearOTagR(slots.data(), static_cast<int>(slots.size()));
+    auto& list = Render::GameFrameDrawList();
+    REQUIRE(list.OpenField(slots));
+    REQUIRE(list.SubmitField(Render::SolidRectangle({0, 0, 320, 224}, 0x705030),
+                             16));
+    for (std::size_t i = 0; i < set.layers.size(); ++i) {
+      if (!only_layer || *only_layer == i) Queue(set, spec, i);
+    }
+    Render::ComposeFieldText(framebuffer, {0, 0, 320, 224},
+                             VS::Legacy::DrawOTag, &slots.back());
+    REQUIRE(list.Close() == 0);
+    field.Begin();
+    Render::ComposeFieldText(
+        1 - framebuffer, {0, 0, 320, 224}, [](std::uint32_t*) {}, nullptr);
+    const auto shown = gpu.renderer.Presentation();
+    if (!shown) FAIL("Missing native GIM frame");
+    auto image = gpu.renderer.Readback(shown->target);
+    if (!image) FAIL(image.error());
+    return *std::move(image);
+  }
+};
+
+void CheckVisibleGim(const Render::PageSpace& expected,
+                     const Render::NativePixels& image, int framebuffer) {
+  const int left = framebuffer == 0 ? 320 : 0;
+  std::size_t different = 0;
+  int first = -1;
+  std::uint32_t from = 0, to = 0;
+  for (int y = 0; y < 224; ++y) {
+    for (int x = 0; x < 320; ++x) {
+      const auto source = VS::Content::ColorOfWord(expected.At(left + x, y));
+      const auto original = 0xFF000000U | source.red |
+                            (std::uint32_t{source.green} << 8) |
+                            (std::uint32_t{source.blue} << 16);
+      const auto actual =
+          image.rgba.at(static_cast<std::size_t>(y + 8) * 320 + x);
+      if (original == actual) continue;
+      if (!different) {
+        first = y * 320 + x;
+        from = original;
+        to = actual;
+      }
+      ++different;
+    }
+  }
+  CAPTURE(first, from, to);
+  CHECK(different == 0);
+}
+
 std::vector<Packet> GimFramePackets(
-    Render::GimImageSet set, const GimPresentation& presentation,
+    oracle::GimImageSet set, const GimPresentation& presentation,
     int framebuffer, std::optional<std::size_t> only_layer = std::nullopt) {
   FakeHost host;
   std::vector<Packet> packets;
-  for (std::size_t index = 0; index < Render::kGimLayerCount; ++index) {
+  for (std::size_t index = 0; index < oracle::kGimLayerCount; ++index) {
     if (only_layer && index != *only_layer) continue;
     if (set.layers.at(index).tiles.empty()) continue;
-    REQUIRE(Render::ConfigureGimLayer(
+    REQUIRE(oracle::ConfigureGimLayer(
         set, index,
         {.routine = presentation.routine, .placement = presentation.placement},
         host));
     FakeQueue queue;
-    REQUIRE(Render::DrawGimLayer(queue, set, index, framebuffer));
+    REQUIRE(oracle::DrawGimLayer(queue, set, index, framebuffer));
     packets.insert(packets.end(), queue.packets.rbegin(), queue.packets.rend());
   }
   return packets;
@@ -834,10 +936,11 @@ void ExecuteGimFrame(Render::PageSpace& pages,
 }
 
 void CheckGimFrame(const OriginalGim& original,
-                   const Render::GimImageSet& loaded,
+                   const oracle::GimImageSet& loaded,
                    const FakeHost& loaded_host,
                    const GimPresentation& presentation, int framebuffer,
-                   std::optional<std::size_t> only_layer) {
+                   std::optional<std::size_t> only_layer,
+                   NativeGimRenderer& gpu, Render::GimImageSet& native) {
   const auto reference =
       GimFramePackets(original.set, presentation, framebuffer, only_layer);
   const auto actual =
@@ -848,36 +951,40 @@ void CheckGimFrame(const OriginalGim& original,
   ExecuteGimFrame(expected_pixels, reference, framebuffer);
   ExecuteGimFrame(actual_pixels, actual, framebuffer);
   CHECK(std::ranges::equal(actual_pixels.Pixels(), expected_pixels.Pixels()));
+  CheckVisibleGim(expected_pixels,
+                  gpu.Draw(native, presentation, framebuffer, only_layer),
+                  framebuffer);
 }
 
 void CheckGimPresentation(const OriginalGim& original,
-                          const Render::GimImageSet& loaded,
-                          const FakeHost& loaded_host) {
+                          const oracle::GimImageSet& loaded,
+                          const FakeHost& loaded_host, NativeGimRenderer& gpu,
+                          Render::GimImageSet& native) {
   constexpr std::array kPresentations{
-      GimPresentation{Render::GimDrawRoutine::kTiles, {}},
+      GimPresentation{oracle::GimDrawRoutine::kTiles, {}},
       GimPresentation{
-          Render::GimDrawRoutine::kTiles,
+          oracle::GimDrawRoutine::kTiles,
           {.offset_x = -19, .offset_y = 13, .scale_and_order = 2048}},
       GimPresentation{
-          Render::GimDrawRoutine::kTiles,
+          oracle::GimDrawRoutine::kTiles,
           {.offset_x = 23, .offset_y = -17, .scale_and_order = 6144}},
-      GimPresentation{Render::GimDrawRoutine::kFramebufferFade,
+      GimPresentation{oracle::GimDrawRoutine::kFramebufferFade,
                       {.brightness = 64}},
-      GimPresentation{Render::GimDrawRoutine::kScanlineWipe,
+      GimPresentation{oracle::GimDrawRoutine::kScanlineWipe,
                       {.scale_and_order = 3072, .brightness = 0}},
-      GimPresentation{Render::GimDrawRoutine::kCrossfade, {.brightness = 64}},
+      GimPresentation{oracle::GimDrawRoutine::kCrossfade, {.brightness = 64}},
   };
   for (const auto& presentation : kPresentations) {
     for (const int framebuffer : {0, 1}) {
       CAPTURE(presentation.routine, presentation.placement.scale_and_order,
               framebuffer);
       CheckGimFrame(original, loaded, loaded_host, presentation, framebuffer,
-                    std::nullopt);
+                    std::nullopt, gpu, native);
       if (original.layer_count == 1) continue;
       for (std::size_t layer = 0; layer < original.layer_count; ++layer) {
         CAPTURE(layer);
         CheckGimFrame(original, loaded, loaded_host, presentation, framebuffer,
-                      layer);
+                      layer, gpu, native);
       }
     }
   }
@@ -902,6 +1009,7 @@ TEST_CASE(
     "[render-gim][gim-preservation][extract]") {
   const std::filesystem::path root = "Native/data";
   const auto manifest = GimCorpusManifest(root);
+  NativeGimRenderer gpu;
   std::size_t count = 0;
   for (const auto& output : manifest.outputs) {
     if (output.converter != VS::Content::kGimCompositionConverter.name ||
@@ -915,13 +1023,14 @@ TEST_CASE(
     const OriginalGim original =
         OriginalGimInputs(OriginalGimWords(root, output.source));
     FakeHost host;
-    auto loaded = Render::MakeGimImageSet(25);
-    CHECK_FALSE(Render::UpdateGimImageSet(loaded, &*assets, host));
+    auto loaded = oracle::MakeGimImageSet(25);
+    CHECK_FALSE(oracle::UpdateGimImageSet(loaded, &*assets, host));
     REQUIRE(loaded.usable);
     CHECK(host.uploads == original.host.uploads);
     CHECK(host.clut_loads == original.host.clut_loads);
     CheckImportedGimLayers(*assets, original, loaded);
-    CheckGimPresentation(original, loaded, host);
+    auto native = NativeSet(*assets);
+    CheckGimPresentation(original, loaded, host, gpu, native);
     ++count;
   }
   CHECK(count == 49);
@@ -982,22 +1091,13 @@ VS::Content::GimCompositionAssets EditColdReadGim(
   return assets;
 }
 
-std::vector<std::uint16_t> NativeGimFrame(
-    const VS::Content::GimCompositionAssets& assets, std::size_t layer) {
-  FakeHost host;
-  auto set = Render::MakeGimImageSet(25);
-  CHECK_FALSE(Render::UpdateGimImageSet(set, &assets, host));
-  REQUIRE(set.usable);
-  CHECK_FALSE(Render::UpdateGimImageSet(set, nullptr, host));
-  CHECK(set.phase == Render::GimLoadPhase::kReady);
-  auto pages = GimPageSpace(host);
-  ExecuteGimFrame(
-      pages,
-      GimFramePackets(set, {Render::GimDrawRoutine::kTiles, {}}, 0, layer), 0);
-  std::vector<std::uint16_t> frame(std::size_t{320} * 240);
-  pages.Download({320, 0, 320, 240}, frame.data());
-  REQUIRE(Render::ReleaseGimImageSet(set, host));
-  return frame;
+std::vector<std::uint32_t> NativeGimFrame(
+    NativeGimRenderer& gpu, const VS::Content::GimCompositionAssets& assets,
+    std::size_t layer) {
+  auto set = NativeSet(assets);
+  auto frame = gpu.Draw(set, {oracle::GimDrawRoutine::kTiles, {}}, 0, layer);
+  REQUIRE(Render::ReleaseGimImageSet(set));
+  return std::move(frame.rgba);
 }
 
 std::size_t OccupiedGimLayer(
@@ -1022,18 +1122,19 @@ TEST_CASE("Seeded GIM native edits survive reload and change rendered artwork",
                             "asset.gim.wanderer-caption-alternate"};
   const std::filesystem::path root = "Native/data";
   const auto manifest = GimCorpusManifest(root);
+  NativeGimRenderer gpu;
   for (const std::string_view id : kIds) {
     CAPTURE(id);
     const auto assets =
         VS::Content::LoadGimCompositionAssets(root, manifest, id);
     if (!assets) FAIL(assets.error());
     const std::size_t layer = OccupiedGimLayer(assets->composition);
-    const auto before = NativeGimFrame(*assets, layer);
+    const auto before = NativeGimFrame(gpu, *assets, layer);
     const auto edited = EditColdReadGim(*assets, layer);
-    const auto after = NativeGimFrame(edited, layer);
+    const auto after = NativeGimFrame(gpu, edited, layer);
     CHECK(after != before);
-    CHECK(NativeGimFrame(edited, layer) == after);
-    CHECK(NativeGimFrame(*assets, layer) == before);
+    CHECK(NativeGimFrame(gpu, edited, layer) == after);
+    CHECK(NativeGimFrame(gpu, *assets, layer) == before);
   }
 }
 
@@ -1076,11 +1177,11 @@ TEST_CASE("GIM native seventh atlas pages retain their full texture coordinate",
           "[render-gim]") {
   const auto assets = MakeSeventhPageAssets();
   FakeHost host;
-  auto set = Render::MakeGimImageSet(25);
-  CHECK_FALSE(Render::UpdateGimImageSet(set, &assets, host));
+  auto set = oracle::MakeGimImageSet(25);
+  CHECK_FALSE(oracle::UpdateGimImageSet(set, &assets, host));
   REQUIRE(set.usable);
   FakeQueue queue;
-  REQUIRE(Render::DrawGimLayer(queue, set, 1, 0));
+  REQUIRE(oracle::DrawGimLayer(queue, set, 1, 0));
   REQUIRE(queue.packets.size() == 1);
   CHECK(queue.packets.front().at(1) == 0xE10000BFU);
   auto pages = GimPageSpace(host);
@@ -1140,25 +1241,34 @@ void CheckWideRoundTrip(const VS::Content::GimCompositionAssets& assets) {
             .has_value());
 }
 
+void CheckWideBinding(const VS::Content::GimCompositionAssets& assets) {
+  const auto native = NativeSet(assets);
+  CHECK(native.layers[0].material.palette_row == 1);
+  CHECK(native.layers[0].cells == assets.composition.layers.at(0).cells);
+  Render::GimDraws draws;
+  REQUIRE(Render::DrawGimLayer(draws, native, 0));
+  CHECK_FALSE(draws.empty());
+}
+
 TEST_CASE("GIM native compositions exceed the legacy tile-table limit",
           "[content-gim]") {
   VS::Content::GimCompositionAssets assets = MakeWideAssets();
   CheckWideRoundTrip(assets);
-
+  CheckWideBinding(assets);
   FakeHost host;
-  Render::GimImageSet set = Render::MakeGimImageSet(25);
-  REQUIRE_FALSE(Render::UpdateGimImageSet(set, &assets, host));
+  oracle::GimImageSet set = oracle::MakeGimImageSet(25);
+  REQUIRE_FALSE(oracle::UpdateGimImageSet(set, &assets, host));
   CHECK(set.layers[0].tiles.size() == 251);
   CHECK(host.uploads.size() == 4);
   if (!host.uploads.empty() && !host.uploads.front().pixels.empty()) {
     CHECK(host.uploads.front().pixels.front() == 0x4011);
   }
-  REQUIRE(Render::ConfigureGimLayer(set, 0,
-                                    {.routine = Render::GimDrawRoutine::kTiles,
-                                     .placement = Render::GimPlacement{}},
+  REQUIRE(oracle::ConfigureGimLayer(set, 0,
+                                    {.routine = oracle::GimDrawRoutine::kTiles,
+                                     .placement = oracle::GimPlacement{}},
                                     host));
   FakeQueue queue;
-  CHECK(Render::DrawGimLayer(queue, set, 0, 0));
+  CHECK(oracle::DrawGimLayer(queue, set, 0, 0));
   CHECK_FALSE(queue.packets.empty());
 }
 
@@ -1186,14 +1296,14 @@ TEST_CASE("GIM source palette provenance is independent of native binding",
 
 TEST_CASE("GIM image sets start loading at full brightness and unit scale",
           "[render-gim]") {
-  const Render::GimImageSet set = Render::MakeGimImageSet(20);
+  const oracle::GimImageSet set = oracle::MakeGimImageSet(20);
   CHECK(set.first_page == 20);
-  CHECK(set.phase == Render::GimLoadPhase::kReading);
+  CHECK(set.phase == oracle::GimLoadPhase::kReading);
   CHECK_FALSE(set.usable);
-  for (const Render::GimLayer& layer : set.layers) {
+  for (const oracle::GimLayer& layer : set.layers) {
     CHECK(layer.loading);
     CHECK_FALSE(layer.draw_enabled);
-    CHECK(layer.placement == Render::GimPlacement{});
+    CHECK(layer.placement == oracle::GimPlacement{});
   }
 }
 
@@ -1201,10 +1311,10 @@ using PageRanges = std::vector<std::pair<std::uint32_t, std::uint32_t>>;
 
 // Checks the synthetic composition's layers after the typed upload: their
 // depths, palettes, backdrops and layer 0's first two tiles.
-void CheckTypedLayers(const Render::GimImageSet& set) {
-  CHECK(set.layers[0].depth == Render::GimTexelDepth::kFourBit);
+void CheckTypedLayers(const oracle::GimImageSet& set) {
+  CHECK(set.layers[0].depth == oracle::GimTexelDepth::kFourBit);
   CHECK(set.layers[0].backdrop_color == 0x4000);
-  CHECK(set.layers[1].depth == Render::GimTexelDepth::kEightBit);
+  CHECK(set.layers[1].depth == oracle::GimTexelDepth::kEightBit);
   CHECK_FALSE(set.layers[1].owns_palette);
   CHECK(set.layers[2].owns_palette);
   CHECK(set.layers[2].backdrop_color == 0x5100);
@@ -1230,8 +1340,8 @@ TEST_CASE("GIM typed compositions upload palettes and atlas pages",
           "[render-gim]") {
   const VS::Content::GimCompositionAssets assets = MakeAssets();
   FakeHost host;
-  Render::GimImageSet set = Render::MakeGimImageSet(25);
-  CHECK_FALSE(Render::UpdateGimImageSet(set, &assets, host));
+  oracle::GimImageSet set = oracle::MakeGimImageSet(25);
+  CHECK_FALSE(oracle::UpdateGimImageSet(set, &assets, host));
   REQUIRE(set.usable);
   CHECK(set.page_count == 2);
   CheckTypedLayers(set);
@@ -1246,15 +1356,15 @@ TEST_CASE("GIM typed image loading advances phases and releases source images",
           "[render-gim]") {
   const VS::Content::GimCompositionAssets assets = MakeAssets();
   FakeHost host;
-  Render::GimImageSet set = Render::MakeGimImageSet(25);
-  CHECK_FALSE(Render::UpdateGimImageSet(set, &assets, host));
-  CHECK(set.phase == Render::GimLoadPhase::kUploaded);
+  oracle::GimImageSet set = oracle::MakeGimImageSet(25);
+  CHECK_FALSE(oracle::UpdateGimImageSet(set, &assets, host));
+  CHECK(set.phase == oracle::GimLoadPhase::kUploaded);
   CHECK(set.layers[0].loading);
-  CHECK_FALSE(Render::UpdateGimImageSet(set, &assets, host));
-  CHECK(set.phase == Render::GimLoadPhase::kReady);
+  CHECK_FALSE(oracle::UpdateGimImageSet(set, &assets, host));
+  CHECK(set.phase == oracle::GimLoadPhase::kReady);
   CHECK_FALSE(set.layers[0].loading);
-  CHECK(Render::UpdateGimImageSet(set, nullptr, host));
-  CHECK(Render::ReleaseGimImageSet(set, host));
+  CHECK(oracle::UpdateGimImageSet(set, nullptr, host));
+  CHECK(oracle::ReleaseGimImageSet(set, host));
   CHECK(host.retired == PageRanges{{25, 2}});
 }
 
@@ -1262,17 +1372,17 @@ TEST_CASE("GIM reset retires reserved pages before the image is ready",
           "[render-gim]") {
   const VS::Content::GimCompositionAssets assets = MakeAssets();
   FakeHost host;
-  Render::GimImageSet set = Render::MakeGimImageSet(25);
-  REQUIRE(Render::ConfigureGimLayer(
-      set, 1, {.routine = Render::GimDrawRoutine::kCrossfade, .placement = {}},
+  oracle::GimImageSet set = oracle::MakeGimImageSet(25);
+  REQUIRE(oracle::ConfigureGimLayer(
+      set, 1, {.routine = oracle::GimDrawRoutine::kCrossfade, .placement = {}},
       host));
-  CHECK_FALSE(Render::UpdateGimImageSet(set, &assets, host));
-  CHECK(set.phase == Render::GimLoadPhase::kUploaded);
+  CHECK_FALSE(oracle::UpdateGimImageSet(set, &assets, host));
+  CHECK(set.phase == oracle::GimLoadPhase::kUploaded);
   CHECK(host.reserved == PageRanges{{25, 2}, {27, 1}});
-  CHECK_FALSE(Render::ReleaseGimImageSet(set, host));
+  CHECK_FALSE(oracle::ReleaseGimImageSet(set, host));
   CHECK(host.retired.empty());
 
-  Render::RetireGimImageSetPages(set, host);
+  oracle::RetireGimImageSetPages(set, host);
   CHECK(host.retired == PageRanges{{25, 2}, {27, 1}});
   CHECK_FALSE(set.pages_reserved);
   CHECK_FALSE(set.workspace_page.has_value());
@@ -1281,35 +1391,50 @@ TEST_CASE("GIM reset retires reserved pages before the image is ready",
 // Checks `host` refused invalid assets and received nothing for them.
 void CheckRefusedBeforeUpload(const FakeHost& host) {
   CHECK(host.refusals ==
-        std::vector<Render::GimRefusal>{Render::GimRefusal::kInvalidAssets});
+        std::vector<oracle::GimRefusal>{oracle::GimRefusal::kInvalidAssets});
   CHECK(host.uploads.empty());
   CHECK(host.clut_loads.empty());
   CHECK(host.reserved.empty());
+}
+
+void CheckNativeRefusal(const VS::Content::GimCompositionAssets& assets) {
+  NativeGimHost native_host;
+  auto native = Render::MakeGimImageSet();
+  CHECK_FALSE(Render::UpdateGimImageSet(native, &assets, native_host));
+  CHECK_FALSE(native.usable);
+  CHECK_FALSE(Render::UpdateGimImageSet(native, nullptr, native_host));
+  CHECK(native.phase == Render::GimLoadPhase::kReady);
+  CHECK(native_host.refusals ==
+        std::vector{Render::GimRefusal::kInvalidAssets});
+  CHECK(std::ranges::none_of(native.layers, [](const auto& layer) {
+    return layer.material.texture != nullptr;
+  }));
 }
 
 TEST_CASE("GIM invalid native assets are refused before any upload",
           "[render-gim]") {
   VS::Content::GimCompositionAssets assets = MakeAssets();
   assets.indexed4.image.indices.front() = 16;
+  CheckNativeRefusal(assets);
   FakeHost host;
-  Render::GimImageSet set = Render::MakeGimImageSet(25);
-  CHECK_FALSE(Render::UpdateGimImageSet(set, &assets, host));
+  oracle::GimImageSet set = oracle::MakeGimImageSet(25);
+  CHECK_FALSE(oracle::UpdateGimImageSet(set, &assets, host));
   CHECK_FALSE(set.usable);
   CheckRefusedBeforeUpload(host);
-  CHECK_FALSE(Render::UpdateGimImageSet(set, nullptr, host));
+  CHECK_FALSE(oracle::UpdateGimImageSet(set, nullptr, host));
   CHECK_FALSE(set.layers[0].loading);
   FakeQueue queue;
-  CHECK_FALSE(Render::DrawGimLayer(queue, set, 0, 0));
+  CHECK_FALSE(oracle::DrawGimLayer(queue, set, 0, 0));
   CHECK(queue.packets.empty());
-  CHECK(Render::ReleaseGimImageSet(set, host));
+  CHECK(oracle::ReleaseGimImageSet(set, host));
 }
 
 // Configures layer 1 of `set` as a crossfade at brightness 64 and checks it
 // draws without reserving pages before the image loads.
-void ConfigureEarlyCrossfade(Render::GimImageSet& set, FakeHost& host) {
+void ConfigureEarlyCrossfade(oracle::GimImageSet& set, FakeHost& host) {
   REQUIRE(
-      Render::ConfigureGimLayer(set, 1,
-                                {.routine = Render::GimDrawRoutine::kCrossfade,
+      oracle::ConfigureGimLayer(set, 1,
+                                {.routine = oracle::GimDrawRoutine::kCrossfade,
                                  .placement = {.brightness = 64}},
                                 host));
   CHECK(set.layers[1].draw_enabled);
@@ -1320,16 +1445,16 @@ TEST_CASE("GIM crossfades reserve workspace after typed page count is known",
           "[render-gim]") {
   const VS::Content::GimCompositionAssets assets = MakeAssets();
   FakeHost host;
-  Render::GimImageSet set = Render::MakeGimImageSet(25);
+  oracle::GimImageSet set = oracle::MakeGimImageSet(25);
   ConfigureEarlyCrossfade(set, host);
-  CHECK_FALSE(Render::ReleaseGimImageSet(set, host));
-  CHECK_FALSE(Render::UpdateGimImageSet(set, &assets, host));
+  CHECK_FALSE(oracle::ReleaseGimImageSet(set, host));
+  CHECK_FALSE(oracle::UpdateGimImageSet(set, &assets, host));
   CHECK(host.reserved == PageRanges{{25, 2}, {27, 1}});
   CHECK(set.workspace_page == std::optional<std::uint8_t>{27});
-  Render::ActivateGimLayer(set, 1, host);
+  oracle::ActivateGimLayer(set, 1, host);
   CHECK(host.reserved.size() == 2);
-  CHECK_FALSE(Render::UpdateGimImageSet(set, &assets, host));
-  CHECK(Render::ReleaseGimImageSet(set, host));
+  CHECK_FALSE(oracle::UpdateGimImageSet(set, &assets, host));
+  CHECK(oracle::ReleaseGimImageSet(set, host));
   CHECK(host.retired == PageRanges{{25, 2}, {27, 1}});
 }
 
@@ -1337,37 +1462,37 @@ TEST_CASE("GIM pages the host does not lend are not retired", "[render-gim]") {
   const VS::Content::GimCompositionAssets assets = MakeAssets();
   FakeHost refusing;
   refusing.lend_pages = false;
-  Render::GimImageSet unlent = Render::MakeGimImageSet(25);
-  CHECK_FALSE(Render::UpdateGimImageSet(unlent, &assets, refusing));
+  oracle::GimImageSet unlent = oracle::MakeGimImageSet(25);
+  CHECK_FALSE(oracle::UpdateGimImageSet(unlent, &assets, refusing));
   CHECK(refusing.refusals ==
-        std::vector<Render::GimRefusal>{Render::GimRefusal::kPagesUnavailable});
+        std::vector<oracle::GimRefusal>{oracle::GimRefusal::kPagesUnavailable});
   CHECK_FALSE(unlent.usable);
   CHECK(refusing.uploads.empty());
   CHECK(refusing.clut_loads.empty());
-  CHECK_FALSE(Render::UpdateGimImageSet(unlent, nullptr, refusing));
-  CHECK(Render::ReleaseGimImageSet(unlent, refusing));
+  CHECK_FALSE(oracle::UpdateGimImageSet(unlent, nullptr, refusing));
+  CHECK(oracle::ReleaseGimImageSet(unlent, refusing));
   CHECK(refusing.retired.empty());
 }
 
 TEST_CASE("GIM crossfades refuse an unavailable workspace without drawing",
           "[render-gim]") {
   const auto assets = MakeAssets();
-  auto set = Render::MakeGimImageSet(25);
+  auto set = oracle::MakeGimImageSet(25);
   FakeHost host;
-  CHECK_FALSE(Render::UpdateGimImageSet(set, &assets, host));
+  CHECK_FALSE(oracle::UpdateGimImageSet(set, &assets, host));
   host.lend_pages = false;
   REQUIRE(
-      Render::ConfigureGimLayer(set, 1,
-                                {.routine = Render::GimDrawRoutine::kCrossfade,
+      oracle::ConfigureGimLayer(set, 1,
+                                {.routine = oracle::GimDrawRoutine::kCrossfade,
                                  .placement = {.brightness = 64}},
                                 host));
   CHECK(host.refusals ==
-        std::vector<Render::GimRefusal>{Render::GimRefusal::kPagesUnavailable});
+        std::vector<oracle::GimRefusal>{oracle::GimRefusal::kPagesUnavailable});
   CHECK_FALSE(set.workspace_page.has_value());
   FakeQueue queue;
-  CHECK_FALSE(Render::DrawGimLayer(queue, set, 1, 0));
+  CHECK_FALSE(oracle::DrawGimLayer(queue, set, 1, 0));
   CHECK(queue.packets.empty());
-  Render::RetireGimImageSetPages(set, host);
+  oracle::RetireGimImageSetPages(set, host);
   CHECK(host.retired == PageRanges{{25, 2}});
 }
 
@@ -1386,22 +1511,28 @@ TEST_CASE("GIM blank compositions need no texture pages", "[render-gim]") {
   assets.indexed8.image.indices.assign(std::size_t{128} * 15, 0);
   FakeHost host;
   host.lend_pages = false;
-  auto set = Render::MakeGimImageSet(25);
-  CHECK_FALSE(Render::UpdateGimImageSet(set, &assets, host));
+  auto set = oracle::MakeGimImageSet(25);
+  CHECK_FALSE(oracle::UpdateGimImageSet(set, &assets, host));
   CHECK(set.usable);
   CHECK(host.reserved.empty());
   CHECK(host.refusals.empty());
-  Render::RetireGimImageSetPages(set, host);
+  oracle::RetireGimImageSetPages(set, host);
   CHECK(host.retired.empty());
 }
 
 TEST_CASE("GIM scanline wipes walk their widths from the random stream",
           "[render-gim]") {
-  FakeHost host;
-  Render::GimImageSet set = Render::MakeGimImageSet(25);
+  NativeGimHost native_host;
+  auto native = Render::MakeGimImageSet();
   REQUIRE(Render::ConfigureGimLayer(
-      set, 2,
+      native, 2,
       {.routine = Render::GimDrawRoutine::kScanlineWipe, .placement = {}},
+      native_host));
+  FakeHost host;
+  oracle::GimImageSet set = oracle::MakeGimImageSet(25);
+  REQUIRE(oracle::ConfigureGimLayer(
+      set, 2,
+      {.routine = oracle::GimDrawRoutine::kScanlineWipe, .placement = {}},
       host));
   // With every draw 0, the first step overshoots below 0 and restarts at
   // 128; each later step adds 64.
@@ -1409,6 +1540,7 @@ TEST_CASE("GIM scanline wipes walk their widths from the random stream",
     return static_cast<std::uint16_t>((VS::Core::Math::Sine(angle) >> 3) + 320);
   };
   const std::array<std::uint16_t, 240>& widths = set.layers[2].wipe_widths;
+  CHECK(native.layers[2].wipe_widths == widths);
   CHECK(widths[0] == width(0));
   for (int line = 1; line < 240; ++line) {
     CAPTURE(line);
@@ -1425,41 +1557,62 @@ TEST_CASE("GIM scanline wipes walk their widths from the random stream",
 
 TEST_CASE("GIM layer setups past the three layers are refused",
           "[render-gim]") {
-  FakeHost host;
-  Render::GimImageSet set = Render::MakeGimImageSet(25);
-  CHECK_FALSE(Render::ConfigureGimLayer(set, 3, {}, host));
-  Render::ActivateGimLayer(set, 3, host);
-  CHECK(host.refusals ==
+  NativeGimHost native_host;
+  auto native = Render::MakeGimImageSet();
+  CHECK_FALSE(Render::ConfigureGimLayer(native, 3, {}, native_host));
+  Render::ActivateGimLayer(native, 3, native_host);
+  CHECK(native_host.refusals ==
         std::vector<Render::GimRefusal>{Render::GimRefusal::kLayerOutOfRange,
                                         Render::GimRefusal::kLayerOutOfRange});
-  for (const Render::GimLayer& layer : set.layers) {
+  FakeHost host;
+  oracle::GimImageSet set = oracle::MakeGimImageSet(25);
+  CHECK_FALSE(oracle::ConfigureGimLayer(set, 3, {}, host));
+  oracle::ActivateGimLayer(set, 3, host);
+  CHECK(host.refusals ==
+        std::vector<oracle::GimRefusal>{oracle::GimRefusal::kLayerOutOfRange,
+                                        oracle::GimRefusal::kLayerOutOfRange});
+  for (const oracle::GimLayer& layer : set.layers) {
     CHECK_FALSE(layer.draw_enabled);
   }
 }
 
+void CheckNativeOrder() {
+  auto native = NativeSet(MakeAssets());
+  native.layers[1].placement.scale_and_order =
+      Render::kGimSceneOrderFlag | kQ12Unit;
+  CHECK(Render::GimLayerOrder(native, 0).depth == 8);
+  CHECK(Render::GimLayerOrder(native, 1).scene);
+  CHECK(Render::GimLayerOrder(native, 1).depth == 0x7FD);
+  CHECK(Render::GimLayerOrder(native, 2).depth == 4);
+  CHECK(native.layers[1].material.texture == native.layers[2].material.texture);
+  CHECK(native.layers[1].material.palette_row !=
+        native.layers[2].material.palette_row);
+}
+
 TEST_CASE("GIM layers pick their ordering table and CLUT", "[render-gim]") {
-  Render::GimImageSet set = Render::MakeGimImageSet(20);
+  CheckNativeOrder();
+  oracle::GimImageSet set = oracle::MakeGimImageSet(20);
   set.layers[1].placement.scale_and_order = 0x4000 | kQ12Unit;
-  CHECK(Render::GimLayerOrderingEntry(set, 0) ==
-        Render::GimOrderingEntry{.scene = false, .entry = 6});
-  CHECK(Render::GimLayerOrderingEntry(set, 1) ==
-        Render::GimOrderingEntry{.scene = true, .entry = 0x7FD});
-  CHECK(Render::GimLayerOrderingEntry(set, 2) ==
-        Render::GimOrderingEntry{.scene = false, .entry = 2});
+  CHECK(oracle::GimLayerOrderingEntry(set, 0) ==
+        oracle::GimOrderingEntry{.scene = false, .entry = 6});
+  CHECK(oracle::GimLayerOrderingEntry(set, 1) ==
+        oracle::GimOrderingEntry{.scene = true, .entry = 0x7FD});
+  CHECK(oracle::GimLayerOrderingEntry(set, 2) ==
+        oracle::GimOrderingEntry{.scene = false, .entry = 2});
 
   const auto clut = [](int x, int y) {
     return static_cast<std::uint32_t>(getClut(x, y)) << 16;
   };
-  CHECK(Render::GimLayerClutWord(set, 1) == clut(256 + 16, 511));
-  set.layers[1].depth = Render::GimTexelDepth::kEightBit;
-  CHECK(Render::GimLayerClutWord(set, 1) == clut(768, 227));
+  CHECK(oracle::GimLayerClutWord(set, 1) == clut(256 + 16, 511));
+  set.layers[1].depth = oracle::GimTexelDepth::kEightBit;
+  CHECK(oracle::GimLayerClutWord(set, 1) == clut(768, 227));
   set.layers[1].owns_palette = true;
-  CHECK(Render::GimLayerClutWord(set, 1) == clut(256, 511));
+  CHECK(oracle::GimLayerClutWord(set, 1) == clut(256, 511));
 }
 
 // Layer 0 is a full-brightness 5x16 numbered grid; the set is not yet usable.
-Render::GimImageSet DrawableSet() {
-  Render::GimImageSet set = Render::MakeGimImageSet(18);
+oracle::GimImageSet DrawableSet() {
+  oracle::GimImageSet set = oracle::MakeGimImageSet(18);
   set.layers[0] = NumberedLayer({5, 16, kQ12Unit, 0, 0}, 128);
   set.page_count = 2;
   return set;
@@ -1467,34 +1620,34 @@ Render::GimImageSet DrawableSet() {
 
 TEST_CASE("GIM layers draw nothing until usable or past the three layers",
           "[render-gim]") {
-  Render::GimImageSet set = DrawableSet();
+  oracle::GimImageSet set = DrawableSet();
   FakeQueue queue;
-  CHECK_FALSE(Render::DrawGimLayer(queue, set, 0, 0));
+  CHECK_FALSE(oracle::DrawGimLayer(queue, set, 0, 0));
   set.usable = true;
-  CHECK_FALSE(Render::DrawGimLayer(queue, set, 3, 0));
+  CHECK_FALSE(oracle::DrawGimLayer(queue, set, 3, 0));
   CHECK(queue.packets.empty());
 }
 
 TEST_CASE("GIM layers draw their routine with their CLUT", "[render-gim]") {
-  Render::GimImageSet set = DrawableSet();
+  oracle::GimImageSet set = DrawableSet();
   set.usable = true;
   FakeQueue queue;
-  CHECK(Render::DrawGimLayer(queue, set, 0, 0));
+  CHECK(oracle::DrawGimLayer(queue, set, 0, 0));
   REQUIRE(queue.packets.size() == 80);
   CHECK(queue.packets[0][4] ==
-        ((64U & 0xC0U) | Render::GimLayerClutWord(set, 0)));
+        ((64U & 0xC0U) | oracle::GimLayerClutWord(set, 0)));
 }
 
 TEST_CASE("GIM dark layers draw only scanline wipes", "[render-gim]") {
-  Render::GimImageSet set = DrawableSet();
+  oracle::GimImageSet set = DrawableSet();
   set.usable = true;
   set.layers[0].placement.brightness = 0;
   FakeQueue dark;
-  CHECK_FALSE(Render::DrawGimLayer(dark, set, 0, 0));
+  CHECK_FALSE(oracle::DrawGimLayer(dark, set, 0, 0));
   CHECK(dark.packets.empty());
   // A wipe at brightness 0 runs from the left.
-  set.layers[0].routine = Render::GimDrawRoutine::kScanlineWipe;
-  CHECK(Render::DrawGimLayer(dark, set, 0, 0));
+  set.layers[0].routine = oracle::GimDrawRoutine::kScanlineWipe;
+  CHECK(oracle::DrawGimLayer(dark, set, 0, 0));
   CHECK(dark.packets.size() == 80);
 }
 
@@ -1685,21 +1838,7 @@ class TemporaryGimStore {
 struct LiveGimFixture {
   TemporaryGimStore data;
   VS::Content::DataStore::ScopedOverride store_restore;
-  Render::TexturePageTable saved_pages = Render::LiveTexturePages();
-  Render::ClutRowColors saved_clut =
-      Render::LivePaletteAnimation().palettes[3].colors;
-  VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
-  void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
-  void* saved_table = VS::Render::legacyOrderingTables[0];
-  int saved_framebuffer = VS::Render::frameBuf;
-  RECT clut_strip{};
-  RECT texture_strip{};
-  std::vector<std::uint16_t> saved_clut_strip = std::vector<std::uint16_t>(256);
-  std::vector<std::uint16_t> saved_texture_strip =
-      std::vector<std::uint16_t>(std::size_t{64} * 15);
-  std::vector<std::uint32_t> storage =
-      std::vector<std::uint32_t>(0x20000 / 4, 0xDEADBEEF);
-  std::vector<std::uint32_t> ordering = std::vector<std::uint32_t>(0x2088 / 4);
+  hud_rendering_fixture::LiveFrame frame;
 
   explicit LiveGimFixture(bool edit_native_composition = false,
                           bool edit_native_atlas = false) {
@@ -1710,36 +1849,10 @@ struct LiveGimFixture {
     }
     Render::ForgetLiveGimImages();
     REQUIRE(VS::Content::DataStore::Open(data.Root()).has_value());
-    Render::InitializeLiveTexturePages();
-    setRECT(&clut_strip, 576, 511, 256, 1);
-    setRECT(&texture_strip, 576, 256, 64, 15);
-    StoreImage(&clut_strip,
-               reinterpret_cast<std::uint32_t*>(saved_clut_strip.data()));
-    StoreImage(&texture_strip,
-               reinterpret_cast<std::uint32_t*>(saved_texture_strip.data()));
-    VS::Render::frameBuf = 0;
-    VS::Render::legacyPrimitiveBuffers[0] = storage.data();
-    VS::Render::legacyOrderingTables[0] = ordering.data();
-    VS::Render::FrameScratchpad().primitive_cursor = storage.data();
-    VS::Render::FrameScratchpad().ordering_table = ordering.data() + 18;
-    VS::Render::FrameScratchpad().overlay_ordering_table = ordering.data() + 2;
-    ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
   }
   LiveGimFixture(const LiveGimFixture&) = delete;
   LiveGimFixture& operator=(const LiveGimFixture&) = delete;
-  ~LiveGimFixture() {
-    Render::ForgetLiveGimImages();
-    Render::LiveTexturePages() = saved_pages;
-    Render::LoadLiveClutRow(3, 0, saved_clut);
-    LoadImage(&clut_strip,
-              reinterpret_cast<std::uint32_t*>(saved_clut_strip.data()));
-    LoadImage(&texture_strip,
-              reinterpret_cast<std::uint32_t*>(saved_texture_strip.data()));
-    VS::Render::FrameScratchpad() = saved_frame;
-    VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
-    VS::Render::legacyOrderingTables[0] = saved_table;
-    VS::Render::frameBuf = saved_framebuffer;
-  }
+  ~LiveGimFixture() { Render::ForgetLiveGimImages(); }
 };
 
 // Checks live GIM requests made while no image set is queued change nothing
@@ -1756,7 +1869,8 @@ void CheckRequestsWithoutImages(const LiveGimFixture& live,
   Render::UpdateLiveGimImages();
   Render::ReleaseLiveGimImages();
   CHECK(Render::LiveGimImages() == nullptr);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == live.storage.data());
+  CHECK(live.frame.UsedWords() == 0);
+  CHECK(Render::FieldDrawCount() == 0);
 }
 
 TEST_CASE("Live GIM requests without an image set do nothing", "[render-gim]") {
@@ -1764,7 +1878,7 @@ TEST_CASE("Live GIM requests without an image set do nothing", "[render-gim]") {
   const std::uint64_t refused = Render::RefusedLiveGimRequestCount();
   CheckRequestsWithoutImages(live, refused);
 
-  Render::QueueLiveGimImage("asset.gim.missing.gim", 25);
+  Render::QueueLiveGimImage("asset.gim.missing.gim");
   REQUIRE(Render::LiveGimImagesPresent());
   Render::UpdateLiveGimImages();
   CHECK(Render::RefusedLiveGimRequestCount() == refused + 2);
@@ -1776,22 +1890,20 @@ TEST_CASE("Live GIM requests without an image set do nothing", "[render-gim]") {
   CHECK_FALSE(Render::LiveGimImagesPresent());
 }
 
-void QueueNativeImage() { Render::QueueLiveGimImage("asset.gim.test.gim", 25); }
+void QueueNativeImage() { Render::QueueLiveGimImage("asset.gim.test.gim"); }
 
 void FinishNativeImage() {
   Render::UpdateLiveGimImages();
   Render::UpdateLiveGimImages();
 }
 
-std::size_t DrawLiveGimPrimitiveWordCount(bool edit_native_composition) {
+std::size_t DrawLiveGimCount(bool edit_native_composition) {
   LiveGimFixture live(edit_native_composition);
   QueueNativeImage();
   Render::ConfigureLiveGimLayer(0, 0, 0, 0, kQ12Unit, 128);
   FinishNativeImage();
   Render::UpdateLiveGimImages();
-  const auto* const cursor = static_cast<const std::uint32_t*>(
-      VS::Render::FrameScratchpad().primitive_cursor);
-  return static_cast<std::size_t>(cursor - live.storage.data());
+  return Render::FieldDrawCount();
 }
 
 std::vector<std::uint16_t> ReadLiveGimTextureStrip(bool edit_native_atlas) {
@@ -1801,11 +1913,9 @@ std::vector<std::uint16_t> ReadLiveGimTextureStrip(bool edit_native_atlas) {
   REQUIRE(Render::LiveGimImages() != nullptr);
   REQUIRE(Render::LiveGimImages()->usable);
   REQUIRE(Render::LiveGimImages()->phase == Render::GimLoadPhase::kReady);
-  std::vector<std::uint16_t> pixels(std::size_t{64} * 15);
-  RECT area{};
-  setRECT(&area, 576, 256, 64, 15);
-  StoreImage(&area, reinterpret_cast<std::uint32_t*>(pixels.data()));
-  return pixels;
+  const auto& texture = Render::LiveGimImages()->layers[0].material.texture;
+  REQUIRE(texture);
+  return VS::Content::PackedWords(texture->Image());
 }
 
 // Checks the live image set after loading the edited composition: layer 0
@@ -1814,9 +1924,9 @@ void CheckEditedLiveLayers(const Render::GimImageSet* updated) {
   CHECK(updated != nullptr);
   if (updated != nullptr) {
     CHECK(updated->layers[0].columns == 251);
-    CHECK(updated->layers[0].tiles.size() == 251);
-    CHECK(updated->layers[1].tiles.empty());
-    CHECK(updated->layers[2].tiles.empty());
+    CHECK(updated->layers[0].cells.size() == 251);
+    CHECK(updated->layers[1].cells.empty());
+    CHECK(updated->layers[2].cells.empty());
   }
 }
 
@@ -1827,7 +1937,7 @@ TEST_CASE("Live GIM images load stable-ID native compositions",
   REQUIRE(Render::LiveGimImagesPresent());
   CHECK(Render::LiveGimImageLoading() == 1);
   const Render::GimImageSet* const set = Render::LiveGimImages();
-  Render::QueueLiveGimImage("asset.gim.other.gim", 25);
+  Render::QueueLiveGimImage("asset.gim.other.gim");
   CHECK(Render::LiveGimImages() == set);
   if (set != nullptr) {
     CHECK(set->layers[0].columns == 0);
@@ -1837,12 +1947,12 @@ TEST_CASE("Live GIM images load stable-ID native compositions",
 }
 
 TEST_CASE("Live GIM drawing uses native composition edits", "[render-gim]") {
-  const std::size_t imported_words = DrawLiveGimPrimitiveWordCount(false);
-  const std::size_t edited_words = DrawLiveGimPrimitiveWordCount(true);
-  CHECK(edited_words > imported_words);
+  const std::size_t imported_draws = DrawLiveGimCount(false);
+  const std::size_t edited_draws = DrawLiveGimCount(true);
+  CHECK(edited_draws > imported_draws);
 }
 
-TEST_CASE("Live GIM atlas PNG edits reach the texture upload", "[render-gim]") {
+TEST_CASE("Live GIM atlas PNG edits reach the native sheet", "[render-gim]") {
   const std::vector<std::uint16_t> imported = ReadLiveGimTextureStrip(false);
   const std::vector<std::uint16_t> edited = ReadLiveGimTextureStrip(true);
   CHECK(edited != imported);
@@ -1861,7 +1971,7 @@ TEST_CASE("Live GIM layers keep their placement while the file loads",
   CHECK(placement.scale_and_order == kQ12Unit);
   Render::UpdateLiveGimImages();
   REQUIRE(Render::LiveGimImages() != nullptr);
-  CHECK(Render::LiveGimImages()->phase == Render::GimLoadPhase::kUploaded);
+  CHECK(Render::LiveGimImages()->phase == Render::GimLoadPhase::kBound);
 }
 
 TEST_CASE("Live GIM layer setups past the four routines are refused",
@@ -1877,57 +1987,68 @@ TEST_CASE("Live GIM layer setups past the four routines are refused",
   CHECK_FALSE(Render::LiveGimImages()->layers[0].draw_enabled);
 }
 
-TEST_CASE("Live GIM images upload their native atlases once", "[render-gim]") {
+TEST_CASE("Live GIM images keep their sheets after staging release",
+          "[render-gim]") {
   const LiveGimFixture live;
   QueueNativeImage();
   Render::UpdateLiveGimImages();
-  REQUIRE(Render::LiveGimImages() != nullptr);
-  CHECK(Render::LiveGimImages()->usable);
-  CHECK(Render::LiveTexturePages()[25] ==
-        Render::TexturePage{.state = Render::TexturePageState::kOwned,
-                            .owner = Render::kGimTextureOwner});
-  CHECK(Render::LivePaletteAnimation().palettes[3].colors[0] == 0x4040);
+  REQUIRE(Render::LiveGimImages());
+  const auto* set = Render::LiveGimImages();
+  REQUIRE(set->usable);
+  const auto bound = set->layers[0].material;
+  REQUIRE(bound.texture);
+  CHECK(bound.texture->Image().palettes.at(bound.palette_row).front() ==
+        0x4000);
   Render::UpdateLiveGimImages();
   CHECK(Render::LiveGimImageLoading() == 0);
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor == live.storage.data());
+  CHECK(set->layers[0].material == bound);
+  CHECK(Render::FieldDrawCount() == 0);
 }
 
-TEST_CASE("Live GIM images draw into the overlay table", "[render-gim]") {
+TEST_CASE("Live GIM images draw into the designated native layer",
+          "[render-gim]") {
   LiveGimFixture live;
   QueueNativeImage();
   Render::ConfigureLiveGimLayer(0, 0, 0, 0, kQ12Unit, 128);
   FinishNativeImage();
   Render::UpdateLiveGimImages();
-  // The backdrop bands above and below the row (colour 0x4000, full blue),
-  // then the five tiles, link in front of the overlay table's entry 6.
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        live.storage.data() + 38);
-  CHECK(nextPrim(&live.ordering[8]) == live.storage.data() + 32);
-  CHECK(nextPrim(live.storage.data()) == &live.ordering[7]);
-  CHECK(live.storage[1] == 0x60800000);
+  const auto draws = render_tests::ListedItems();
+  REQUIRE(draws.size() == 7);
+  CHECK(draws.front().polygon.corners[0].blue == 128);
+  CHECK(draws.back().polygon.material.textured);
+  CHECK(std::ranges::all_of(draws,
+                            [](const auto& draw) { return draw.slot == 8; }));
+  CHECK(live.frame.UsedWords() == 0);
 }
 
-TEST_CASE("Live GIM images release their pages to retire", "[render-gim]") {
-  const LiveGimFixture live;
+TEST_CASE("Live GIM release leaves pending layers alive until frame reset",
+          "[render-gim]") {
+  LiveGimFixture live;
   QueueNativeImage();
   FinishNativeImage();
+  Render::ConfigureLiveGimLayer(0, 0, 0, 0, kQ12Unit, 128);
+  Render::UpdateLiveGimImages();
+  const std::weak_ptr<const Render::TextureInstance> sheet =
+      Render::LiveGimImages()->layers[0].material.texture;
   Render::ReleaseLiveGimImages();
   CHECK_FALSE(Render::LiveGimImagesPresent());
-  CHECK(Render::LiveTexturePages()[25].state ==
-        Render::TexturePageState::kRetiring);
+  CHECK_FALSE(sheet.expired());
+  live.frame.scene.Open(live.frame.ordering);
+  CHECK(sheet.expired());
 }
 
-TEST_CASE("Forgetting a live GIM image retires its texture pages",
+TEST_CASE("Forgetting a live GIM image releases even a pending binding",
           "[render-gim]") {
   const LiveGimFixture live;
   QueueNativeImage();
-  FinishNativeImage();
-  REQUIRE(Render::LiveTexturePages()[25].state ==
-          Render::TexturePageState::kOwned);
-
+  Render::UpdateLiveGimImages();
+  const std::weak_ptr<const Render::TextureInstance> sheet =
+      Render::LiveGimImages()->layers[0].material.texture;
+  REQUIRE_FALSE(sheet.expired());
+  Render::ReleaseLiveGimImages();
+  CHECK_FALSE(sheet.expired());
   Render::ForgetLiveGimImages();
   CHECK_FALSE(Render::LiveGimImagesPresent());
-  CHECK(Render::LiveTexturePages()[25].state ==
-        Render::TexturePageState::kRetiring);
+  CHECK(sheet.expired());
 }
 }  // namespace

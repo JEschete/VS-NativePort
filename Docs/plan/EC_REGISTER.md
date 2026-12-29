@@ -136,12 +136,13 @@ native fades. Text boxes stage backdrops, frames and glyphs by box and submit
 at depth -6. Text fades use the waiting target. MENUF draws retained sheets at
 depth -7 with local reel clipping and per-screen palette animation. The file picker
 uses a native title target or the waiting field picture. Game Over owns its choice image.
+GIM layers retain native indexed sheets for tiles, fades, wipes and crossfades.
 
 **Remaining production ownership:**
 
 | Family | Remaining boundary | Owner |
 |---|---|---|
-| Event images and shared UI | `GimImagesLive`, shared background transfers and unused packet entry points | [#636](https://github.com/JEschete/VS-NativePort/issues/636) |
+| Shared UI | Event scanlines, background transfers and unused packet entry points | [#636](https://github.com/JEschete/VS-NativePort/issues/636) |
 | Shared frame/display and host presentation; incidental legacy-header dependencies | `DrawList`, `Frame`, `Display`, `LegacyPackets`, `GameplayLoopLive`, Desktop and CombatLab | [#637](https://github.com/JEschete/VS-NativePort/issues/637) |
 
 The existing `gates.py` EC-01 report is the complete direct/transitive file inventory. It includes test oracles

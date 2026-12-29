@@ -286,7 +286,7 @@ std::expected<void, std::string> NativeTextureMaterial::Validate() const {
   } else if (palette_row != 0) {
     return std::unexpected("a direct native texture has no palette rows");
   }
-  if (blend > BlendMode::kAddQuarter) {
+  if (blend > BlendMode::kCrossfade) {
     return std::unexpected("native material has an invalid blend mode");
   }
   return {};

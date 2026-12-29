@@ -8,15 +8,12 @@
 #include "Render/GimImages.hpp"
 
 // Live binding for the event scripts' GIM images (GimImages.cpp): one set at
-// a time, loaded from manifest-backed native content, lent texture pages as
-// owner 6 and drawn into the current frame's ordering tables. An unknown
-// image, a layer past the third, a missing native composition, a missing
-// ordering-table entry or invalid assets are counted and reported; the set's
-// phases still advance, so the scripts waiting on it continue.
+// a time, loaded from manifest-backed native content. Invalid assets and
+// unavailable layers are reported without stalling the script's load waits.
 namespace VS::Render {
 // Loads a manifest-backed native composition; nothing happens while a set
 // exists.
-void QueueLiveGimImage(std::string_view asset_id, int first_page);
+void QueueLiveGimImage(std::string_view asset_id);
 // BATTLE.PRG func_800C86AC (5BF94.c:2422): frees a ready set.
 void ReleaseLiveGimImages();
 // BATTLE.PRG func_800C8778 (5BF94.c:2440): advances the load, then draws the
@@ -26,7 +23,7 @@ void UpdateLiveGimImages();
 void ForgetLiveGimImages();
 
 [[nodiscard]] bool LiveGimImagesPresent();
-// BATTLE.PRG func_800B6724 (4A0A8.c:609): 1 while assets upload. The
+// BATTLE.PRG func_800B6724 (4A0A8.c:609): 1 while assets are loading. The
 // original read through a missing set; 0 is returned and reported.
 [[nodiscard]] int LiveGimImageLoading();
 // BATTLE.PRG func_800B7014 (4A0A8.c:857): values truncate to the layer's

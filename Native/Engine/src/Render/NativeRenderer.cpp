@@ -918,8 +918,14 @@ std::expected<NativeMaterialHandle, std::string> NativeRenderer::CreateMaterial(
     return std::unexpected(
         "fixed opacity needs a translucent material and a weight in 0..65536");
   }
+  if (material.blend == BlendMode::kCrossfade &&
+      (!material.translucent || material.raw_texture || material.opacity ||
+       material.dither)) {
+    return std::unexpected(
+        "crossfade requires undithered, modulated translucent artwork");
+  }
   if (static_cast<unsigned>(material.blend) >
-          static_cast<unsigned>(BlendMode::kAddQuarter) ||
+          static_cast<unsigned>(BlendMode::kCrossfade) ||
       static_cast<unsigned>(material.blend_coverage) >
           static_cast<unsigned>(NativeBlendCoverage::kAll) ||
       static_cast<unsigned>(material.shading) >
@@ -1228,6 +1234,12 @@ std::expected<NativePixels, std::string> NativeRenderer::Readback(
   if (mapped == nullptr) return std::unexpected(SdlError("map capture"));
   std::memcpy(result.rgba.data(), mapped, *bytes);
   SDL_UnmapGPUTransferBuffer(impl_->device, transfer->get());
+  // A retained blend mark is coverage metadata, not display transparency.
+  for (auto& pixel : result.rgba) {
+    if ((pixel >> kAlphaShift) == kMarkedAlpha) {
+      pixel |= kByteMask << kAlphaShift;
+    }
+  }
   return result;
 }
 

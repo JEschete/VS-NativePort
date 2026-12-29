@@ -60,7 +60,14 @@ class LiveDisplayDevice final : public DisplayDevice {
     LiveFrameProjection().SetDistance(distance);
   }
   void ApplyFieldLayout(const FieldDisplayLayout& layout) override {
-    if (auto* text = LiveFieldText()) text->Reset();
+    // Reapplying the same layout during room entry leaves both pictures intact.
+    for (std::size_t i = 0; i < kFrameBufferCount; ++i) {
+      const auto& clip = legacyDrawEnvironments[i].clip;
+      if (layout.draw_areas[i] != ScreenRect{clip.x, clip.y, clip.w, clip.h}) {
+        if (auto* text = LiveFieldText()) text->Reset();
+        break;
+      }
+    }
     for (std::size_t index = 0; index < kFrameBufferCount; ++index) {
       const ScreenRect& draw = layout.draw_areas[index];
       DRAWENV& draw_env = legacyDrawEnvironments[index];

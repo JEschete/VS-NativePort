@@ -302,6 +302,7 @@
     <ClCompile Include="src\GazetteTimesTests.cpp" />
     <ClCompile Include="src\GimImagesTests.cpp" />
     <ClCompile Include="src\GimmickPlacementTests.cpp" />
+    <ClCompile Include="src\GimReference.cpp" />
     <ClCompile Include="src\GimRenderTestCases.cpp" />
     <ClCompile Include="src\GimRenderTests.cpp" />
     <ClCompile Include="src\GroundNavigationTests.cpp" />
@@ -697,6 +698,7 @@
     <ClInclude Include="include\Menu\UnlockNotificationsLiveFixture.hpp" />
     <ClInclude Include="include\Menu\WorkshopInventory.hpp" />
     <ClInclude Include="include\Render\FrameDrawListProbe.hpp" />
+    <ClInclude Include="include\Render\GimReference.hpp" />
     <ClInclude Include="include\TestSupport\ActionAnimationsFixture.hpp" />
     <ClInclude Include="include\TestSupport\ActionCameraSelectionFixture.hpp" />
     <ClInclude Include="include\TestSupport\ActionCategoryRoot.hpp" />

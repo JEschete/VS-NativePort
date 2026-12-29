@@ -757,6 +757,7 @@ struct FieldText::Impl {
   std::optional<PageSpace::Rect> drawing_area;
   std::shared_ptr<Font> font;
   std::array<NativeTargetHandle, 2> targets{};
+  std::array<bool, 2> painted{};
   NativeExtent pixels = kTarget;
   struct WaitingBuffer {
     std::size_t index;
@@ -840,6 +841,7 @@ struct FieldText::Impl {
 
   void ReleaseTargets() {
     standalone = false;
+    painted = {};
     if (waiting) {
       GamePages().ObserveFragments(nullptr);
       waiting.reset();
@@ -860,33 +862,30 @@ struct FieldText::Impl {
 
   // Immediate menus can still paint onto the last ordering table's draw
   // area during the next update. Seal it only when the buffers swap.
-  bool SealDisplayed(std::size_t drawing) {
-    if (!waiting) return false;
+  void SealDisplayed(std::size_t drawing) {
+    if (!waiting) return;
     GamePages().ObserveFragments(nullptr);
     auto buffer = std::move(*waiting);
     waiting.reset();
-    if (buffer.index == drawing) return false;
+    if (buffer.index == drawing) return;
     auto& target = targets.at(buffer.index);
     if (target == NativeTargetHandle::kNone) {
       target = Checked(gpu.CreateTarget({pixels, kLogical}));
     }
     buffer.layers->Draw(gpu, target, targets.at(1 - buffer.index),
                         buffer.font.get());
-    return true;
+    painted.at(buffer.index) = true;
   }
 
-  void Finish(std::size_t index, bool displayed) {
+  void Finish(std::size_t index) {
     if (outer || !pending.empty()) {
       throw std::runtime_error("field UI draw order was not visited");
     }
-    if (displayed) {
+    // Empty room-transition frames swap without repainting either buffer.
+    // A previously drawn target remains visible until replaced or reset.
+    if (painted.at(1 - index)) {
       Checked(gpu.SelectPresentation(targets.at(1 - index),
                                      GamePages().DisplayState().enabled));
-    } else if (!layers) {
-      ReleaseTargets();
-    } else if (const auto previous = gpu.Presentation();
-               previous && previous->target == targets.at(index)) {
-      gpu.ClearPresentation();
     }
     if (layers) waiting.emplace(index, std::move(layers), font);
   }
@@ -959,8 +958,7 @@ bool DrawImmediate(std::span<const DrawPolygon> draws) {
         return false;
       }
       if (source.picture->source == Picture::kDisplayed &&
-          session->targets.at(1 - session->waiting->index) ==
-              NativeTargetHandle::kNone) {
+          !session->painted.at(1 - session->waiting->index)) {
         return false;
       }
     } else if (source.textured != source.native_texture.has_value() ||
@@ -1004,6 +1002,7 @@ std::expected<void, std::string> FieldText::Reconfigure(NativeExtent pixels) {
     return result;
   }
   const auto old = std::exchange(targets.at(1 - index), *next);
+  impl_->painted.at(1 - index) = false;
   if (old != NativeTargetHandle::kNone) ReportRelease(gpu.DestroyTarget(old));
   impl_->pixels = pixels;
   return {};
@@ -1171,8 +1170,10 @@ void ComposeFieldText(int drawing, ScreenRect area,
     ~FrameGuard() { session->ClearFrame(); }
   } guard;
   const auto index = static_cast<std::size_t>(drawing);
-  const bool displayed = session->SealDisplayed(index);
-  session->displayed_target = session->targets.at(1 - index);
+  session->SealDisplayed(index);
+  if (session->painted.at(1 - index)) {
+    session->displayed_target = session->targets.at(1 - index);
+  }
   session->geometry.Begin();
   session->drawing_area =
       PageSpace::Rect{area.x, area.y, area.width, area.height};
@@ -1181,6 +1182,6 @@ void ComposeFieldText(int drawing, ScreenRect area,
   }
   draw(ordering);
   for (const auto& glyph : session->overlay) VisitFieldPolygon(glyph);
-  session->Finish(index, displayed);
+  session->Finish(index);
 }
 }  // namespace VS::Render

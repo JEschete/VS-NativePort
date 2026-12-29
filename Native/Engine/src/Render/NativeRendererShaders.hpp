@@ -87,15 +87,18 @@ float4 main(Input input) : SV_Target0 {
         texel = (a.zw * x + b.zw * y + c.zw * z + area / 2) / area;
     }
     bool composite = translucent != 0;
+    int fade = color.r;
+    bool empty = textured == 0;
     if (textured != 0) {
         if (any(texel < 0) || any(texel >= int2(imageSize))) discard;
         float4 sampleValue = image.SampleLevel(
             imageSampler, (float2(texel) + 0.5) / float2(imageSize), 0);
         uint4 sampleBits = uint4(floor(sampleValue * 255.0 + 0.5));
-        if (sampleBits.a == 0) discard;
+        empty = sampleBits.a == 0;
+        if (empty && blend != 4) discard;
         composite = composite && (blendAll != 0 || sampleBits.a < 255);
         int3 channels = int3(sampleBits.rgb >> 3) << 3;
-        color = rawTexture != 0 ? channels : (channels * color) >> 7;
+        color = rawTexture != 0 || blend == 4 ? channels : (channels * color) >> 7;
     }
     if (dither != 0) {
         static const int offsets[16] = {
@@ -114,10 +117,20 @@ float4 main(Input input) : SV_Target0 {
         else if (blend == 0) color = (destination + color) >> 1;
         else if (blend == 1) color = min(31, destination + color);
         else if (blend == 2) color = max(0, destination - color);
-        else color = min(31, destination + color / 4);
+        else if (blend == 3) color = min(31, destination + color / 4);
+        else {
+            // A hole carries the prior column pixel. Only marked pixels
+            // pass through the two weighted blends again.
+            if (empty) {
+                if (old.a == 0.0 || old.a == 1.0) discard;
+                color = destination;
+            }
+            int inverse = (135 - fade) & 255;
+            color = min(31, ((destination * inverse) >> 7) + ((color * ((fade + 7) & 255)) >> 7));
+        }
     }
     int3 expanded = (color << 3) | (color >> 2);
-    return float4(float3(expanded) / 255.0, 1.0);
+    return float4(float3(expanded) / 255.0, blend == 4 && composite ? 128.0 / 255.0 : 1.0);
 }
 )";
 

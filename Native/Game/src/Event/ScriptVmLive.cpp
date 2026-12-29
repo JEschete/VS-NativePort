@@ -551,7 +551,7 @@ class LiveVmHost final : public ScriptVmHost {
   bool SplashImagesPresent() const override {
     return Render::LiveGimImagesPresent();
   }
-  void QueueSplashImage(int image_id, int first_page) override {
+  void QueueSplashImage(int image_id, int /*first_page*/) override {
     if (image_id < 0) {
       Core::Errorf("event", "GIM image index %d is out of range", image_id);
       return;
@@ -568,7 +568,7 @@ class LiveVmHost final : public ScriptVmHost {
                    image_id);
       return;
     }
-    Render::QueueLiveGimImage(*asset_id, first_page);
+    Render::QueueLiveGimImage(*asset_id);
   }
   void ReleaseSplashImages() override { Render::ReleaseLiveGimImages(); }
   void ConfigureSplashLayer(int layer, int routine,

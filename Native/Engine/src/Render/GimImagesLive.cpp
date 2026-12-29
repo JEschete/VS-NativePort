@@ -19,16 +19,10 @@
 #include "Content/SplashImages.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/RandomLive.hpp"
-#include "Render/Display.hpp"
-#include "Render/PaletteAnimationLive.hpp"
-#include "Render/TexturePagesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
+#include "Render/FieldDraws.hpp"
 
 namespace VS::Render {
 namespace {
-constexpr std::uint32_t kClutRow = 3;
-constexpr int kHalfwordBits = 16;
-constexpr std::uint32_t kHalfwordMask = 0xFFFF;
 
 struct LiveGimImage {
   GimImageSet set;
@@ -46,12 +40,10 @@ const char* RefusalName(GimRefusal refusal) {
       return "layer past the third";
     case GimRefusal::kRoutineOutOfRange:
       return "unknown draw routine";
-    case GimRefusal::kPagesUnavailable:
-      return "texture pages not lent";
     case GimRefusal::kNoSet:
       return "no image set";
-    case GimRefusal::kNoOrderingEntry:
-      return "ordering-table entry outside the frame's table";
+    case GimRefusal::kNoCapacity:
+      return "missing field layer or insufficient space";
   }
   return "unknown";
 }
@@ -72,33 +64,6 @@ void ReportAssetError(std::string_view asset_id, std::string_view error) {
 
 class LiveGimHost final : public GimHost {
  public:
-  void UploadImage(const ScreenRect& area,
-                   std::span<const std::uint16_t> pixels) override {
-    const std::size_t needed = static_cast<std::size_t>(area.width) *
-                               static_cast<std::size_t>(area.height);
-    if (pixels.size() < needed) {
-      Report(GimRefusal::kInvalidAssets);
-      return;
-    }
-    const auto low = [](std::int16_t value) {
-      return static_cast<std::uint32_t>(static_cast<std::uint16_t>(value));
-    };
-    UploadLiveImageRectangle(
-        static_cast<int>(low(area.x) | (low(area.y) << kHalfwordBits)),
-        pixels.data(),
-        static_cast<int>((low(area.width) & kHalfwordMask) |
-                         (low(area.height) << kHalfwordBits)));
-  }
-  void LoadClutColors(std::span<const std::uint16_t> colors) override {
-    LoadLiveClutRow(kClutRow, 0, colors);
-  }
-  [[nodiscard]] bool ReservePages(std::uint32_t first,
-                                  std::uint32_t count) override {
-    return ReserveLiveTexturePageRange(first, count, kGimTextureOwner) != 0;
-  }
-  void RetirePages(std::uint32_t first, std::uint32_t count) override {
-    RetireLiveTexturePageRange(first, count, kGimTextureOwner);
-  }
   [[nodiscard]] std::uint32_t RandomBits(int bit_count) override {
     return Core::NextLiveInterfaceRandomBits(bit_count);
   }
@@ -122,12 +87,12 @@ class LiveGimHost final : public GimHost {
 }
 }  // namespace
 
-void QueueLiveGimImage(std::string_view asset_id, int first_page) {
+void QueueLiveGimImage(std::string_view asset_id) {
   if (liveImage.has_value()) return;
 
   const std::string canonical_id = Content::CanonicalSplashImageId(asset_id);
   liveImage.emplace();
-  liveImage->set = MakeGimImageSet(first_page);
+  liveImage->set = MakeGimImageSet();
   const Content::DataStore* const store = Content::DataStore::Get();
   if (store == nullptr || store->Conversions() == nullptr) {
     ReportAssetError(asset_id, "no extracted native data store is open");
@@ -150,8 +115,7 @@ void QueueLiveGimImage(std::string_view asset_id, int first_page) {
 
 void ReleaseLiveGimImages() {
   if (!liveImage.has_value()) return;
-  LiveGimHost host;
-  if (ReleaseGimImageSet(liveImage->set, host)) liveImage.reset();
+  if (ReleaseGimImageSet(liveImage->set)) liveImage.reset();
 }
 
 void UpdateLiveGimImages() {
@@ -166,29 +130,24 @@ void UpdateLiveGimImages() {
     }
     return;
   }
+  if (!liveImage->set.usable) return;
+  GimDraws draws;
   for (std::size_t layer = 0; layer < kGimLayerCount; ++layer) {
     if (!liveImage->set.layers[layer].draw_enabled) {
       continue;
     }
-    const GimOrderingEntry entry = GimLayerOrderingEntry(liveImage->set, layer);
-    std::uint32_t* chain = LiveFrameOrderingEntry(
-        entry.scene ? LiveOrderingBase::kScene : LiveOrderingBase::kOverlay,
-        entry.entry);
-    if (chain == nullptr) {
-      Report(GimRefusal::kNoOrderingEntry);
-      continue;
-    }
-    LivePacketQueue queue(chain);
-    DrawGimLayer(queue, liveImage->set, layer, frameBuf);
+    draws.clear();
+    if (!DrawGimLayer(draws, liveImage->set, layer) || draws.empty()) continue;
+    const auto order = GimLayerOrder(liveImage->set, layer);
+    const bool submitted =
+        order.scene
+            ? SubmitSceneOverlay(order.depth, draws)
+            : SubmitFieldOverlay(static_cast<OverlayLayer>(order.depth), draws);
+    if (!submitted) Report(GimRefusal::kNoCapacity);
   }
 }
 
-void ForgetLiveGimImages() {
-  if (!liveImage.has_value()) return;
-  LiveGimHost host;
-  RetireGimImageSetPages(liveImage->set, host);
-  liveImage.reset();
-}
+void ForgetLiveGimImages() { liveImage.reset(); }
 
 bool LiveGimImagesPresent() { return liveImage.has_value(); }
 
@@ -197,7 +156,7 @@ int LiveGimImageLoading() {
     Report(GimRefusal::kNoSet);
     return 0;
   }
-  return liveImage->set.layers[0].loading ? 1 : 0;
+  return liveImage->set.phase == GimLoadPhase::kReady ? 0 : 1;
 }
 
 void ConfigureLiveGimLayer(int layer, int routine, int offset_x, int offset_y,
