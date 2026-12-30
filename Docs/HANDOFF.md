@@ -2,9 +2,16 @@
 
 ## Current state
 
-`feature/launcher-card-transfer` through `8e472f61c261a8fab1f4339ede429c9fc0348f4a`,
-based on `main` at `f57bbaa50`. Branch integration is tracked by
-[#743](https://github.com/JEschete/VS-NativePort/pull/743). The Phase 1 release blockers remain closed.
+`main` through `5915c15c3babf1d834064cc8ba54a4bd4595ef1e`, including the
+[launcher transfer merge](https://github.com/JEschete/VS-NativePort/pull/743).
+The Phase 1 release blockers remain closed.
+
+The Wine Cellar playthrough fixes cover
+[equipment colors and unused limb pulses](https://github.com/JEschete/VS-NativePort/issues/751#issuecomment-8236899304),
+[picnic vision playback](https://github.com/JEschete/VS-NativePort/issues/750#issuecomment-8236964183)
+and [Reflect Damage cleanup](https://github.com/JEschete/VS-NativePort/issues/749#issuecomment-8237038282).
+The [Debug combat fixtures](https://github.com/JEschete/VS-NativePort/issues/752#issuecomment-8236833649)
+no longer exhaust the test stack.
 
 The [launcher transfer](TESTER_RELEASE.md#transfer-saves) uses scoped, read-only
 save catalogs rather than opening the full game. See [transfer compatibility](https://github.com/JEschete/VS-NativePort/issues/741#issuecomment-8212443351),
@@ -12,7 +19,7 @@ save catalogs rather than opening the full game. See [transfer compatibility](ht
 and [transfer performance](https://github.com/JEschete/VS-NativePort/issues/744#issuecomment-8225586387).
 [Debug build order](https://github.com/JEschete/VS-NativePort/issues/742#issuecomment-8214545350)
 and [Play preparation](https://github.com/JEschete/VS-NativePort/issues/740#issuecomment-8213322659)
-are fixed on the branch.
+are integrated.
 
 Playthrough fixes cover [intro audio continuity](https://github.com/JEschete/VS-NativePort/issues/747#issuecomment-8226155731),
 [the residence skyline](https://github.com/JEschete/VS-NativePort/issues/745#issuecomment-8226315519),
@@ -21,13 +28,16 @@ and [the two title attract animation bindings](https://github.com/JEschete/VS-Na
 
 ## Next step
 
-Review the branch for integration. Retain the distinction between
+No active playthrough fix. Continue normal playtesting from the Catacombs.
+Preserve the [independent prop deferral](https://github.com/JEschete/VS-NativePort/issues/174)
+when the picnic scene releases the parent. Retain the distinction between
 [playback aliases and authored maps](pipeline/SHARED_ANIMATION_SETS.md#shared-set-definitions-and-publication).
 
 ## Open limits
 
-The separate child-release, camera and weapon attachment warnings in the
-playthrough remain unverified. No link to the corrected animations was established.
+The separate absent-child release, camera placement and weapon attachment
+warnings from earlier play remain unverified. Dullahan and reflected-kill
+checks used assisted room entry, not an uninterrupted playthrough.
 
 The transfer tool supports raw USA `.srm` and `.mcd` cards, not save states
 or every regional or modded edition. Imported saves use natural door spawn.
