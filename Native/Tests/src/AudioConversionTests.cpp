@@ -1,6 +1,7 @@
 // The sound-bank, XA and movie converters (ASSET_PIPELINE.md §6.5, #504):
 // their manifest records, the runtime's check of them, and the extracted
 // disc's outputs against independent decodes of their sources.
+#include <Windows.h>
 #include <dr_flac.h>
 #include <mkvparser/mkvparser.h>
 #include <mkvparser/mkvreader.h>
@@ -17,6 +18,7 @@
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -27,6 +29,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "Audio/Stream.hpp"
 #include "Audio/StreamLive.hpp"
@@ -63,6 +66,7 @@
 #include "Extract/ZndConversion.hpp"
 #include "Extract/ZudConversion.hpp"
 #include "TestSupport/AudioConversionFixture.hpp"
+#include "TestSupport/ScratchDataRoot.hpp"
 
 namespace {
 namespace fs = std::filesystem;
@@ -535,6 +539,132 @@ TEST_CASE(
   CHECK(first->skipped == 1);
   CheckBankOutput(root.Root(), bank);
   CheckBankReuse(root.Root());
+}
+
+namespace {
+constexpr std::string_view kBankWav = "audio/banks/5/0.wav";
+constexpr std::string_view kBankSfz = "audio/banks/5/0.sfz";
+
+void ListRepairBanks(const AudioRoot& root) {
+  // The second bank also registers its legacy name as an alias.
+  root.List({RawFile(kBankPath, BankBytes(kBankId)),
+             RawFile("SOUND/WAVE0000.DAT", BankBytes(kBankId + 1))});
+}
+
+auto BankTree(const AudioRoot& root) {
+  std::map<fs::path, std::string> files;
+  for (const auto& entry : fs::recursive_directory_iterator(root.Root())) {
+    if (entry.is_regular_file()) {
+      files.emplace(entry.path().lexically_relative(root.Root()),
+                    VS::test_support::ReadTestFile(entry.path()));
+    }
+  }
+  return files;
+}
+
+void EditBankMember(const AudioRoot& root, std::string_view path) {
+  if (path == kBankJson) {
+    auto json = ReadBankJson(root.Root());
+    json.at("instruments").at(0).at("fine_tune") = 17;
+    WriteBankJson(root, json);
+  } else if (path == kBankWav) {
+    auto wave = Extract::ReadFileBytes(root.Root() / path);
+    if (!wave) FAIL(wave.error());
+    REQUIRE_FALSE(wave->empty());
+    // The PCM data ends the exported WAV. Change only its final sample.
+    wave->back() ^= std::byte{1};
+    root.Write(path, *wave);
+  } else {
+    const auto sfz = VS::test_support::ReplacedOnce(
+        VS::test_support::ReadTestFile(root.Root() / path), "ampeg_attack=0",
+        "ampeg_attack=1");
+    root.Write(path, std::as_bytes(std::span(sfz)));
+  }
+}
+
+void CheckBankRecovery(const AudioRoot& root, bool force,
+                       const std::map<fs::path, std::string>& expected) {
+  const auto repaired = Extract::ConvertDiscBanks(root.Root(), force);
+  if (!repaired) FAIL(repaired.error());
+  CHECK((BankTree(root) == expected));
+  const auto repeat = Extract::ConvertDiscBanks(root.Root(), false);
+  if (!repeat) FAIL(repeat.error());
+  CHECK(repeat->unchanged == 2);
+  CHECK((BankTree(root) == expected));
+}
+}  // namespace
+
+TEST_CASE(
+    "Incomplete wave banks protect independent metadata WAV and SFZ edits",
+    "[native-wave-bank][content-audio][repair-confirmed]") {
+  const auto [edited, missing] = GENERATE(
+      table<std::string_view, std::string_view>({{kBankJson, kBankWav},
+                                                 {kBankJson, kBankSfz},
+                                                 {kBankWav, kBankJson},
+                                                 {kBankWav, kBankSfz},
+                                                 {kBankSfz, kBankJson},
+                                                 {kBankSfz, kBankWav}}));
+  CAPTURE(edited, missing);
+  const AudioRoot root;
+  ListRepairBanks(root);
+  REQUIRE(Extract::ConvertDiscBanks(root.Root(), false));
+  const auto pristine = BankTree(root);
+  EditBankMember(root, edited);
+  REQUIRE(fs::remove(root.Root() / missing));
+  const auto before = BankTree(root);
+
+  const auto refused = Extract::ConvertDiscBanks(root.Root(), false);
+  REQUIRE_FALSE(refused.has_value());
+  CHECK(refused.error().contains(edited));
+  CHECK(refused.error().contains("--force"));
+  CHECK((BankTree(root) == before));
+  CheckBankRecovery(root, true, pristine);
+}
+
+TEST_CASE("Wave bank repair restores a missing file with pristine siblings",
+          "[native-wave-bank][content-audio][repair-confirmed]") {
+  const auto missing = GENERATE(kBankJson, kBankWav, kBankSfz);
+  CAPTURE(missing);
+  const AudioRoot root;
+  ListRepairBanks(root);
+  REQUIRE(Extract::ConvertDiscBanks(root.Root(), false));
+  const auto pristine = BankTree(root);
+  const auto retained =
+      root.Root() / (missing == kBankJson ? kBankSfz : kBankJson);
+  const auto stamp = fs::last_write_time(retained);
+  REQUIRE(fs::remove(root.Root() / missing));
+  CheckBankRecovery(root, false, pristine);
+  CHECK(fs::last_write_time(retained) == stamp);
+}
+
+TEST_CASE("Locked wave bank publication restores edits and leaves no new bank",
+          "[content-audio][native-wave-bank][repair-confirmed]"
+          "[converter-publication]") {
+  const auto blocked =
+      GENERATE(kBankWav, kBankJson, std::string_view("manifest.json"));
+  CAPTURE(blocked);
+  const AudioRoot root;
+  PrepareNativeBank(root);
+  ListRepairBanks(root);
+  for (const auto path : {kBankJson, kBankWav, kBankSfz}) {
+    EditBankMember(root, path);
+  }
+  const auto before = BankTree(root);
+  const auto path = root.Root() / blocked;
+  const HANDLE lock =
+      CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  REQUIRE(lock != INVALID_HANDLE_VALUE);
+  const auto failed = Extract::ConvertDiscBanks(root.Root(), true);
+  CloseHandle(lock);
+  REQUIRE_FALSE(failed.has_value());
+  CHECK(failed.error().contains(path.filename().string()));
+  CHECK((BankTree(root) == before));
+
+  const AudioRoot clean;
+  ListRepairBanks(clean);
+  REQUIRE(Extract::ConvertDiscBanks(clean.Root(), false));
+  CheckBankRecovery(root, true, BankTree(clean));
 }
 
 TEST_CASE(

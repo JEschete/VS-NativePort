@@ -1679,7 +1679,99 @@ void AuthorText(const ImportedTextFixture& fixture, std::string_view id,
   strings["strings"][id] = value;
   fixture.Write(text::kSaveTextPath, Bytes(text::FormatJsonText(strings)));
 }
+
+constexpr std::string_view kFontPng = "textures/ui/save-font.png";
+constexpr std::string_view kFontPalettes = "textures/ui/save-font.palettes.png";
+constexpr std::string_view kFontSidecar = "textures/ui/save-font.image.json";
+
+auto SaveTree(const ImportedTextFixture& fixture) {
+  namespace fs = std::filesystem;
+  std::map<fs::path, std::string> files;
+  for (const auto& entry : fs::recursive_directory_iterator(fixture.root)) {
+    if (entry.is_regular_file()) {
+      files.emplace(entry.path(), VS::test_support::ReadTestFile(entry.path()));
+    }
+  }
+  return files;
+}
+
+void EditSaveFont(const ImportedTextFixture& fixture, std::string_view path) {
+  const auto directory = fixture.root / "textures" / "ui";
+  if (path == kFontSidecar) {
+    auto json = text::JsonDocument::parse(fixture.Read(path));
+    json["display_name"] = "Authored glyphs";
+    fixture.Write(path, Bytes(text::FormatJsonText(json) + "\n"));
+  } else {
+    auto document = VS::test_support::Required(
+        text::LoadImageFiles(directory, "save-font"));
+    if (path == kFontPng) {
+      document.image.indices.at(0) = 1;
+    } else {
+      // Row zero also lives in the indexed PNG; edit only a later row.
+      document.image.palettes.at(1).at(0) = 1;
+    }
+    const auto files = VS::test_support::Required(
+        VS::Extract::EncodeImageFiles(document, "save-font"));
+    const auto file = std::ranges::find(
+        files, std::filesystem::path(path).filename().string(),
+        &text::ImageFile::name);
+    if (file == files.end()) FAIL("Missing encoded save font member");
+    fixture.Write(path, file->bytes);
+  }
+  REQUIRE(text::LoadImageFiles(directory, "save-font").has_value());
+}
+
+void CheckSaveFontRecovery(
+    const ImportedTextFixture& fixture, bool force,
+    const std::map<std::filesystem::path, std::string>& expected) {
+  REQUIRE(VS::Extract::ConvertSaveText(fixture.root, force));
+  CHECK((SaveTree(fixture) == expected));
+  REQUIRE(VS::Extract::ConvertSaveText(fixture.root, false));
+  CHECK((SaveTree(fixture) == expected));
+}
 }  // namespace
+
+TEST_CASE("An incomplete save font protects independently edited members",
+          "[native-text][save-font][repair-confirmed]") {
+  const auto [edited, missing] =
+      GENERATE(table<std::string_view, std::string_view>(
+          {{kFontPng, kFontPalettes},
+           {kFontPng, kFontSidecar},
+           {kFontPalettes, kFontPng},
+           {kFontPalettes, kFontSidecar},
+           {kFontSidecar, kFontPng},
+           {kFontSidecar, kFontPalettes}}));
+  CAPTURE(edited, missing);
+  ImportedTextFixture fixture;
+  Contribute(fixture, EnemyTextContributions().front());
+  AuthorText(fixture, "text.enemies.forest.weapon", "Authored forest blade");
+  const auto pristine = SaveTree(fixture);
+  EditSaveFont(fixture, edited);
+  REQUIRE(std::filesystem::remove(fixture.root / missing));
+  const auto before = SaveTree(fixture);
+
+  const auto refused = VS::Extract::ConvertSaveText(fixture.root, false);
+  REQUIRE_FALSE(refused.has_value());
+  CHECK(refused.error().contains(edited));
+  CHECK(refused.error().contains("--force"));
+  CHECK((SaveTree(fixture) == before));
+  CheckSaveFontRecovery(fixture, true, pristine);
+}
+
+TEST_CASE("Save font repair restores a missing member with pristine siblings",
+          "[native-text][save-font][repair-confirmed]") {
+  const auto missing = GENERATE(kFontPng, kFontPalettes, kFontSidecar);
+  CAPTURE(missing);
+  ImportedTextFixture fixture;
+  AuthorText(fixture, "text.save.confirm.load", "Authored confirmation");
+  const auto before = SaveTree(fixture);
+  const auto retained =
+      fixture.root / (missing == kFontPng ? kFontPalettes : kFontPng);
+  const auto stamp = std::filesystem::last_write_time(retained);
+  REQUIRE(std::filesystem::remove(fixture.root / missing));
+  CheckSaveFontRecovery(fixture, false, before);
+  CHECK(std::filesystem::last_write_time(retained) == stamp);
+}
 
 TEST_CASE(
     "Batched text contributions preserve per-source edits and repeat bytes",

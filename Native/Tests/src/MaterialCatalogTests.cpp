@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -608,6 +609,74 @@ TEST_CASE(
   CHECK(Read(file) == edited);
   CHECK(fs::last_write_time(file) == stamp);
   CHECK(Read(root.Root() / "manifest.json") == manifest);
+}
+
+namespace {
+auto MaterialTree(const WorkshopRecipeRoot& root) {
+  std::map<fs::path, std::string> files;
+  for (const auto& entry : fs::recursive_directory_iterator(root.Root())) {
+    if (entry.is_regular_file()) {
+      files.emplace(entry.path(), Read(entry.path()));
+    }
+  }
+  return files;
+}
+
+void CheckMaterialRepeat(const WorkshopRecipeRoot& root,
+                         const std::map<fs::path, std::string>& expected) {
+  CHECK((MaterialTree(root) == expected));
+  CHECK(RequireValue(extract::ConvertDiscMaterials(root.Root(), false))
+            .unchanged == 1);
+  CHECK((MaterialTree(root) == expected));
+}
+}  // namespace
+
+TEST_CASE("Repairing a material companion leaves the authored CSV in place",
+          "[material-catalog][repair-confirmed]") {
+  const auto missing =
+      GENERATE(content::kMaterialSchemaPath, extract::kMaterialImportPath);
+  CAPTURE(missing);
+  WorkshopRecipeRoot root;
+  Prepare(root);
+  const auto pristine = MaterialTree(root);
+  const auto csv = root.Root() / content::kMaterialTablePath;
+  Write(csv, Edit(Read(csv), 4, "strength", "40000"));
+  const auto stamp = fs::last_write_time(csv);
+  const auto edited = MaterialTree(root);
+  REQUIRE(fs::remove(root.Root() / missing));
+
+  RequireValue(extract::ConvertDiscMaterials(root.Root(), false));
+  CheckMaterialRepeat(root, edited);
+  CHECK(fs::last_write_time(csv) == stamp);
+  RequireValue(extract::ConvertDiscMaterials(root.Root(), true));
+  CheckMaterialRepeat(root, pristine);
+}
+
+TEST_CASE("A missing material CSV is recoverable only with pristine companions",
+          "[material-catalog][repair-confirmed]") {
+  WorkshopRecipeRoot root;
+  Prepare(root);
+  const auto pristine = MaterialTree(root);
+  const auto csv = root.Root() / content::kMaterialTablePath;
+  SECTION("unchanged archive") {
+    REQUIRE(fs::remove(csv));
+    RequireValue(extract::ConvertDiscMaterials(root.Root(), false));
+  }
+  SECTION("an archived material edit requires explicit replacement") {
+    const auto path = root.Root() / extract::kMaterialImportPath;
+    auto archive = content::JsonDocument::parse(Read(path));
+    archive.at("original_records").at(3).at("max_dp") = 40000;
+    Write(path, content::FormatJsonText(archive) + "\n");
+    REQUIRE(fs::remove(csv));
+    const auto before = MaterialTree(root);
+    const auto refused = extract::ConvertDiscMaterials(root.Root(), false);
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error().contains(extract::kMaterialImportPath));
+    CHECK(refused.error().contains("--force"));
+    CHECK((MaterialTree(root) == before));
+    RequireValue(extract::ConvertDiscMaterials(root.Root(), true));
+  }
+  CheckMaterialRepeat(root, pristine);
 }
 
 TEST_CASE(

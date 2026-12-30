@@ -142,7 +142,44 @@ struct RunStart {
 struct OutputBytes {
   std::string_view name;
   std::span<const std::byte> bytes;
+  // An owned, already written staging file instead of a borrowed byte span.
+  std::filesystem::path staged{};
 };
+
+// For original imports (not intentional authoring migrations). Shared paths
+// must retain their owners. During partial repair never rewrite a survivor.
+[[nodiscard]] std::expected<std::size_t, std::string> PublishImports(
+    const std::filesystem::path& root,
+    const Content::ConversionManifest& previous,
+    std::span<const ConverterBatch> batches, std::span<const OutputBytes> files,
+    bool force);
+
+// Private scratch for streaming encoders. The published transaction consumes
+// its files by rename, not by loading the complete batch into memory.
+class OutputStaging {
+ public:
+  OutputStaging() = default;
+  ~OutputStaging();
+  OutputStaging(const OutputStaging&) = delete;
+  OutputStaging& operator=(const OutputStaging&) = delete;
+  OutputStaging(OutputStaging&&) = delete;
+  OutputStaging& operator=(OutputStaging&&) = delete;
+
+  [[nodiscard]] std::expected<std::filesystem::path, std::string> Create(
+      const std::filesystem::path& root);
+  [[nodiscard]] std::expected<std::size_t, std::string> Publish(
+      const std::filesystem::path& root,
+      const Content::ConversionManifest& previous,
+      std::span<const ConverterBatch> batches, bool force);
+
+ private:
+  std::filesystem::path directory_;
+};
+
+[[nodiscard]] std::expected<void, std::string> WriteRegisteredFiles(
+    const std::filesystem::path& root,
+    const Content::ConversionManifest& manifest,
+    std::span<const OutputBytes> files);
 
 // Publishes prepared files and the validated manifest in one rollback batch.
 // Callers validate content and authoring ownership before calling. Every file

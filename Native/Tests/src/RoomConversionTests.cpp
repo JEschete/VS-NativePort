@@ -18,6 +18,8 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <catch2/generators/catch_generators_range.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include "Actors/Spawning.hpp"
@@ -522,7 +524,96 @@ TEST_CASE("Converting rooms again keeps edits until forced",
 namespace {
 constexpr auto kRoomSoundId = "sequence.sfx.room.untitled-001.sound-1";
 constexpr auto kFirstRoomPath = "rooms/untitled-001/room.json";
+constexpr std::string_view kSecondRoomPath = "rooms/untitled-002/room.json";
 
+std::vector<extract::SourceFile> SharedPageSources() {
+  auto zone = SampleZone();
+  zone.rooms.push_back({.sector = kRoomSector + 1, .bytes = kSector});
+  auto sources = Sources(zone);
+  sources.at(1).bytes = sources.front().bytes;
+  return sources;
+}
+
+auto RoomTree(const ModelRoot& root) {
+  std::map<fs::path, std::string> files;
+  for (const auto& entry : fs::recursive_directory_iterator(root.Root())) {
+    if (entry.is_regular_file()) {
+      files.emplace(entry.path(), ReadTestFile(entry.path()));
+    }
+  }
+  return files;
+}
+
+std::vector<std::string> RoomSiblings(const ModelRoot& root,
+                                      std::string_view edited) {
+  std::vector<std::string> siblings;
+  for (const auto& file : RoomFiles(root)) {
+    if (file.first != edited) siblings.push_back(file.first);
+  }
+  return siblings;
+}
+
+void EditRoomFile(const ModelRoot& root, std::string_view path) {
+  if (path == kBound) {
+    Write(root, path,
+          Required(content::RoomBoundImagePng(SampleZone(1), 0, kClut)));
+  } else {
+    auto room = ReadJson(root, path);
+    room["display_name"] = "Authored room";
+    VS::test_support::WriteTestFile(root.Root(), path,
+                                    content::FormatJsonText(room));
+  }
+}
+
+void CheckRoomRepeat(const ModelRoot& root,
+                     const std::map<fs::path, std::string>& expected) {
+  CHECK((RoomTree(root) == expected));
+  CHECK(Convert(root).unchanged == 2);
+  CHECK((RoomTree(root) == expected));
+}
+}  // namespace
+
+TEST_CASE(
+    "Incomplete rooms protect edits across rooms and the shared bound PNG",
+    "[content-tables][mpd][room][repair-confirmed]") {
+  const auto edited =
+      GENERATE(std::string_view(kFirstRoomPath), kSecondRoomPath, kBound);
+  const ModelRoot root(SharedPageSources());
+  ConvertAll(root);
+  const auto siblings = RoomSiblings(root, edited);
+  const auto missing = GENERATE_COPY(from_range(siblings));
+  CAPTURE(edited, missing);
+  const auto pristine = RoomTree(root);
+  EditRoomFile(root, edited);
+  REQUIRE(fs::remove(root.Root() / missing));
+  const auto before = RoomTree(root);
+
+  const auto error = ErrorOf(extract::ConvertDiscRooms(root.Root(), false));
+  CHECK(error.contains(edited));
+  CHECK(error.contains("--force"));
+  CHECK((RoomTree(root) == before));
+  CHECK(Convert(root, true).converted == 2);
+  CheckRoomRepeat(root, pristine);
+}
+
+TEST_CASE("Room repair restores a missing file when both rooms are pristine",
+          "[content-tables][mpd][room][repair-confirmed]") {
+  const ModelRoot root(SharedPageSources());
+  ConvertAll(root);
+  const auto siblings = RoomSiblings(root, {});
+  const auto missing = GENERATE_COPY(from_range(siblings));
+  CAPTURE(missing);
+  const auto pristine = RoomTree(root);
+  const auto retained =
+      root.Root() / (missing == kBound ? kSecondRoomPath : kBound);
+  const auto stamp = fs::last_write_time(retained);
+  REQUIRE(fs::remove(root.Root() / missing));
+  static_cast<void>(Convert(root));
+  CheckRoomRepeat(root, pristine);
+  CHECK(fs::last_write_time(retained) == stamp);
+}
+
+namespace {
 auto PrepareLegacyRoomSounds(const ModelRoot& root) {
   auto legacy = Manifest(root);
   legacy.converters[std::string(content::kRoomConverterName)] = 15;

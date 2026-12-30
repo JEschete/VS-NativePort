@@ -482,8 +482,8 @@ std::expected<std::string, std::string> AddPresentationColumns(
 }
 
 std::expected<MaterialAuthoringReport, std::string> UpgradeBonusesTable(
-    const fs::path& root, std::string_view table,
-    std::span<const std::byte> provenance) {
+    const fs::path& root, const Content::ConversionManifest& manifest,
+    std::string_view table, std::span<const std::byte> provenance) {
   const auto archived = ParseMaterialProvenance(provenance);
   if (!archived) return std::unexpected(archived.error());
   auto upgraded = AddPresentationColumns(table);
@@ -493,14 +493,20 @@ std::expected<MaterialAuthoringReport, std::string> UpgradeBonusesTable(
                                      std::as_bytes(std::span(*upgraded))},
                          OutputBytes{Content::kMaterialSchemaPath,
                                      std::as_bytes(std::span(schema))}};
-  const auto written = WriteOutputFiles(root, files);
+  const auto written = WriteRegisteredFiles(root, manifest, files);
   if (!written) return std::unexpected(written.error());
-  return MaterialAuthoringReport{.written = files.size()};
+  return MaterialAuthoringReport{.written = files.size() + 1};
 }
 
-std::expected<void, std::string> WriteMaterials(
-    const fs::path& root, const ImportedMaterials& imported,
-    std::string_view hash) {
+std::expected<std::size_t, std::string> WriteMaterials(
+    const fs::path& root, const Content::ConversionManifest& previous,
+    const ConverterBatch& batch, const ImportedMaterials& imported,
+    bool force) {
+  const auto& output = batch.outputs.front();
+  if (auto owned = CheckAuthoringOwnership(previous, root, output, force);
+      !owned) {
+    return std::unexpected(owned.error());
+  }
   const std::string csv = Content::FormatMaterials(imported.definitions);
   auto parsed = Content::ParseMaterials(csv);
   if (!parsed) {
@@ -512,13 +518,29 @@ std::expected<void, std::string> WriteMaterials(
   const std::string schema =
       Content::FormatTableSchema(Content::MaterialTableSpec());
   const std::string provenance =
-      FormatMaterialProvenance(imported.archived, hash);
+      FormatMaterialProvenance(imported.archived, output.source_sha256);
   const std::array files{
       OutputBytes{Content::kMaterialTablePath, std::as_bytes(std::span(csv))},
       OutputBytes{Content::kMaterialSchemaPath,
                   std::as_bytes(std::span(schema))},
       OutputBytes{kMaterialImportPath, std::as_bytes(std::span(provenance))}};
-  return WriteOutputFiles(root, files);
+  const auto table = root / Platform::Utf8Path(Content::kMaterialTablePath);
+  if (!force && batch.reuse && fs::exists(table)) {
+    auto existing = ReadFileBytes(table);
+    if (!existing) return std::unexpected(existing.error());
+    auto valid = Content::ParseMaterials(std::string_view(
+        reinterpret_cast<const char*>(existing->data()), existing->size()));
+    if (!valid) return std::unexpected(valid.error());
+    std::vector<OutputBytes> missing;
+    for (const auto& file : files) {
+      if (!fs::exists(root / Platform::Utf8Path(file.name))) {
+        missing.push_back(file);
+      }
+    }
+    return PublishPreparedBatches(root, previous, std::span(&batch, 1),
+                                  missing);
+  }
+  return PublishImports(root, previous, std::span(&batch, 1), files, force);
 }
 
 }  // namespace
@@ -662,13 +684,8 @@ std::expected<MaterialAuthoringReport, std::string> UpgradeMaterialAuthoring(
       reinterpret_cast<const char*>(columns_text->data()),
       columns_text->size());
   if (version->second == kBonusesOnlyVersion) {
-    auto upgraded = UpgradeBonusesTable(root, table_text, *provenance_text);
-    if (!upgraded) return std::unexpected(upgraded.error());
     version->second = Content::kMaterialConverterVersion;
-    const auto written = WriteConversionManifest(root, **manifest);
-    if (!written) return std::unexpected(written.error());
-    ++upgraded->written;
-    return upgraded;
+    return UpgradeBonusesTable(root, **manifest, table_text, *provenance_text);
   }
   auto provenance = ParseColumnsProvenance(*provenance_text);
   if (!provenance) {
@@ -698,11 +715,8 @@ std::expected<MaterialAuthoringReport, std::string> UpgradeMaterialAuthoring(
       OutputBytes{Content::kMaterialSchemaPath,
                   std::as_bytes(std::span(schema))},
       OutputBytes{kMaterialImportPath, std::as_bytes(std::span(archive))}};
-  if (auto written = WriteOutputFiles(root, files); !written) {
-    return std::unexpected(written.error());
-  }
   version->second = Content::kMaterialConverterVersion;
-  if (auto written = WriteConversionManifest(root, **manifest); !written) {
+  if (auto written = WriteRegisteredFiles(root, **manifest, files); !written) {
     return std::unexpected(written.error());
   }
   return MaterialAuthoringReport{.archived_columns = split->archived_columns,
@@ -780,9 +794,7 @@ std::expected<TableConversionReport, std::string> ConvertDiscMaterials(
                   std::string(Content::kMaterialSchemaPath),
                   std::string(kMaterialImportPath)};
   batch.outputs.push_back(output);
-  auto removed = PublishBatch(root, start->previous, batch, [&] {
-    return WriteMaterials(root, *imported, output.source_sha256);
-  });
+  auto removed = WriteMaterials(root, start->previous, batch, *imported, force);
   if (!removed) {
     return std::unexpected(removed.error());
   }

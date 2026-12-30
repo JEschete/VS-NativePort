@@ -2,10 +2,12 @@
 #include "Extract/ConverterBatch.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <format>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <optional>
 #include <ranges>
 #include <set>
@@ -14,8 +16,10 @@
 #include <utility>
 #include <vector>
 
+#include "Core/Log.hpp"
 #include "Core/Sha256.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
+#include "Launcher/Setup.hpp"
 #include "Platform/AtomicFile.hpp"
 #include "Platform/Paths.hpp"
 
@@ -205,6 +209,16 @@ std::expected<void, std::string> StageOutputFiles(
     if (auto created = MakeDirectories(state.temporary.parent_path());
         !created) {
       return created;
+    }
+    if (!files[at].staged.empty()) {
+      std::error_code error;
+      fs::rename(files[at].staged, state.temporary, error);
+      if (error) {
+        return std::unexpected(std::format("cannot stage {}: {}",
+                                           files[at].name, error.message()));
+      }
+      state.staged = true;
+      continue;
     }
     const auto bytes = files[at].bytes;
     const std::string_view text(reinterpret_cast<const char*>(bytes.data()),
@@ -468,26 +482,7 @@ std::expected<std::size_t, std::string> PublishBatches(
     const fs::path& root, const ConversionManifest& previous,
     std::span<const ConverterBatch> batches) {
   const auto manifest = PublicationManifest(previous, batches);
-  if (auto written = WriteConversionManifest(root, manifest); !written) {
-    return std::unexpected(written.error());
-  }
-  return RemoveStaleFiles(root, previous, manifest, batches);
-}
-
-std::expected<std::size_t, std::string> PublishPreparedBatches(
-    const fs::path& root, const ConversionManifest& previous,
-    std::span<const ConverterBatch> batches,
-    std::span<const OutputBytes> files) {
-  const auto manifest = PublicationManifest(previous, batches);
-  const auto text = FormatConversionManifest(manifest);
-  if (!text) return std::unexpected(text.error());
-  if (auto valid = CheckPreparedFiles(root, batches, files); !valid) {
-    return std::unexpected(valid.error());
-  }
-  std::vector<OutputBytes> pending(files.begin(), files.end());
-  pending.push_back(
-      {Content::kConversionManifestName, std::as_bytes(std::span(*text))});
-  if (auto written = WriteOutputFiles(root, pending); !written) {
+  if (auto written = WriteRegisteredFiles(root, manifest, {}); !written) {
     return std::unexpected(written.error());
   }
   auto removed = RemoveStaleFiles(root, previous, manifest, batches);
@@ -496,6 +491,186 @@ std::expected<std::size_t, std::string> PublishPreparedBatches(
                            removed.error());
   }
   return removed;
+}
+
+std::expected<void, std::string> WriteRegisteredFiles(
+    const fs::path& root, const ConversionManifest& manifest,
+    std::span<const OutputBytes> files) {
+  const auto text = FormatConversionManifest(manifest);
+  if (!text) return std::unexpected(text.error());
+  std::vector<OutputBytes> pending(files.begin(), files.end());
+  pending.push_back(
+      {Content::kConversionManifestName, std::as_bytes(std::span(*text))});
+  return WriteOutputFiles(root, pending);
+}
+
+std::expected<std::size_t, std::string> PublishPreparedBatches(
+    const fs::path& root, const ConversionManifest& previous,
+    std::span<const ConverterBatch> batches,
+    std::span<const OutputBytes> files) {
+  const auto manifest = PublicationManifest(previous, batches);
+  if (auto valid = CheckPreparedFiles(root, batches, files); !valid) {
+    return std::unexpected(valid.error());
+  }
+  if (auto written = WriteRegisteredFiles(root, manifest, files); !written) {
+    return std::unexpected(written.error());
+  }
+  auto removed = RemoveStaleFiles(root, previous, manifest, batches);
+  if (!removed) {
+    return std::unexpected("outputs committed, stale cleanup failed: " +
+                           removed.error());
+  }
+  return removed;
+}
+
+namespace {
+using Owners = std::map<std::string_view, std::vector<const ConversionOutput*>>;
+using OutputIndex = std::map<std::string_view, const ConversionOutput*>;
+
+std::expected<bool, std::string> SamePayload(const fs::path& path,
+                                             const OutputBytes& file) {
+  if (!file.staged.empty()) {
+    auto original = Launcher::Sha256File(path);
+    if (!original) return std::unexpected(original.error());
+    auto generated = Launcher::Sha256File(file.staged);
+    if (!generated) return std::unexpected(generated.error());
+    return *original == *generated;
+  }
+  auto bytes = ReadFileBytes(path);
+  if (!bytes) return std::unexpected(bytes.error());
+  return std::ranges::equal(*bytes, file.bytes);
+}
+
+// A batch can have many owners for one file (zone tables, bound images or
+// shared animation buffers). A new claimant cannot displace a foreign owner.
+std::expected<void, std::string> CheckImportOwners(
+    const ConversionManifest& previous, std::span<const ConverterBatch> batches,
+    const Owners& owners, const OutputIndex& outputs, std::string_view file,
+    bool exists, bool repairing) {
+  const auto found = owners.find(file);
+  if (found == owners.end()) {
+    if (!exists) return {};
+    return std::unexpected(std::string(file) + ": foreign authoring file");
+  }
+  for (const auto* old : found->second) {
+    const auto batch =
+        std::ranges::find(batches, old->converter, &ConverterBatch::name);
+    if (batch == batches.end()) {
+      return std::unexpected(std::string(file) +
+                             ": output belongs to another converter");
+    }
+    auto owner = outputs.find(old->id);
+    if (owner != outputs.end() && !owner->second->alias_of.empty()) {
+      owner = outputs.find(owner->second->alias_of);
+    }
+    if (owner == outputs.end() || owner->second->converter != old->converter ||
+        std::ranges::find(owner->second->files, file) ==
+            owner->second->files.end()) {
+      return std::unexpected(std::string(file) + ": conflicting owner " +
+                             old->id);
+    }
+    const auto* current = owner->second;
+    if (repairing &&
+        (old->source != current->source ||
+         old->source_sha256 != current->source_sha256 ||
+         old->dependencies != current->dependencies ||
+         previous.converters.at(old->converter) != batch->version)) {
+      return std::unexpected(std::string(file) +
+                             ": inputs changed during repair; "
+                             "back up edits before --force");
+    }
+  }
+  return {};
+}
+}  // namespace
+
+std::expected<std::size_t, std::string> PublishImports(
+    const fs::path& root, const ConversionManifest& previous,
+    std::span<const ConverterBatch> batches, std::span<const OutputBytes> files,
+    bool force) {
+  Owners owners;
+  OutputIndex outputs;
+  for (const auto& batch : batches) {
+    for (const auto& output : batch.outputs)
+      outputs.emplace(output.id, &output);
+  }
+  for (const auto& output : previous.outputs) {
+    for (const auto& file : output.files) owners[file].push_back(&output);
+  }
+  std::set<std::string_view> missing;
+  bool repair = false;
+  for (const auto& file : files) {
+    auto status = OutputStatus(root / Platform::Utf8Path(file.name));
+    if (!status) return std::unexpected(status.error());
+    if (!fs::exists(*status)) {
+      missing.insert(file.name);
+      if (!force && owners.contains(file.name)) repair = true;
+    }
+  }
+  std::vector<OutputBytes> pending;
+  for (const auto& file : files) {
+    const bool exists = !missing.contains(file.name);
+    if (auto owned = CheckImportOwners(previous, batches, owners, outputs,
+                                       file.name, exists, repair);
+        !owned) {
+      return std::unexpected(owned.error());
+    }
+    if (repair && exists) {
+      auto same = SamePayload(root / Platform::Utf8Path(file.name), file);
+      if (!same) return std::unexpected(same.error());
+      if (!*same) {
+        return std::unexpected(std::format(
+            "{}: edited survivor of incomplete conversion (missing {}); "
+            "restore the companion or back up edits before --force",
+            file.name, *missing.begin()));
+      }
+      continue;
+    }
+    pending.push_back(file);
+  }
+  return PublishPreparedBatches(root, previous, batches, pending);
+}
+
+OutputStaging::~OutputStaging() {
+  if (directory_.empty()) return;
+  std::error_code error;
+  fs::remove_all(directory_, error);
+  if (error) {
+    Core::LogError("extract", "cannot clean staging {}: {}",
+                   Platform::PathText(directory_), error.message());
+  }
+}
+
+std::expected<fs::path, std::string> OutputStaging::Create(
+    const fs::path& root) {
+  const auto path =
+      root /
+      std::format(".conversion-{}",
+                  std::chrono::steady_clock::now().time_since_epoch().count());
+  std::error_code error;
+  if (!directory_.empty() || !fs::create_directory(path, error)) {
+    return std::unexpected("cannot reserve staging " +
+                           Platform::PathText(path) + ": " + error.message());
+  }
+  directory_ = path;
+  return path;
+}
+
+std::expected<std::size_t, std::string> OutputStaging::Publish(
+    const fs::path& root, const ConversionManifest& previous,
+    std::span<const ConverterBatch> batches, bool force) {
+  std::map<std::string, fs::path> staged;
+  for (const auto& entry : fs::recursive_directory_iterator(directory_)) {
+    if (entry.is_directory()) continue;
+    const auto name =
+        entry.path().lexically_relative(directory_).generic_u8string();
+    staged.emplace(std::string(name.begin(), name.end()), entry.path());
+  }
+  std::vector<OutputBytes> files;
+  for (const auto& [name, path] : staged) {
+    files.push_back({name, {}, path});
+  }
+  return PublishImports(root, previous, batches, files, force);
 }
 
 std::expected<std::size_t, std::string> PublishBatch(

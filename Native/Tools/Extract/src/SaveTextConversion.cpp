@@ -16,6 +16,7 @@
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/ImageFilesWriter.hpp"
 #include "Extract/TextContribution.hpp"
+#include "Platform/Paths.hpp"
 
 namespace VS::Extract {
 namespace {
@@ -281,8 +282,25 @@ std::expected<void, std::string> ConvertSaveText(
   }
   if (outputs.Add(text::kSaveFontImageId, *title, paths,
                   image->provenance.note)) {
+    const auto& image_output = batch.outputs.back();
+    if (auto owned =
+            CheckAuthoringOwnership(start->previous, root, image_output, force);
+        !owned) {
+      return std::unexpected(owned.error());
+    }
     for (auto& file : *images) {
       file.name = std::string(kImageDirectory) + "/" + file.name;
+      const auto path = root / Platform::Utf8Path(file.name);
+      if (!force && std::filesystem::exists(path)) {
+        const auto current = ReadFileBytes(path);
+        if (!current) return std::unexpected(current.error());
+        if (*current != file.bytes) {
+          return std::unexpected(file.name +
+                                 ": incomplete save font with edits; restore "
+                                 "companions or back up edits before --force");
+        }
+        continue;
+      }
       files.push_back(std::move(file));
     }
   }

@@ -316,6 +316,9 @@ std::expected<BankConversionReport, std::string> ConvertDiscBanks(
   ConverterBatch batch = StartBatch(previous, Content::kWaveBankConverterName,
                                     Content::kWaveBankConverterVersion, force);
   BankConversionReport report;
+  OutputStaging staging;
+  auto destination = staging.Create(root);
+  if (!destination) return std::unexpected(destination.error());
   std::map<std::string, std::string, std::less<>> owners;
   for (const Content::DataStore::Entry& entry : start->entries) {
     if (entry.form != kRawForm ||
@@ -354,7 +357,8 @@ std::expected<BankConversionReport, std::string> ConvertDiscBanks(
       return std::unexpected(claimed.error());
     }
     // Written as each bank decodes, so only one bank's samples are held.
-    if (auto exported = Content::ExportAudioBank(*bank, root); !exported) {
+    if (auto exported = Content::ExportAudioBank(*bank, *destination);
+        !exported) {
       return std::unexpected(
           std::format("{}: {}", entry.path, exported.error()));
     }
@@ -369,9 +373,7 @@ std::expected<BankConversionReport, std::string> ConvertDiscBanks(
     RecordBank(batch, std::move(output));
     ++report.converted;
   }
-  auto removed =
-      PublishBatch(root, previous, batch,
-                   []() -> std::expected<void, std::string> { return {}; });
+  auto removed = staging.Publish(root, previous, std::span(&batch, 1), force);
   if (!removed) return std::unexpected(removed.error());
   report.removed = *removed;
   return report;

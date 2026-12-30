@@ -435,28 +435,36 @@ Result<void> CheckOwnership(const ConversionManifest& previous,
   return {};
 }
 
-Result<void> WriteRooms(const fs::path& root,
-                        std::span<const ConvertedRoom> rooms,
-                        const BoundFiles& bound) {
-  const auto write = [&root](std::string_view directory,
-                             std::span<const ImageFile> files) {
-    std::vector<OutputBytes> outputs;
+Result<std::size_t> WriteRooms(const fs::path& root,
+                               const ConversionManifest& previous,
+                               const ConverterBatch& batch,
+                               std::span<const ConvertedRoom> rooms,
+                               const BoundFiles& bound, bool force) {
+  std::map<std::string, std::span<const std::byte>> pending;
+  const auto add = [&pending](
+                       std::string_view directory,
+                       std::span<const ImageFile> files) -> Result<void> {
     for (const ImageFile& file : files) {
-      outputs.push_back({.name = file.name, .bytes = file.bytes});
+      const auto path = std::format("{}/{}", directory, file.name);
+      if (!pending.emplace(path, file.bytes).second) {
+        return std::unexpected("duplicate room output " + path);
+      }
     }
-    return WriteOutputFiles(root / Platform::Utf8Path(directory), outputs);
+    return {};
   };
   for (const ConvertedRoom& room : rooms) {
-    if (auto written = write(room.directory, room.files); !written) {
-      return written;
+    if (auto added = add(room.directory, room.files); !added) {
+      return std::unexpected(added.error());
     }
   }
   for (const auto& [directory, files] : bound) {
-    if (auto written = write(directory, files); !written) {
-      return written;
+    if (auto added = add(directory, files); !added) {
+      return std::unexpected(added.error());
     }
   }
-  return {};
+  std::vector<OutputBytes> outputs;
+  for (const auto& [name, bytes] : pending) outputs.push_back({name, bytes});
+  return PublishImports(root, previous, std::span(&batch, 1), outputs, force);
 }
 
 // The compatibility alias of a room under the id of its disc file
@@ -768,8 +776,7 @@ std::expected<RoomConversionReport, std::string> ConvertDiscRooms(
   if (auto owned = CheckOwnership(previous, rooms); !owned) {
     return std::unexpected(owned.error());
   }
-  auto removed = PublishBatch(root, previous, batch,
-                              [&] { return WriteRooms(root, rooms, *bound); });
+  auto removed = WriteRooms(root, previous, batch, rooms, *bound, force);
   if (!removed) return std::unexpected(removed.error());
   report.converted = rooms.size();
   report.removed = *removed;
