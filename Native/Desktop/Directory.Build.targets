@@ -7,27 +7,24 @@
       <PreprocessorDefinitions>VS_DEBUG_DESKTOP_OUTPUT;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
   </ItemDefinitionGroup>
+  <!-- The IDE schedules only the solution's Debug configuration. Build the
+       optimized projects explicitly and link only their returned paths. -->
+  <PropertyGroup Condition="'$(Configuration)'=='Debug'">
+    <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
+  </PropertyGroup>
   <ItemGroup Condition="'$(Configuration)'=='Debug'">
-    <ProjectReference Update="..\Engine\VS.Engine.vcxproj">
-      <SetConfiguration>Configuration=Release</SetConfiguration>
-    </ProjectReference>
-    <ProjectReference Update="..\Content\VS.Content.vcxproj">
-      <SetConfiguration>Configuration=Release</SetConfiguration>
-    </ProjectReference>
-    <ProjectReference Update="..\Game\VS.Game.vcxproj">
-      <SetConfiguration>Configuration=Release</SetConfiguration>
-    </ProjectReference>
+    <DesktopLibraryProject Include="@(ProjectReference->'%(FullPath)')" />
+    <ProjectReference Remove="@(ProjectReference)" />
   </ItemGroup>
-  <!-- Solution builds replace SetConfiguration with the solution mapping; restore the Release libraries (#652). -->
-  <Target Name="VSDesktopUseReleaseLibraries" AfterTargets="AssignProjectConfiguration"
-    Condition="'$(Configuration)'=='Debug'">
+  <Target Name="BuildDesktopLibraries" BeforeTargets="ComputeLinkInputsFromProject"
+          Condition="'$(Configuration)'=='Debug' and '$(DesignTimeBuild)'!='true'">
+    <MSBuild Projects="@(DesktopLibraryProject)" Targets="Build;GetNativeTargetPath"
+             Properties="Configuration=Release;Platform=x64;BuildProjectReferences=true"
+             RemoveProperties="CurrentSolutionConfigurationContents;BuildingSolutionFile;BuildingInsideVisualStudio">
+      <Output TaskParameter="TargetOutputs" ItemName="DesktopLibraryOutput" />
+    </MSBuild>
     <ItemGroup>
-      <ProjectReferenceWithConfiguration>
-        <SetConfiguration>Configuration=Release</SetConfiguration>
-      </ProjectReferenceWithConfiguration>
-      <_ProjectReferenceWithConfiguration>
-        <SetConfiguration>Configuration=Release</SetConfiguration>
-      </_ProjectReferenceWithConfiguration>
+      <Library Include="@(DesktopLibraryOutput->Distinct())" />
     </ItemGroup>
   </Target>
 </Project>

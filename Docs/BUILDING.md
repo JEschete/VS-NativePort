@@ -209,7 +209,7 @@ C++ targets, ClangCL, Windows SDK and bundled vcpkg components from section 1.
 3. Set **VS.Desktop** as the startup project (it is the default).
 4. Press F5. The first build restores the vcpkg packages automatically.
 
-Debug Desktop keeps symbols, logs and GPU validation with Release libraries isolated in `build\Debug\Desktop\` ([#592](https://github.com/JEschete/VS-NativePort/issues/592)). Debug Launcher starts that host and builds and runs Release `VS.Extract` for conversion and full verification.
+Debug Desktop builds and links Release Engine, Content and Game, retaining symbols, logs and GPU validation in `build\Debug\Desktop\`. Debug Launcher waits for Desktop before building Release `VS.Extract` for setup. No prior Release build is needed ([#742](https://github.com/JEschete/VS-NativePort/issues/742)).
 
 ### 4.3 Output
 
