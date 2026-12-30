@@ -2,21 +2,32 @@
 
 ## Current state
 
-`main` through `497a4720b`. The [combined roadmap](https://github.com/JEschete/VS-NativePort/issues/217#issuecomment-8207524626),
-[fixture diagnostics](https://github.com/JEschete/VS-NativePort/issues/734#issuecomment-8206633987)
-and [inspection isolation](https://github.com/JEschete/VS-NativePort/issues/735#issuecomment-8206935733)
-are closed. [Learned actions](https://github.com/JEschete/VS-NativePort/issues/217#issuecomment-8207218978)
-use campaign-owned identities. Only original memory-card data uses the fixed bitmap.
+`main` through `e075c6bf4aae512f056247b794fdce69af71b43f`. The three Phase 1
+release blockers are closed in order:
+
+- [Runtime failures and teardown](https://github.com/JEschete/VS-NativePort/issues/736#issuecomment-8208776766):
+  rejected checkpoints do not enter battle, failed overlays can retry, and
+  both presentation hosts distinguish a submitted skip from an error.
+- [Launcher preservation](https://github.com/JEschete/VS-NativePort/issues/737#issuecomment-8208977492):
+  invalidation does not authorize replacement. Follow the
+  [backup and recovery instructions](TESTER_RELEASE.md#data-saves-and-failures)
+  for an old or edited tree.
+- [Converter integrity](https://github.com/JEschete/VS-NativePort/issues/738#issuecomment-8211040914):
+  incomplete sets protect survivors and converter registration shares the
+  payload rollback batch. The [sequence label blocker](https://github.com/JEschete/VS-NativePort/issues/739#issuecomment-8210849300)
+  found during full repeat verification is also closed.
 
 ## Next step
 
-Only Phase 2 issues remain. No Phase 2 work has started under this assignment.
-Use the [staged converter](pipeline/STAGED_CONVERSION.md) for a new tree and the
-[scoped upgrades](pipeline/READABLE_NAMES.md) for existing edits.
+No Phase 1 assignment is in progress. Phase 2 has not started; await a separate
+assignment. Use the [staged converter](pipeline/STAGED_CONVERSION.md) for a new
+tree and [scoped upgrades](pipeline/READABLE_NAMES.md) for existing edits.
 
 ## Open limits
 
-The owner waived an independent clean Windows package trial and uninterrupted progression
+Converter rollback covers one nonconcurrent publication, not a crash or an
+entire sequence of converters. The [roadmap](https://github.com/JEschete/VS-NativePort/issues/217#issuecomment-8207524626)
+waivers still apply: an independent clean Windows package trial and uninterrupted progression
 through the ending, credits and clear save for roadmap closure. Neither was demonstrated.
 The [MAP135 to MAP136 transition](https://github.com/JEschete/VS-NativePort/issues/726#issuecomment-8206453004)
 ran its real script after assisted entry into MAP135.
