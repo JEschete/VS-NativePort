@@ -640,16 +640,21 @@ void AnimateMenuItem(Host& host, MenuItem& item, int index) {
 
 void FadeInMenu(Context& context, std::span<std::uint16_t> capture) {
   Host& host = context.host;
+  // The picture has stopped. Keep the soundtrack fed until DrawMenu takes
+  // over; the copyright fade alone outlasts the movie's 100 ms queue.
   for (int factor = kBlendStart; factor >= 0; factor -= kCopyrightBlendStep) {
     BlendCopyright(host, capture, factor);
+    host.StopIntroMovieAfterAudioTail();
   }
   host.WaitTick();
   if (CaptureHolds(host, capture)) {
     host.ReadMenuPlane(MenuPlane::kBackdrop, capture.first(kStripHalfwords));
   }
   host.WaitTick();
+  host.StopIntroMovieAfterAudioTail();
   for (int factor = kBlendStart; factor >= 0; factor -= kStripBlendStep) {
     BlendMenuBackground(host, capture, factor);
+    host.StopIntroMovieAfterAudioTail();
     DrawMenu(context);
   }
   ReleaseMenuCapture(host, capture);
