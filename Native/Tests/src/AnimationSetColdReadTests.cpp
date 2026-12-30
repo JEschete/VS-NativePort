@@ -21,6 +21,7 @@
 #include "Content/ShpFile.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "TestSupport/ModelFixtures.hpp"
+#include "TestSupport/ScratchDataRoot.hpp"
 #include "TestSupport/SeqClipPlayback.hpp"
 
 // The seeded shared animation set cold read (#206,
@@ -127,7 +128,7 @@ content::SharedSequenceBank Published(const content::DataStore& store,
 // bank the first binds.
 std::shared_ptr<const content::SeqBank> CheckBinds(
     const content::DataStore& store, const std::string& id, const SetPtr& set,
-    std::size_t entry) {
+    std::size_t entry, int slot = 0) {
   REQUIRE(entry < set->entries.size());
   const content::AnimationSetEntry& bound = set->entries[entry];
   REQUIRE(!bound.actor_models.empty());
@@ -136,11 +137,12 @@ std::shared_ptr<const content::SeqBank> CheckBinds(
   for (const content::AnimationSetActorModel& model : bound.actor_models) {
     CAPTURE(model.model_id);
     content::ActorAssetRecord actor = ActorFor(store, model);
-    REQUIRE(content::BindSharedActorSequence(bank, 0, actor));
-    CHECK(actor.native_shared_sequences[0].get() == &bound.animation.bank);
-    CHECK((actor.native_shared_textures[0] != nullptr) ==
+    REQUIRE(content::BindSharedActorSequence(bank, slot, actor));
+    CHECK(actor.native_shared_sequences.at(slot).get() ==
+          &bound.animation.bank);
+    CHECK((actor.native_shared_textures.at(slot) != nullptr) ==
           model.texture_region.has_value());
-    if (!first) first = actor.native_shared_sequences[0];
+    if (!first) first = actor.native_shared_sequences.at(slot);
   }
   return first;
 }
@@ -175,6 +177,35 @@ void CheckColdReadEdit(const content::DataStore& store,
   }
 }
 
+void CheckAliasMap(const content::SeqBank& source,
+                   const content::SeqBank& bound, std::size_t requested) {
+  REQUIRE_FALSE(source.map.empty());
+  CHECK_FALSE(content::ResolveSeqMapping(source, requested));
+  CHECK(std::ranges::starts_with(bound.map, source.map));
+  CHECK(Required(content::ResolveSeqMapping(bound, requested)) ==
+        Required(content::ResolveSeqMapping(source, source.map.size() - 1)));
+  CHECK_FALSE(content::ResolveSeqMapping(bound, requested + 1));
+}
+
+void CheckPlaybackAlias(const content::DataStore& store, const std::string& id,
+                        std::uint16_t model, int slot, std::size_t requested) {
+  const auto original =
+      Required(content::LoadAnimationSetDefinition(store, id));
+  const auto* entry = content::FindAnimationSetEntry(*original, model);
+  if (!entry) FAIL("missing shared actor " << model);
+  const auto index = static_cast<std::size_t>(entry - original->entries.data());
+  const auto source = CheckBinds(store, id, original, index, slot);
+  const auto playback = Required(content::LoadPlayableAnimationSet(store, id));
+  const auto bound = CheckBinds(store, id, playback, index, slot);
+  CheckAliasMap(*source, *bound, requested);
+  const auto selected = Required(content::ResolveSeqMapping(*bound, requested));
+  if (!selected) FAIL("missing scripted pose");
+  CHECK(PlayClip(bound, *selected, entry->animation.bones) ==
+        PlayClip(source, 0, entry->animation.bones));
+  for (std::size_t i = 0; i < original->entries.size(); ++i) {
+    if (i != index) CHECK(playback->entries.at(i) == original->entries.at(i));
+  }
+}
 }  // namespace
 
 TEST_CASE("The MAP138 shared animation plays the same clip as its frame seek",
@@ -183,23 +214,68 @@ TEST_CASE("The MAP138 shared animation plays the same clip as its frame seek",
   if (!models) SKIP("Extracted Native/data is unavailable");
   content::DataStore::ScopedOverride restore;
   const auto& store = VS::test_support::ExtractedSharedStore(*models);
-  const std::string id =
-      "animation-set.scene-secondary-residence-one-week-later";
-  const auto original =
-      Required(content::LoadAnimationSetDefinition(store, id));
-  const auto* entry = content::FindAnimationSetEntry(*original, 113);
-  if (!entry) FAIL("missing MAP138 actor");
-  const auto index = static_cast<std::size_t>(entry - original->entries.data());
-  const auto source = CheckBinds(store, id, original, index);
-  CHECK_FALSE(content::ResolveSeqMapping(*source, 1));
-  const auto playback = Required(content::LoadPlayableAnimationSet(store, id));
-  const auto bound = CheckBinds(store, id, playback, index);
-  const auto selected = Required(content::ResolveSeqMapping(*bound, 1));
-  if (!selected) FAIL("missing opening pose");
-  CHECK(selected == Required(content::ResolveSeqMapping(*bound, 0)));
-  CHECK(PlayClip(bound, *selected, entry->animation.bones) ==
-        PlayClip(source, 0, entry->animation.bones));
-  CHECK_FALSE(content::ResolveSeqMapping(*bound, 2));
+  CheckPlaybackAlias(store,
+                     "animation-set.scene-secondary-residence-one-week-later",
+                     113, 0, 1);
+}
+
+TEST_CASE(
+    "Attract scripts resolve the headquarters bank switch and demo replay",
+    "[content-models][esq][attract-animation][extract]") {
+  const auto models = VS::test_support::ExtractedModels();
+  if (!models) SKIP("Extracted Native/data is unavailable");
+  content::DataStore::ScopedOverride restore;
+  const auto& store = VS::test_support::ExtractedSharedStore(*models);
+  SECTION("MAP213 switches to the second shared slot for animation 223") {
+    CheckPlaybackAlias(store, "animation-set.scene-headquarters-night-2", 122,
+                       1, 3);
+  }
+  SECTION("Event 14 restarts the shared clip as animation 221") {
+    CheckPlaybackAlias(store, "animation-set.scene-demo-standoff", 130, 0, 1);
+  }
+}
+
+TEST_CASE("Headquarters playback respects authored maps and replacement models",
+          "[content-models][esq][attract-animation][extract]") {
+  const auto models = VS::test_support::ExtractedModels();
+  if (!models) SKIP("Extracted Native/data is unavailable");
+  content::DataStore::ScopedOverride restore;
+  const auto& store = VS::test_support::ExtractedSharedStore(*models);
+  const std::string id = "animation-set.scene-headquarters-night-2";
+  auto json = SetJson(store, id);
+  const auto* manifest = store.Conversions();
+  if (!manifest) FAIL("missing conversions");
+  const auto* output = manifest->Find(id);
+  if (!output) FAIL("missing headquarters set");
+  const auto source = [&](const std::string& path) {
+    return VS::Extract::SourceFile{
+        .path = path,
+        .bytes = VS::test_support::ReadModel(store.Root() / "disc" / path)};
+  };
+  std::vector<VS::Extract::SourceFile> inputs{source(output->source)};
+  for (const auto& dependency : output->dependencies) {
+    inputs.push_back(source(dependency.source));
+  }
+  const VS::test_support::ModelRoot root(inputs);
+  content::ConversionManifest subset;
+  subset.converters = manifest->converters;
+  subset.outputs.push_back(*output);
+  REQUIRE(VS::Extract::WriteConversionManifest(root.Root(), subset));
+
+  auto& entry = json.at("entries").front();
+  SECTION("explicit no-clip request") {
+    entry.at("bank").at("map") = {nullptr, 0, nullptr, nullptr};
+  }
+  SECTION("changed original map") { entry.at("bank").at("map") = {0, 0}; }
+  SECTION("different character") {
+    entry.at("actor_models").front().at("model") = "model.character.custom";
+  }
+  VS::test_support::WriteTestFile(root.Root(), output->files.front(),
+                                  content::FormatJsonText(json));
+  const auto edited = Required(content::DataStore::LoadResources(root.Root()));
+  const auto playable =
+      Required(content::LoadPlayableAnimationSet(*edited, id));
+  CHECK(*playable == Required(content::AnimationSetOf(json, id)));
 }
 
 TEST_CASE("Each seeded animation set cold-read edit reads back and binds",

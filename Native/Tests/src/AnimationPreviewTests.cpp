@@ -233,6 +233,29 @@ TEST_CASE("The ending preview exposes both requests on one authored clip",
   CHECK(preview.unplayable.empty());
 }
 
+TEST_CASE("Attract previews expose only the bound requests for each actor",
+          "[animation-preview][attract-animation][extract]") {
+  const auto models = VS::test_support::ExtractedModels();
+  if (!models) SKIP("Extracted Native/data is unavailable");
+  content::DataStore::ScopedOverride restore;
+  const auto& store = VS::test_support::ExtractedSharedStore(*models);
+  const auto headquarters = Required(game::SampleAnimationPreview(
+      store, {.model = "model.character.headquarters-night-shared-actor",
+              .animation = "animation-set.scene-headquarters-night-2"}));
+  REQUIRE(headquarters.clips.size() == 1);
+  CHECK(headquarters.clips.front().animations ==
+        std::vector<std::size_t>{1, 3});
+  CHECK(headquarters.clips.front().frames.size() == 151);
+  CHECK(headquarters.unplayable.empty());
+  const auto demo = Required(game::SampleAnimationPreview(
+      store, {.model = "model.character.dinas-walk-demo-actor",
+              .animation = "animation-set.scene-demo-standoff"}));
+  REQUIRE(demo.clips.size() == 1);
+  CHECK(demo.clips.front().animations == std::vector<std::size_t>{0, 1});
+  CHECK(demo.clips.front().frames.size() == 137);
+  CHECK(demo.unplayable.empty());
+}
+
 TEST_CASE("Animation previews pose as production and catch edited exports",
           "[animation-preview][extract]") {
   const auto models = VS::test_support::ExtractedModels();

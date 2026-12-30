@@ -817,26 +817,57 @@ std::expected<AnimationSetDocument, std::string> ReadAnimationSet(
   return document;
 }
 
-// MAP138 requests shared index 1, then seeks index 0 on the same actor.
-// Both selected clip 0 in the imported bank (#725). Never read motion as a
-// map entry or replace an explicit mapping, including a deliberate null.
-void BindEndingAnimation(std::string_view id, AnimationSetDocument& set) {
-  if (id != "animation-set.scene-secondary-residence-one-week-later" &&
-      id != "animation-set.untitled-071") {
-    return;
-  }
+// These script requests selected the sole declared clip in the original
+// bindings (#725, #748). Never read motion bytes as extra map entries.
+struct SharedClipAlias {
+  std::string_view set;
+  std::string_view previous_set;
+  std::string_view model;
+  std::string_view previous_model;
+  std::uint16_t model_number;
+  std::size_t declared_index;
+  std::size_t requested_index;
+};
+
+constexpr SharedClipAlias kSharedClipAliases[]{
+    {"animation-set.scene-secondary-residence-one-week-later",
+     "animation-set.untitled-071",
+     "model.character.secondary-residence-epilogue-actor",
+     "model.character.untitled-113", 113, 0, 1},
+    {"animation-set.scene-headquarters-night-2", "animation-set.untitled-030",
+     "model.character.headquarters-night-shared-actor",
+     "model.character.untitled-122", 122, 1, 3},
+    {"animation-set.scene-demo-standoff", "animation-set.untitled-019",
+     "model.character.dinas-walk-demo-actor", "model.character.untitled-130",
+     130, 0, 1},
+};
+
+void BindSharedClipAlias(std::string_view id, AnimationSetDocument& set) {
+  const auto alias =
+      std::ranges::find_if(kSharedClipAliases, [id](const auto& row) {
+        return id == row.set || id == row.previous_set;
+      });
+  if (alias == std::ranges::end(kSharedClipAliases)) return;
   for (auto& entry : set.entries) {
     if (entry.actor_models.size() != 1) continue;
-    const auto& model = entry.actor_models.front().model_id;
-    if (model != "model.character.secondary-residence-epilogue-actor" &&
-        model != "model.character.untitled-113") {
+    const auto& model = entry.actor_models.front();
+    if (model.legacy_model_id != alias->model_number ||
+        (model.model_id != alias->model &&
+         model.model_id != alias->previous_model)) {
       continue;
     }
     auto& bank = entry.animation.bank;
-    if (bank.clips.size() == 1 && bank.map.size() == 1 &&
-        bank.map.front() == SeqMapping{std::uint8_t{0}}) {
-      bank.map.push_back(bank.map.front());
+    // Match the whole imported map, [0] or [null, 0]. Any authored
+    // extension (even an explicit null) takes precedence.
+    if (bank.clips.size() != 1 ||
+        bank.map.size() != alias->declared_index + 1 ||
+        bank.map.back() != SeqMapping{std::uint8_t{0}} ||
+        (alias->declared_index != 0 && bank.map.front() != SeqMapping{})) {
+      return;
     }
+    // The headquarters script asks for 3, not 2. Leave the gap unbound.
+    bank.map.resize(alias->requested_index + 1);
+    bank.map.back() = bank.map[alias->declared_index];
     return;
   }
 }
@@ -853,7 +884,7 @@ std::expected<std::shared_ptr<const AnimationSetDocument>, std::string>
 LoadPlayableAnimationSet(const DataStore& store, std::string_view id) {
   auto document = ReadAnimationSet(store, id);
   if (!document) return std::unexpected(document.error());
-  BindEndingAnimation(id, *document);
+  BindSharedClipAlias(id, *document);
   return std::make_shared<const AnimationSetDocument>(std::move(*document));
 }
 
