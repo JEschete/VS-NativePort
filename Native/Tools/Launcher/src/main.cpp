@@ -207,11 +207,16 @@ int RunConsole(const Options& options, const Launcher::Settings& settings,
                 result->sha256.c_str());
     return 0;
   }
-  const auto result =
-      Launcher::Prepare(settings, installation, options.state,
-                        [](const Launcher::ProgressUpdate& update) {
-                          std::printf("%s\n", update.message.c_str());
-                        });
+  const auto result = Launcher::Prepare(
+      settings, installation, options.state,
+      [](const Launcher::ProgressUpdate& update) {
+        if (update.percent >= 0) {
+          std::printf("%s %d%%\n", update.message.c_str(), update.percent);
+        } else {
+          std::printf("%s\n", update.message.c_str());
+        }
+        std::fflush(stdout);
+      });
   if (!result) throw std::runtime_error(result.error());
   return 0;
 }

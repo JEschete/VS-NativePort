@@ -97,7 +97,8 @@ std::expected<std::string, std::string> Hash(const ReadChunk& read,
                                        static_cast<std::uint32_t>(status)));
   }
   constexpr std::size_t kChunkBytes = std::size_t{1024} * 1024;
-  std::vector<unsigned char> buffer(kChunkBytes);
+  std::vector<unsigned char> buffer(
+      std::clamp<std::uint64_t>(bytes, 1, kChunkBytes));
   std::uint64_t total = 0;
   int previous_percent = 0;
   if (progress) progress(0);

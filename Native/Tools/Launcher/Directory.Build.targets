@@ -1,0 +1,10 @@
+<Project>
+  <!-- Keep the Debug tools' DLLs separate. Setup runs the optimized converter
+       as a process, not as a library linked into the Debug launcher. -->
+  <Target Name="BuildSetupConverter" BeforeTargets="PrepareForBuild"
+          Condition="'$(Configuration)'=='Debug' and '$(DesignTimeBuild)'!='true' and '$(VSCoverage)'!='true'">
+    <MSBuild Projects="$(VSNative)Tools\Extract\VS.Extract.vcxproj"
+             Properties="Configuration=Release;Platform=x64;BuildProjectReferences=true"
+             RemoveProperties="CurrentSolutionConfigurationContents;BuildingSolutionFile;BuildingInsideVisualStudio" />
+  </Target>
+</Project>

@@ -57,7 +57,10 @@ setup.
    Not every FFmpeg build can be used; see [Which FFmpeg to use](#which-ffmpeg-to-use).
 6. Press **Play**. First-time setup extracts disc files, converts the intro and
    streamed audio, imports music/sound banks, and checks the outputs before
-   launching the game. This can take several minutes. Do not close setup.
+   launching the game. This can take several minutes. The launcher and the
+   conversion console show the current step. Leave the console open; closing
+   it interrupts conversion. Check `setup.log` for details. After conversion,
+   the launcher records file checksums and activates the verified assets.
 7. Later plays check and reuse prepared assets; they do not extract again unless
    the source disc, pipeline version or required asset files have changed.
    Selecting a different image file, such as moving from a BIN to a CHD, prepares

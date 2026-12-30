@@ -40,6 +40,7 @@
 #include "Content/WepModelFiles.hpp"
 #include "Content/WorkshopRecipes.hpp"
 #include "Content/ZoneTables.hpp"
+#include "Core/Log.hpp"
 #include "Extract/AnimationSetNaming.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/RoomNaming.hpp"
@@ -392,8 +393,9 @@ Check IndexResults(const fs::path& root, std::span<const Table> tables,
                                          : Content::WorkshopKind::kShield);
       if (!provenance) return std::unexpected(provenance.error());
       for (const auto& entry : provenance->reserved_bytes) {
-        if (entry.offset == kSydModelByte)
+        if (entry.offset == kSydModelByte) {
           imported.emplace(entry.legacy_id, entry.value);
+        }
       }
     }
     for (std::size_t row = 0; row < table.rows.size(); ++row) {
@@ -676,8 +678,9 @@ std::string FileLabel(const LabelIndex& names, std::string_view file,
   if (file == "catalogs/assets.json") return "Asset catalog";
   if (file == "catalogs/audio.json") return "Audio catalog";
   if (file == "audio/streams/index.json") return "Audio stream index";
-  if (file == Content::kCreditsTimelinePath)
+  if (file == Content::kCreditsTimelinePath) {
     return "Staff roll text, illustrations and timing";
+  }
   std::string declared_source = StringMember(document, "source");
   const auto provenance = document.find("provenance");
   if (declared_source.empty() && provenance != document.end()) {
@@ -696,8 +699,9 @@ std::string FileLabel(const LabelIndex& names, std::string_view file,
     const auto id = StringMember(document, "id");
     if (id == Content::kSaveFontImageId) return std::string(kSaveFontLabel);
     if (id == Content::kSaveFileIconsId) return std::string(kFileIconsLabel);
-    if (id == Content::kSaveLocationPalettesId)
+    if (id == Content::kSaveLocationPalettesId) {
       return std::string(kLocationPalettesLabel);
+    }
     if (const auto* art = Content::EndingArtById(id)) return art->display_name;
     if (const auto* dis = Content::DisImageById(id)) {
       return dis->display_name;
@@ -947,8 +951,8 @@ std::expected<std::vector<std::string>, std::string> ReadItemDisplayNames(
   return names;
 }
 
-std::expected<AssetLabelReport, std::string> LabelNativeAssets(
-    const fs::path& root, bool refresh) {
+namespace {
+std::expected<RunStart, std::string> LoadLabelSources(const fs::path& root) {
   std::error_code error;
   const bool directory = fs::is_directory(root, error);
   if (error) {
@@ -970,6 +974,15 @@ std::expected<AssetLabelReport, std::string> LabelNativeAssets(
     if (!entries) return std::unexpected(entries.error());
     run.entries = std::move(*entries);
   }
+  return run;
+}
+}  // namespace
+
+std::expected<AssetLabelReport, std::string> LabelNativeAssets(
+    const fs::path& root, bool refresh) {
+  auto sources = LoadLabelSources(root);
+  if (!sources) return std::unexpected(sources.error());
+  const auto& run = *sources;
   auto tables = LoadTables(root);
   if (!tables) return std::unexpected(tables.error());
   LabelIndex names;
@@ -1009,11 +1022,18 @@ std::expected<AssetLabelReport, std::string> LabelNativeAssets(
     if (!present) return std::unexpected(present.error());
     if (*present) files.try_emplace(std::string(file), std::string(file));
   }
+  std::size_t completed = 0;
   for (const auto& [file, source] : files) {
     if (auto labeled =
             LabelJsonFile(root, file, source, names, refresh, report);
         !labeled) {
       return std::unexpected(labeled.error());
+    }
+    constexpr std::size_t kProgressInterval = 500;
+    ++completed;
+    if (completed % kProgressInterval == 0 || completed == files.size()) {
+      Core::LogDebug("setup", "Asset labels: {} of {} files checked", completed,
+                     files.size());
     }
   }
   return report;

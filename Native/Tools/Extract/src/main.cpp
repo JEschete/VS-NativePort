@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <memory>
 #include <optional>
 #include <set>
 #include <span>
@@ -78,6 +79,7 @@
 #include "Extract/ZndConversion.hpp"
 #include "Extract/ZoneAuthoring.hpp"
 #include "Extract/ZudConversion.hpp"
+#include "Launcher/Setup.hpp"
 #include "Platform/App.hpp"
 #include "Platform/Paths.hpp"
 #include "nlohmann/json.hpp"
@@ -99,6 +101,33 @@ constexpr int kOutputArgument = 3;
 constexpr int kCatalogArguments = 3;
 constexpr int kImageArguments = 3;
 constexpr int kForcedImageArguments = 4;
+
+void SetupStatus(std::string_view message) {
+  VS::Core::LogWrite(VS::Core::LogLevel::Debug, "setup", message);
+}
+
+void ShowSetupProgress(const VS::Core::LogRecord& record) {
+  if (record.channel != "setup") return;
+  // The launcher pipes stdout and stderr into setup.log. The console window
+  // has a separate screen buffer even when both standard handles are pipes.
+  static std::unique_ptr<std::FILE, decltype(&std::fclose)> terminal(
+      std::fopen("CONOUT$", "w"), std::fclose);
+  const auto write = [&](std::FILE* stream) {
+    return std::fprintf(stream, "%.*s%.*s\n",
+                        static_cast<int>(VS::Launcher::kSetupPrefix.size()),
+                        VS::Launcher::kSetupPrefix.data(),
+                        static_cast<int>(record.message.size()),
+                        record.message.data()) >= 0 &&
+           std::fflush(stream) == 0;
+  };
+  if (terminal && !write(terminal.get())) {
+    std::fputs("Cannot write to the setup console.\n", stderr);
+    terminal.reset();
+  }
+  if (!write(stdout)) {
+    std::fputs("Cannot send setup progress to the launcher.\n", stderr);
+  }
+}
 
 void PrintCommands() {
   std::puts(
@@ -230,6 +259,7 @@ int Usage() {
 }
 
 int LabelAssets(const fs::path& root, bool refresh = false) {
+  SetupStatus("Labeling converted assets...");
   const auto result = Extract::LabelNativeAssets(root, refresh);
   if (!result) {
     VS::Core::LogError("extract", "labels: {}", result.error());
@@ -474,6 +504,7 @@ int UpgradeBattleAuthoring(const fs::path& root) {
 }
 
 int UpgradeAuthoring(const fs::path& root) {
+  SetupStatus("Preparing editable battle and workshop data...");
   if (const int battle = UpgradeBattleAuthoring(root); battle != 0) {
     return battle;
   }
@@ -500,6 +531,7 @@ int UpgradeAuthoring(const fs::path& root) {
   if (const int workshop = UpgradeWorkshop(root); workshop != 0) {
     return workshop;
   }
+  SetupStatus("Preparing asset names and references...");
   if (const int assets = UpgradeAssetAuthoring(root); assets != 0) {
     return assets;
   }
@@ -507,6 +539,7 @@ int UpgradeAuthoring(const fs::path& root) {
     VS::Core::LogError("extract", "audio roles: {}", audio.error());
     return 1;
   }
+  SetupStatus("Building event scripts and area maps...");
   return UpgradeNamedReferences(root);
 }
 
@@ -872,6 +905,7 @@ int PrepareStreams(const Content::Disc& disc, MediaBatch& tracks,
   nlohmann::json xa = nlohmann::json::array();
   for (const auto& file : files) {
     if (!file.directory && file.path.ends_with(Content::kXaExtension)) {
+      SetupStatus(std::format("Converting streamed audio: {}", file.path));
       if (!ConvertOrKeepXa(disc, tracks, ffmpeg, file)) {
         return 1;
       }
@@ -1021,10 +1055,8 @@ int ConvertImages(const fs::path& root, bool force,
   return 0;
 }
 
-// catalogs/menu/, catalogs/world/ and catalogs/enemies/ tables, the zone
-// texture images and their manifest.json outputs from the disc files already
-// under root. The zones name the enemy archetypes, so this follows the models.
-int ConvertTables(const fs::path& root, bool force) {
+int ConvertBattleTables(const fs::path& root, bool force) {
+  SetupStatus("Converting effects, actions and status data...");
   if (auto categories = Extract::ConvertDiscActionCategories(root, force);
       !categories) {
     VS::Core::LogError("extract", "action categories: {}", categories.error());
@@ -1047,6 +1079,15 @@ int ConvertTables(const fs::path& root, bool force) {
     VS::Core::LogError("extract", "status: {}", status.error());
     return 1;
   }
+  return 0;
+}
+
+// catalogs/menu/, catalogs/world/ and catalogs/enemies/ tables, the zone
+// texture images and their manifest.json outputs from the disc files already
+// under root. The zones name the enemy archetypes, so this follows the models.
+int ConvertTables(const fs::path& root, bool force) {
+  if (ConvertBattleTables(root, force) != 0) return 1;
+  SetupStatus("Preparing credits, bestiary and item tables...");
   if (auto results = Extract::ConvertDiscEndingResults(root, force); !results) {
     VS::Core::LogError("extract", "ending results: {}", results.error());
     return 1;
@@ -1086,6 +1127,7 @@ int ConvertTables(const fs::path& root, bool force) {
   }
   VS::Core::LogInfo("extract", "items: {} converted, {} unchanged",
                     items->converted, items->unchanged);
+  SetupStatus("Building game tables and workshop recipes...");
   const auto report = Extract::ConvertDiscTables(root, force);
   if (!report) {
     VS::Core::LogError("extract", "{}", report.error());
@@ -1095,6 +1137,7 @@ int ConvertTables(const fs::path& root, bool force) {
                     "tables: {} converted, {} unchanged, {} stale files "
                     "removed",
                     report->converted, report->unchanged, report->removed);
+  SetupStatus("Converting zones and texture palettes...");
   const auto zones = Extract::ConvertDiscZones(root, force);
   if (!zones) {
     VS::Core::LogError("extract", "{}", zones.error());
@@ -1133,6 +1176,7 @@ int ConvertEnemies(const fs::path& root) {
     VS::Core::LogInfo("extract", "enemy-bindings: {} bindings written to {}",
                       written->bindings, Platform::PathText(bindings));
   }
+  SetupStatus("Converting enemy stats, equipment and abilities...");
   const auto report = Extract::ConvertDiscEnemies(root, bindings, false);
   if (!report) {
     VS::Core::LogError("extract", "enemies: {}", report.error());
@@ -1164,6 +1208,7 @@ int ConvertRooms(const fs::path& root, bool force) {
 // archetypes and their manifest.json outputs from the disc files already under
 // root. The archetypes name the models and items, so they convert last.
 int ConvertModels(const fs::path& root, bool force) {
+  SetupStatus("Converting character models...");
   const auto characters = Extract::ConvertDiscModels(root, force);
   if (!characters) {
     VS::Core::LogError("extract", "{}", characters.error());
@@ -1174,6 +1219,8 @@ int ConvertModels(const fs::path& root, bool force) {
                     "removed",
                     characters->converted, characters->unchanged,
                     characters->removed);
+  SetupStatus(std::format("Converted {} characters. Building weapon models...",
+                          characters->converted));
   const auto weapons = Extract::ConvertDiscWeapons(root, force);
   if (!weapons) {
     VS::Core::LogError("extract", "{}", weapons.error());
@@ -1183,6 +1230,8 @@ int ConvertModels(const fs::path& root, bool force) {
                     "weapons: {} converted, {} unchanged, {} stale files "
                     "removed",
                     weapons->converted, weapons->unchanged, weapons->removed);
+  SetupStatus(std::format("Converted {} weapons. Building animation sets...",
+                          weapons->converted));
   const auto sets = Extract::ConvertDiscAnimationSets(root, force);
   if (!sets) {
     VS::Core::LogError("extract", "{}", sets.error());
@@ -1192,6 +1241,7 @@ int ConvertModels(const fs::path& root, bool force) {
                     "animation sets: {} converted, {} unchanged, {} stale "
                     "files removed",
                     sets->converted, sets->unchanged, sets->removed);
+  SetupStatus("Converting actor textures and animation requests...");
   const auto textures = Extract::ConvertDiscActorTextures(root, force);
   if (!textures) {
     VS::Core::LogError("extract", "{}", textures.error());
@@ -1209,6 +1259,7 @@ int ConvertModels(const fs::path& root, bool force) {
     VS::Core::LogError("extract", "items: {}", items.error());
     return 1;
   }
+  SetupStatus("Building enemy archetypes...");
   const auto archetypes = Extract::ConvertDiscArchetypes(root, force);
   if (!archetypes) {
     VS::Core::LogError("extract", "{}", archetypes.error());
@@ -1257,8 +1308,11 @@ bool CopyDiscFile(const Content::Disc& disc, const fs::path& out,
 int ConvertExtracted(const Content::Disc& disc, const fs::path& out,
                      const std::optional<fs::path>& ffmpeg,
                      std::span<const Content::DiscEntry> files) {
+  SetupStatus("Building asset catalogs...");
   if (WriteCatalogs(out) != 0) return 1;
+  SetupStatus("Converting images, textures and palettes...");
   if (ConvertImages(out, false) != 0) return 1;
+  SetupStatus("Converting fonts and backgrounds...");
   if (auto compact = Extract::ConvertCompactFont(out, false); !compact) {
     VS::Core::LogError("extract", "{}", compact.error());
     return 1;
@@ -1274,13 +1328,18 @@ int ConvertExtracted(const Content::Disc& disc, const fs::path& out,
   if (ConvertBackgrounds(out, false) != 0) return 1;
   if (ConvertModels(out, false) != 0) return 1;
   if (ConvertTables(out, false) != 0) return 1;
+  SetupStatus("Matching enemies to their source files...");
   if (ConvertEnemies(out) != 0) return 1;
+  SetupStatus("Converting rooms, geometry and collision maps...");
   if (ConvertRooms(out, false) != 0) return 1;
+  SetupStatus("Importing sound banks and music...");
   if (ConvertBanks(out, false) != 0) return 1;
+  SetupStatus("Converting music sequences...");
   if (auto sequences = Extract::ConvertAudioSequences(out, false); !sequences) {
     VS::Core::LogError("extract", "audio sequences: {}", sequences.error());
     return 1;
   }
+  SetupStatus("Converting menu and save screen text...");
   if (auto text = Extract::ConvertSaveText(out, false); !text) {
     VS::Core::LogError("extract", "{}", text.error());
     return 1;
@@ -1297,6 +1356,7 @@ int ConvertExtracted(const Content::Disc& disc, const fs::path& out,
     VS::Core::LogError("extract", "{}", screen.error());
     return 1;
   }
+  SetupStatus("Preparing streamed audio...");
   return WithLabels(ConvertStreams(disc, out, ffmpeg, files), out);
 }
 
@@ -1343,6 +1403,7 @@ int ExtractDisc(const Content::Disc& disc, const fs::path& out,
   int written = 0;
   int skipped = 0;
   const auto files = staged.empty() ? std::span(disc.Files()) : staged;
+  SetupStatus("Reading disc files...");
   for (const auto& f : files) {
     if (f.directory) {
       continue;
@@ -1350,10 +1411,12 @@ int ExtractDisc(const Content::Disc& disc, const fs::path& out,
     if (f.interleaved) {
       bool converted = false;
       if (f.path.ends_with(Content::kMovieExtension) && raw_sectors) {
+        SetupStatus(std::format("Encoding the intro movie: {}", f.path));
         const auto movie =
             ConvertOrKeepMovie(disc, movies, ffmpeg, *encoder, f);
         if (!movie) return 1;
         converted = *movie;
+        SetupStatus("Continuing disc extraction...");
       }
       manifest << f.lba << '\t' << f.size << '\t'
                << (converted ? Content::kMovieForm : "stream") << '\t' << f.path
@@ -1364,6 +1427,10 @@ int ExtractDisc(const Content::Disc& disc, const fs::path& out,
     if (!CopyDiscFile(disc, *destination, f)) return 1;
     manifest << f.lba << '\t' << f.size << "\traw\t" << f.path << '\n';
     ++written;
+    constexpr int kFileInterval = 1000;
+    if (written % kFileInterval == 0) {
+      SetupStatus(std::format("Extracted {} disc files...", written));
+    }
   }
   manifest.close();
   if (!manifest) {
@@ -1379,6 +1446,38 @@ int ExtractDisc(const Content::Disc& disc, const fs::path& out,
       "extract", "wrote {} files to {} ({} interleaved listed, not converted)",
       written, Platform::PathText(out), skipped);
   return ConvertExtracted(disc, out, ffmpeg, files);
+}
+
+int LauncherExtract(int argc, char** argv) {
+  if (argc != kExtractArguments + 2 ||
+      std::string_view(argv[kExtractArguments]) != "--ffmpeg") {
+    return Usage();
+  }
+  VS::Core::SetConsoleLogLevel(VS::Core::LogLevel::Info);
+  VS::Core::SetLogLevel(VS::Core::LogLevel::Debug);
+  VS::Core::SetLogObserver(ShowSetupProgress);
+  SetupStatus("Opening the verified disc image...");
+  const auto out = Platform::Utf8Path(argv[kOutputArgument]);
+  if (!fs::is_directory(out) || !fs::is_empty(out)) {
+    VS::Core::LogError("extract", "Setup requires an empty staging folder");
+    return 1;
+  }
+  const auto disc = Content::Disc::Open(Platform::Utf8Path(argv[2]));
+  if (!disc) {
+    VS::Core::LogError("extract", "{}", disc.error());
+    return 1;
+  }
+  if (ExtractDisc(**disc, out, FindFfmpeg(argc, argv)) != 0) return 1;
+  const auto checked = VS::Launcher::VerifyExtractedAssets(
+      out, **disc, [](const VS::Launcher::ProgressUpdate& update) {
+        SetupStatus(update.message);
+      });
+  if (!checked) {
+    VS::Core::LogError("extract", "{}", checked.error());
+    return 1;
+  }
+  SetupStatus(VS::Launcher::kSetupVerified);
+  return 0;
 }
 
 int ReportStage(std::string_view command,
@@ -1709,6 +1808,7 @@ int Run(int argc, char** argv) {
     return Usage();
   }
   const std::string_view cmd = argv[1];
+  if (cmd == "launcher-extract") return LauncherExtract(argc, argv);
   if (const auto result = PipelineCommand(cmd, argc, argv)) return *result;
   if (const auto table = RunTableCommand(cmd, argc, argv)) return *table;
   if (const auto result = RunDefinitionCommand(cmd, argc, argv)) return *result;

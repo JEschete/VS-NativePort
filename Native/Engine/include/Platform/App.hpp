@@ -5,6 +5,7 @@
 #include <functional>
 #include <span>
 #include <string>
+#include <string_view>
 
 #include "Core/Types.hpp"
 
@@ -52,8 +53,11 @@ class App {
 // Directory containing the running executable.
 std::filesystem::path ExecutableDir();
 
+// With an observer, also forward complete lines from the combined output log
+// while the child runs. The view is valid only during the callback.
+using ProcessLine = std::function<void(std::string_view)>;
 std::expected<int, std::string> RunProcess(
     std::span<const std::string> arguments,
-    const std::filesystem::path& output = {});
+    const std::filesystem::path& output = {}, const ProcessLine& observe = {});
 
 }  // namespace VS::Platform
