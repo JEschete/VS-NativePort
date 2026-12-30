@@ -2,29 +2,35 @@
 
 ## Current state
 
-`feature/launcher-card-transfer` through `ce7d99a540bfa64169d9fbf10f3ab3a0df8a9870`,
-based on `main` at `f57bbaa50`. The [Debug build](BUILDING.md#42-visual-studio)
-now orders Desktop and Launcher without a prior Release build. See
-[#742 cold IDE rebuild](https://github.com/JEschete/VS-NativePort/issues/742#issuecomment-8214545350)
-and [#740 Debug Play and console progress](https://github.com/JEschete/VS-NativePort/issues/740#issuecomment-8213322659).
-The [launcher transfer](TESTER_RELEASE.md#transfer-saves) is also branch-only:
-[#741 transfer verification](https://github.com/JEschete/VS-NativePort/issues/741#issuecomment-8212443351)
-and [overwrite consent](https://github.com/JEschete/VS-NativePort/issues/741#issuecomment-8212807799).
-The three Phase 1 blockers remain closed.
+`feature/launcher-card-transfer` through `97523c4edf2db444664ab58444b751cbb90a74ee`,
+based on `main` at `f57bbaa50`. Branch integration is tracked by
+[#743](https://github.com/JEschete/VS-NativePort/pull/743). The Phase 1 release blockers remain closed.
+
+The [launcher transfer](TESTER_RELEASE.md#transfer-saves) uses scoped, read-only
+save catalogs rather than opening the full game. See [transfer compatibility](https://github.com/JEschete/VS-NativePort/issues/741#issuecomment-8212443351),
+[overwrite consent](https://github.com/JEschete/VS-NativePort/issues/741#issuecomment-8212807799)
+and [transfer performance](https://github.com/JEschete/VS-NativePort/issues/744#issuecomment-8225586387).
+[Debug build order](https://github.com/JEschete/VS-NativePort/issues/742#issuecomment-8214545350)
+and [Play preparation](https://github.com/JEschete/VS-NativePort/issues/740#issuecomment-8213322659)
+are fixed on the branch.
+
+Playthrough fixes cover [intro audio continuity](https://github.com/JEschete/VS-NativePort/issues/747#issuecomment-8226155731),
+[the residence skyline](https://github.com/JEschete/VS-NativePort/issues/745#issuecomment-8226315519)
+and [Chain and Defense cursor placement](https://github.com/JEschete/VS-NativePort/issues/746#issuecomment-8226475803).
 
 ## Next step
 
-Review the Windows picker and Play experience before integration, using copies
-of cards and a private state directory. The separate in-game `card-import-export`
-enhancement remains planned; no Phase 2 behavior was enabled.
+Review the branch for integration. The playthrough log identified two guarded
+animation map overruns ([#748](https://github.com/JEschete/VS-NativePort/issues/748)).
+Capture the actor, model, bank and clip mapping at the two script commands before
+deciding on a fix. No general index fallback is warranted.
 
 ## Open limits
 
 The transfer tool supports raw USA `.srm` and `.mcd` cards, not save states
 or every regional or modded edition. Imported saves use natural door spawn.
-Use Release for large transfer catalogs. Debug Play builds and runs the optimized
-converter, but offline transfers still open the catalogs in the launcher process.
-The Windows dialogs were not manually exercised.
+The Windows transfer dialogs were not manually exercised. The separate in-game
+`card-import-export` enhancement remains planned; no Phase 2 behavior was enabled.
 
 The [roadmap](https://github.com/JEschete/VS-NativePort/issues/217#issuecomment-8207524626)
 waivers still apply: an independent clean Windows package trial and uninterrupted progression
