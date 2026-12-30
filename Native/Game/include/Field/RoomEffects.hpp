@@ -90,6 +90,8 @@ struct RoomImageRect {
   friend bool operator==(const RoomImageRect&, const RoomImageRect&) = default;
 };
 
+enum class RoomImageCopies : std::uint8_t { kBoth, kFullOnly, kHalfOnly };
+
 // func_80091FE8_t: a texture image effect's state
 // (Content::RoomTextureImages). Copies animation cells (or a scrolling band)
 // of a VRAM sheet over the room texture and its half-size copy.
@@ -101,6 +103,7 @@ struct TextureImageEffect {
   std::uint8_t delay = 0;
   std::int32_t scroll_step = 0;
   RoomImageRect rect;
+  RoomImageCopies copies = RoomImageCopies::kBoth;
 
   friend bool operator==(const TextureImageEffect&,
                          const TextureImageEffect&) = default;
@@ -223,6 +226,8 @@ class RoomEffectHost {
 
   // The room's geometry; empty when no room is loaded.
   [[nodiscard]] virtual RoomGeometryState Geometry() = 0;
+  [[nodiscard]] virtual std::span<const Content::RoomZoneTexture> ZoneImages()
+      const = 0;
   // The room's typed texture effects and effect scripts; empty when the room
   // has none.
   [[nodiscard]] virtual std::span<const Content::RoomTextureEffect>

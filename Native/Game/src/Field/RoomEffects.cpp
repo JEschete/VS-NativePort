@@ -271,6 +271,84 @@ std::int16_t Short(std::int64_t value) {
   return static_cast<std::int16_t>(value);
 }
 
+// A polygon's UVs can change during playback, but not its page. Low detail
+// samples the preceding page (RoomPolygonEmitter::Write).
+bool UsesPage(std::span<const Content::RoomGeometryGroup> groups, int page) {
+  const auto uses = [page](const Content::RoomPolygon& polygon) {
+    const auto full = Content::RoomTexturePageColumn(polygon.texture_page);
+    return std::cmp_equal(full, page) || std::cmp_equal(full, page + 1);
+  };
+  return std::ranges::any_of(groups, [&](const auto& group) {
+    return std::ranges::any_of(group.triangles, uses) ||
+           std::ranges::any_of(group.quads, uses);
+  });
+}
+
+enum class SheetCoverage { kAbsent, kPartial, kComplete };
+
+SheetCoverage CoverageOf(std::span<const Content::RoomZoneTexture> images,
+                         const RoomImageRect& sheet) {
+  auto coverage = SheetCoverage::kAbsent;
+  for (const auto& image : images) {
+    const auto& r = image.rect;
+    const int right = r.x + r.width;
+    const int bottom = r.y + r.height;
+    if (sheet.x >= right || sheet.y >= bottom || sheet.x + sheet.w <= r.x ||
+        sheet.y + sheet.h <= r.y) {
+      continue;
+    }
+    if (r.x <= sheet.x && r.y <= sheet.y && sheet.x + sheet.w <= right &&
+        sheet.y + sheet.h <= bottom) {
+      return SheetCoverage::kComplete;
+    }
+    coverage = SheetCoverage::kPartial;
+  }
+  return coverage;
+}
+
+// Some rooms supply just one resolution. Only omit a wholly absent,
+// unsampled sheet when its companion covers every source and destination.
+RoomImageCopies BindImageCopies(
+    const TextureImageEffect& effect,
+    std::span<const Content::RoomZoneTexture> images,
+    std::span<const Content::RoomGeometryGroup> groups) {
+  const auto& cell = effect.rect;
+  const bool band = effect.scroll_step != 0;
+  constexpr int kBandWidthAlignment = 4;  // two halves, each halved again
+  if (images.empty() || (!band && (!effect.columns || !effect.frame_count)) ||
+      cell.x < kImageSheetColumnOffset + kHalfImageColumnSpan ||
+      std::cmp_greater_equal(cell.x, Content::kRoomPaletteFirstColumn) ||
+      cell.y < 0 || cell.w <= 0 || cell.h <= 0 || cell.h % 2 != 0 ||
+      cell.w % 2 != 0 || (band && cell.w % kBandWidthAlignment != 0)) {
+    return RoomImageCopies::kBoth;
+  }
+  const int width =
+      band ? cell.w
+           : cell.w * std::min<int>(effect.columns, effect.frame_count + 1);
+  const int height =
+      band ? cell.h : cell.h * (effect.frame_count / effect.columns + 1);
+  if (cell.x % kHalfImageColumnSpan + width > kHalfImageColumnSpan ||
+      cell.y + height > kHalfImageRowSpan) {
+    return RoomImageCopies::kBoth;
+  }
+  const RoomImageRect full{cell.x, cell.y, Short(width), Short(height)};
+  const RoomImageRect half{Short(HalfImageX(cell.x)), Short(HalfImageY(cell.y)),
+                           Short(width / 2), Short(height / 2)};
+  const auto primary = CoverageOf(images, full);
+  const auto reduced = CoverageOf(images, half);
+  if (primary == SheetCoverage::kComplete &&
+      reduced == SheetCoverage::kAbsent &&
+      !UsesPage(groups, half.x / kHalfImageColumnSpan)) {
+    return RoomImageCopies::kFullOnly;
+  }
+  if (reduced == SheetCoverage::kComplete &&
+      primary == SheetCoverage::kAbsent &&
+      !UsesPage(groups, full.x / kHalfImageColumnSpan)) {
+    return RoomImageCopies::kHalfOnly;
+  }
+  return RoomImageCopies::kBoth;
+}
+
 // The next animation cell: frames run 1 to frame_count.
 RoomImageRect NextImageCell(TextureImageEffect& effect,
                             const RoomImageRect& sheet) {
@@ -404,21 +482,22 @@ bool AnimateRoomTextureImages(TextureImageEffect& effect,
                             effect.rect.w, effect.rect.h};
   RoomImageRect source = effect.scroll_step == 0 ? NextImageCell(effect, sheet)
                                                  : NextImageBand(effect, sheet);
-  const int half_x = HalfImageX(sheet.x);
-  RoomImageRect half_source{Short(HalfImageX(source.x)),
-                            Short(HalfImageY(source.y)), Short(source.w / 2),
-                            Short(source.h / 2)};
-  host.MoveImage(source, sheet.x, sheet.y);
-  host.MoveImage(half_source, half_x, HalfImageY(sheet.y));
+  const auto move = [&](int y) {
+    if (effect.copies != RoomImageCopies::kHalfOnly) {
+      host.MoveImage(source, sheet.x, y);
+    }
+    if (effect.copies != RoomImageCopies::kFullOnly) {
+      host.MoveImage({Short(HalfImageX(source.x)), Short(HalfImageY(source.y)),
+                      Short(source.w / 2), Short(source.h / 2)},
+                     HalfImageX(sheet.x), HalfImageY(y));
+    }
+  };
+  move(sheet.y);
   if (effect.scroll_step != 0 && effect.frame != 0) {
     // The rows scrolled off the top wrap to the band's foot.
     source.y = sheet.y;
     source.h = effect.frame;
-    const int wrap_y = sheet.y + sheet.h - effect.frame;
-    half_source.y = Short(HalfImageY(source.y));
-    half_source.h = Short(source.h / 2);
-    host.MoveImage(source, sheet.x, wrap_y);
-    host.MoveImage(half_source, half_x, HalfImageY(wrap_y));
+    move(sheet.y + sheet.h - effect.frame);
   }
   return true;
 }
@@ -557,9 +636,8 @@ std::expected<Content::RoomPolygonRef, std::string> TargetPolygon(
 // the record in place, D_800E85CC).
 class TextureEffectSetUp {
  public:
-  explicit TextureEffectSetUp(
-      std::span<const Content::RoomGeometryGroup> groups)
-      : groups_(groups) {}
+  explicit TextureEffectSetUp(RoomEffectHost& host)
+      : groups_(host.Geometry().records), images_(host.ZoneImages()) {}
 
   std::expected<RoomTextureEffectState, std::string> operator()(
       const Content::RoomTextureFrames& record) const {
@@ -595,6 +673,7 @@ class TextureEffectSetUp {
     effect.scroll_step = record.band_step;
     effect.rect = {record.sheet.x, record.sheet.y, record.sheet.w,
                    record.sheet.h};
+    effect.copies = BindImageCopies(effect, images_, groups_);
     return effect;
   }
 
@@ -645,6 +724,7 @@ class TextureEffectSetUp {
 
  private:
   std::span<const Content::RoomGeometryGroup> groups_;
+  std::span<const Content::RoomZoneTexture> images_;
 };
 
 // Builds the room's texture effects into the first slots; returns the count.
@@ -661,7 +741,7 @@ std::size_t SetUpTextureEffects(RoomEffectState& state, RoomEffectHost& host) {
   if (count == 0) {
     return 0;
   }
-  const TextureEffectSetUp set_up{host.Geometry().records};
+  const TextureEffectSetUp set_up{host};
   for (std::size_t index = 0; index < count; ++index) {
     const Content::RoomTextureEffect& record = records[index];
     RoomEffectInstance& instance = state.instances.at(index);

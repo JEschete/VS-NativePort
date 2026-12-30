@@ -120,6 +120,15 @@ room validation or a persistent encounter cache ([#562](https://github.com/JEsch
 §6.3.1 ([ROOMS_COLD_READ](ROOMS_COLD_READ.md#631-seeded-room-cold-read)) reads five seeded records of each family
 and checks an authoring edit to each through the reader, the write-back, the room file and the room instance.
 
+#### Image animation bindings
+
+The room binds full and half-size image copies when its effects start
+([#726](https://github.com/JEschete/VS-NativePort/issues/726)). A whole sheet may be absent
+only when the other resolution is fully backed and no polygon can select the missing page,
+including at low detail. This applies to the reduced bands in MAP102 and MAP136 and the
+full-size cells in MAP146. The supplied resolution still advances and wraps. Partial copies
+and missing sampled images stay on the checked path; no prior zone supplies texels.
+
 #### Trigger conditions
 
 Use `VS.Extract event-authoring <datadir>` on an existing converted root. It migrates

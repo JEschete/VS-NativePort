@@ -40,6 +40,9 @@ class LiveHost final : public RoomEffectHost {
     return {.records = instance->room.geometry.groups,
             .groups = instance->group_states};
   }
+  std::span<const Content::RoomZoneTexture> ZoneImages() const override {
+    return LiveRoomTextures().Images();
+  }
   std::span<const Content::RoomTextureEffect> TextureEffects() override {
     const RoomInstance* const instance = CurrentRoomInstance();
     if (instance == nullptr) {

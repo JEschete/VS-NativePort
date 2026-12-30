@@ -29,6 +29,9 @@ class RoomTextures {
       std::span<const std::uint16_t, Content::kRoomPaletteColors> colors);
   [[nodiscard]] std::expected<void, std::string> Refresh(
       std::span<const ClutRowColors, kRoomClutRowCount> colors);
+  [[nodiscard]] std::span<const Content::RoomZoneTexture> Images() const {
+    return images_;
+  }
   // Source coordinates are relative to the converted zone, in packed words.
   [[nodiscard]] std::expected<void, std::string> Copy(Content::TimRect source,
                                                       int x, int y);

@@ -18,17 +18,22 @@
 #include "Audio/SoundEffectBank.hpp"
 #include "Audio/SoundPlayback.hpp"
 #include "Content/ModuleData.hpp"
+#include "Content/NativeImage.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Content/RoomEffects.hpp"
 #include "Content/RoomGeometry.hpp"
 #include "Content/RoomGeometryLayout.hpp"
+#include "Content/TimFile.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/RoomEffects.hpp"
 #include "Field/RoomEffectsCore.hpp"
 #include "Field/RoomEffectsLive.hpp"
+#include "Field/RoomLoadingLive.hpp"
 #include "Legacy/Psx.hpp"
+#include "Render/DrawPolygon.hpp"
 #include "Render/RoomDraw.hpp"
+#include "Render/RoomTextures.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
 #include "TestSupport/MpdRooms.hpp"
 #include "TestSupport/RoomInstances.hpp"
@@ -101,6 +106,7 @@ struct ImageMove {
 // Records every call the room effects make into the rest of the game.
 struct FakeHost final : fx::RoomEffectHost {
   GeometryGroups geometry;
+  std::vector<content::RoomZoneTexture> images;
   std::vector<content::RoomTextureEffect> textures;
   std::vector<content::RoomEffectScript> scripts;
   bool sound_bank = true;
@@ -115,6 +121,9 @@ struct FakeHost final : fx::RoomEffectHost {
   std::uintptr_t next_storage = 1;
 
   fx::RoomGeometryState Geometry() override { return geometry.View(); }
+  std::span<const content::RoomZoneTexture> ZoneImages() const override {
+    return images;
+  }
   std::span<const content::RoomTextureEffect> TextureEffects() override {
     return textures;
   }
@@ -1435,7 +1444,121 @@ struct LiveRoom {
   LiveRoom& operator=(LiveRoom&&) = delete;
   ~LiveRoom() { fx::LiveRoomEffectState() = std::move(saved_state); }
 };
+
+struct LiveBand {
+  LiveRoom live;
+  VS::Render::RoomTextures saved = std::move(fx::LiveRoomTextures());
+
+  LiveBand() {
+    auto& room = live.instance.Room();
+    room.geometry.groups.clear();
+    room.effects.effect_scripts.clear();
+    content::RoomTextureImages band;
+    band.sheet = {544, 0, 32, 64};
+    band.band_step = 1;
+    band.frame = 11;
+    room.effects.texture_effects = {{.effect = band}};
+    std::array images{
+        content::TimBlock{{512, 0, 64, 256},
+                          std::vector<std::uint16_t>(std::size_t{64} * 256)},
+        content::TimBlock{{464, 64, 16, 64},
+                          std::vector<std::uint16_t>(std::size_t{16} * 64)},
+        content::TimBlock{{768, 224, 16, 1},
+                          std::vector<std::uint16_t>(16, 0x801F)}};
+    for (std::size_t row = 0; row < 64; ++row) {
+      images[0].words.at(row * 64 + 48) = static_cast<std::uint16_t>(row + 1);
+    }
+    auto textures = VS::Render::RoomTextures::Create(images);
+    if (!textures) FAIL(textures.error());
+    fx::LiveRoomTextures() = *std::move(textures);
+  }
+
+  ~LiveBand() { fx::LiveRoomTextures() = std::move(saved); }
+};
+
+std::vector<std::uint16_t> BandWords() {
+  VS::Render::DrawPolygon draw;
+  draw.material = {.textured = true, .page = {8}, .palette = {0x3830}};
+  for (auto& corner : draw.corners) corner.u = 128;
+  const auto bound = fx::LiveRoomTextures().Bind(draw);
+  if (!bound || !draw.material.native_texture) FAIL("unbound band texture");
+  return content::PackedWords(draw.material.native_texture->texture->Image());
+}
+
+void StepImages(FakeHost& host) {
+  fx::RoomEffectState state;
+  host.moves.clear();
+  fx::InitializeRoomEffects(state, host);
+  fx::UpdateRoomEffects(state, host);
+}
 }  // namespace
+
+TEST_CASE(
+    "A live room band with no reduced sheet advances without invalid moves",
+    "[field-room-effects][room-textures][room-image-planes]") {
+  LiveBand band;
+  ChannelWarnings warnings{"field"};
+  fx::LiveInitializeRoomEffects();
+  fx::LiveUpdateRoomEffects();
+  CHECK(warnings.messages.empty());
+  const auto& first = fx::LiveRoomEffectState().instances.front();
+  CHECK(std::get<fx::TextureImageEffect>(first.texture).frame == 12);
+  CHECK(fx::LiveIsRoomEffectActive(0) == 1);
+  const auto words = BandWords();
+  CHECK(words.at(32) == 13);
+  CHECK(words.at(51 * 64 + 32) == 64);
+  CHECK(words.at(52 * 64 + 32) == 1);
+  CHECK(words.at(63 * 64 + 32) == 12);
+}
+
+TEST_CASE(
+    "Image binding keeps partial or sampled sheets on the checked copy path",
+    "[field-room-effects][room-image-planes]") {
+  FakeHost host;
+  content::RoomTextureImages band;
+  band.sheet = {544, 0, 32, 64};
+  band.band_step = 1;
+  band.frame = 11;
+  host.textures = {{.effect = band}};
+  host.images = {{0, {512, 0, 64, 256}}, {1, {464, 64, 16, 64}}};
+  StepImages(host);
+  CHECK(host.moves == std::vector<ImageMove>{{{240, 268, 16, 52}, 224, 256},
+                                             {{240, 256, 16, 12}, 224, 308}});
+  SECTION("a later zone supplies both resolutions") {
+    host.images.back().rect.y = 0;
+  }
+  SECTION("only the reduced source is present") {
+    host.images.back().rect = {472, 0, 8, 32};
+  }
+  SECTION("the full sheet is incomplete") {
+    host.images.front().rect.width = 48;
+  }
+  SECTION("a polygon can sample the reduced page at distance") {
+    host.geometry = Groups(1);
+    host.geometry.records.front().quads.emplace_back().texture_page = 8;
+  }
+  StepImages(host);
+  REQUIRE(host.moves.size() == 4);
+  CHECK(host.moves.at(1) == ImageMove{{152, 262, 8, 26}, 144, 256});
+  CHECK(host.moves.at(3) == ImageMove{{152, 256, 8, 6}, 144, 282});
+}
+
+TEST_CASE("A reduced-only room sheet keeps its last row of cells",
+          "[field-room-effects][room-image-planes]") {
+  FakeHost host;
+  content::RoomTextureImages cells;
+  cells.sheet = {712, 128, 8, 32};
+  cells.cells = content::RoomImageCells{5, 2};
+  cells.frame = 4;
+  host.textures = {{.effect = cells}};
+  host.images = {{0, {640, 0, 64, 256}}};
+  StepImages(host);
+  CHECK(host.moves == std::vector<ImageMove>{{{328, 352, 4, 16}, 324, 320}});
+  host.images.push_back({1, {720, 192, 8, 32}});
+  StepImages(host);
+  REQUIRE(host.moves.size() == 2);
+  CHECK(host.moves.front() == ImageMove{{400, 448, 8, 32}, 392, 384});
+}
 
 TEST_CASE("Live room effects set up over the current room's records and heap",
           "[field][field-room-effects]") {
