@@ -271,10 +271,12 @@ Game owns `WeaponGeometryResource`: the immutable document, compiled mesh,
 indexed image and rest-pose bones. Each exact live record owns independent pose matrices and
 projection arrays sized from that resource. Live weapon drawing and skeleton
 queries consume those arrays; the fixed matrices are only bounded compatibility
-mirrors. UVs address the local image, not a shared page. Each hand's mutable
-material follows its owner's emitted colors, including appearance transitions.
-The animated owner supplies separate normal and pulsed colors relative to
-each hand. Some short materials sample past their own colors; these indices
+mirrors. UVs address the local image, not a shared page. Each hand starts with
+the selected handle and material colors, so a preview can draw on the load tick.
+It then follows its owner's emitted colors, including appearance transitions.
+Weapons without limb ranges never select a pulsed row
+([#751](https://github.com/JEschete/VS-NativePort/issues/751)).
+Some short materials sample past their own colors; these indices
 require explicit additional colors in the same owner row. Preview padding
 never supplies missing entries.
 

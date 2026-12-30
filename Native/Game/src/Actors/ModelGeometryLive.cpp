@@ -478,10 +478,16 @@ void DrawLiveWeaponFlatPolygons(const VS::Actors::WeaponModel& weapon,
   }
   if (!native->projected) return;
   FieldModelQueue queue(depth_bias);
+  const auto& mesh = native->resource->mesh;
+  auto style = overrides;
+  // The matrix byte can be nonzero even on weapons with no limb faces.
+  if (style.pulse_mask != 0 &&
+      mesh.limb_ranges == decltype(mesh.limb_ranges){}) {
+    style.pulse_mask = 0;
+  }
   const NativeModelSurface surface{.texture = {.texture = native->texture},
                                    .pulsed_palette_row = 1};
-  ReportDraw(DrawNativeModelMesh(
-      {native->resource->mesh, {native->screens, native->depths}}, TintOf(tint),
-      surface, overrides, queue));
+  ReportDraw(DrawNativeModelMesh({mesh, {native->screens, native->depths}},
+                                 TintOf(tint), surface, style, queue));
 }
 }  // namespace VS::Render

@@ -884,8 +884,18 @@ void CheckLiveWeaponProjection(LiveWeaponFixture& fixture,
   CHECK(native.matrices[4].t[0] == 30);
   REQUIRE(VS::Render::ProjectLiveWeaponModel(weapon));
   CHECK(native.depths.back() == 1024);
+  const auto queried = VS::Actors::LiveActorBoneViewTransform(0, 0x43);
+  REQUIRE(queried.has_value());
+  if (queried) {
+    CHECK(queried->translation == VS::Core::Math::Vec3{30, 0, 1024});
+  }
+}
+
+void CheckLiveWeaponDraw(LiveWeaponFixture& fixture,
+                         const VS::Actors::WeaponGeometryInstance& native) {
   VS::Render::CommitLiveClutRows();
-  VS::Render::DrawLiveWeaponFlatPolygons(weapon, {128, 128, 128, 0});
+  VS::Render::DrawLiveWeaponFlatPolygons(fixture.records[0],
+                                         {128, 128, 128, 0});
   REQUIRE(VS::Render::GameFrameDrawList().ItemCount() == 257);
   const auto draw = render_tests::ListedItemAt(0).polygon;
   if (!draw.material.native_texture) FAIL("Missing native weapon material");
@@ -893,11 +903,6 @@ void CheckLiveWeaponProjection(LiveWeaponFixture& fixture,
   CHECK(draw.corners[0].v == 2);
   CHECK(std::ranges::all_of(fixture.primitives,
                             [](auto word) { return word == 0; }));
-  const auto queried = VS::Actors::LiveActorBoneViewTransform(0, 0x43);
-  REQUIRE(queried.has_value());
-  if (queried) {
-    CHECK(queried->translation == VS::Core::Math::Vec3{30, 0, 1024});
-  }
 }
 
 void CheckLiveWeaponSharing(LiveWeaponFixture& fixture,
@@ -1004,6 +1009,7 @@ TEST_CASE("Native weapons reach live poses projection and shared leases",
   CheckLargeNativeWeapon(fixture);
   auto& native = fixture.Native(0);
   CheckLiveWeaponProjection(fixture, native);
+  CheckLiveWeaponDraw(fixture, native);
   auto resource = content::LiveWeaponModelResource(0);
   REQUIRE(resource != nullptr);
   REQUIRE(resource->NativeDefinition() != nullptr);
@@ -1024,6 +1030,46 @@ void CheckRequestRefused(
   CHECK(VS::Actors::weaponModels[0] == nullptr);
   CHECK(VS::Render::legacyWeaponTextureSlots[0].reference_count == 0);
   definition->wep = SampleWep();
+}
+
+TEST_CASE("Weapon overrides only require pulse colors for owned limb faces",
+          "[native-weapon-live][preview-binding]") {
+  auto definition = std::make_shared<content::WepModelDocument>();
+  definition->wep = LargeNativeWeapon();
+  const bool has_limbs = GENERATE(false, true);
+  if (!has_limbs) definition->wep.limb_ranges = {};
+  LiveWeaponFixture fixture;
+  fixture.Complete(
+      fixture.Submit({.native_weapon = definition, .texture_slot = 0xF0}));
+  auto& native = fixture.Native(0);
+  CheckLiveWeaponProjection(fixture, native);
+  CheckLiveWeaponDraw(fixture, native);
+  REQUIRE_FALSE(native.texture->ValidatePalette(1));
+  const auto before = VS::Render::GameFrameDrawList().ItemCount();
+  VS::Render::DrawLiveWeaponFlatPolygons(fixture.records[0], {128, 128, 128, 0},
+                                         {.pulse_mask = 0x80});
+  CHECK(VS::Render::GameFrameDrawList().ItemCount() ==
+        (has_limbs ? before : 2 * before));
+}
+
+void CheckPreviewColors(LiveWeaponFixture& fixture,
+                        const content::WepModelDocument& definition) {
+  const auto left = fixture.Native(0).texture;
+  const auto right = fixture.Native(1).texture;
+  CHECK(left->ValidatePalette(0).has_value());
+  CHECK(right->ValidatePalette(0).has_value());
+  CHECK(left->Image().palettes.at(0) != right->Image().palettes.at(0));
+  VS::Render::CommitLiveClutRows();
+  CHECK(left != right);
+  constexpr std::size_t kMaterialStart = 16;
+  const auto& materials = definition.wep.texture.materials;
+  CHECK(left->Image().palettes.at(0).at(kMaterialStart) ==
+        materials.at(3).front());
+  CHECK(right->Image().palettes.at(0).at(kMaterialStart) ==
+        materials.at(1).front());
+  CHECK(content::ReleaseLiveWeaponModel(1) == 0);
+  CHECK(right->Image().palettes.at(0).at(kMaterialStart) ==
+        materials.at(1).front());
 }
 
 TEST_CASE("Shared live weapon instances retain independent named appearances",
@@ -1047,19 +1093,7 @@ TEST_CASE("Shared live weapon instances retain independent named appearances",
   CHECK(fixture.Native(0).resource == fixture.Native(1).resource);
   CHECK(fixture.Native(0).appearance == first);
   CHECK(fixture.Native(1).appearance == second);
-  VS::Render::CommitLiveClutRows();
-  const auto left = fixture.Native(0).texture;
-  const auto right = fixture.Native(1).texture;
-  CHECK(left != right);
-  constexpr std::size_t kMaterialStart = 16;
-  const auto& materials = definition->wep.texture.materials;
-  CHECK(left->Image().palettes.at(0).at(kMaterialStart) ==
-        materials.at(3).front());
-  CHECK(right->Image().palettes.at(0).at(kMaterialStart) ==
-        materials.at(1).front());
-  CHECK(content::ReleaseLiveWeaponModel(1) == 0);
-  CHECK(right->Image().palettes.at(0).at(kMaterialStart) ==
-        materials.at(1).front());
+  CheckPreviewColors(fixture, *definition);
   fixture.Complete(fixture.Submit({.target_slot = 1, .shared_weapon = shared}));
   CHECK_FALSE(fixture.Native(1).appearance);
   CHECK(fixture.Native(0).appearance == first);
@@ -1434,15 +1468,8 @@ TEST_CASE("Extracted WEP models load from their conversions as exact bytes",
         kExtractedWeaponCount);
 }
 
-void CheckTypedWeapon(const content::DataStore& store,
-                      const content::ConversionOutput& output,
-                      std::span<const std::byte> palettes) {
-  const auto document = VS::test_support::Required(
-      content::LoadWeaponModelDefinition(store, output.id));
-  const auto source = ReadModel(store.Root() / "disc" / output.source);
-  CHECK(document->wep ==
-        VS::test_support::Required(content::DecodeWep(source)));
-  CAPTURE(output.id);
+void CheckWeaponSurface(
+    const std::shared_ptr<const content::WepModelDocument>& document) {
   const auto geometry =
       VS::test_support::Required(VS::Actors::BuildWeaponGeometry(document));
   VS::Actors::WeaponGeometryInstance instance(geometry);
@@ -1463,6 +1490,18 @@ void CheckTypedWeapon(const content::DataStore& store,
                                             std::span(extra).first(remaining)));
   }
   CHECK(instance.texture->ValidatePalette(0).has_value());
+}
+
+void CheckTypedWeapon(const content::DataStore& store,
+                      const content::ConversionOutput& output,
+                      std::span<const std::byte> palettes) {
+  const auto document = VS::test_support::Required(
+      content::LoadWeaponModelDefinition(store, output.id));
+  const auto source = ReadModel(store.Root() / "disc" / output.source);
+  CHECK(document->wep ==
+        VS::test_support::Required(content::DecodeWep(source)));
+  CAPTURE(output.id);
+  CheckWeaponSurface(document);
   for (std::size_t material = 0; material < content::kMaterialIds.size();
        ++material) {
     CAPTURE(output.id, content::kMaterialIds.at(material));

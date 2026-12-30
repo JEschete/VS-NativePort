@@ -1830,18 +1830,34 @@ class LiveActorAssetHost final : public ActorAssetHost {
     }
     if (kind == ActorAssetKind::kWeaponModelLoad ||
         kind == ActorAssetKind::kWeaponModelParse) {
-      if (WeaponAt(slot) == nullptr) return true;
-      if (CaptureWeaponResource(slot)) {
-        auto& binding = Resources().weapons[slot];
-        if (binding.geometry) {
-          binding.geometry->appearance = request.appearance;
-          return true;
-        }
-        CountRefusal("weapon instance without bound geometry", slot);
+      const auto* weapon = WeaponAt(slot);
+      if (weapon == nullptr) return true;
+      if (CaptureWeaponResource(slot) &&
+          BindWeaponMaterial(slot, *weapon, request)) {
+        return true;
       }
       static_cast<void>(ReleaseWeaponModel(*this, slot));
       return false;
     }
+    return true;
+  }
+
+  static bool BindWeaponMaterial(int slot, const Actors::WeaponModel& weapon,
+                                 const ActorAssetRequest& request) {
+    auto& instance = Resources().weapons[slot].geometry;
+    if (!instance) {
+      CountRefusal("weapon instance without bound geometry", slot);
+      return false;
+    }
+    // A menu preview can draw before the next animated palette commit.
+    const auto count =
+        instance->resource->definition->wep.texture.palette_words;
+    const auto colors = std::span(weapon.upload_palette).first(count);
+    if (auto bound = instance->texture->UpdatePalette(0, 0, colors); !bound) {
+      Core::LogError("actors.texture", "weapon {}: {}", slot, bound.error());
+      return false;
+    }
+    instance->appearance = request.appearance;
     return true;
   }
 
