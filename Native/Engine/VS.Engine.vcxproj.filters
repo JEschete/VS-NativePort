@@ -723,6 +723,9 @@
     <ClInclude Include="src\Render\UiPrimitives.hpp">
       <Filter>src\Render</Filter>
     </ClInclude>
+    <ClCompile Include="src\Save\MemoryCard\CardImage.cpp">
+      <Filter>src\Save\MemoryCard</Filter>
+    </ClCompile>
     <ClCompile Include="src\Save\MemoryCard\GameFiles.cpp">
       <Filter>src\Save\MemoryCard</Filter>
     </ClCompile>
@@ -1238,6 +1241,9 @@
     </ClInclude>
     <ClInclude Include="include\Render\UiTexturedQuads.hpp">
       <Filter>include\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Save\MemoryCard\CardImage.hpp">
+      <Filter>include\Save\MemoryCard</Filter>
     </ClInclude>
     <ClInclude Include="include\Save\MemoryCard\GameFiles.hpp">
       <Filter>include\Save\MemoryCard</Filter>

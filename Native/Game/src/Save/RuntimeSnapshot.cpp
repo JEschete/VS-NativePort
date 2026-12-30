@@ -118,7 +118,7 @@ struct PersistentInputs {
 struct PendingResume {
   Snapshot state;
   PersistentInputs previous;
-  bool new_game = false;
+  bool door_spawn = false;
 };
 
 std::optional<PendingResume> pending;
@@ -863,10 +863,11 @@ Result ValidateItems(const Snapshot& state) {
 }
 
 Result ValidateContentImpl(const Snapshot& state,
-                           const VS::Field::MpdDoorRecord* new_game = nullptr) {
+                           const VS::Field::MpdDoorRecord* entry = nullptr,
+                           bool clear_game = false) {
   auto valid = ValidateRuntimeValues(state);
   if (!valid) return valid;
-  if (!new_game) {
+  if (!entry) {
     valid = ValidateOrbitCamera(state);
     if (!valid) return valid;
   }
@@ -881,15 +882,19 @@ Result ValidateContentImpl(const Snapshot& state,
   RoomFactsReader rooms(*store);
   const auto room = rooms.Read(state.location.zone, state.location.room);
   if (!room) return std::unexpected(room.error());
-  if (new_game && (new_game->entry_tile_x >= room->columns ||
-                   new_game->entry_tile_z >= room->rows ||
-                   new_game->tile_location.entry_surface > 1)) {
+  if (entry && (entry->entry_tile_x >= room->columns ||
+                entry->entry_tile_z >= room->rows ||
+                entry->tile_location.entry_surface > 1)) {
     return std::unexpected(
-        "clear-game entry requires an in-bounds static starting-room tile");
+        "save entry requires an in-bounds static starting-room tile");
   }
-  if (!new_game) {
-    valid = ValidateLocation(state.location, *room);
-    if (!valid) return valid;
+  if (!clear_game) {
+    if (!entry) {
+      valid = ValidateLocation(state.location, *room);
+      if (!valid) return valid;
+    } else if (room->area_map_scene != state.location.scene) {
+      return std::unexpected("card entry scene does not match the saved room");
+    }
     const auto& current_cache = state.room_cache[state.room_cache_slot];
     if (current_cache.recency == 0 ||
         current_cache.zone != state.location.zone ||
@@ -955,6 +960,15 @@ std::expected<VS::Items::InventoryModel, std::string> StorageInventory(
 }
 
 std::expected<void, std::string> ValidateContent(const Document& document) {
+  if (document.card_entry) {
+    const auto& entry = *document.card_entry;
+    const auto& location = document.state.location;
+    if (document.new_game_entry || entry.destination_zone_id != location.zone ||
+        entry.destination_room_id != location.room) {
+      return std::unexpected("inconsistent card save destination");
+    }
+    return ValidateContentImpl(document.state, &entry);
+  }
   if (!document.new_game_entry) return ValidateContent(document.state);
   const auto& state = document.state;
   const auto& entry = *document.new_game_entry;
@@ -989,7 +1003,7 @@ std::expected<void, std::string> ValidateContent(const Document& document) {
                           [](auto value) { return value != 0; })) {
     return std::unexpected("clear game retains reset inventory or map visits");
   }
-  return ValidateContentImpl(state, &entry);
+  return ValidateContentImpl(state, &entry, true);
 }
 
 namespace {
@@ -1165,8 +1179,10 @@ std::expected<void, std::string> PrepareResume(const Document& document) {
   staged.state = document.state;
   auto inventory = CarriedInventory(document.state.inventory);
   if (!inventory) return std::unexpected(inventory.error());
-  staged.new_game = document.new_game_entry.has_value();
-  if (staged.new_game) {
+  const auto& entry =
+      document.card_entry ? document.card_entry : document.new_game_entry;
+  staged.door_spawn = entry.has_value();
+  if (staged.door_spawn) {
     const auto* store = Content::DataStore::Get();
     if (store == nullptr) {
       return std::unexpected("extracted content is not open");
@@ -1196,9 +1212,9 @@ std::expected<void, std::string> PrepareResume(const Document& document) {
   ApplyPersistent(pending->state);
   VS::State::ashleySnapshot.stats = pending->state.ashley;
   VS::State::ashleySnapshot.stats.is_pending = 1;
-  if (document.new_game_entry) {
-    VS::State::savedEntryDoor = *document.new_game_entry;
-    ApplyClock(0);
+  if (entry) {
+    VS::State::savedEntryDoor = *entry;
+    ApplyClock(pending->state.play_ticks);
     SyncSoundOutput(SavedSoundOutput(pending->state.settings));
     return {};
   }
@@ -1240,7 +1256,7 @@ void CancelResume() {
         "CancelResume: audio consumer unavailable; restoring output latch");
   }
   VS::Audio::Driver::controlLatches.mix_behavior = previous.mix_behavior;
-  if (pending->new_game) VS::State::playTime = previous.play_time;
+  if (pending->door_spawn) VS::State::playTime = previous.play_time;
   pending.reset();
 }
 
@@ -1273,9 +1289,9 @@ std::expected<void, std::string> FinishResume() {
   }
   const auto equipped = ValidateEquipped(*inventory, *components->stats);
   if (!equipped) return equipped;
-  if (pending->new_game) {
-    // The original loaded-save path lets the starting room allocate its cache,
-    // camera and RNG naturally. Never apply the old campaign's field placement.
+  if (pending->door_spawn) {
+    // Card and clear saves let the destination room initialize its camera
+    // and RNG. Neither has a native field checkpoint to replay.
     pending.reset();
     return {};
   }

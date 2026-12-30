@@ -111,6 +111,8 @@ struct Document {
   // TITLE clear saves restart through the original door/spawn contract, not
   // a captured field position. Schema3 checkpoints have no such entry.
   std::optional<VS::Field::MpdDoorRecord> new_game_entry{};
+  // A PS1 save resumes from a tile, not a sub-tile orbit/RNG checkpoint.
+  std::optional<VS::Field::MpdDoorRecord> card_entry{};
 };
 
 std::expected<std::string, std::string> Encode(const Document& document);

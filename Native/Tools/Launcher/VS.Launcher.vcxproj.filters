@@ -12,6 +12,9 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="src\CardDialog.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\DiscValidation.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -27,6 +30,9 @@
     <ClCompile Include="src\Window.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClInclude Include="include\Launcher\CardDialog.hpp">
+      <Filter>include\Launcher</Filter>
+    </ClInclude>
     <ClInclude Include="include\Launcher\Setup.hpp">
       <Filter>include\Launcher</Filter>
     </ClInclude>

@@ -333,6 +333,7 @@
     <ClCompile Include="src\Render\UiPrimitives.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\Save\MemoryCard\CardImage.cpp" />
     <ClCompile Include="src\Save\MemoryCard\GameFiles.cpp" />
     <ClCompile Include="src\Save\SaveStore.cpp" />
     <ClCompile Include="src\Save\Snapshot.cpp" />
@@ -544,6 +545,7 @@
     <ClInclude Include="include\Render\TimImage.hpp" />
     <ClInclude Include="include\Render\UiLayout.hpp" />
     <ClInclude Include="include\Render\UiTexturedQuads.hpp" />
+    <ClInclude Include="include\Save\MemoryCard\CardImage.hpp" />
     <ClInclude Include="include\Save\MemoryCard\GameFiles.hpp" />
     <ClInclude Include="include\Save\SaveStore.hpp" />
     <ClInclude Include="include\Save\Snapshot.hpp" />

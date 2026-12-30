@@ -52,7 +52,8 @@
 - **Tests:** a decoder round-trip for every format against the GodHands / Unity-parser interpretations; the converter round-trips (ASSET_PIPELINE §7); catalog round-trip (§9.8).
 
 ### 6.7 Save (`Engine\Save`)
-- **Model:** a versioned JSON save with string IDs for every item/location; PS1 `.mcd`/`.mcr` import is a separate decoder.
+- **Model:** a versioned JSON save with string IDs for items and locations. The launcher transfers
+  raw `.mcd`/`.srm` saves through a [separate card codec](../TESTER_RELEASE.md#transfer-saves).
 - **Absorbs:** libcard (4), libapi card events, `Save` (68 rows).
 - **Tests:** save → load round-trip; import of a known PS1 save gives the expected inventory.
 - **Storage and codec contract (2026-10-24):** Engine slot storage is payload-agnostic and requires Game validation,
@@ -63,7 +64,7 @@
   required gates before production load.
 - **Runtime and menus:** schema3, content validation and staged resume are connected to Data Save/Load and title
   Continue, including backup recovery/replacement and failed-commit retry, and ending clear saves (#62).
-  Open: PS1 import, old-schema migration, unsupported transient/support states and final card-adapter retirement
+  Open: other card variants, unsupported transient/support states and final card-adapter retirement
   (EC-09); this is not the complete M9 gate.
 - **Validated-document ownership (2026-10-25):** synchronous Game validation may retain the successfully decoded
   primary/backup document for that load; it is not decoded again after acceptance. Confirmation still freshly validates

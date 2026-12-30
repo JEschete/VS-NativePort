@@ -464,6 +464,32 @@ TEST_CASE("Native save status timers are unsigned bytes on the wire",
   CHECK(document.at("state").at("ashley").at("status_timers")[7] == 255);
 }
 
+TEST_CASE("Card resumes retain an explicit door without becoming clear saves",
+          "[native-snapshot][card-transfer]") {
+  auto document = SampleDocument();
+  auto& entry = document.card_entry.emplace();
+  entry.destination_zone_id = 9;
+  entry.destination_room_id = 11;
+  entry.entry_tile_x = 3;
+  entry.entry_tile_z = 12;
+  entry.tile_location.entry_surface = 1;
+  const auto encoded = Save::Encode(document);
+  if (!encoded) FAIL(encoded.error());
+  auto decoded = Save::Decode(*encoded);
+  if (!decoded) FAIL(decoded.error());
+  CHECK(Save::SameDocument(*decoded, document) == true);
+  CHECK_FALSE(decoded->new_game_entry);
+  ++entry.entry_tile_x;
+  CHECK(Save::SameDocument(*decoded, document) == false);
+  auto wire = Json::parse(*encoded);
+  SECTION("missing door") { wire.erase("card_entry"); }
+  SECTION("different room") { wire["card_entry"]["room"] = 12; }
+  SECTION("wrong schema") { wire["version"] = 7; }
+  SECTION("invalid layer") { wire["card_entry"]["entry_direction"] = 2; }
+  Recheck(wire);
+  CHECK_FALSE(Save::Decode(wire.dump()));
+}
+
 TEST_CASE("Native save corruption and unsupported formats fail explicitly",
           "[native-snapshot]") {
   auto document = EncodedSample();
@@ -472,7 +498,7 @@ TEST_CASE("Native save corruption and unsupported formats fail explicitly",
     CheckRejected(document, "/checksum");
   }
   SECTION("future version") {
-    document["version"] = 9;
+    document["version"] = 10;
     Recheck(document);
     CheckRejected(document, "/version");
   }

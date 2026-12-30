@@ -2102,6 +2102,31 @@ void CheckCanceledStaticResume(const RuntimeFixture& fixture,
 }
 }  // namespace
 
+TEST_CASE("Card resume stages its door and clock and cancel restores both",
+          "[save][runtime-snapshot][card-transfer]") {
+  RuntimeFixture fixture;
+  Save::Document document{1, 0, fixture.Capture()};
+  auto& entry = document.card_entry.emplace();
+  entry.destination_zone_id =
+      static_cast<std::uint8_t>(document.state.location.zone);
+  entry.destination_room_id =
+      static_cast<std::uint8_t>(document.state.location.room);
+  entry.entry_tile_x = 3;
+  entry.entry_tile_z = 2;
+  document.state.play_ticks = 123;
+  document.state.camera = {};
+  const auto before = LiveFingerprint(fixture);
+  REQUIRE(Save::PrepareResume(document));
+  CHECK(VS::State::savedEntryDoor.entry_tile_x == 3);
+  CHECK(VS::State::playTime.seconds == 2);
+  CHECK(VS::State::playTime.frames == 3);
+  Save::CancelResume();
+  CHECK(LiveFingerprint(fixture) == before);
+  entry.entry_tile_x = 31;
+  CHECK_FALSE(Save::PrepareResume(document));
+  CHECK_FALSE(Save::ResumePending());
+}
+
 TEST_CASE("Schema3 resumes both static floors and a settled nondefault orbit",
           "[save][runtime-snapshot]") {
   RuntimeFixture fixture;

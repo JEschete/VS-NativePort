@@ -3,6 +3,7 @@
 #include <shellapi.h>
 
 #include <algorithm>
+#include <charconv>
 #include <cstdio>
 #include <exception>
 #include <filesystem>
@@ -17,6 +18,7 @@
 #include "Launcher/Window.hpp"
 #include "Platform/App.hpp"
 #include "Platform/Paths.hpp"
+#include "Save/CardTransfer.hpp"
 
 namespace {
 namespace fs = std::filesystem;
@@ -66,6 +68,61 @@ std::vector<std::wstring> ReadArguments() {
   std::vector<std::wstring> arguments(raw, raw + count);
   LocalFree(static_cast<HLOCAL>(raw));
   return arguments;
+}
+
+namespace saves = VS::Game::Save;
+
+// Offline mode never starts setup or migrates the user's default state.
+int Transfer(const std::vector<std::wstring>& arguments) {
+  saves::CardTransfer request{};
+  request.direction = arguments[1] == L"--import-card"
+                          ? saves::TransferDirection::kImport
+                          : saves::TransferDirection::kExport;
+  constexpr std::size_t kFirstOption = 3;
+  if (arguments.size() < kFirstOption) {
+    throw std::runtime_error("Missing memory card path.");
+  }
+  request.card = arguments[2];
+  for (std::size_t i = kFirstOption; i < arguments.size(); ++i) {
+    const auto& option = arguments[i];
+    if (option == L"--overwrite") {
+      request.overwrite = true;
+      continue;
+    }
+    ++i;
+    if (i == arguments.size() || arguments[i].starts_with(L"--")) {
+      throw std::runtime_error("Missing transfer option value.");
+    }
+    const auto& value = arguments[i];
+    if (option == L"--data") {
+      request.data = value;
+    } else if (option == L"--save-dir") {
+      request.saves = value;
+    } else if (option == L"--slot" || option == L"--card-file") {
+      const auto text = VS::Platform::PathText(value);
+      auto& number =
+          option == L"--slot" ? request.native_slot : request.card_file;
+      const auto parsed =
+          std::from_chars(text.data(), text.data() + text.size(), number);
+      constexpr std::errc kSuccess{};
+      if (parsed.ec != kSuccess || parsed.ptr != text.data() + text.size()) {
+        throw std::runtime_error("Expected a decimal slot number.");
+      }
+    } else {
+      throw std::runtime_error("Unknown transfer option.");
+    }
+  }
+  if (request.data.empty() || request.saves.empty()) {
+    throw std::runtime_error(
+        "Specify --data and --save-dir for offline transfer.");
+  }
+  const auto transferred = saves::TransferSave(request);
+  if (!transferred) throw std::runtime_error(transferred.error());
+  std::printf(
+      "Transferred card file %d %s native slot %d.\n", request.card_file,
+      request.direction == saves::TransferDirection::kImport ? "to" : "from",
+      request.native_slot);
+  return 0;
 }
 
 struct Options {
@@ -173,6 +230,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int show) try {
   } com;
   const auto installation = VS::Platform::ExecutableDir();
   const auto arguments = ReadArguments();
+  if (arguments.size() > 1 &&
+      (arguments[1] == L"--import-card" || arguments[1] == L"--export-card")) {
+    consoleMode = true;
+    return Transfer(arguments);
+  }
   // Reaching this point proves an update's launcher and libraries can load.
   if (std::find(arguments.begin(), arguments.end(), L"--self-check") !=
       arguments.end()) {

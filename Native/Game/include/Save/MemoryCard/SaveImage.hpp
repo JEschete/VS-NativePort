@@ -5,9 +5,11 @@
 // codec uses are in Save/MemoryCard/GameFiles.hpp; GameFilesLive.cpp checks
 // them against these layouts.
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 
+#include "Actors/RoomActorCache.hpp"
 #include "Field/Mpd.hpp"
 #include "Input/Settings.hpp"
 #include "Items/ItemRecords.hpp"
@@ -30,6 +32,21 @@ inline constexpr std::size_t kStateFlagBytes = 0x440;
 inline constexpr std::size_t kMapStatusBytes = 0x48;
 inline constexpr std::size_t kRecentRoomEnemyStateBytes = 0x520;
 inline constexpr std::size_t kImageTailReservedBytes = 0x220;
+
+namespace MemoryCard {
+struct LegacyRoomEnemyStates {
+  std::uint8_t recency;
+  std::uint8_t zone_id;
+  std::uint16_t map_id;
+  std::uint32_t next_slot;
+  std::array<VS::Actors::LegacyRoomActorRecord, kRoomEnemyActorStateCount>
+      actor_states;
+};
+static_assert(sizeof(LegacyRoomEnemyStates) == kRoomEnemyStatesBytes);
+static_assert(offsetof(LegacyRoomEnemyStates, next_slot) ==
+              kRoomEnemyNextSlotOffset);
+using LegacySection = std::array<LegacyRoomEnemyStates, kRoomStateSlotCount>;
+}  // namespace MemoryCard
 
 // decomp: slotState_e (src/MENU/MENU7.PRG/260.c:21), upstream
 // src/SLUS_010.40/saveData.h:10-15

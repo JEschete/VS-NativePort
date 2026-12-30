@@ -116,6 +116,41 @@ left alone. The folder must be writable, so install the game somewhere other
 than `Program Files`. Updates come from this project's GitHub releases. These
 builds are not code-signed.
 
+## Transfer saves
+
+Close the game and emulator first. Keep a separate copy of your card.
+In the launcher, select the **game save folder** used by the native game,
+then click **Transfer saves...**. Use the prepared `assets` folder, or
+choose `Native\data` in a development checkout. This tool never needs to
+re-extract your game or change the game's save format in place.
+
+- **Import:** open a local `.srm` or `.mcd`, choose an occupied card file
+  (1–5) and a native Load menu slot (1–99). Confirm, then use **Continue**.
+- **Export:** choose an occupied native slot, choose an existing card or
+  name a new one, and select the destination card file. A new file needs
+  three free blocks. Card file numbers are not emulator controller ports.
+
+The tool supports raw 128 KiB PS1 cards and USA SLUS-01040 saves, not emulator
+save states. It asks before replacing a save. A changed card keeps a unique
+`.bak` sibling; the previous native slot becomes its `.vssave.bak`. Unrelated
+card files are retained. Close any app holding the card open before retrying.
+Damaged, linked, deleted-block or remapped cards are refused; recover or
+copy the save to a clean card in the emulator first.
+
+Card saves resume at a tile with the game's normal camera and random state,
+not at a native sub-tile position. Native-only items, actions or out-of-range
+stats cannot be exported. Use matching game data; modified editions may be
+incompatible.
+
+From a checkout, these commands use explicit folders without running setup.
+Native slot 1 is `slot00.vssave`; slot 99 is `slot98.vssave`. Add `--overwrite`
+only to replace an occupied destination.
+
+```powershell
+.\build\Release\VS.Launcher.exe --import-card 'D:\Cards\game.srm' --card-file 2 --slot 99 --save-dir 'D:\Game\saves' --data Native\data
+.\build\Release\VS.Launcher.exe --export-card 'D:\Cards\copy.mcd' --card-file 1 --slot 99 --save-dir 'D:\Game\saves' --data Native\data
+```
+
 ## Data, saves and failures
 
 - Settings (`launcher.json`), prepared assets (`assets`), default saves (`saves`)

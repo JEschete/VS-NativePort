@@ -49,7 +49,7 @@ There is no Triage project: every function has a final location (§5 step 3 gate
 Dependency direction (#43). Game owns domain state, decisions and snapshots; Engine owns generic mechanisms; Content
 returns decoded values or handles. Engine and Content therefore never include Game headers: an Engine mechanism
 that needs a game decision receives it as an argument, a callback or a narrow interface that Game supplies.
-- Project references: `VS.Engine ← VS.Content ← VS.Game ← {VS.Desktop, VS.Tests}`, and `VS.Extract` uses Engine and
+- Project references: `VS.Engine ← VS.Content ← VS.Game ← {VS.Desktop, VS.Launcher, VS.Tests}`, and `VS.Extract` uses Engine and
   Content.
 - Engine's Movie and Save read content, so `VS.Engine` sees Content's headers without a project reference. The
   executables link both static libraries.

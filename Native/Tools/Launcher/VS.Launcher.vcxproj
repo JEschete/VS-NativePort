@@ -35,18 +35,19 @@
   <Import Project="$(VCInstallDir)vcpkg\scripts\buildsystems\msbuild\vcpkg.props" Condition="Exists('$(VCInstallDir)vcpkg\scripts\buildsystems\msbuild\vcpkg.props')" />
   <ItemDefinitionGroup>
     <ClCompile>
-      <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory)include;$(MSBuildThisFileDirectory)src;$(MSBuildThisFileDirectory)..\..\Engine\include;$(MSBuildThisFileDirectory)..\..\Content\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory)include;$(MSBuildThisFileDirectory)src;$(MSBuildThisFileDirectory)..\..\Engine\include;$(MSBuildThisFileDirectory)..\..\Content\include;$(MSBuildThisFileDirectory)..\..\Game\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
-      <AdditionalDependencies Condition="'$(Configuration)'=='Debug'">SDL3.lib;ole32.lib;shell32.lib;uuid.lib;comctl32.lib;uxtheme.lib;bcrypt.lib;winhttp.lib;chdr.lib;lodepng.lib;sqlite3.lib;%(AdditionalDependencies)</AdditionalDependencies>
-      <AdditionalDependencies Condition="'$(Configuration)'=='Release'">SDL3.lib;ole32.lib;shell32.lib;uuid.lib;comctl32.lib;uxtheme.lib;bcrypt.lib;winhttp.lib;chdr.lib;lodepng.lib;sqlite3.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies Condition="'$(Configuration)'=='Debug'">SDL3.lib;SDL3_shadercross.lib;dav1d.lib;webm.lib;sfizz.lib;ole32.lib;shell32.lib;uuid.lib;comctl32.lib;uxtheme.lib;bcrypt.lib;winhttp.lib;chdr.lib;lodepng.lib;sqlite3.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies Condition="'$(Configuration)'=='Release'">SDL3.lib;SDL3_shadercross.lib;dav1d.lib;webm.lib;sfizz.lib;ole32.lib;shell32.lib;uuid.lib;comctl32.lib;uxtheme.lib;bcrypt.lib;winhttp.lib;chdr.lib;lodepng.lib;sqlite3.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <Manifest>
       <AdditionalManifestFiles>$(VSNative)Windows.manifest;$(MSBuildThisFileDirectory)Launcher.manifest;%(AdditionalManifestFiles)</AdditionalManifestFiles>
     </Manifest>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="src\CardDialog.cpp" />
     <ClCompile Include="src\DiscValidation.cpp" />
     <ClCompile Include="src\main.cpp" />
     <ClCompile Include="src\Setup.cpp" />
@@ -54,6 +55,7 @@
     <ClCompile Include="src\Window.cpp" />
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="include\Launcher\CardDialog.hpp" />
     <ClInclude Include="include\Launcher\Setup.hpp" />
     <ClInclude Include="include\Launcher\Updates.hpp" />
     <ClInclude Include="include\Launcher\Window.hpp" />
@@ -64,6 +66,9 @@
     </ProjectReference>
     <ProjectReference Include="..\..\Content\VS.Content.vcxproj">
       <Project>{7E2C0870-8C2A-56AC-9C05-63DC8ED53BED}</Project>
+    </ProjectReference>
+    <ProjectReference Include="..\..\Game\VS.Game.vcxproj">
+      <Project>{1C3C56A0-AA6F-5300-9453-C4F6F24A0FEC}</Project>
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

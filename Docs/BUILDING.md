@@ -633,11 +633,10 @@ trace event.
 Release builds show the problems in a warning box. `--scripted` runs never read the file. The launcher does not
 forward `--input-config` yet.
 
-The native file menu's initial milestone is on #18. Native slots
-are `slot00.vssave` through `slot99.vssave`, with recoverable `.bak` files;
-these are versioned semantic JSON, not PS1 memory-card images. Import and old
-schema migration are not implemented. Recovery/replacement requires explicit
-confirmation, and invalid files without a valid backup are not overwritten.
+Native slots `slot00.vssave` through `slot99.vssave` are versioned JSON with
+recoverable `.bak` files. Use the [launcher](TESTER_RELEASE.md#transfer-saves)
+for PS1 card transfers. Recovery/replacement requires confirmation; invalid
+files without a valid backup are not overwritten.
 A validated clear leaves a one-shot offer in `Boot::SessionState`; the title
 file menu writes it as a distinct clear save, refused unless staged with a
 matching clear count.

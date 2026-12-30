@@ -138,9 +138,12 @@ Production Save/Load/Continue menus use the native file store, schema3 semantic 
 explicit backup recovery/replacement consent and session cancellation; the initial native-only milestone's evidence is
 on #18. Legacy file/card operations still contain stubs and have not been retired.
 
-The schema rejects unsupported versions rather than migrating them. The ending's clear save is written from a one-shot
+The [offline launcher](../TESTER_RELEASE.md#transfer-saves) transfers U.S. raw cards using the same
+typed inventory, action, room and save-file validators as gameplay. Version 9 carries the card's entry
+door for ordinary saves; no card image or runtime state pointer is embedded.
+The ending's clear save is written from a one-shot
 session offer through the same native store, refused unless staged with a matching clear count
-([#62](https://github.com/JEschete/VS-NativePort/issues/62)). PS1 import, old-schema migration, full-story/NG+ round
+([#62](https://github.com/JEschete/VS-NativePort/issues/62)). Other card formats, full-story/NG+ round
 trips, unsupported transient/support states and final card-adapter retirement remain open. Component tests or
 successful Continue checks do not establish those separate gates; no memory-card emulator is required or introduced.
 

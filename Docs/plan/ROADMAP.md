@@ -71,7 +71,7 @@ restart; a consumer that refuses it keeps the previous mode. Widescreen
   M5 still defines the supported fidelity rules and unsupported modes; no competing synthesis backend is authorized.
 - **Q6 Save encoding and migration:** the initial native-only milestone uses versioned JSON with semantic
   Game-owned fields, strict validation and explicit version handling. Engine storage remains payload-agnostic.
-  Supported PS1 import variants and migration fixtures remain undecided and block import implementation,
-  not the native-only milestone; no memory-card-image runtime or native-struct serialization is authorized.
+  [Launcher transfers](../TESTER_RELEASE.md#transfer-saves) support raw USA `.srm` and `.mcd` cards.
+  No memory-card-image runtime or native-struct serialization is required.
 - **Q7 Reference evidence:** select extractable canonical fields and reference checkpoints in M2. Do not assume a
   comparable original-game state hash already exists because the roadmap names it.
