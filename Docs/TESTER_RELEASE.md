@@ -136,9 +136,13 @@ builds are not code-signed.
   Correct the displayed error and retry. **Open setup log** opens `setup.log`
   beside the launcher. It keeps the output of every setup step, including
   FFmpeg's own errors. This is installation output, not gameplay logging.
-- A successful asset swap deletes old `assets-previous-*` sets. The next launch
-  removes generated staging leftovers and stale backups when active assets exist;
-  a sole backup is kept for recovery. Failed activation restores the previous set.
+- Preparation refuses to replace edited or unregistered files, including mod
+  layers, or a tree without import hashes. Move the entire `assets` folder
+  somewhere safe and retry, then reapply your edits. Only the generated
+  `.cache\catalog.sqlite` and `.cache\source-verification.json` are disposable.
+  A failed swap restores the previous set. Startup keeps a sole backup, removes
+  clean leftovers and moves unverified ones to `preserved-assets-*`, outside
+  automatic cleanup ([#737](https://github.com/JEschete/VS-NativePort/issues/737)).
 - Release game builds disable normal gameplay logging and detailed trace files.
   Startup errors are still displayed. Use a developer Debug build when detailed
   diagnostic evidence is specifically needed.

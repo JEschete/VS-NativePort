@@ -7,11 +7,13 @@
 #include <chrono>
 #include <fstream>
 #include <iomanip>
+#include <map>
 #include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include "Content/DataStore.hpp"
@@ -121,26 +123,14 @@ Result SealAssets(const fs::path& data, const VerifiedDisc& source_disc,
       !result) {
     return result;
   }
-  bool bank = false;
-  nlohmann::json files = nlohmann::json::array();
-  for (const auto& entry : fs::recursive_directory_iterator(data)) {
-    if (entry.is_symlink()) {
-      return std::unexpected("Unexpected asset link: " +
-                             PathText(entry.path()));
-    }
-    if (!entry.is_regular_file()) continue;
-    bank = bank || entry.path().filename() == "bank.json";
-    files.push_back({{"path", PathText(fs::relative(entry.path(), data))},
-                     {"bytes", entry.file_size()}});
-  }
-  if (!bank) {
+  if (!std::ranges::any_of(fs::recursive_directory_iterator(data),
+                           [](const auto& entry) {
+                             return entry.path().filename() == "bank.json" &&
+                                    entry.is_regular_file();
+                           })) {
     return std::unexpected("Audio bank import did not produce any banks");
   }
-  return WriteJson(
-      data / kReadyFile,
-      {{"version", kAssetPipelineVersion},
-       {"source", SourceIdentity(source_disc.image, source_disc.sha256)},
-       {"files", files}});
+  return WriteImportedAssetInventory(data, source_disc);
 }
 
 // Renaming a dump leaves the name inside its CUE stale. The BIN's bytes are
@@ -367,14 +357,117 @@ bool GeneratedAssetDirectory(std::string_view name, std::string_view prefix) {
          suffix.find_first_not_of("0123456789") == std::string_view::npos;
 }
 
+bool DisposableCache(const fs::path& relative) {
+  return relative == L".cache\\catalog.sqlite" ||
+         relative == L".cache\\source-verification.json";
+}
+
+Result CheckImportedFiles(const fs::path& data, bool require_complete) {
+  if (auto safe = UnlinkedTree(data); !safe) {
+    return safe;
+  }
+  if (!fs::is_directory(data)) {
+    return std::unexpected("Not an asset directory: " + PathText(data));
+  }
+  if (!require_complete && fs::is_empty(data)) return {};
+  const auto marker = data / kReadyFile;
+  const auto ready = ReadJson(marker);
+  if (!ready) return std::unexpected(ready.error());
+  if (!ready->contains("version") ||
+      !ready->at("version").is_number_integer() || !ready->contains("source") ||
+      !ready->at("source").contains("sha256") ||
+      ready->at("source").at("sha256") != std::string(kSupportedDiscSha256) ||
+      !ready->contains("files") || !ready->at("files").is_array() ||
+      ready->at("files").empty()) {
+    return std::unexpected("Missing import inventory: " + PathText(marker));
+  }
+  std::map<fs::path, std::string> imported;
+  for (const auto& file : ready->at("files")) {
+    if (!file.contains("path") || !file.at("path").is_string()) {
+      return std::unexpected("Invalid import inventory: " + PathText(marker));
+    }
+    const auto path = Utf8Path(file.at("path").get<std::string>());
+    if (path.empty() || path.has_root_path() || path == "catalog-layers.json" ||
+        path != path.lexically_normal() || !file.contains("bytes") ||
+        !file.at("bytes").is_number_unsigned() || !file.contains("sha256") ||
+        !file.at("sha256").is_string() ||
+        file.at("sha256").get_ref<const std::string&>().size() !=
+            kSupportedDiscSha256.size() ||
+        !imported.emplace(path, file.at("sha256").get<std::string>()).second) {
+      return std::unexpected("No reliable import hash for " + PathText(path) +
+                             " in " + PathText(marker));
+    }
+  }
+  // Enumerate actual files, not just registered ones. Never open a path
+  // supplied by an old or damaged inventory to decide what can be deleted.
+  for (const auto& entry : fs::recursive_directory_iterator(data)) {
+    if (entry.is_directory()) continue;
+    const auto path = entry.path().lexically_relative(data);
+    if (path == kReadyFile || DisposableCache(path)) continue;
+    const auto found = imported.find(path);
+    if (found == imported.end() || !entry.is_regular_file()) {
+      return std::unexpected("Unregistered asset: " + PathText(entry.path()));
+    }
+    const auto digest = Sha256File(entry.path());
+    if (!digest) return std::unexpected(digest.error());
+    if (*digest != found->second) {
+      return std::unexpected("Edited asset: " + PathText(entry.path()));
+    }
+    imported.erase(found);
+  }
+  if (require_complete && !imported.empty()) {
+    return std::unexpected("Missing asset: " +
+                           PathText(imported.begin()->first));
+  }
+  return {};
+}
+
+Result CheckReplacement(const fs::path& data) {
+  if (!fs::exists(data)) return {};
+  if (auto clean = CheckImportedFiles(data, false); !clean) {
+    return std::unexpected(
+        clean.error() + "\nMove " + PathText(data) +
+        " to a safe backup outside the launcher folder, "
+        "then retry preparation. Your files were not replaced.");
+  }
+  return {};
+}
+
 fs::path LocalSavePath(const fs::path& state, const fs::path& saves) {
   return saves.empty() ? state / "saves"
                        : (saves.is_absolute() ? saves : state / saves);
 }
 }  // namespace
 
+Result WriteImportedAssetInventory(const fs::path& staging,
+                                   const VerifiedDisc& source) {
+  if (auto safe = UnlinkedTree(staging); !safe) {
+    return safe;
+  }
+  nlohmann::json files = nlohmann::json::array();
+  for (const auto& entry : fs::recursive_directory_iterator(staging)) {
+    if (entry.is_directory()) continue;
+    const auto relative = entry.path().lexically_relative(staging);
+    if (DisposableCache(relative)) continue;
+    if (relative == kReadyFile || relative == "launcher-assets.json.tmp" ||
+        relative == "catalog-layers.json" || !entry.is_regular_file()) {
+      return std::unexpected("Not a fresh import: " + PathText(entry.path()));
+    }
+    auto digest = Sha256File(entry.path());
+    if (!digest) return std::unexpected(digest.error());
+    files.push_back({{"path", PathText(relative)},
+                     {"bytes", entry.file_size()},
+                     {"sha256", *std::move(digest)}});
+  }
+  return WriteJson(staging / kReadyFile,
+                   {{"version", kAssetPipelineVersion},
+                    {"source", SourceIdentity(source.image, source.sha256)},
+                    {"files", std::move(files)}});
+}
+
 Result CleanAssetLeftovers(const fs::path& state) {
   if (!fs::exists(state)) return {};
+  std::optional<bool> complete;
   for (const auto& entry : fs::directory_iterator(state)) {
     const auto name = PathText(entry.path().filename());
     const bool previous = GeneratedAssetDirectory(name, "assets-previous-");
@@ -382,8 +475,27 @@ Result CleanAssetLeftovers(const fs::path& state) {
         (previous && !fs::is_directory(state / "assets"))) {
       continue;
     }
-    if (auto result = UnlinkedTree(entry.path()); !result) {
-      return result;
+    if (auto safe = UnlinkedTree(entry.path()); !safe) {
+      return safe;
+    }
+    if (!entry.is_directory()) continue;
+    if (previous && !fs::is_empty(entry.path())) {
+      if (!complete) {
+        complete = CheckImportedFiles(state / "assets", true).has_value();
+      }
+      if (!*complete) continue;
+    }
+    if (auto clean = CheckImportedFiles(entry.path(), false); !clean) {
+      const auto retained = state / ("preserved-" + name);
+      std::error_code error;
+      fs::rename(entry.path(), retained, error);
+      if (error) {
+        return std::unexpected(clean.error() + "\nCannot preserve " +
+                               PathText(entry.path()) + " at " +
+                               PathText(retained) + ": " + error.message() +
+                               ". Move the backup and retry.");
+      }
+      continue;
     }
     fs::remove_all(entry.path());
   }
@@ -393,10 +505,30 @@ Result CleanAssetLeftovers(const fs::path& state) {
 Result ActivateAssets(const fs::path& staging, const fs::path& data,
                       const fs::path& previous) {
   const bool replacing = fs::exists(data);
-  if (replacing) fs::rename(data, previous);
+  if (auto safe = CheckReplacement(data); !safe) {
+    return safe;
+  }
+  if (fs::exists(staging)) {
+    if (auto safe = UnlinkedTree(staging); !safe) {
+      return safe;
+    }
+  }
   std::error_code error;
+  if (replacing) {
+    fs::rename(data, previous, error);
+    if (error) {
+      return std::unexpected("Cannot move assets to " + PathText(previous) +
+                             ": " + error.message());
+    }
+  }
   fs::rename(staging, data, error);
-  if (!error) return CleanAssetLeftovers(data.parent_path());
+  if (!error) {
+    if (auto cleaned = CleanAssetLeftovers(data.parent_path()); !cleaned) {
+      return std::unexpected("Assets activated; cleanup failed: " +
+                             cleaned.error());
+    }
+    return {};
+  }
   if (replacing) {
     std::error_code rollback;
     fs::rename(previous, data, rollback);
@@ -515,6 +647,9 @@ std::expected<bool, std::string> MigrateLegacyState(const fs::path& legacy,
   }
   auto settings = LoadSettings(legacy);
   if (!settings) return std::unexpected(settings.error());
+  if (auto cleaned = CleanAssetLeftovers(legacy); !cleaned) {
+    return std::unexpected(cleaned.error());
+  }
   const auto relative = settings->saves.lexically_relative(legacy);
   if (!relative.empty() && !relative.is_absolute() &&
       std::ranges::find(relative, fs::path("..")) == relative.end()) {
@@ -538,9 +673,7 @@ std::expected<bool, std::string> MigrateLegacyState(const fs::path& legacy,
   // Only generated leftovers are discarded; unknown user files stay untouched.
   for (const auto& entry : fs::directory_iterator(legacy)) {
     const auto name = PathText(entry.path().filename());
-    if (GeneratedAssetDirectory(name, "assets-previous-") ||
-        GeneratedAssetDirectory(name, "assets-staging-") ||
-        name == "setup.log" || name == "ffmpeg-encoders.txt") {
+    if (name == "setup.log" || name == "ffmpeg-encoders.txt") {
       fs::remove_all(entry.path());
     }
   }
@@ -633,6 +766,9 @@ std::expected<fs::path, std::string> Prepare(const Settings& settings,
     progress({SetupStage::kReady, "Assets ready. No extraction needed.",
               kPercentComplete});
     return data;
+  }
+  if (auto safe = CheckReplacement(data); !safe) {
+    return std::unexpected(safe.error());
   }
   progress(
       {SetupStage::kCache,

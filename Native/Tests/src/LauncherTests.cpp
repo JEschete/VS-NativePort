@@ -8,6 +8,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -60,6 +61,17 @@ struct LauncherFixture {
             {"modified", fs::last_write_time(image).time_since_epoch().count()},
             {"sha256", std::string(Launcher::kSupportedDiscSha256)}}},
           {"files", {{{"path", "data.bin"}, {"bytes", std::uintmax_t{4}}}}}});
+  }
+  void Import(const fs::path& tree, std::string_view text = "data") const {
+    fs::create_directories(tree / "catalogs");
+    std::ofstream(tree / "catalogs" / "items.csv") << text;
+    std::ofstream(tree / "second.bin") << "second";
+    fs::create_directories(tree / ".cache");
+    std::ofstream(tree / ".cache" / "catalog.sqlite") << "old cache";
+    REQUIRE(Launcher::WriteImportedAssetInventory(
+        tree, {.image = image,
+               .sha256 = std::string(Launcher::kSupportedDiscSha256),
+               .read_lock = {}}));
   }
   static void Json(const fs::path& path, const nlohmann::json& json) {
     std::ofstream(path) << json.dump();
@@ -835,28 +847,216 @@ TEST_CASE("Legacy migration leaves external saves and existing settings alone",
   CHECK(fs::exists(legacy / "launcher.json"));
 }
 
+namespace {
+auto AssetHashes(const fs::path& root) {
+  std::map<fs::path, std::string> files;
+  for (const auto& entry : fs::recursive_directory_iterator(root)) {
+    if (!entry.is_regular_file()) continue;
+    auto digest = Launcher::Sha256File(entry.path());
+    if (!digest) FAIL(digest.error());
+    files.emplace(entry.path().lexically_relative(root), *digest);
+  }
+  return files;
+}
+
+struct AssetFixture : LauncherFixture {
+  fs::path data = root / "assets";
+  fs::path staging = root / "assets-staging-456";
+  fs::path previous = root / "assets-previous-456";
+
+  AssetFixture() {
+    Import(data);
+    Import(staging, "fresh");
+  }
+  void Invalidate() const {
+    const auto marker = data / "launcher-assets.json";
+    auto inventory = nlohmann::json::parse(Read(marker));
+    inventory["version"] = Launcher::kAssetPipelineVersion - 1;
+    Json(marker, inventory);
+    REQUIRE_FALSE(Launcher::CheckAssets(data, image));
+  }
+  void Refused(std::string_view affected) const {
+    const auto original = AssetHashes(data);
+    const auto candidate = AssetHashes(staging);
+    const auto result = Launcher::ActivateAssets(staging, data, previous);
+    REQUIRE_FALSE(result);
+    CHECK(result.error().find(affected) != std::string::npos);
+    CHECK(result.error().find("backup") != std::string::npos);
+    CHECK(AssetHashes(staging) == candidate);
+    CHECK_FALSE(fs::exists(previous));
+    REQUIRE(Launcher::CleanAssetLeftovers(root));
+    REQUIRE(Launcher::CleanAssetLeftovers(root));
+    CHECK(AssetHashes(data) == original);
+    CHECK_FALSE(fs::exists(staging));
+  }
+};
+}  // namespace
+
+TEST_CASE("Invalidation cannot discard edits on activation or next startup",
+          "[launcher][assets][asset-protection]") {
+  const LauncherFixture fixture;
+  fixture.Ready(9);
+  const auto data = fixture.root / "assets";
+  const auto staging = fixture.root / "assets-staging-456";
+  fs::create_directories(staging);
+  std::ofstream(staging / "data.bin") << "fresh";
+  std::ofstream(data / "data.bin") << "edit";
+  const auto before = AssetHashes(data);
+  CHECK_FALSE(Launcher::ActivateAssets(staging, data,
+                                       fixture.root / "assets-previous-456"));
+  CHECK(AssetHashes(data) == before);
+  REQUIRE(Launcher::CleanAssetLeftovers(fixture.root));
+  CHECK(AssetHashes(data) == before);
+}
+
+TEST_CASE(
+    "Regeneration refuses edits and additions even with an obsolete pipeline",
+    "[launcher][assets][asset-protection]") {
+  const AssetFixture fixture;
+  const bool obsolete = GENERATE(false, true);
+  if (obsolete) fixture.Invalidate();
+  SECTION("Different length") {
+    std::ofstream(fixture.data / "catalogs" / "items.csv") << "extended";
+    CHECK_FALSE(Launcher::CheckAssets(fixture.data, fixture.image));
+    fixture.Refused("items.csv");
+  }
+  SECTION("Same length") {
+    std::ofstream(fixture.data / "catalogs" / "items.csv") << "edit";
+    fixture.Refused("items.csv");
+  }
+  SECTION("Unregistered file") {
+    std::ofstream(fixture.data / "my.csv") << "edit";
+    fixture.Refused("my.csv");
+  }
+  SECTION("Authored layer") {
+    std::ofstream(fixture.data / "catalog-layers.json") << "{}";
+    fixture.Refused("catalog-layers.json");
+  }
+  SECTION("Unknown cache neighbor") {
+    std::ofstream(fixture.data / ".cache" / "personal") << "edit";
+    fixture.Refused("personal");
+  }
+  SECTION("No marker") {
+    fs::remove(fixture.data / "launcher-assets.json");
+    fixture.Refused("launcher-assets.json");
+  }
+}
+
+TEST_CASE("Verified clean imports regenerate without retaining cache chains",
+          "[launcher][assets][asset-protection]") {
+  const AssetFixture fixture;
+  REQUIRE(Launcher::CheckAssets(fixture.data, fixture.image));
+  std::ofstream(fixture.data / ".cache" / "catalog.sqlite") << "updated cache";
+  std::ofstream(fixture.data / ".cache" / "source-verification.json") << "{}";
+  REQUIRE(Launcher::CheckAssets(fixture.data, fixture.image));
+  SECTION("Version change") { fixture.Invalidate(); }
+  SECTION("Missing original") { fs::remove(fixture.data / "second.bin"); }
+  const auto expected = AssetHashes(fixture.staging);
+  REQUIRE(Launcher::ActivateAssets(fixture.staging, fixture.data,
+                                   fixture.previous));
+  CHECK_FALSE(fs::exists(fixture.previous));
+  REQUIRE(Launcher::CleanAssetLeftovers(fixture.root));
+  CHECK(AssetHashes(fixture.data) == expected);
+  CHECK(Launcher::CheckAssets(fixture.data, fixture.image));
+}
+
+TEST_CASE(
+    "Startup quarantines changed leftovers without touching the active set",
+    "[launcher][assets][asset-protection]") {
+  const AssetFixture fixture;
+  const auto old = GENERATE(false, true) ? fixture.staging : fixture.previous;
+  if (old == fixture.previous) fs::rename(fixture.staging, old);
+  SECTION("Changed payload") { std::ofstream(old / "second.bin") << "edited"; }
+  SECTION("Unregistered file") { std::ofstream(old / "extra") << "note"; }
+  SECTION("Unproved inventory") { fs::remove(old / "launcher-assets.json"); }
+  const auto retained = fixture.root / ("preserved-" + old.filename().string());
+  const auto before = AssetHashes(old);
+  const auto current = AssetHashes(fixture.data);
+  REQUIRE(Launcher::CleanAssetLeftovers(fixture.root));
+  REQUIRE(Launcher::CleanAssetLeftovers(fixture.root));
+  CHECK(AssetHashes(retained) == before);
+  CHECK(AssetHashes(fixture.data) == current);
+}
+
+TEST_CASE(
+    "A sole backup survives an interrupted swap and incomplete active set",
+    "[launcher][assets][asset-protection]") {
+  const AssetFixture fixture;
+  fs::rename(fixture.data, fixture.previous);
+  const auto before = AssetHashes(fixture.previous);
+  REQUIRE(Launcher::CleanAssetLeftovers(fixture.root));
+  fixture.Import(fixture.data);
+  fs::remove(fixture.data / "second.bin");
+  REQUIRE(Launcher::CleanAssetLeftovers(fixture.root));
+  CHECK(AssetHashes(fixture.previous) == before);
+}
+
+TEST_CASE("A conflicting quarantine never replaces a different recovery copy",
+          "[launcher][assets][asset-protection]") {
+  const AssetFixture fixture;
+  std::ofstream(fixture.staging / "added") << "extra";
+  const auto retained = fixture.root / "preserved-assets-staging-456";
+  fs::create_directory(retained);
+  std::ofstream(retained / "existing") << "different";
+  const auto before = AssetHashes(fixture.root);
+  REQUIRE_FALSE(Launcher::CleanAssetLeftovers(fixture.root));
+  CHECK(AssetHashes(fixture.root) == before);
+}
+
+TEST_CASE("Locked activation rolls back the entire previous installation",
+          "[launcher][assets][asset-protection]") {
+  const AssetFixture fixture;
+  const auto before = AssetHashes(fixture.root);
+  const auto active = AssetHashes(fixture.data);
+  const auto lock =
+      CreateFileW(fixture.staging.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                  nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+  REQUIRE(lock != INVALID_HANDLE_VALUE);
+  const auto result =
+      Launcher::ActivateAssets(fixture.staging, fixture.data, fixture.previous);
+  CloseHandle(lock);
+  REQUIRE_FALSE(result);
+  CHECK(result.error().find("Cannot activate") != std::string::npos);
+  CHECK(AssetHashes(fixture.root) == before);
+  REQUIRE(Launcher::CleanAssetLeftovers(fixture.root));
+  CHECK(AssetHashes(fixture.data) == active);
+  CHECK(Launcher::CheckAssets(fixture.data, fixture.image));
+}
+
+TEST_CASE("Legacy migration does not discard an unregistered sole backup",
+          "[launcher][assets][asset-protection]") {
+  const LauncherFixture fixture;
+  const auto legacy = fixture.root / "legacy";
+  const auto old = legacy / "assets-previous-22";
+  fs::create_directories(old);
+  std::ofstream(old / "edit.csv") << "original";
+  REQUIRE(Launcher::SaveSettings(legacy, {fixture.cue, legacy / "saves", {}}));
+  const auto before = AssetHashes(old);
+  CHECK_FALSE(Launcher::MigrateLegacyState(legacy, fixture.root / "new"));
+  CHECK(AssetHashes(old) == before);
+}
+
 TEST_CASE("Asset activation deletes backups only after a successful swap",
           "[launcher][assets]") {
   const LauncherFixture fixture;
   const auto data = fixture.root / "assets";
   const auto staging = fixture.root / "assets-staging-456";
   const auto previous = fixture.root / "assets-previous-456";
-  fs::create_directories(data);
-  std::ofstream(data / "old") << "old";
+  fixture.Import(data, "old");
+  const auto original = AssetHashes(data);
   SECTION("Success also cleans older generated leftovers") {
-    fs::create_directories(staging);
-    std::ofstream(staging / "new") << "new";
+    fixture.Import(staging, "new");
     fs::create_directories(fixture.root / "assets-previous-123");
     fs::create_directories(fixture.root / "assets-staging-123");
     REQUIRE(Launcher::ActivateAssets(staging, data, previous));
-    CHECK(fs::exists(data / "new"));
+    CHECK(fixture.Read(data / "catalogs" / "items.csv") == "new");
     CHECK_FALSE(fs::exists(previous));
     CHECK_FALSE(fs::exists(fixture.root / "assets-previous-123"));
     CHECK_FALSE(fs::exists(fixture.root / "assets-staging-123"));
   }
   SECTION("Failure restores the previous set") {
     REQUIRE_FALSE(Launcher::ActivateAssets(staging, data, previous));
-    CHECK(fs::exists(data / "old"));
+    CHECK(AssetHashes(data) == original);
     CHECK_FALSE(fs::exists(previous));
   }
 }

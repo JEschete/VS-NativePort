@@ -69,6 +69,9 @@ Result SaveSettings(const std::filesystem::path& state,
 std::expected<bool, std::string> MigrateLegacyState(
     const std::filesystem::path& legacy, const std::filesystem::path& state);
 Result CleanAssetLeftovers(const std::filesystem::path& state);
+// Only for a fresh, verified import. Never reseal an existing edit tree.
+Result WriteImportedAssetInventory(const std::filesystem::path& staging,
+                                   const VerifiedDisc& source);
 Result ActivateAssets(const std::filesystem::path& staging,
                       const std::filesystem::path& data,
                       const std::filesystem::path& previous);
