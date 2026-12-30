@@ -544,6 +544,11 @@ build\Debug\VS.Extract.exe streams disks\SLUS-01040.cue Native\data
   raw-sector disc and FFmpeg on PATH (or `--ffmpeg <path>`); an extracted folder
   cannot supply the ending's raw form-2 audio sectors. The importer preserves
   the original 443.52-second cadence. Missing/invalid assets are reported.
+  An incomplete edited stream must be restored from backup or explicitly
+  reimported. After backing up edits, append `--force` after any FFmpeg
+  arguments to `streams` to replace the selected audio, or to `extract` to
+  re-encode movies. Neither option forces unrelated table or image conversions.
+  A conflicting stream index requires a separate output root.
 - sfizz 1.2.3 is pinned in `tools\vcpkg\ports\sfizz`. vcpkg builds its DLL with
   MSVC; native projects retain ClangCL and consume the C API. The overlay
   statically includes bundled WavPack. No separate sfizz checkout is needed.

@@ -226,7 +226,8 @@ struct ExtractRun {
 };
 
 // Runs VS.Extract on a CUE over the synthetic image.
-ExtractRun RunExtract(const DiscFixture& fixture, const fs::path& ffmpeg) {
+ExtractRun RunExtract(const DiscFixture& fixture, const fs::path& ffmpeg,
+                      bool force = false) {
   const auto extract = VS::Platform::ExecutableDir() / "VS.Extract.exe";
   const auto cue = fixture.root / "game.cue";
   Write(fixture.root / "game.bin", SyntheticImage());
@@ -235,12 +236,14 @@ ExtractRun RunExtract(const DiscFixture& fixture, const fs::path& ffmpeg) {
   // Beside the root, as a batch file cannot write to its Unicode name.
   const auto out = fixture.root.parent_path() / "out";
   const auto log = fixture.root / "extract.log";
-  const auto result = VS::Platform::RunProcess(
-      std::vector<std::string>{VS::Platform::PathText(extract), "extract",
-                               VS::Platform::PathText(cue),
-                               VS::Platform::PathText(out), "--ffmpeg",
-                               VS::Platform::PathText(ffmpeg)},
-      log);
+  std::vector<std::string> arguments{VS::Platform::PathText(extract),
+                                     "extract",
+                                     VS::Platform::PathText(cue),
+                                     VS::Platform::PathText(out),
+                                     "--ffmpeg",
+                                     VS::Platform::PathText(ffmpeg)};
+  if (force) arguments.emplace_back("--force");
+  const auto result = VS::Platform::RunProcess(arguments, log);
   REQUIRE(result.has_value());
   return {*result, Contents(log), Contents(out / "files.tsv")};
 }
@@ -533,6 +536,40 @@ TEST_CASE("The extractor records a movie it did convert", "[extract][movie]") {
   CHECK(run.manifest.find("mkv\tTITLE.STR") != std::string::npos);
   CHECK(fs::exists(fixture.root.parent_path() / "out" / "disc" /
                    "TITLE.STR.mkv"));
+}
+
+namespace {
+void CheckLockedMovie(const DiscFixture& fixture, const fs::path& encoder) {
+  const auto out = fixture.root.parent_path() / "out";
+  std::ofstream(out / "files.tsv") << "previous";
+  std::ifstream lock(out / "manifest.json");
+  REQUIRE(lock.good());
+  const auto blocked = RunExtract(fixture, encoder, true);
+  CHECK(blocked.output.contains("cannot preserve"));
+  CHECK(blocked.manifest == "previous");
+}
+}  // namespace
+
+TEST_CASE("A movie and its file table roll back if registration is locked",
+          "[extract][movie][media-publication]") {
+  const DiscFixture fixture;
+  const auto encoder =
+      WriteFakeFfmpeg(fixture, " V....D libsvtav1 SVT-AV1", true);
+  const auto out = fixture.root.parent_path() / "out";
+  const auto movie = out / "disc" / "TITLE.STR.mkv";
+  const auto table = RunExtract(fixture, encoder).manifest;
+  const auto original = Contents(movie);
+  REQUIRE_FALSE(original.empty());
+  std::ofstream(movie, std::ios::app) << "authored";
+  const auto edited = Contents(movie);
+  REQUIRE(RunExtract(fixture, encoder).manifest == table);
+  CHECK(Contents(movie) == edited);
+  const auto manifest = Contents(out / "manifest.json");
+  CheckLockedMovie(fixture, encoder);
+  CHECK(Contents(movie) == edited);
+  CHECK(Contents(out / "manifest.json") == manifest);
+  CHECK(RunExtract(fixture, encoder, true).manifest == table);
+  CHECK(Contents(movie) == original);
 }
 
 TEST_CASE("Movies use the faster AV1 encoder the FFmpeg build has",

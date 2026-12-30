@@ -9,6 +9,7 @@
 #include <format>
 #include <fstream>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -40,6 +41,7 @@
 #include "Extract/BattleNoticeConversion.hpp"
 #include "Extract/BestiaryConversion.hpp"
 #include "Extract/CompactFontConversion.hpp"
+#include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/CreditsFontConversion.hpp"
 #include "Extract/CreditsTimelineConversion.hpp"
@@ -643,34 +645,83 @@ bool ConvertMovie(const fs::path& ffmpeg, const Content::Av1Encoder& encoder,
   return true;
 }
 
+// The interleaved payloads, their auxiliary disc/stream index and manifest
+// share one disk-backed publication. Partial source folders cannot retire
+// unrelated outputs, including tracks not present in this invocation.
+struct MediaBatch {
+  const fs::path& root;
+  const fs::path& destination;
+  const Content::ConversionManifest& previous;
+  Extract::ConverterBatch batch;
+  bool force;
+
+  std::expected<bool, std::string> Record(Content::ConversionOutput output,
+                                          std::string path) {
+    output.files.push_back(std::move(path));
+    if (auto owned =
+            Extract::CheckAuthoringOwnership(previous, root, output, force);
+        !owned) {
+      return std::unexpected(owned.error());
+    }
+    return Extract::RecordAuthoringOutput(previous, root, batch,
+                                          std::move(output), force);
+  }
+
+  std::expected<void, std::string> Publish(Extract::OutputStaging& staging) {
+    auto files = staging.Files();
+    std::set<std::string_view> pending;
+    for (const auto& file : files) pending.insert(file.name);
+    for (const auto& output : previous.outputs) {
+      if (output.converter != batch.name) {
+        for (const auto& path : output.files) {
+          if (pending.contains(path)) {
+            return std::unexpected(path + ": belongs to " + output.id);
+          }
+        }
+      } else if (std::ranges::find(batch.outputs, output.id,
+                                   &Content::ConversionOutput::id) ==
+                 batch.outputs.end()) {
+        batch.outputs.push_back(output);
+      }
+    }
+    auto manifest = previous;
+    manifest.extractor_version = Content::kExtractorVersion;
+    Extract::ReplaceConverterOutputs(manifest, batch.name, batch.version,
+                                     std::move(batch.outputs));
+    return Extract::WriteRegisteredFiles(root, manifest, files);
+  }
+};
+
 // Converts or keeps one movie, adding its output to `batch`. Whether it has
 // an output: without an encoder an unchanged earlier conversion is still
 // kept, otherwise the movie is only listed. nullopt on a logged failure.
 std::optional<bool> ConvertOrKeepMovie(
-    const Content::Disc& disc, const fs::path& out,
+    const Content::Disc& disc, MediaBatch& movies,
     const std::optional<fs::path>& ffmpeg,
     const std::optional<Content::Av1Encoder>& encoder,
-    const Content::ConversionManifest& previous, const Content::DiscEntry& file,
-    Extract::ConverterBatch& batch) {
+    const Content::DiscEntry& file) {
   const auto raw = ReadRawFile(disc, file);
   if (!raw) return std::nullopt;
   auto output = InterleavedOutput("movie." + LowerStem(file.path),
                                   Content::kStrMkvConverterName, file, *raw);
-  const Content::ConversionOutput* kept =
-      batch.reuse ? Extract::MatchingOutput(previous, out, output) : nullptr;
-  if (kept != nullptr) {
-    VS::Core::LogInfo("extract", "{}: unchanged", file.path);
-    batch.outputs.push_back(*kept);
-    return true;
-  }
-  if (!ffmpeg || !encoder) return false;
-  std::string mkv = std::format("disc/{}.{}", file.path, Content::kMovieForm);
-  if (!ConvertMovie(*ffmpeg, *encoder, file, *raw,
-                    out / Platform::Utf8Path(mkv))) {
+  const auto mkv = std::format("disc/{}.{}", file.path, Content::kMovieForm);
+  const auto write = movies.Record(std::move(output), mkv);
+  if (!write) {
+    VS::Core::LogError("extract", "{}", write.error());
     return std::nullopt;
   }
-  output.files = {std::move(mkv)};
-  batch.outputs.push_back(std::move(output));
+  if (!*write) {
+    VS::Core::LogInfo("extract", "{}: unchanged", file.path);
+    return true;
+  }
+  if (!ffmpeg || !encoder) {
+    movies.batch.outputs.pop_back();
+    return false;
+  }
+  if (!ConvertMovie(*ffmpeg, *encoder, file, *raw,
+                    movies.destination / Platform::Utf8Path(mkv))) {
+    return std::nullopt;
+  }
   return true;
 }
 
@@ -718,20 +769,21 @@ int ConvertBanks(const fs::path& root, bool force) {
 }
 
 // Converts or keeps one XA track, adding its output to `batch`.
-bool ConvertOrKeepXa(const Content::Disc& disc, const fs::path& out,
+bool ConvertOrKeepXa(const Content::Disc& disc, MediaBatch& tracks,
                      const std::optional<fs::path>& ffmpeg,
-                     const Content::ConversionManifest& previous,
-                     const Content::DiscEntry& file,
-                     Extract::ConverterBatch& batch) {
+                     const Content::DiscEntry& file) {
   const auto raw = ReadRawFile(disc, file);
   if (!raw) return false;
   auto output = InterleavedOutput("audio.xa." + LowerStem(file.path),
                                   Content::kXaFlacConverterName, file, *raw);
-  const Content::ConversionOutput* kept =
-      batch.reuse ? Extract::MatchingOutput(previous, out, output) : nullptr;
-  if (kept != nullptr) {
+  auto write =
+      tracks.Record(std::move(output), Content::XaAudioFile(file.path));
+  if (!write) {
+    VS::Core::LogError("extract", "{}", write.error());
+    return false;
+  }
+  if (!*write) {
     VS::Core::LogInfo("extract", "{}: unchanged", file.path);
-    batch.outputs.push_back(*kept);
     return true;
   }
   if (!ffmpeg) {
@@ -739,32 +791,88 @@ bool ConvertOrKeepXa(const Content::Disc& disc, const fs::path& out,
                        file.path);
     return false;
   }
-  if (!ConvertXa(*ffmpeg, file, *raw, Content::XaAudioPath(out, file.path))) {
-    return false;
-  }
-  output.files = {Content::XaAudioFile(file.path)};
-  batch.outputs.push_back(std::move(output));
-  return true;
+  return ConvertXa(*ffmpeg, file, *raw,
+                   Content::XaAudioPath(tracks.destination, file.path));
 }
 
-int ConvertStreams(const Content::Disc& disc, const fs::path& out,
+constexpr auto kStreamIndex = "audio/streams/index.json";
+
+std::expected<void, std::string> PrepareEffectStream(
+    const MediaBatch& tracks, const Content::AudioStreamAsset& stream) {
+  const auto& info = stream.info;
+  const auto file = Platform::Utf8Path(Content::AudioStreamFile(info.id));
+  if (fs::exists(tracks.destination / file)) return {};
+  const auto metadata = tracks.root / file;
+  const bool indexed = fs::is_regular_file(tracks.root / kStreamIndex);
+  bool existing = fs::exists(metadata);
+  for (usize channel = 0; channel < info.channels; ++channel) {
+    auto path = Content::AudioStreamInstrumentPath(tracks.root, info, channel);
+    existing = existing || fs::exists(path) ||
+               fs::exists(path.replace_extension(".wav"));
+  }
+  if (existing) {
+    if (!indexed) {
+      auto prior = Content::LoadAudioStreamInfo(tracks.root, info.id);
+      if (!prior || *prior != info) {
+        return std::unexpected(
+            Platform::PathText(metadata) +
+            ": unregistered stream; move it aside before importing");
+      }
+    }
+    if (!tracks.force) {
+      if (indexed && Content::ValidateAudioStreamAssets(info, tracks.root)) {
+        return {};
+      }
+      return std::unexpected(
+          Platform::PathText(metadata) +
+          ": incomplete or changed stream; restore companions "
+          "or back up edits before --force");
+    }
+  }
+  return Content::ExportAudioStream(stream, tracks.destination);
+}
+
+std::expected<void, std::string> PrepareStreamIndex(
+    const MediaBatch& tracks, const nlohmann::json& index) {
+  const auto current = tracks.root / kStreamIndex;
+  if (fs::exists(current)) {
+    std::ifstream input(current, std::ios::binary);
+    auto prior = nlohmann::json::parse(input, nullptr, false);
+    if (!prior.is_object()) {
+      return std::unexpected(
+          "invalid stream index; back it up before reimport");
+    }
+    // Labels belong to the author. Compare only the source bindings the
+    // converter owns and retain the original index bytes on an exact match.
+    prior.erase("display_name");
+    for (const auto* key : {"streams", "xa"}) {
+      if (!prior.contains(key) || !prior.at(key).is_array()) {
+        return std::unexpected(
+            "invalid stream index; restore its source bindings");
+      }
+      for (auto& item : prior.at(key)) {
+        if (item.is_object()) item.erase("display_name");
+      }
+    }
+    if (prior == index) return {};
+    return std::unexpected(
+        "audio/streams/index.json: conflicting source bindings; "
+        "preserve existing assets and use a new root");
+  }
+  const auto text = index.dump(2) + "\n";
+  return Extract::WriteOutputFiles(
+      tracks.destination, std::array{Extract::OutputBytes{
+                              kStreamIndex, std::as_bytes(std::span(text))}});
+}
+
+int PrepareStreams(const Content::Disc& disc, MediaBatch& tracks,
                    const std::optional<fs::path>& ffmpeg,
                    std::span<const Content::DiscEntry> files) {
-  const auto loaded = Content::LoadConversionManifest(out);
-  if (!loaded) {
-    VS::Core::LogError("extract", "{}", loaded.error());
-    return 1;
-  }
-  const Content::ConversionManifest previous =
-      loaded->value_or(Content::ConversionManifest{});
-  Extract::ConverterBatch tracks =
-      Extract::StartBatch(previous, Content::kXaFlacConverterName,
-                          Content::kXaFlacConverterVersion, false);
   nlohmann::json entries = nlohmann::json::array();
   nlohmann::json xa = nlohmann::json::array();
   for (const auto& file : files) {
     if (!file.directory && file.path.ends_with(Content::kXaExtension)) {
-      if (!ConvertOrKeepXa(disc, out, ffmpeg, previous, file, tracks)) {
+      if (!ConvertOrKeepXa(disc, tracks, ffmpeg, file)) {
         return 1;
       }
       xa.push_back({{"source", file.path},
@@ -797,7 +905,7 @@ int ConvertStreams(const Content::Disc& disc, const fs::path& out,
                            stream.error());
         return 1;
       }
-      if (auto result = Content::ExportAudioStream(*stream, out); !result) {
+      if (auto result = PrepareEffectStream(tracks, *stream); !result) {
         VS::Core::LogError("extract", "{}: {}", file.path, result.error());
         return 1;
       }
@@ -815,23 +923,45 @@ int ConvertStreams(const Content::Disc& disc, const fs::path& out,
                        "no effect-package or XA audio streams found");
     return 1;
   }
-  std::ofstream index(out / "audio" / "streams" / "index.json");
-  index << nlohmann::json{{"version", 1}, {"streams", entries}, {"xa", xa}}
-               .dump(2)
-        << '\n';
-  index.close();
+  const auto index = PrepareStreamIndex(
+      tracks, {{"version", 1}, {"streams", entries}, {"xa", xa}});
   if (!index) {
-    VS::Core::LogError("extract", "writing stream provenance index");
+    VS::Core::LogError("extract", "{}", index.error());
     return 1;
   }
-  const auto removed =
-      Extract::PublishBatches(out, previous, std::span(&tracks, 1));
-  if (!removed) {
-    VS::Core::LogError("extract", "{}", removed.error());
-    return 1;
-  }
-  VS::Core::LogInfo("extract", "converted {} effect streams and {} XA tracks",
+  VS::Core::LogInfo("extract", "prepared {} effect streams and {} XA tracks",
                     entries.size(), xa.size());
+  return 0;
+}
+
+int ConvertStreams(const Content::Disc& disc, const fs::path& out,
+                   const std::optional<fs::path>& ffmpeg,
+                   std::span<const Content::DiscEntry> files,
+                   bool force = false) {
+  const auto loaded = Content::LoadConversionManifest(out);
+  if (!loaded) {
+    VS::Core::LogError("extract", "{}", loaded.error());
+    return 1;
+  }
+  fs::create_directories(out);
+  Extract::OutputStaging staging;
+  const auto destination = staging.Create(out);
+  if (!destination) {
+    VS::Core::LogError("extract", "{}", destination.error());
+    return 1;
+  }
+  const auto previous = loaded->value_or(Content::ConversionManifest{});
+  MediaBatch tracks{
+      out, *destination, previous,
+      Extract::StartBatch(previous, Content::kXaFlacConverterName,
+                          Content::kXaFlacConverterVersion, force),
+      force};
+  if (PrepareStreams(disc, tracks, ffmpeg, files) != 0) return 1;
+  if (auto published = tracks.Publish(staging); !published) {
+    VS::Core::LogError("extract", "{}", published.error());
+    return 1;
+  }
+  VS::Core::LogInfo("extract", "audio streams ready");
   return 0;
 }
 
@@ -1172,12 +1302,19 @@ int ConvertExtracted(const Content::Disc& disc, const fs::path& out,
 
 int ExtractDisc(const Content::Disc& disc, const fs::path& out,
                 const std::optional<fs::path>& ffmpeg,
-                std::span<const Content::DiscEntry> staged = {}) {
+                std::span<const Content::DiscEntry> staged = {},
+                bool force = false) {
   // <outdir>\disc\<path> for each file, and the manifest Content::DataStore
   // reads (sector, size, form, path). Interleaved files (movies, XA audio)
   // are listed with form "stream" until their converters write them.
   fs::create_directories(out);
-  std::ofstream manifest(out / Content::DataStore::ManifestName,
+  Extract::OutputStaging staging;
+  auto destination = staging.Create(out);
+  if (!destination) {
+    VS::Core::LogError("extract", "{}", destination.error());
+    return 1;
+  }
+  std::ofstream manifest(*destination / Content::DataStore::ManifestName,
                          std::ios::binary);
   if (!manifest) {
     VS::Core::LogError("extract", "cannot create the data manifest in {}",
@@ -1186,7 +1323,7 @@ int ExtractDisc(const Content::Disc& disc, const fs::path& out,
   }
   manifest << "lba\tsize\tform\tpath\n";
   const bool raw_sectors = disc.IsImage() || !staged.empty();
-  const auto encoder = MovieEncoder(raw_sectors, out, ffmpeg);
+  const auto encoder = MovieEncoder(raw_sectors, *destination, ffmpeg);
   if (!encoder) {
     VS::Core::LogError("extract", "{}", encoder.error());
     return 1;
@@ -1198,9 +1335,11 @@ int ExtractDisc(const Content::Disc& disc, const fs::path& out,
   }
   const Content::ConversionManifest previous =
       loaded->value_or(Content::ConversionManifest{});
-  Extract::ConverterBatch movies =
+  MediaBatch movies{
+      out, *destination, previous,
       Extract::StartBatch(previous, Content::kStrMkvConverterName,
-                          Content::kStrMkvConverterVersion, false);
+                          Content::kStrMkvConverterVersion, force),
+      force};
   int written = 0;
   int skipped = 0;
   const auto files = staged.empty() ? std::span(disc.Files()) : staged;
@@ -1211,8 +1350,8 @@ int ExtractDisc(const Content::Disc& disc, const fs::path& out,
     if (f.interleaved) {
       bool converted = false;
       if (f.path.ends_with(Content::kMovieExtension) && raw_sectors) {
-        const auto movie = ConvertOrKeepMovie(disc, out, ffmpeg, *encoder,
-                                              previous, f, movies);
+        const auto movie =
+            ConvertOrKeepMovie(disc, movies, ffmpeg, *encoder, f);
         if (!movie) return 1;
         converted = *movie;
       }
@@ -1222,7 +1361,7 @@ int ExtractDisc(const Content::Disc& disc, const fs::path& out,
       ++(converted ? written : skipped);
       continue;
     }
-    if (!CopyDiscFile(disc, out, f)) return 1;
+    if (!CopyDiscFile(disc, *destination, f)) return 1;
     manifest << f.lba << '\t' << f.size << "\traw\t" << f.path << '\n';
     ++written;
   }
@@ -1232,10 +1371,8 @@ int ExtractDisc(const Content::Disc& disc, const fs::path& out,
                        Platform::PathText(out));
     return 1;
   }
-  if (const auto removed =
-          Extract::PublishBatches(out, previous, std::span(&movies, 1));
-      !removed) {
-    VS::Core::LogError("extract", "{}", removed.error());
+  if (const auto published = movies.Publish(staging); !published) {
+    VS::Core::LogError("extract", "{}", published.error());
     return 1;
   }
   VS::Core::LogInfo(
@@ -1478,8 +1615,8 @@ std::optional<int> RunTableCommand(std::string_view cmd, int argc,
   return 0;
 }
 
-std::optional<int> RunAuthoringCommand(std::string_view cmd, int argc,
-                                       char** argv) {
+std::optional<int> RunDefinitionCommand(std::string_view cmd, int argc,
+                                        char** argv) {
   if (cmd == "model-sounds") {
     if (argc != kCatalogArguments) return Usage();
     const auto root = Platform::Utf8Path(argv[2]);
@@ -1522,6 +1659,11 @@ std::optional<int> RunAuthoringCommand(std::string_view cmd, int argc,
     if (!result) VS::Core::LogError("extract", "{}", result.error());
     return result ? 0 : 1;
   }
+  return std::nullopt;
+}
+
+std::optional<int> RunAuthoringCommand(std::string_view cmd, int argc,
+                                       char** argv) {
   for (const auto& [command, label, upgrade] : kRoleCommands) {
     if (cmd != command) continue;
     if (argc != kCatalogArguments) return Usage();
@@ -1569,6 +1711,7 @@ int Run(int argc, char** argv) {
   const std::string_view cmd = argv[1];
   if (const auto result = PipelineCommand(cmd, argc, argv)) return *result;
   if (const auto table = RunTableCommand(cmd, argc, argv)) return *table;
+  if (const auto result = RunDefinitionCommand(cmd, argc, argv)) return *result;
   if (const auto authored = RunAuthoringCommand(cmd, argc, argv)) {
     return *authored;
   }
@@ -1607,15 +1750,18 @@ int Run(int argc, char** argv) {
   if (cmd == "list") {
     return ListDisc(**disc);
   }
-  if (cmd == "streams" && ValidStreamArguments(argc, argv)) {
+  const bool force_media =
+      argc > kExtractArguments && std::string_view(argv[argc - 1]) == "--force";
+  const int media_args = force_media ? argc - 1 : argc;
+  if (cmd == "streams" && ValidStreamArguments(media_args, argv)) {
     const fs::path root = Platform::Utf8Path(argv[kOutputArgument]);
-    return WithLabels(
-        ConvertStreams(**disc, root, FindFfmpeg(argc, argv), (*disc)->Files()),
-        root);
+    return WithLabels(ConvertStreams(**disc, root, FindFfmpeg(media_args, argv),
+                                     (*disc)->Files(), force_media),
+                      root);
   }
   if (cmd == "extract" && argc >= kExtractArguments) {
     return ExtractDisc(**disc, Platform::Utf8Path(argv[kOutputArgument]),
-                       FindFfmpeg(argc, argv));
+                       FindFfmpeg(media_args, argv), {}, force_media);
   }
   return Usage();
 }

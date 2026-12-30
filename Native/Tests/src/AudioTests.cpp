@@ -49,6 +49,7 @@
 #include "Core/Sha256.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Legacy/Psx.hpp"
+#include "Platform/App.hpp"
 #include "Platform/Paths.hpp"
 #include "nlohmann/json.hpp"
 
@@ -982,12 +983,30 @@ TEST_CASE("Cutscene stream loops are native frame positions, not buffer loops",
   }
 }
 
-TEST_CASE("Effect stream discovery respects block bounds and termination",
-          "[audio][stream-import]") {
-  const auto bytes = StreamBytes();
+namespace {
+std::vector<u8> StreamPackage(const std::vector<u8>& bytes) {
   std::vector<u8> package(bytes.size() + 8);
   Put32(package, 0, 0xD0000 | static_cast<u32>(bytes.size() + 4));
   std::ranges::copy(bytes, package.begin() + 4);
+  return package;
+}
+
+int ConvertStreamFixture(const AudioFixture& fixture, bool force) {
+  const auto exe = VS::Platform::ExecutableDir() / "VS.Extract.exe";
+  std::vector<std::string> args{VS::Platform::PathText(exe), "streams",
+                                VS::Platform::PathText(fixture.root / "source"),
+                                VS::Platform::PathText(fixture.root / "out")};
+  if (force) args.emplace_back("--force");
+  auto result = VS::Platform::RunProcess(args, fixture.root / "import.log");
+  if (!result) FAIL(result.error());
+  return *result;
+}
+}  // namespace
+
+TEST_CASE("Effect stream discovery respects block bounds and termination",
+          "[audio][stream-import]") {
+  const auto bytes = StreamBytes();
+  auto package = StreamPackage(bytes);
   const auto found = Content::FindEffectAudioStreams(package);
   REQUIRE(found);
   REQUIRE(found->size() == 1);
@@ -998,6 +1017,46 @@ TEST_CASE("Effect stream discovery respects block bounds and termination",
   SECTION("oversized block") { Put32(package, 0, 0xDFFFF); }
   SECTION("missing terminator") { package.resize(package.size() - 4); }
   CHECK_FALSE(Content::FindEffectAudioStreams(package));
+}
+
+namespace {
+Content::AudioStreamInfo ImportStereoFixture(const AudioFixture& fixture) {
+  const auto source = fixture.root / "source" / "EFFECT";
+  std::filesystem::create_directories(source);
+  const auto bytes = StreamBytes(true);
+  const auto package = StreamPackage(bytes);
+  std::ofstream(source / "E001.P", std::ios::binary)
+      .write(reinterpret_cast<const char*>(package.data()),
+             static_cast<std::streamsize>(package.size()));
+  REQUIRE(ConvertStreamFixture(fixture, false) == 0);
+  const auto info = Content::InspectAudioStream(bytes);
+  if (!info) FAIL(info.error());
+  return *info;
+}
+}  // namespace
+
+TEST_CASE("Stereo stream repair cannot replace an edited companion",
+          "[extract][media-publication]") {
+  const AudioFixture fixture;
+  const auto info = ImportStereoFixture(fixture);
+  const auto out = fixture.root / "out";
+  const auto first = Content::AudioStreamInstrumentPath(out, info, 0);
+  const auto missing = first.parent_path() / "1.wav";
+  const auto read = [&] {
+    std::ifstream input(first, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(input), {});
+  };
+  const auto original = read();
+  std::ofstream(first, std::ios::app) << "\n// authored\n";
+  const auto edited = read();
+  REQUIRE(edited != original);
+  REQUIRE(std::filesystem::remove(missing));
+  CHECK(ConvertStreamFixture(fixture, false) == 1);
+  CHECK(read() == edited);
+  CHECK_FALSE(std::filesystem::exists(missing));
+  REQUIRE(ConvertStreamFixture(fixture, true) == 0);
+  CHECK(read() == original);
+  CHECK(Content::ValidateAudioStreamAssets(info, out));
 }
 
 TEST_CASE("Native stream assets retain provenance and regenerate identically",

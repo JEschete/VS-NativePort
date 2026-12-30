@@ -54,16 +54,21 @@
   rollback failure reports and retains recoverable backups. Post-commit backup
   cleanup failure is reported separately, with the complete new outputs retained.
   Publication must be nonconcurrent. This is not crash recovery or atomic
-  visibility to readers, and does not make separate graph, text and manifest
-  calls one transaction; #199 still requires their coordinated publication.
-- **Prepared publication** ([#577](https://github.com/JEschete/VS-NativePort/issues/577)):
+  visibility to readers.
+- **Prepared publication** ([#738](https://github.com/JEschete/VS-NativePort/issues/738)):
   `PublishPreparedBatches` validates the pending manifest, batch declarations and
   retained-file presence, then writes all prepared files and the manifest in one
-  rollback batch. Save-text and bestiary conversion use this path. Stale files
+  rollback batch. Callback writers and streaming encoders write into private
+  staging directories. Files move into the rollback batch by rename, not by
+  reading the entire conversion into memory. Stale files
   are removed after commit, retaining files still listed by another output;
-  removal failure explicitly reports that new outputs are committed. Callers
-  remain responsible for content preflight and authoring ownership. Older
-  callback-based publication is not implicitly transactional.
+  removal failure explicitly reports that new outputs are committed. The unit
+  is a converter batch, not the entire `extract` or `authoring` command.
+- **Incomplete imports:** a missing file is not permission to replace a sibling.
+  Restore disposable companions without rewriting retained files, or refuse
+  ambiguous edits before publication. `PublishImports` checks shared owners
+  and aliases, including across rooms and animation banks. Back up edits before
+  `--force`; it never grants ownership of another converter's files.
 
 ---
 
