@@ -275,7 +275,8 @@ Result<std::vector<std::byte>> HexMember(const Content::JsonMembers& members,
   return std::move(*bytes);
 }
 
-Result<void> Write(const std::filesystem::path& root,
+Result<void> Write(const std::filesystem::path& staging,
+                   const std::filesystem::path& root,
                    const CreditsTimeline& timeline,
                    const CreditsTimelineSource& source, std::string_view hash,
                    bool preserve) {
@@ -295,7 +296,7 @@ Result<void> Write(const std::filesystem::path& root,
       pending.push_back(file);
     }
   }
-  return WriteOutputFiles(root, pending);
+  return WriteOutputFiles(staging, pending);
 }
 }  // namespace
 
@@ -448,10 +449,10 @@ std::expected<TableConversionReport, std::string> ConvertDiscCreditsTimeline(
   output.files = {std::string(Content::kCreditsTimelinePath),
                   std::string(Content::kCreditsTimelineSchemaPath),
                   std::string(kCreditsTimelineImportPath)};
-  auto published =
-      PublishAuthoredBatch(start->previous, root, batch, output, force, [&] {
-        return Write(root, imported->timeline, source, output.source_sha256,
-                     !force);
+  auto published = PublishAuthoredBatch(
+      start->previous, root, batch, output, force, [&](const auto& staging) {
+        return Write(staging, root, imported->timeline, source,
+                     output.source_sha256, !force);
       });
   if (!published) return std::unexpected(published.error());
   return TableConversionReport{.converted = 1, .removed = *published};

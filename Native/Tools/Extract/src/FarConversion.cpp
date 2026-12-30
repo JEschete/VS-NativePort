@@ -209,8 +209,8 @@ std::expected<FarConversionReport, std::string> ConvertDiscBackgrounds(
     files.push_back(
         {.name = plan.file, .bytes = std::as_bytes(std::span(plan.text))});
   }
-  auto published = PublishBatch(root, start->previous, batch,
-                                [&] { return WriteOutputFiles(root, files); });
+  auto published =
+      PublishImports(root, start->previous, std::span(&batch, 1), files, force);
   if (!published) return std::unexpected(published.error());
   report.removed = *published;
   return report;

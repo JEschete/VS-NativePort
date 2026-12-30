@@ -8,6 +8,7 @@
 #include <functional>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -320,7 +321,17 @@ std::string OwnerLabels(const std::string& text) {
   return content::FormatCsv(rows);
 }
 
-void PrepareVersionOneRecipes(WorkshopRecipeRoot& root) {
+auto RecipeTree(const WorkshopRecipeRoot& root) {
+  std::map<fs::path, std::string> files;
+  for (const auto& entry : fs::recursive_directory_iterator(root.Root())) {
+    if (entry.is_regular_file()) {
+      files.emplace(entry.path(), ReadText(entry.path()));
+    }
+  }
+  return files;
+}
+
+void PrepareReservedShield(WorkshopRecipeRoot& root) {
   constexpr auto kKind = WorkshopKind::kShield;
   const auto reserved = EncodedReservedSample(kKind);
   root.Table(kKind) = reserved.table;
@@ -328,7 +339,12 @@ void PrepareVersionOneRecipes(WorkshopRecipeRoot& root) {
   WriteText(root.Root() / "disc" / content::LayoutOf(kKind).source,
             {reinterpret_cast<const char*>(reserved.bytes.data()),
              reserved.bytes.size()});
-  static_cast<void>(root.Convert(false));
+  REQUIRE(root.Convert(false).converted == 3);
+}
+
+void PrepareVersionOneRecipes(WorkshopRecipeRoot& root) {
+  constexpr auto kKind = WorkshopKind::kShield;
+  PrepareReservedShield(root);
   auto& authored = root.Table(kKind);
   authored.pieces.at(1).id = "shield.owner-custom";
   authored.pieces.at(1).stats.strength = 40000;
@@ -853,6 +869,122 @@ TEST_CASE("Converted workshop tables keep edits across conversions",
   CHECK(kept.unchanged == 3);
   CHECK(ReadText(results.path) == results.edited);
   CheckStoreReadsEdit(root.Root());
+}
+
+TEST_CASE("A missing SYD table, schema or archive cannot erase a recipe edit",
+          "[content-tables][workshop][table-repair]") {
+  WorkshopRecipeRoot root;
+  PrepareReservedShield(root);
+  const auto original = RecipeTree(root);
+  constexpr auto kKind = WorkshopKind::kShield;
+  const auto manifest = content::LoadConversionManifest(root.Root());
+  if (!manifest || !*manifest) FAIL("missing recipe manifest");
+  const auto* owner = (*manifest)->FindSource(content::kSydRecipeConverterName,
+                                              content::LayoutOf(kKind).source);
+  REQUIRE(owner != nullptr);
+  REQUIRE(
+      std::ranges::contains(owner->files, extract::WorkshopImportPath(kKind)));
+  for (const auto& missing : owner->files) {
+    DYNAMIC_SECTION("missing " << missing) {
+      auto& table = root.Table(kKind);
+      auto part = WorkshopTablePart::kResults;
+      if (missing == content::WorkshopTablePath(kKind, part)) {
+        part = WorkshopTablePart::kPairs;
+        table.pairs.pop_back();
+      } else {
+        table.pieces.at(2).stats.strength = 42;
+      }
+      const auto texts = content::FormatWorkshopTables(table);
+      REQUIRE(content::ParseWorkshopTables(kKind, texts));
+      const auto edited = root.TableFile(kKind, part);
+      const auto generated = ReadText(edited);
+      WriteText(edited, texts.at(static_cast<std::size_t>(part)));
+      REQUIRE(ReadText(edited) != generated);
+      REQUIRE(fs::remove(root.Root() / missing));
+      const auto before = RecipeTree(root);
+      const auto refused = extract::ConvertDiscTables(root.Root(), false);
+      REQUIRE_FALSE(refused);
+      CHECK(refused.error().contains(missing));
+      if (missing != extract::WorkshopImportPath(kKind)) {
+        CHECK(
+            refused.error().contains(content::WorkshopTablePath(kKind, part)));
+      }
+      CHECK(refused.error().contains("--force"));
+      CHECK((RecipeTree(root) == before));
+      CHECK(root.Convert(true).converted == 3);
+      CHECK((RecipeTree(root) == original));
+      CHECK(root.Convert(false).unchanged == 3);
+      CHECK((RecipeTree(root) == original));
+    }
+  }
+}
+
+TEST_CASE("Forced SYD extraction does not claim unregistered recipe files",
+          "[content-tables][workshop][table-repair]") {
+  WorkshopRecipeRoot root;
+  root.WriteSources();
+  const auto path =
+      root.TableFile(WorkshopKind::kShield, WorkshopTablePart::kResults);
+  fs::create_directories(path.parent_path());
+  WriteText(path, "owner's file");
+  const auto before = RecipeTree(root);
+  for (const bool force : {false, true}) {
+    const auto refused = extract::ConvertDiscTables(root.Root(), force);
+    REQUIRE_FALSE(refused);
+    CHECK(refused.error().contains(path.filename().string()));
+    CHECK((RecipeTree(root) == before));
+  }
+}
+
+TEST_CASE("Recipe schema migration publishes layer edits and version together",
+          "[workshop][workshop-authoring][table-repair]") {
+  WorkshopRecipeRoot root;
+  PrepareVersionOneRecipes(root);
+  constexpr auto kBlade = WorkshopKind::kBlade;
+  const auto results = root.TableFile(kBlade, WorkshopTablePart::kResults);
+  const auto records = content::ParseCsv(ReadText(results), "blade results");
+  REQUIRE(records);
+  std::vector<std::vector<std::string>> rows;
+  for (const auto& record : *records) {
+    rows.push_back(record.fields);
+    rows.back().push_back(rows.size() == 1 ? "model" : "0");
+  }
+  rows.at(2).back() = "7";
+  WriteText(results, content::FormatCsv(rows));
+  const auto archive = extract::WorkshopImportPath(kBlade);
+  REQUIRE_FALSE(fs::exists(root.Root() / archive));
+  WriteText(
+      root.Root() / "catalog-layers.json",
+      R"({"schema":"vs.catalog-layers","schema_version":1,"layers":["mod"]})");
+  const auto layer = root.Root() / "mod" /
+                     content::WorkshopTablePath(WorkshopKind::kShield,
+                                                WorkshopTablePart::kMaterials);
+  fs::create_directories(layer.parent_path());
+  WriteText(layer, "first_material,second_material,material\n3,iron,hagane\n");
+  const auto conflict = root.Root() / "manifest.json.bak";
+  WriteText(conflict, "unrelated");
+  const auto before = RecipeTree(root);
+  const auto refused = extract::UpgradeWorkshopRecipeSchema(root.Root());
+  REQUIRE_FALSE(refused);
+  CHECK(refused.error().contains("manifest.json"));
+  CHECK((RecipeTree(root) == before));
+  REQUIRE(fs::remove(conflict));
+  REQUIRE(extract::UpgradeWorkshopRecipeSchema(root.Root()));
+  CHECK(ReadText(layer).contains(
+      "material.bronze,material.iron,material.hagane"));
+  const auto manifest = content::LoadConversionManifest(root.Root());
+  if (!manifest || !*manifest) FAIL("missing recipe manifest");
+  const auto* blade = (*manifest)->FindSource(content::kSydRecipeConverterName,
+                                              content::LayoutOf(kBlade).source);
+  REQUIRE(blade != nullptr);
+  CHECK(std::ranges::contains(blade->files, archive));
+  const auto imported = extract::ReadWorkshopImport(root.Root(), kBlade);
+  REQUIRE(imported);
+  REQUIRE(imported->reserved_bytes.size() == 1);
+  CHECK(imported->reserved_bytes.front().value == 7);
+  const auto upgraded = RecipeTree(root);
+  CHECK(root.Convert(false).unchanged == 3);
+  CHECK((RecipeTree(root) == upgraded));
 }
 
 TEST_CASE(

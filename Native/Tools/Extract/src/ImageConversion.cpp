@@ -34,7 +34,6 @@
 #include "Extract/MenuImageConversion.hpp"
 #include "Extract/SystemImageConversion.hpp"
 #include "Extract/TitleImageConversion.hpp"
-#include "Platform/Paths.hpp"
 
 namespace VS::Extract {
 using Content::ConversionManifest;
@@ -502,25 +501,54 @@ std::expected<ConverterBatch, std::string> ConvertFbcPalettes(
 
 std::expected<std::vector<ConvertedImage>, std::string> ImportGim(
     const fs::path& root, const ConversionManifest& previous,
-    const SourceFile& source, bool force) {
+    const SourceFile& source, const ConversionOutput& composition, bool force) {
   if (!force) {
     const auto legacy = Content::AssetIdForDiscPath(source.path);
-    const auto outputs = GimOutputsOf(source);
-    if (!outputs) return std::unexpected(outputs.error());
-    const ConversionOutput* current = previous.Find(outputs->front().id);
+    const ConversionOutput* current = previous.Find(composition.id);
     if (current == nullptr && legacy) current = previous.Find(*legacy);
     if (current != nullptr) {
       auto assets =
           Content::LoadGimCompositionAssets(root, previous, current->id);
-      if (!assets) return std::unexpected(assets.error());
+      if (!assets) {
+        return std::unexpected(assets.error() +
+                               "; restore the files or back up edits before "
+                               "--force");
+      }
       return UpgradeGimIdentity(source, std::move(*assets));
     }
   }
   return ConvertGimFile(source);
 }
 
+// A v2 GIM may already use the semantic filenames under its source-era IDs.
+// Match only those three owners for publication, retaining all file claims.
+std::expected<void, std::string> MatchGimOwners(
+    ConversionManifest& previous, const SourceFile& source,
+    const std::vector<ConversionOutput>& expected) {
+  const auto legacy = Content::AssetIdForDiscPath(source.path);
+  if (!legacy || *legacy == expected.front().id || !previous.Find(*legacy)) {
+    return {};
+  }
+  const auto image = ImageIdForDiscPath(source.path);
+  if (!image) return std::unexpected(image.error());
+  const std::array ids{*legacy, *image + ".indexed4", *image + ".indexed8"};
+  for (std::size_t index = 0; index < ids.size(); ++index) {
+    auto old = std::ranges::find(previous.outputs, ids.at(index),
+                                 &ConversionOutput::id);
+    if (old == previous.outputs.end() || !old->alias_of.empty()) continue;
+    const auto& target = expected.at(index);
+    if (old->id == target.id) continue;
+    if (old->converter != target.converter || old->source != target.source ||
+        previous.Find(target.id)) {
+      return std::unexpected(old->id + ": conflicting GIM owner");
+    }
+    old->id = target.id;
+  }
+  return {};
+}
+
 std::expected<ConverterBatch, std::string> ConvertGims(
-    const fs::path& root, const ConversionManifest& previous,
+    const fs::path& root, ConversionManifest& previous,
     const std::vector<DataStore::Entry>& entries, bool force,
     ConversionRun& run) {
   ConverterBatch batch =
@@ -558,8 +586,12 @@ std::expected<ConverterBatch, std::string> ConvertGims(
       }
       continue;
     }
-    auto converted = ImportGim(root, previous, *source, force);
+    auto converted =
+        ImportGim(root, previous, *source, expected->front(), force);
     if (!converted) return std::unexpected(converted.error());
+    if (auto owners = MatchGimOwners(previous, *source, *expected); !owners) {
+      return std::unexpected(owners.error());
+    }
     if (converted->size() != expected->size()) {
       return std::unexpected(
           std::format("{}: GIM converter produced {} outputs; {} expected",
@@ -664,32 +696,18 @@ std::expected<ConverterBatch, std::string> ConvertHelpAtlases(
   for (const HelpAtlasSource& source : *sources) {
     auto converted = ConvertHelpAtlas(source);
     if (!converted) return std::unexpected(converted.error());
-    if (converted->empty()) continue;
-
-    std::vector<const ConversionOutput*> kept;
-    if (batch.reuse) {
-      for (const ConvertedImage& image : *converted) {
-        ConversionOutput expected = image.output;
-        expected.files.clear();
-        const ConversionOutput* output =
-            MatchingOutput(previous, root, expected);
-        if (output == nullptr) {
-          kept.clear();
-          break;
-        }
-        kept.push_back(output);
-      }
-    }
-    if (kept.size() == converted->size()) {
-      for (const ConversionOutput* output : kept) {
-        batch.outputs.push_back(*output);
-        ++run.report.unchanged;
-      }
-      continue;
-    }
     for (ConvertedImage& image : *converted) {
-      batch.outputs.push_back(image.output);
-      run.converted.push_back(std::move(image));
+      ConversionOutput expected = image.output;
+      expected.files.clear();
+      const auto* kept =
+          batch.reuse ? MatchingOutput(previous, root, expected) : nullptr;
+      if (kept) {
+        batch.outputs.push_back(*kept);
+        ++run.report.unchanged;
+      } else {
+        batch.outputs.push_back(image.output);
+        run.converted.push_back(std::move(image));
+      }
     }
   }
   return batch;
@@ -784,18 +802,23 @@ std::expected<void, std::string> NameSurfaces(const fs::path& root,
   return {};
 }
 
-// Write all images before publishing their registrations.
 std::expected<ImageConversionReport, std::string> Publish(
     const fs::path& root, const ConversionManifest& previous,
-    const ConversionRun& run, std::span<const ConverterBatch> batches) {
+    const ConversionRun& run, std::span<const ConverterBatch> batches,
+    bool force) {
+  std::vector<OutputBytes> files;
   for (const ConvertedImage& image : run.converted) {
-    if (auto written = WriteImageFiles(
-            root / Platform::Utf8Path(image.location.directory), image.files);
-        !written) {
-      return std::unexpected(written.error());
+    // GIM sorts its registered paths, not its encoded files.
+    for (const auto& file : image.files) {
+      const auto path = std::ranges::find(
+          image.output.files, image.location.directory + "/" + file.name);
+      if (path == image.output.files.end()) {
+        return std::unexpected(file.name + ": unregistered image file");
+      }
+      files.push_back({*path, file.bytes});
     }
   }
-  auto removed = PublishBatches(root, previous, batches);
+  auto removed = PublishImports(root, previous, batches, files, force);
   if (!removed) return std::unexpected(removed.error());
   auto report = run.report;
   report.converted = run.converted.size();
@@ -1094,7 +1117,7 @@ std::expected<ImageConversionReport, std::string> ConvertDiscMenuImages(
   ConversionRun run;
   auto batch = MenuImages(root, *start, force, run);
   if (!batch) return std::unexpected(batch.error());
-  return Publish(root, start->previous, run, *batch);
+  return Publish(root, start->previous, run, *batch, force);
 }
 
 std::expected<ImageConversionReport, std::string> ConvertDiscSystemImages(
@@ -1105,7 +1128,7 @@ std::expected<ImageConversionReport, std::string> ConvertDiscSystemImages(
   auto batch =
       PrepareSystemImages(root, *start, force, run.converted, run.report);
   if (!batch) return std::unexpected(batch.error());
-  return Publish(root, start->previous, run, std::span(&*batch, 1));
+  return Publish(root, start->previous, run, std::span(&*batch, 1), force);
 }
 
 std::expected<ImageConversionReport, std::string> ConvertDiscImages(
@@ -1121,7 +1144,7 @@ std::expected<ImageConversionReport, std::string> ConvertDiscImages(
   }
   auto start = StartRun(root);
   if (!start) return std::unexpected(start.error());
-  const ConversionManifest& previous = start->previous;
+  ConversionManifest& previous = start->previous;
   const std::vector<DataStore::Entry>& entries = start->entries;
   // Every image converts before anything is written.
   ConversionRun run;
@@ -1159,7 +1182,7 @@ std::expected<ImageConversionReport, std::string> ConvertDiscImages(
                            std::move(*title),         std::move(*art),
                            std::move(*illustrations), std::move(menu->front()),
                            std::move(menu->back()),   std::move(*system)};
-  return Publish(root, previous, run, batches);
+  return Publish(root, previous, run, batches, force);
 }
 
 }  // namespace VS::Extract

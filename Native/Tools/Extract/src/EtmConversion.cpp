@@ -32,7 +32,6 @@
 #include "Content/SeqFile.hpp"
 #include "Content/ShpFile.hpp"
 #include "Extract/AnimationSetNaming.hpp"
-#include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/EsqConversion.hpp"
 #include "Extract/ImageConversion.hpp"
@@ -780,7 +779,7 @@ Check CheckRequestOutputs(const Content::ConversionManifest& manifest,
 }
 
 // Writes the table and its schema; an existing file is kept when `preserve`.
-Check WriteRequests(const fs::path& root,
+Check WriteRequests(const fs::path& staging, const fs::path& root,
                     const Content::AnimationSetRequests& table, bool preserve) {
   const std::string text = Content::FormatAnimationSetRequests(table);
   const std::string schema =
@@ -796,7 +795,7 @@ Check WriteRequests(const fs::path& root,
     }
   }
   if (pending.empty()) return {};
-  return WriteOutputFiles(root, pending);
+  return WriteOutputFiles(staging, pending);
 }
 
 }  // namespace
@@ -861,9 +860,10 @@ ConvertDiscAnimationSetRequests(const fs::path& root, bool force) {
   }
   output.files = {std::string(Content::kAnimationSetRequestsPath),
                   std::string(Content::kAnimationSetRequestsSchemaPath)};
-  auto published =
-      PublishAuthoredBatch(start->previous, root, batch, output, force,
-                           [&] { return WriteRequests(root, *table, !force); });
+  auto published = PublishAuthoredBatch(
+      start->previous, root, batch, output, force, [&](const auto& staging) {
+        return WriteRequests(staging, root, *table, !force);
+      });
   if (!published) return std::unexpected(published.error());
   return TableConversionReport{.converted = 1, .removed = *published};
 }
@@ -908,8 +908,9 @@ std::optional<std::string> ReplaceIdToken(std::string_view text,
 
 // Replaces the region image id `from` with `to` in the sidecar `file`; whether
 // it wrote the file.
-Result<bool> RenameRegionImage(const fs::path& root, const std::string& file,
-                               std::string_view from, std::string_view to) {
+Result<bool> RenameRegionImage(const fs::path& root, const fs::path& staging,
+                               const std::string& file, std::string_view from,
+                               std::string_view to) {
   const fs::path path = root / Platform::Utf8Path(file);
   auto bytes = ReadFileBytes(path);
   if (!bytes) return std::unexpected(bytes.error());
@@ -917,10 +918,9 @@ Result<bool> RenameRegionImage(const fs::path& root, const std::string& file,
                          bytes->size());
   const auto renamed = ReplaceIdToken(text, from, to);
   if (!renamed) return false;
-  const std::string name = path.filename().generic_string();
   const std::array files{
-      OutputBytes{.name = name, .bytes = std::as_bytes(std::span(*renamed))}};
-  if (auto written = WriteOutputFiles(path.parent_path(), files); !written) {
+      OutputBytes{.name = file, .bytes = std::as_bytes(std::span(*renamed))}};
+  if (auto written = WriteOutputFiles(staging, files); !written) {
     return std::unexpected(written.error());
   }
   return true;
@@ -969,7 +969,7 @@ namespace {
 // into `directory` as <model>.*, renaming its image id in a sidecar; the file's
 // new name, and whether anything was written.
 Result<std::pair<std::string, bool>> NameRegionFile(
-    const fs::path& root, const ConversionOutput& output,
+    ModelFileMoves& moves, const ConversionOutput& output,
     std::string_view texture_id, std::string_view directory,
     const std::string& file, const PathIdentities& characters) {
   auto sheet = DiscStemOf(output.source, Content::kEtmExtension);
@@ -993,12 +993,13 @@ Result<std::pair<std::string, bool>> NameRegionFile(
   if (!identity) return std::unexpected(identity.error());
   const std::string target = std::format(
       "{}/{}{}", directory, ModelFileStem((*identity)->id), name.substr(dot));
-  auto moved = MoveUpgradedFile(root, file, target);
+  auto moved = moves.MoveUpgradedFile(file, target);
   if (!moved) return std::unexpected(moved.error());
   bool written = *moved;
   if (target.ends_with(Content::kImageSidecarSuffix)) {
     auto renamed = RenameRegionImage(
-        root, target, std::format("{}.{:02x}", *sheet_image, *model),
+        *moved ? moves.staging : moves.root, moves.staging, target,
+        std::format("{}.{:02x}", *sheet_image, *model),
         ActorTextureRegionId(texture_id, (*identity)->id));
     if (!renamed) return std::unexpected(renamed.error());
     written = written || *renamed;
@@ -1009,7 +1010,7 @@ Result<std::pair<std::string, bool>> NameRegionFile(
 // Gives one version 1 sheet output its semantic id, moving its region files
 // into its set's directory, recording its old id in `renamed` and adding its
 // alias to `aliases`; how many files it moved or rewrote.
-Result<std::size_t> NameSheetOutput(const fs::path& root,
+Result<std::size_t> NameSheetOutput(ModelFileMoves& moves,
                                     ConversionOutput& output,
                                     const SheetNaming& naming, Renamed& renamed,
                                     std::vector<ConversionOutput>& aliases) {
@@ -1021,27 +1022,14 @@ Result<std::size_t> NameSheetOutput(const fs::path& root,
   if (!id) return std::unexpected(id.error());
   const std::string directory = std::format(
       "{}/{}", Content::kActorTextureDirectory, SheetDirectoryOf(*id));
-  std::error_code error;
-  fs::create_directories(root / Platform::Utf8Path(directory), error);
-  if (error) {
-    return std::unexpected(std::format("{}: {}", directory, error.message()));
-  }
   std::size_t written = 0;
   std::vector<std::string> files;
   for (const std::string& file : output.files) {
     auto named =
-        NameRegionFile(root, output, *id, directory, file, *naming.characters);
+        NameRegionFile(moves, output, *id, directory, file, *naming.characters);
     if (!named) return std::unexpected(named.error());
     if (named->second) ++written;
     files.push_back(std::move(named->first));
-  }
-  if (auto sheet = DiscStemOf(output.source, Content::kEtmExtension)) {
-    const fs::path old_directory =
-        root / Platform::Utf8Path(Content::kActorTextureDirectory) /
-        Platform::Utf8Path(*sheet);
-    if (fs::is_empty(old_directory, error) && !error) {
-      fs::remove(old_directory, error);
-    }
   }
   auto legacy = LegacyActorTextureId(output.source);
   if (!legacy) return std::unexpected(legacy.error());
@@ -1070,7 +1058,7 @@ Result<bool> RenameAliasTextures(const fs::path& root,
       renamed.emplace(output.id, output.alias_of);
     }
   }
-  return RenameAnimationSetRequestIds(root, "effect_texture", renamed);
+  return RenameAnimationSetRequestIds(root, root, "effect_texture", renamed);
 }
 
 }  // namespace
@@ -1098,6 +1086,10 @@ std::expected<AnimationAuthoringReport, std::string> UpgradeActorTextureIds(
   if (!sets) return std::unexpected(sets.error());
   auto models = ReadModelIdentities(root, start->entries);
   if (!models) return std::unexpected(models.error());
+  OutputStaging staged;
+  auto directory = staged.Create(root);
+  if (!directory) return std::unexpected(directory.error());
+  ModelFileMoves moves{.root = root, .staging = *directory};
   const SheetNaming naming{.sets = &*sets, .characters = &models->characters};
   Renamed renamed;
   std::vector<ConversionOutput> outputs;
@@ -1108,18 +1100,19 @@ std::expected<AnimationAuthoringReport, std::string> UpgradeActorTextureIds(
       outputs.push_back(std::move(output));
       continue;
     }
-    auto written = NameSheetOutput(root, output, naming, renamed, aliases);
+    auto written = NameSheetOutput(moves, output, naming, renamed, aliases);
     if (!written) return std::unexpected(written.error());
     report.written += *written;
     outputs.push_back(std::move(output));
   }
   std::ranges::move(aliases, std::back_inserter(outputs));
   manifest.outputs = std::move(outputs);
-  auto table = RenameAnimationSetRequestIds(root, "effect_texture", renamed);
+  auto table =
+      RenameAnimationSetRequestIds(root, *directory, "effect_texture", renamed);
   if (!table) return std::unexpected(table.error());
   if (*table) ++report.written;
   version->second = Content::kEtmTextureConverterVersion;
-  if (auto written = WriteConversionManifest(root, manifest); !written) {
+  if (auto written = moves.Publish(manifest, staged.Files()); !written) {
     return std::unexpected(written.error());
   }
   ++report.written;

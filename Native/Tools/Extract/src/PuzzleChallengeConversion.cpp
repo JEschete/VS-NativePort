@@ -119,7 +119,8 @@ DependenciesOf(const Content::ConversionManifest& manifest,
   return result;
 }
 
-std::expected<void, std::string> Write(const std::filesystem::path& root,
+std::expected<void, std::string> Write(const std::filesystem::path& staging,
+                                       const std::filesystem::path& root,
                                        const DecodedPuzzleChallenges& decoded,
                                        std::string_view zones,
                                        std::string_view rooms, bool preserve) {
@@ -152,7 +153,7 @@ std::expected<void, std::string> Write(const std::filesystem::path& root,
       pending.push_back(file);
     }
   }
-  return WriteOutputFiles(root, pending);
+  return WriteOutputFiles(staging, pending);
 }
 }  // namespace
 
@@ -375,9 +376,7 @@ std::expected<TableConversionReport, std::string> ConvertDiscPuzzleChallenges(
       std::ranges::find(start->entries, Content::kPuzzleChallengeSource,
                         &Content::DataStore::Entry::path);
   if (source_entry == start->entries.end()) {
-    const auto removed = PublishBatch(root, start->previous, batch, [] {
-      return std::expected<void, std::string>{};
-    });
+    const auto removed = PublishUnchanged(root, start->previous, batch, {});
     if (!removed) return std::unexpected(removed.error());
     return TableConversionReport{.removed = *removed};
   }
@@ -440,8 +439,9 @@ std::expected<TableConversionReport, std::string> ConvertDiscPuzzleChallenges(
     return TableConversionReport{.unchanged = 1};
   }
   auto published = PublishAuthoredBatch(
-      start->previous, root, batch, output, force,
-      [&] { return Write(root, *decoded, *zones, *rooms, !force); });
+      start->previous, root, batch, output, force, [&](const auto& staging) {
+        return Write(staging, root, *decoded, *zones, *rooms, !force);
+      });
   if (!published) return std::unexpected(published.error());
   return TableConversionReport{.converted = 1, .removed = *published};
 }

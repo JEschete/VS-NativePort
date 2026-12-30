@@ -25,7 +25,6 @@
 #include "Content/MaterialCatalog.hpp"
 #include "Content/WorkshopRecipes.hpp"
 #include "Extract/AssetLabels.hpp"
-#include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/WorkshopRecipeConversion.hpp"
 #include "Platform/Paths.hpp"
@@ -622,7 +621,8 @@ std::expected<Rewrite, std::string> NormalizeEnums(
 using PendingFiles = std::vector<std::pair<std::string, std::string>>;
 
 std::expected<bool, std::string> RecordImports(
-    const fs::path& root, Content::ConversionManifest& manifest) {
+    const fs::path& root, Content::ConversionManifest& manifest,
+    const PendingFiles& pending) {
   bool changed = false;
   for (auto& output : manifest.outputs) {
     if (output.converter != Content::kSydRecipeConverterName) continue;
@@ -641,15 +641,11 @@ std::expected<bool, std::string> RecordImports(
     if (error && error != std::errc::no_such_file_or_directory) {
       return std::unexpected(std::format("{}: {}", path, error.message()));
     }
-    if (present &&
-        std::ranges::find(output.files, path) == output.files.end()) {
+    const bool queued = std::ranges::any_of(
+        pending, [&path](const auto& file) { return file.first == path; });
+    if ((present || queued) && !std::ranges::contains(output.files, path)) {
       output.files.push_back(path);
       changed = true;
-    }
-  }
-  if (changed) {
-    if (auto written = WriteConversionManifest(root, manifest); !written) {
-      return std::unexpected(written.error());
     }
   }
   return changed;
@@ -949,7 +945,7 @@ Check CheckLayerResultColumns(const fs::path& root, WorkshopKind kind) {
 }
 
 std::expected<std::vector<LayerRewrite>, std::string> UpgradeLayerMaterials(
-    const fs::path& root) {
+    const fs::path& root, PendingFiles& pending) {
   auto layers = Content::LoadCatalogLayerRoots(root);
   if (!layers) return std::unexpected(layers.error());
   std::vector<LayerRewrite> rewrites;
@@ -978,17 +974,57 @@ std::expected<std::vector<LayerRewrite>, std::string> UpgradeLayerMaterials(
         rewrite.files.emplace_back(file, std::move(normalized->text));
       }
     }
-    rewrites.push_back(std::move(rewrite));
+    if (rewrite.files.empty()) continue;
+    // Layers within the data root participate in its registration transaction.
+    // External layer roots have independent files and no registration here.
+    std::error_code error;
+    const auto relative = fs::relative(layer, root, error).generic_u8string();
+    if (error) {
+      return std::unexpected(Platform::PathText(layer) + ": " +
+                             error.message());
+    }
+    const std::string prefix(relative.begin(), relative.end());
+    if (!Content::IsDataRelativePath(prefix)) {
+      rewrites.push_back(std::move(rewrite));
+      continue;
+    }
+    for (auto& [file, text] : rewrite.files) {
+      pending.emplace_back(prefix + "/" + file, std::move(text));
+    }
   }
   return rewrites;
 }
 
-std::expected<std::size_t, std::string> WriteLayerMaterials(
-    const std::vector<LayerRewrite>& layers) {
+std::expected<std::size_t, std::string> PublishWorkshopAuthoring(
+    const fs::path& root, std::optional<Content::ConversionManifest>& manifest,
+    PendingFiles& pending) {
+  auto layers = UpgradeLayerMaterials(root, pending);
+  if (!layers) return std::unexpected(layers.error());
+  bool changed = false;
+  if (manifest) {
+    auto recorded = RecordImports(root, *manifest, pending);
+    if (!recorded) return std::unexpected(recorded.error());
+    changed = *recorded;
+  }
   std::size_t count = 0;
-  for (const auto& layer : layers) {
-    auto written = WriteTextFiles(layer.root, layer.files);
+  if (!pending.empty() || changed) {
+    std::vector<OutputBytes> files;
+    for (const auto& [name, text] : pending) {
+      files.push_back({name, std::as_bytes(std::span(text))});
+    }
+    auto written = manifest ? WriteRegisteredFiles(root, *manifest, files)
+                            : WriteOutputFiles(root, files);
     if (!written) return std::unexpected(written.error());
+    count = files.size() + (manifest ? 1 : 0);
+  }
+  for (const auto& layer : *layers) {
+    auto written = WriteTextFiles(layer.root, layer.files);
+    if (!written) {
+      if (count == 0) return std::unexpected(written.error());
+      return std::unexpected(
+          "workshop files committed, external layer upgrade failed: " +
+          written.error());
+    }
     count += *written;
   }
   return count;
@@ -1159,19 +1195,9 @@ std::expected<WorkshopAuthoringReport, std::string> UpgradeWorkshopAuthoring(
   if (auto shared = Content::CheckSharedWorkshopResults(catalog); !shared) {
     return std::unexpected(shared.error());
   }
-  auto layers = UpgradeLayerMaterials(root);
-  if (!layers) return std::unexpected(layers.error());
-  auto written = WriteTextFiles(root, files);
+  auto written = PublishWorkshopAuthoring(root, *manifest, files);
   if (!written) return std::unexpected(written.error());
   report.written = *written;
-  auto layer_count = WriteLayerMaterials(*layers);
-  if (!layer_count) return std::unexpected(layer_count.error());
-  report.written += *layer_count;
-  if (manifest->has_value()) {
-    auto recorded = RecordImports(root, **manifest);
-    if (!recorded) return std::unexpected(recorded.error());
-    if (*recorded) ++report.written;
-  }
   return report;
 }
 
@@ -1198,19 +1224,7 @@ std::expected<std::size_t, std::string> UpgradeWorkshopRecipeSchema(
   if (auto shared = Content::CheckSharedWorkshopResults(catalog); !shared) {
     return std::unexpected(shared.error());
   }
-  auto layers = UpgradeLayerMaterials(root);
-  if (!layers) return std::unexpected(layers.error());
-  auto written = WriteTextFiles(root, files);
-  if (!written) return std::unexpected(written.error());
-  auto layer_count = WriteLayerMaterials(*layers);
-  if (!layer_count) return std::unexpected(layer_count.error());
-  *written += *layer_count;
-  if (*manifest) {
-    auto recorded = RecordImports(root, **manifest);
-    if (!recorded) return std::unexpected(recorded.error());
-    if (*recorded) ++*written;
-  }
-  return *written;
+  return PublishWorkshopAuthoring(root, *manifest, files);
 }
 
 std::expected<std::string, std::string> SemanticSlug(std::string_view name) {

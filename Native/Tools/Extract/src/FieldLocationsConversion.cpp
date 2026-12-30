@@ -63,7 +63,8 @@ std::expected<std::string, std::string> ReadText(
                      bytes->size());
 }
 
-std::expected<void, std::string> Write(const std::filesystem::path& root,
+std::expected<void, std::string> Write(const std::filesystem::path& staging,
+                                       const std::filesystem::path& root,
                                        const ImportedFieldLocations& imported,
                                        const FieldLocationsHashes& hashes,
                                        bool preserve) {
@@ -114,7 +115,7 @@ std::expected<void, std::string> Write(const std::filesystem::path& root,
       pending.push_back({Content::kFieldLocationsPath, bytes(*renamed)});
     }
   }
-  return WriteOutputFiles(root, pending);
+  return WriteOutputFiles(staging, pending);
 }
 
 bool ReadPairs(const Content::JsonDocument& rows,
@@ -377,8 +378,9 @@ std::expected<TableConversionReport, std::string> ConvertDiscFieldLocations(
   const FieldLocationsHashes hashes{.locations = output.source_sha256,
                                     .countable_rooms = countable_hash};
   auto published = PublishAuthoredBatch(
-      start->previous, root, batch, output, force,
-      [&] { return Write(root, *imported, hashes, !force); });
+      start->previous, root, batch, output, force, [&](const auto& staging) {
+        return Write(staging, root, *imported, hashes, !force);
+      });
   if (!published) return std::unexpected(published.error());
   return TableConversionReport{.converted = 1, .removed = *published};
 }

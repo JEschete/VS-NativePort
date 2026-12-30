@@ -98,7 +98,7 @@ constexpr int kCatalogArguments = 3;
 constexpr int kImageArguments = 3;
 constexpr int kForcedImageArguments = 4;
 
-int Usage() {
+void PrintCommands() {
   std::puts(
       "usage:\n"
       "  VS.Extract pipeline <disc.cue> <stage> <outdir> [--ffmpeg "
@@ -165,7 +165,12 @@ int Usage() {
       "  VS.Extract audio-role-authoring <datadir>\n"
       "  VS.Extract action-role-authoring <datadir>\n"
       "  VS.Extract enemy-role-authoring <datadir>\n"
-      "  VS.Extract workshop-authoring <datadir>\n"
+      "  VS.Extract workshop-authoring <datadir>");
+}
+
+int Usage() {
+  PrintCommands();
+  std::puts(
       "      Form 1 files are copied as they are; movies (*.STR) are converted "
       "to Matroska (AV1 + FLAC)\n"
       "      with FFmpeg (found on PATH, or --ffmpeg). Effect audio and XA "
@@ -391,7 +396,7 @@ int UpgradeWorkshop(const fs::path& root) {
   return 0;
 }
 
-int UpgradeAuthoring(const fs::path& root) {
+int UpgradeBattleAuthoring(const fs::path& root) {
   if (auto images = Extract::UpgradeUiImageAuthoring(root); !images) {
     VS::Core::LogError("extract", "UI image authoring: {}", images.error());
     return 1;
@@ -463,6 +468,13 @@ int UpgradeAuthoring(const fs::path& root) {
       "bestiary authoring: {} named columns, {} named values, {} files updated",
       bestiary_authoring->renamed_columns, bestiary_authoring->named_values,
       bestiary_authoring->written);
+  return 0;
+}
+
+int UpgradeAuthoring(const fs::path& root) {
+  if (const int battle = UpgradeBattleAuthoring(root); battle != 0) {
+    return battle;
+  }
   const auto material_authoring = Extract::UpgradeMaterialAuthoring(root);
   if (!material_authoring) {
     VS::Core::LogError("extract", "material authoring: {}",
@@ -473,18 +485,19 @@ int UpgradeAuthoring(const fs::path& root) {
       "extract", "material authoring: {} archived columns, {} files updated",
       material_authoring->archived_columns, material_authoring->written);
   const auto materials = Extract::ConvertDiscMaterials(root, false);
-  if (auto learning = Extract::ConvertDiscLearning(root, false); !learning) {
-    VS::Core::LogError("extract", "learning: {}", learning.error());
-    return 1;
-  }
   if (!materials) {
     VS::Core::LogError("extract", "materials: {}", materials.error());
     return 1;
   }
+  if (auto learning = Extract::ConvertDiscLearning(root, false); !learning) {
+    VS::Core::LogError("extract", "learning: {}", learning.error());
+    return 1;
+  }
   VS::Core::LogInfo("extract", "material authoring: {} converted, {} unchanged",
                     materials->converted, materials->unchanged);
-  if (const int workshop = UpgradeWorkshop(root); workshop != 0)
+  if (const int workshop = UpgradeWorkshop(root); workshop != 0) {
     return workshop;
+  }
   if (const int assets = UpgradeAssetAuthoring(root); assets != 0) {
     return assets;
   }
@@ -1465,14 +1478,8 @@ std::optional<int> RunTableCommand(std::string_view cmd, int argc,
   return 0;
 }
 
-}  // namespace
-
-int Run(int argc, char** argv) {
-  if (argc < kMinimumArguments) {
-    return Usage();
-  }
-  const std::string cmd = argv[1];
-  if (const auto result = PipelineCommand(cmd, argc, argv)) return *result;
+std::optional<int> RunAuthoringCommand(std::string_view cmd, int argc,
+                                       char** argv) {
   if (cmd == "model-sounds") {
     if (argc != kCatalogArguments) return Usage();
     const auto root = Platform::Utf8Path(argv[2]);
@@ -1489,10 +1496,7 @@ int Run(int argc, char** argv) {
     VS::Core::LogInfo("extract", "model sounds: {} updated files", *upgraded);
     return 0;
   }
-  if (const auto table = RunTableCommand(cmd, argc, argv)) {
-    return *table;
-  }
-  static constexpr std::array screen_commands{
+  static constexpr std::array kScreenCommands{
       std::pair{"save-screen", &Extract::ConvertSaveScreen},
       std::pair{"compact-font", &Extract::ConvertCompactFont},
       std::pair{"variable-font", &Extract::ConvertVariableFont},
@@ -1500,7 +1504,7 @@ int Run(int argc, char** argv) {
       std::pair{"battle-notices", &Extract::ConvertBattleNotices},
       std::pair{"menu-text", &Extract::ConvertMenuText},
   };
-  for (const auto& [command, convert] : screen_commands) {
+  for (const auto& [command, convert] : kScreenCommands) {
     if (cmd != command) continue;
     const auto force = ForceArgument(argc, argv);
     if (!force) return Usage();
@@ -1546,13 +1550,27 @@ int Run(int argc, char** argv) {
     return result ? 0 : 1;
   }
   if (cmd == "workshop-authoring") {
-    if (argc != 3) return Usage();
+    if (argc != kCatalogArguments) return Usage();
     return UpgradeWorkshop(Platform::Utf8Path(argv[2]));
   }
   if (cmd == "authoring") {
     if (argc != kCatalogArguments) return Usage();
     const fs::path root = Platform::Utf8Path(argv[2]);
     return WithLabels(UpgradeAuthoring(root), root);
+  }
+  return std::nullopt;
+}
+}  // namespace
+
+int Run(int argc, char** argv) {
+  if (argc < kMinimumArguments) {
+    return Usage();
+  }
+  const std::string_view cmd = argv[1];
+  if (const auto result = PipelineCommand(cmd, argc, argv)) return *result;
+  if (const auto table = RunTableCommand(cmd, argc, argv)) return *table;
+  if (const auto authored = RunAuthoringCommand(cmd, argc, argv)) {
+    return *authored;
   }
   if (cmd == "catalogs") {
     return argc == kCatalogArguments
@@ -1567,10 +1585,12 @@ int Run(int argc, char** argv) {
     if (!force) return Usage();
     const fs::path root = Platform::Utf8Path(argv[2]);
     if (cmd == "labels") return LabelAssets(root, *force);
-    if (cmd == "menu-images")
+    if (cmd == "menu-images") {
       return ConvertImages(root, *force, Extract::ConvertDiscMenuImages);
-    if (cmd == "system-images")
+    }
+    if (cmd == "system-images") {
       return ConvertImages(root, *force, Extract::ConvertDiscSystemImages);
+    }
     if (cmd == "backgrounds") return ConvertBackgrounds(root, *force);
     if (cmd == "rooms") return ConvertRooms(root, *force);
     if (cmd == "models") return WithLabels(ConvertModels(root, *force), root);

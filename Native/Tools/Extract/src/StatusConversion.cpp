@@ -38,7 +38,8 @@ constexpr std::size_t kEquipmentRule = 19;
 using source_bytes::Append;
 using source_bytes::Read;
 
-std::expected<void, std::string> Write(const std::filesystem::path& root,
+std::expected<void, std::string> Write(const std::filesystem::path& staging,
+                                       const std::filesystem::path& root,
                                        const ImportedStatus& imported,
                                        std::string_view hash, bool preserve) {
   const auto rules = Content::FormatStatusRules(imported.definitions);
@@ -61,7 +62,7 @@ std::expected<void, std::string> Write(const std::filesystem::path& root,
       pending.push_back(file);
     }
   }
-  return WriteOutputFiles(root, pending);
+  return WriteOutputFiles(staging, pending);
 }
 }  // namespace
 
@@ -237,8 +238,9 @@ std::expected<TableConversionReport, std::string> ConvertDiscStatus(
                   std::string(kRulesSchema), std::string(kTimingsSchema),
                   std::string(kStatusImportPath)};
   auto published = PublishAuthoredBatch(
-      start->previous, root, batch, output, force,
-      [&] { return Write(root, *imported, output.source_sha256, !force); });
+      start->previous, root, batch, output, force, [&](const auto& staging) {
+        return Write(staging, root, *imported, output.source_sha256, !force);
+      });
   if (!published) return std::unexpected(published.error());
   return TableConversionReport{.converted = 1, .removed = *published};
 }

@@ -1,9 +1,12 @@
+#include <Windows.h>
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <format>
+#include <map>
 #include <set>
 #include <span>
 #include <string>
@@ -21,6 +24,7 @@
 #include "Content/ImageFiles.hpp"
 #include "Content/RoomReferences.hpp"
 #include "Extract/AreaMapConversion.hpp"
+#include "TestSupport/AreaScenes.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
 
@@ -360,6 +364,17 @@ TEST_CASE("Converted area maps load and rebuild their disc files",
 namespace {
 using VS::test_support::ScratchDataRoot;
 
+auto AreaTree(const std::filesystem::path& root) {
+  std::map<std::filesystem::path, std::string> files;
+  for (const auto& entry :
+       std::filesystem::recursive_directory_iterator(root)) {
+    if (entry.is_regular_file()) {
+      files.emplace(entry.path(), ReadTestFile(entry.path()));
+    }
+  }
+  return files;
+}
+
 std::string ConvertAreas(const ScratchDataRoot& root, bool force) {
   const auto report = VS::Extract::ConvertDiscAreaMaps(root.Root(), force);
   if (!report) return report.error();
@@ -416,6 +431,74 @@ void CheckEditKeptUntilForced(const ScratchDataRoot& root,
   CHECK(AreaRefusal(root).empty());
 }
 }  // namespace
+
+TEST_CASE("Missing ARM companions do not authorize replacing an edited map",
+          "[area-map][table-repair]") {
+  namespace support = VS::test_support;
+  using VS::Extract::ConvertDiscAreaMaps;
+  const auto name = support::AreaRoomNameBytes("Hall");
+  const support::ModelRoot fixture(
+      {{.path = std::string(kNamesSource),
+        .bytes = support::AreaNamesProgram()},
+       {.path = "SMALL/SCEN001.ARM",
+        .bytes = support::OneRoomAreaFile(9, 0, std::span(name))},
+       {.path = "SMALL/SCEN002.ARM",
+        .bytes = support::OneRoomAreaFile(9, 1, std::span(name))}});
+  const auto& root = fixture.Root();
+  REQUIRE(support::Required(ConvertDiscAreaMaps(root, false)).converted == 2);
+  const auto original = AreaTree(root);
+  constexpr std::string_view kId = "area.unused-001";
+  const auto path = content::AreaMapPath(kId);
+  const auto archive = content::AreaMapImportPath(kId);
+  const auto edited = ReplacedOnce(ReadTestFile(root / path), "Hall", "Vault");
+  REQUIRE(content::ParseAreaMapDocument(Bytes(edited), path, {}));
+  support::WriteTestFile(root, path, edited);
+  REQUIRE(support::Required(ConvertDiscAreaMaps(root, false)).unchanged == 2);
+  CHECK(ReadTestFile(root / path) == edited);
+
+  SECTION("repairing another area's import leaves the edit intact") {
+    const auto before = AreaTree(root);
+    REQUIRE(std::filesystem::remove(
+        root / content::AreaMapImportPath("area.unused-002")));
+    const auto repaired = support::Required(ConvertDiscAreaMaps(root, false));
+    CHECK(repaired.converted == 1);
+    CHECK(repaired.unchanged == 1);
+    CHECK((AreaTree(root) == before));
+  }
+  for (const auto& missing :
+       {archive, std::string(content::kAreaMapSchemaPath)}) {
+    DYNAMIC_SECTION("missing " << missing) {
+      REQUIRE(std::filesystem::remove(root / missing));
+      const auto before = AreaTree(root);
+      const auto refused = ConvertDiscAreaMaps(root, false);
+      REQUIRE_FALSE(refused);
+      CHECK(refused.error().contains(path));
+      CHECK(refused.error().contains(missing));
+      CHECK(refused.error().contains("--force"));
+      CHECK((AreaTree(root) == before));
+    }
+  }
+  for (const auto& locked : {archive, std::string("manifest.json")}) {
+    DYNAMIC_SECTION("locked " << locked) {
+      REQUIRE(std::filesystem::remove(root / content::kAreaMapSchemaPath));
+      const auto before = AreaTree(root);
+      const HANDLE lock =
+          CreateFileW((root / locked).c_str(), GENERIC_READ, FILE_SHARE_READ,
+                      nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+      REQUIRE(lock != INVALID_HANDLE_VALUE);
+      const auto refused = ConvertDiscAreaMaps(root, true);
+      CloseHandle(lock);
+      REQUIRE_FALSE(refused);
+      CHECK(refused.error().contains(
+          std::filesystem::path(locked).filename().string()));
+      CHECK((AreaTree(root) == before));
+    }
+  }
+  CHECK(support::Required(ConvertDiscAreaMaps(root, true)).converted == 2);
+  CHECK((AreaTree(root) == original));
+  CHECK(support::Required(ConvertDiscAreaMaps(root, false)).unchanged == 2);
+  CHECK((AreaTree(root) == original));
+}
 
 // An area output records the program its name comes from: changing it makes
 // the runtime refuse the maps until the converter runs again, which replaces

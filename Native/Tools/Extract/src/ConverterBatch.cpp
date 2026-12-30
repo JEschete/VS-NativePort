@@ -552,6 +552,7 @@ std::expected<void, std::string> CheckImportOwners(
     if (!exists) return {};
     return std::unexpected(std::string(file) + ": foreign authoring file");
   }
+  bool retained = false;
   for (const auto* old : found->second) {
     const auto batch =
         std::ranges::find(batches, old->converter, &ConverterBatch::name);
@@ -560,6 +561,9 @@ std::expected<void, std::string> CheckImportOwners(
                              ": output belongs to another converter");
     }
     auto owner = outputs.find(old->id);
+    // An input change may retire a SEQ co-owner while its SHP still owns
+    // the shared model. A partial repair cannot retire any owner.
+    if (!repairing && owner == outputs.end()) continue;
     if (owner != outputs.end() && !owner->second->alias_of.empty()) {
       owner = outputs.find(owner->second->alias_of);
     }
@@ -569,6 +573,7 @@ std::expected<void, std::string> CheckImportOwners(
       return std::unexpected(std::string(file) + ": conflicting owner " +
                              old->id);
     }
+    retained = true;
     const auto* current = owner->second;
     if (repairing &&
         (old->source != current->source ||
@@ -579,6 +584,9 @@ std::expected<void, std::string> CheckImportOwners(
                              ": inputs changed during repair; "
                              "back up edits before --force");
     }
+  }
+  if (!retained) {
+    return std::unexpected(std::string(file) + ": no continuing import owner");
   }
   return {};
 }
@@ -656,31 +664,24 @@ std::expected<fs::path, std::string> OutputStaging::Create(
   return path;
 }
 
-std::expected<std::size_t, std::string> OutputStaging::Publish(
-    const fs::path& root, const ConversionManifest& previous,
-    std::span<const ConverterBatch> batches, bool force) {
-  std::map<std::string, fs::path> staged;
+std::vector<OutputBytes> OutputStaging::Files() {
   for (const auto& entry : fs::recursive_directory_iterator(directory_)) {
     if (entry.is_directory()) continue;
     const auto name =
         entry.path().lexically_relative(directory_).generic_u8string();
-    staged.emplace(std::string(name.begin(), name.end()), entry.path());
+    staged_.emplace(std::string(name.begin(), name.end()), entry.path());
   }
   std::vector<OutputBytes> files;
-  for (const auto& [name, path] : staged) {
+  for (const auto& [name, path] : staged_) {
     files.push_back({name, {}, path});
   }
-  return PublishImports(root, previous, batches, files, force);
+  return files;
 }
 
-std::expected<std::size_t, std::string> PublishBatch(
+std::expected<std::size_t, std::string> OutputStaging::Publish(
     const fs::path& root, const ConversionManifest& previous,
-    const ConverterBatch& batch,
-    const std::function<std::expected<void, std::string>()>& write) {
-  if (auto written = write(); !written) {
-    return std::unexpected(written.error());
-  }
-  return PublishBatches(root, previous, std::span(&batch, 1));
+    std::span<const ConverterBatch> batches, bool force) {
+  return PublishImports(root, previous, batches, Files(), force);
 }
 
 std::expected<std::size_t, std::string> PublishUnchanged(
@@ -693,13 +694,21 @@ std::expected<std::size_t, std::string> PublishUnchanged(
 std::expected<std::size_t, std::string> PublishAuthoredBatch(
     const ConversionManifest& previous, const fs::path& root,
     ConverterBatch& batch, const ConversionOutput& output, bool force,
-    const std::function<std::expected<void, std::string>()>& write) {
+    const std::function<std::expected<void, std::string>(const fs::path&)>&
+        write) {
   if (const auto owned = CheckAuthoringOwnership(previous, root, output, force);
       !owned) {
     return std::unexpected(owned.error());
   }
+  OutputStaging staging;
+  auto directory = staging.Create(root);
+  if (!directory) return std::unexpected(directory.error());
+  if (auto written = write(*directory); !written) {
+    return std::unexpected(written.error());
+  }
   batch.outputs.push_back(output);
-  return PublishBatch(root, previous, batch, write);
+  return PublishPreparedBatches(root, previous, std::span(&batch, 1),
+                                staging.Files());
 }
 
 std::expected<void, std::string> WriteOutputFiles(

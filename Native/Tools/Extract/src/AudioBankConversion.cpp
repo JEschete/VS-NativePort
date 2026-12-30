@@ -12,7 +12,6 @@
 #include <limits>
 #include <map>
 #include <optional>
-#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -236,24 +235,6 @@ Result<bool> NameBank(Json& json, const std::string& where) {
   return true;
 }
 
-// The bank files of the wave-bank outputs when the numbered converter wrote
-// them, moving it to its current version; whether it moved.
-bool PlanBankFiles(ConversionManifest& manifest, std::set<std::string>& files) {
-  const auto found = manifest.converters.find(Content::kWaveBankConverterName);
-  if (found == manifest.converters.end() ||
-      found->second != kNumberedAdsrBankVersion) {
-    return false;
-  }
-  found->second = Content::kWaveBankConverterVersion;
-  for (const ConversionOutput& output : manifest.outputs) {
-    if (output.converter != Content::kWaveBankConverterName) continue;
-    for (const std::string& file : output.files) {
-      if (file.ends_with(kJsonSuffix)) files.insert(file);
-    }
-  }
-  return true;
-}
-
 }  // namespace
 
 ConversionOutput WaveBankOutput(const SourceFile& source) {
@@ -381,26 +362,16 @@ std::expected<BankConversionReport, std::string> ConvertDiscBanks(
 
 std::expected<BankAuthoringReport, std::string> UpgradeBankAuthoring(
     const fs::path& root) {
-  auto manifest = Content::LoadConversionManifest(root);
-  if (!manifest) return std::unexpected(manifest.error());
-  BankAuthoringReport report;
-  if (!*manifest) return report;
-  std::set<std::string> files;
-  if (!PlanBankFiles(**manifest, files)) return report;
-  for (const std::string& file : files) {
-    auto written = EditJsonOutput(
-        root, file, [&file](Json& json) { return NameBank(json, file); });
-    if (!written) return std::unexpected(written.error());
-    if (*written) {
-      ++report.banks;
-      ++report.written;
-    }
-  }
-  if (auto written = WriteConversionManifest(root, **manifest); !written) {
-    return std::unexpected(written.error());
-  }
-  ++report.written;
-  return report;
+  constexpr std::array kSteps{AuthoringVersionStep{
+      Content::kWaveBankConverterName, kNumberedAdsrBankVersion,
+      Content::kWaveBankConverterVersion}};
+  auto written = UpgradeConverterOutputs(
+      root, kSteps,
+      [](std::string_view path) { return path.ends_with(kJsonSuffix); },
+      [](const std::string& file, Json& json) { return NameBank(json, file); });
+  if (!written) return std::unexpected(written.error());
+  return BankAuthoringReport{.banks = *written == 0 ? 0 : *written - 1,
+                             .written = *written};
 }
 
 }  // namespace VS::Extract

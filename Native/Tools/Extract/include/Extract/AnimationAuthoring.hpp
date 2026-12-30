@@ -33,11 +33,9 @@ struct AuthoringVersionStep {
     const Content::JsonDocument& value, std::int64_t max,
     const std::string& where);
 
-// Rewrites, one file at a time, each file `takes` accepts among the outputs
-// of every converter at its step's `from` version, by `upgrade`, which
-// reports whether it changed the file (EditJsonOutput). Those converters move
-// to their `to` versions in the manifest, which is written last, so an
-// interrupted run resumes; nothing is written when no converter is at its
+// Stages one upgraded document at a time for each converter at its step's
+// `from` version. The files and the `to` versions in the manifest commit
+// together. Nothing is written when no converter is at its
 // `from` version. Returns the files written, with the manifest.
 [[nodiscard]] std::expected<std::size_t, std::string> UpgradeConverterOutputs(
     const std::filesystem::path& root,

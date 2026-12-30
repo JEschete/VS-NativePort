@@ -1246,7 +1246,7 @@ Result<std::size_t> PublishModels(const fs::path& root,
       files.push_back({.name = path, .bytes = file.bytes});
     }
   }
-  return PublishPreparedBatches(root, previous, batches, files);
+  return PublishImports(root, previous, batches, files, spec.force);
 }
 
 // The previous outputs `job` keeps, its model first and then its companions,

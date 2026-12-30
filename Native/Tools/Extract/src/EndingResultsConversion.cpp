@@ -78,7 +78,8 @@ static_assert(Content::kScoreRankIds.size() == kEndingResultsRankCount);
 using source_bytes::Append;
 using source_bytes::Read;
 
-std::expected<void, std::string> Write(const std::filesystem::path& root,
+std::expected<void, std::string> Write(const std::filesystem::path& staging,
+                                       const std::filesystem::path& root,
                                        const ImportedEndingResults& imported,
                                        const EndingResultsHashes& hashes,
                                        bool preserve) {
@@ -116,7 +117,7 @@ std::expected<void, std::string> Write(const std::filesystem::path& root,
       pending.push_back(file);
     }
   }
-  return WriteOutputFiles(root, pending);
+  return WriteOutputFiles(staging, pending);
 }
 
 std::expected<Content::ResultsRegion, std::string> RegionOf(
@@ -750,8 +751,9 @@ std::expected<TableConversionReport, std::string> ConvertDiscEndingResults(
   const EndingResultsHashes hashes{.results = output.source_sha256,
                                    .rank_text = text_hash};
   auto published = PublishAuthoredBatch(
-      start->previous, root, batch, output, force,
-      [&] { return Write(root, *imported, hashes, !force); });
+      start->previous, root, batch, output, force, [&](const auto& staging) {
+        return Write(staging, root, *imported, hashes, !force);
+      });
   if (!published) return std::unexpected(published.error());
   return TableConversionReport{.converted = 1, .removed = *published};
 }

@@ -326,7 +326,8 @@ std::expected<void, std::string> CheckRecordFields(
   return {};
 }
 
-std::expected<void, std::string> Write(const std::filesystem::path& root,
+std::expected<void, std::string> Write(const std::filesystem::path& staging,
+                                       const std::filesystem::path& root,
                                        const ImportedActions& imported,
                                        std::string_view hash, bool preserve) {
   const auto actions = Content::FormatActions(imported.definitions);
@@ -348,7 +349,7 @@ std::expected<void, std::string> Write(const std::filesystem::path& root,
       pending.push_back(file);
     }
   }
-  return WriteOutputFiles(root, pending);
+  return WriteOutputFiles(staging, pending);
 }
 
 // The package number the record stores for the effect `id` names.
@@ -849,8 +850,9 @@ std::expected<TableConversionReport, std::string> ConvertDiscActions(
                   std::string(kActionsSchema), std::string(kHitsSchema),
                   std::string(kActionImportPath)};
   auto published = PublishAuthoredBatch(
-      start->previous, root, batch, output, force,
-      [&] { return Write(root, *imported, output.source_sha256, !force); });
+      start->previous, root, batch, output, force, [&](const auto& staging) {
+        return Write(staging, root, *imported, output.source_sha256, !force);
+      });
   if (!published) return std::unexpected(published.error());
   return TableConversionReport{.converted = 1, .removed = *published};
 }

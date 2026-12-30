@@ -40,9 +40,7 @@
 #include "Content/ZoneTables.hpp"
 #include "Content/ZudFile.hpp"
 #include "Core/Sha256.hpp"
-#include "Extract/AnimationAuthoring.hpp"
 #include "Extract/AssetLabels.hpp"
-#include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/EtmConversion.hpp"
 #include "Extract/ItemConversion.hpp"
@@ -316,7 +314,7 @@ struct IdRenames {
   std::map<std::string, std::pair<std::string, std::string>, std::less<>> stems;
   std::set<std::string, std::less<>> directories;  // that files move in
   std::set<std::string, std::less<>> base_names;   // of the moved files
-  std::vector<std::string> archetypes;             // moved archetype JSON files
+  std::set<std::string> archetypes;                // moved archetype JSON files
 };
 
 // Records `output`'s new id and its files' moves from `old_stem` to the new
@@ -366,7 +364,7 @@ void MoveArchetype(const ConversionOutput& output, const std::string& id,
     if (name.ends_with(Content::kGltfSuffix)) {
       renames.stems.emplace(moved, std::pair{std::string(old_stem), new_stem});
     }
-    if (name == document) renames.archetypes.push_back(moved);
+    if (name == document) renames.archetypes.insert(moved);
     renames.directories.emplace(DirectoryOf(file));
     renames.directories.emplace(Content::kArchetypeDirectory);
     renames.base_names.emplace(name);
@@ -634,42 +632,65 @@ Result<std::vector<std::string>> TextFiles(const fs::path& root) {
   return files;
 }
 
-// Rewrites the old ids and file names in every text file; returns how many
-// it wrote.
-Result<std::size_t> RenameInTextFiles(const fs::path& root,
-                                      const IdRenames& renames) {
-  auto files = TextFiles(root);
-  if (!files) return std::unexpected(files.error());
-  std::size_t written = 0;
-  for (const std::string& file : *files) {
-    auto bytes = ReadFileBytes(root / Platform::Utf8Path(file));
-    if (!bytes) return std::unexpected(bytes.error());
-    std::string text(reinterpret_cast<const char*>(bytes->data()),
-                     bytes->size());
-    bool changed = false;
-    const bool json = !file.ends_with(".csv");
-    if (json && !renames.files.empty() &&
-        (renames.directories.contains(DirectoryOf(file)) ||
-         text.find("characters/") != std::string::npos ||
-         text.find("weapons/") != std::string::npos)) {
-      if (auto renamed = RenameLiterals(text, file, renames)) {
-        text = *std::move(renamed);
-        changed = true;
-      }
-    }
-    if (auto renamed = RenameIds(text, renames.ids)) {
+bool RenameReferences(std::string& text, const std::string& file,
+                      const IdRenames& renames) {
+  bool changed = false;
+  if (!file.ends_with(".csv") && !renames.files.empty() &&
+      (renames.directories.contains(DirectoryOf(file)) ||
+       text.find("characters/") != std::string::npos ||
+       text.find("weapons/") != std::string::npos)) {
+    if (auto renamed = RenameLiterals(text, file, renames)) {
       text = *std::move(renamed);
       changed = true;
     }
-    if (!changed) continue;
-    const fs::path path = root / Platform::Utf8Path(file);
-    const std::string name = path.filename().generic_string();
+  }
+  if (auto renamed = RenameIds(text, renames.ids)) {
+    text = *std::move(renamed);
+    changed = true;
+  }
+  return changed;
+}
+
+// Read the untouched tree, but resolve literals and stage edits under each
+// file's final name. An older interrupted move is already at that name.
+Result<std::size_t> RenameInTextFiles(const ModelFileMoves& moves,
+                                      const IdRenames& renames) {
+  auto files = TextFiles(moves.root);
+  if (!files) return std::unexpected(files.error());
+  ItemTable items;
+  if (!renames.archetypes.empty()) {
+    auto read = ReadItemTable(moves.root);
+    if (!read) return std::unexpected(read.error());
+    items = *std::move(read);
+  }
+  std::size_t written = 0;
+  for (const std::string& original : *files) {
+    auto bytes = ReadFileBytes(moves.root / Platform::Utf8Path(original));
+    if (!bytes) return std::unexpected(bytes.error());
+    const auto moved = renames.files.find(original);
+    const auto& file = moved == renames.files.end() ? original : moved->second;
+    std::string text(reinterpret_cast<const char*>(bytes->data()),
+                     bytes->size());
+    bool named = false;
+    if (renames.archetypes.contains(file)) {
+      auto json = Content::ParseJsonText(*bytes, file);
+      if (!json) return std::unexpected(json.error());
+      auto edited = NameArchetypeItems(*json, file, items.get());
+      if (!edited) return std::unexpected(edited.error());
+      if (*edited) {
+        text = Content::FormatJsonText(*json) + "\n";
+        named = true;
+        ++written;
+      }
+    }
+    const bool changed = RenameReferences(text, file, renames);
+    if (!changed && !named) continue;
     const std::array output{
-        OutputBytes{.name = name, .bytes = std::as_bytes(std::span(text))}};
-    if (auto wrote = WriteOutputFiles(path.parent_path(), output); !wrote) {
+        OutputBytes{.name = file, .bytes = std::as_bytes(std::span(text))}};
+    if (auto wrote = WriteOutputFiles(moves.staging, output); !wrote) {
       return std::unexpected(wrote.error());
     }
-    ++written;
+    if (changed) ++written;
   }
   return written;
 }
@@ -713,8 +734,11 @@ ConversionManifest RenamedManifest(ConversionManifest manifest,
 
 }  // namespace
 
-Result<bool> MoveUpgradedFile(const fs::path& root, std::string_view from,
-                              std::string_view to) {
+Result<bool> ModelFileMoves::MoveUpgradedFile(std::string_view from,
+                                              std::string_view to) {
+  if (!Content::IsDataRelativePath(to)) {
+    return std::unexpected("invalid output path " + std::string(to));
+  }
   const fs::path source = root / Platform::Utf8Path(from);
   const fs::path target = root / Platform::Utf8Path(to);
   std::error_code error;
@@ -726,25 +750,61 @@ Result<bool> MoveUpgradedFile(const fs::path& root, std::string_view from,
   if (error) {
     return std::unexpected(Platform::PathText(target) + ": " + error.message());
   }
+  previous.emplace_back(from);
   if (!has_source) {
-    if (has_target) return false;
+    if (has_target && fs::is_regular_file(target, error)) return false;
     return std::unexpected(std::format("{} is missing", from));
   }
   if (has_target) {
     return std::unexpected(
         std::format("cannot move {} to {}, which exists", from, to));
   }
-  fs::create_directories(target.parent_path(), error);
+  const fs::path staged = staging / Platform::Utf8Path(to);
+  fs::create_directories(staged.parent_path(), error);
   if (error) {
-    return std::unexpected(Platform::PathText(target.parent_path()) + ": " +
+    return std::unexpected(Platform::PathText(staged.parent_path()) + ": " +
                            error.message());
   }
-  fs::rename(source, target, error);
-  if (error) {
+  if (!fs::copy_file(source, staged, error)) {
     return std::unexpected(
-        std::format("cannot move {} to {}: {}", from, to, error.message()));
+        std::format("cannot stage {} as {}: {}", from, to, error.message()));
   }
   return true;
+}
+
+Check ModelFileMoves::Publish(const ConversionManifest& manifest,
+                              std::span<const OutputBytes> files) const {
+  if (auto written = WriteRegisteredFiles(root, manifest, files); !written) {
+    return written;
+  }
+  std::set<std::string_view> retained;
+  for (const auto& output : manifest.outputs) {
+    retained.insert(output.files.begin(), output.files.end());
+  }
+  std::set<fs::path> vacated;
+  for (const auto& file : previous) {
+    if (retained.contains(file)) continue;
+    const auto path = root / Platform::Utf8Path(file);
+    std::error_code error;
+    fs::remove(path, error);
+    if (error) {
+      return std::unexpected("outputs committed, stale cleanup failed: " +
+                             file + ": " + error.message());
+    }
+    vacated.insert(path.parent_path());
+  }
+  for (const auto& directory : vacated) {
+    std::error_code error;
+    if (fs::is_directory(directory, error) && fs::is_empty(directory, error)) {
+      fs::remove(directory, error);
+      if (error) {
+        return std::unexpected("outputs committed, stale cleanup failed: " +
+                               Platform::PathText(directory) + ": " +
+                               error.message());
+      }
+    }
+  }
+  return {};
 }
 
 Result<ModelIdentities> NameModels(
@@ -1153,38 +1213,21 @@ Result<ModelIdUpgradeReport> UpgradeModelIds(const fs::path& root) {
   }
   auto renames = PlanRenames(root, manifest);
   if (!renames) return std::unexpected(renames.error());
-  std::set<fs::path> vacated;
+  OutputStaging staged;
+  auto directory = staged.Create(root);
+  if (!directory) return std::unexpected(directory.error());
+  ModelFileMoves moves{.root = root, .staging = *directory};
   for (const auto& [from, to] : renames->files) {
-    auto moved = MoveUpgradedFile(root, from, to);
+    auto moved = moves.MoveUpgradedFile(from, to);
     if (!moved) return std::unexpected(moved.error());
     if (*moved) ++report.written;
-    vacated.insert((root / Platform::Utf8Path(from)).parent_path());
   }
-  // A directory every file moved out of (models\zud) goes too.
-  for (const fs::path& directory : vacated) {
-    std::error_code error;
-    if (fs::is_directory(directory, error) && fs::is_empty(directory, error)) {
-      fs::remove(directory, error);
-    }
-  }
-  if (!renames->archetypes.empty()) {
-    auto items = ReadItemTable(root);
-    if (!items) return std::unexpected(items.error());
-    for (const std::string& file : renames->archetypes) {
-      auto named = EditJsonOutput(
-          root, file, [&file, &items](Content::JsonDocument& json) {
-            return NameArchetypeItems(json, file, items->get());
-          });
-      if (!named) return std::unexpected(named.error());
-      if (*named) ++report.written;
-    }
-  }
-  auto written = RenameInTextFiles(root, *renames);
+  auto written = RenameInTextFiles(moves, *renames);
   if (!written) return std::unexpected(written.error());
   report.written += *written;
   const ConversionManifest upgraded =
       RenamedManifest(manifest, *renames, report.renamed);
-  if (auto wrote = WriteConversionManifest(root, upgraded); !wrote) {
+  if (auto wrote = moves.Publish(upgraded, staged.Files()); !wrote) {
     return std::unexpected(wrote.error());
   }
   auto sounds = UpgradeModelSounds(root, upgraded);

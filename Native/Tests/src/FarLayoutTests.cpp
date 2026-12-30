@@ -1,3 +1,5 @@
+#include <Windows.h>
+
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -366,6 +368,52 @@ TEST_CASE("FAR conversion invalidates changed or missing image dependencies",
         1);
   fs::remove(data.root / "disc" / "BG" / "001OP01A.TIM");
   CHECK_FALSE(Extract::ConvertDiscBackgrounds(data.root, false));
+}
+
+TEST_CASE("A locked manifest rolls back FAR import and legacy image upgrades",
+          "[far-layout][far-authoring][image-repair][converter-publication]") {
+  FarData data;
+  Required(Extract::ConvertDiscBackgrounds(data.root, false));
+  const auto pristine = data.Read(kLayoutFile);
+  bool upgrade = false;
+  SECTION("forced layout reimport") { data.BindImage("image.bg.001op01a"); }
+  SECTION("authored image and layout migration") {
+    data.MakeLegacyFiles();
+    data.EditFirstPixel("001OP01A");
+    upgrade = true;
+  }
+  const auto layout =
+      upgrade ? "backgrounds/001OP01A.background.json" : kLayoutFile;
+  const auto image = upgrade ? "textures/bg/001OP01A.png"
+                             : "textures/bg/castle-silhouette.png";
+  const auto pixels = data.Read(image);
+  const auto authored = data.Read(layout);
+  const auto manifest = data.Read("manifest.json");
+  const auto path = data.root / "manifest.json";
+  const HANDLE lock =
+      CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  REQUIRE(lock != INVALID_HANDLE_VALUE);
+  const auto failed = Extract::ConvertDiscBackgrounds(data.root, true);
+  CloseHandle(lock);
+  REQUIRE_FALSE(failed.has_value());
+  CHECK(failed.error().contains("manifest.json"));
+  CHECK(data.Read("manifest.json") == manifest);
+  CHECK(data.Read(layout) == authored);
+  CHECK(data.Read(image) == pixels);
+  if (upgrade) {
+    CHECK_FALSE(fs::exists(data.root / kLayoutFile));
+    CHECK_FALSE(fs::exists(data.root / "textures/bg/castle-silhouette.png"));
+    CHECK_FALSE(
+        fs::exists(data.root / "textures/bg/castle-silhouette.image.json"));
+  }
+  Required(Extract::ConvertDiscBackgrounds(data.root, true));
+  CHECK(data.Read(kLayoutFile) == pristine);
+  CHECK(data.Read("textures/bg/castle-silhouette.png") == pixels);
+  const auto committed = data.Read("manifest.json");
+  CHECK(Required(Extract::ConvertDiscBackgrounds(data.root, false)).unchanged ==
+        1);
+  CHECK(data.Read("manifest.json") == committed);
 }
 
 TEST_CASE(

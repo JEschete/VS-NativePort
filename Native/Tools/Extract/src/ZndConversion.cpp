@@ -462,48 +462,6 @@ bool AllUnchanged(const ConversionManifest& previous, const fs::path& root,
   return true;
 }
 
-std::expected<void, std::string> WriteZones(
-    const fs::path& root, std::span<const ConvertedZone> zones,
-    const std::array<std::string, Content::kZoneTableCount>& tables) {
-  // Without zones no output lists the tables, so none are written.
-  if (zones.empty()) return {};
-  std::map<std::string, std::vector<std::pair<std::string, std::string>>>
-      by_directory;
-  for (const ZoneTable table : Content::kPublishedZoneTables) {
-    const std::string csv = Content::ZoneTablePath(table);
-    const std::string schema = Content::ZoneTableSchemaPath(table);
-    const std::string directory = csv.substr(0, csv.rfind('/'));
-    by_directory[directory].emplace_back(
-        csv.substr(csv.rfind('/') + 1),
-        tables.at(static_cast<std::size_t>(table)));
-    by_directory[directory].emplace_back(
-        schema.substr(schema.rfind('/') + 1),
-        Content::FormatTableSchema(Content::ZoneTableSpec(table)));
-  }
-  for (const auto& [directory, files] : by_directory) {
-    std::vector<OutputBytes> outputs;
-    for (const auto& [name, text] : files) {
-      outputs.push_back(
-          {.name = name,
-           .bytes = std::as_bytes(std::span(text.data(), text.size()))});
-    }
-    if (auto written =
-            WriteOutputFiles(root / Platform::Utf8Path(directory), outputs);
-        !written) {
-      return written;
-    }
-  }
-  for (const ConvertedZone& zone : zones) {
-    if (zone.image_files.empty()) continue;
-    if (auto written = WriteImageFiles(
-            root / Platform::Utf8Path(zone.image_directory), zone.image_files);
-        !written) {
-      return written;
-    }
-  }
-  return {};
-}
-
 std::expected<void, std::string> ConvertMembership(
     const ZoneConversion& conversion, const Content::ZndFile& zone,
     ZoneRecord& record) {
@@ -901,15 +859,33 @@ std::expected<ZoneConversionReport, std::string> ReuseZoneImages(
   return report;
 }
 
-// Each zone's output, which also writes the shared zone tables, and its
-// legacy alias.
-void AddZoneOutputs(std::span<const ConvertedZone> zones,
-                    ConverterBatch& batch) {
-  const std::vector<std::string> table_files = TableFiles();
+std::expected<std::size_t, std::string> PublishZones(
+    const fs::path& root, const ConversionManifest& previous,
+    ConverterBatch& batch, std::span<const ConvertedZone> zones,
+    Content::ZoneTableText tables, bool force) {
+  // Every zone lists the shared tables, but publish each file only once.
+  std::map<std::string, std::string> shared;
+  if (!zones.empty()) {
+    for (const auto table : Content::kPublishedZoneTables) {
+      shared.emplace(Content::ZoneTablePath(table),
+                     std::move(tables.at(static_cast<std::size_t>(table))));
+      shared.emplace(Content::ZoneTableSchemaPath(table),
+                     Content::FormatTableSchema(Content::ZoneTableSpec(table)));
+    }
+  }
+  std::vector<OutputBytes> files;
+  for (const auto& [name, text] : shared) {
+    files.push_back({name, std::as_bytes(std::span(text))});
+  }
   for (const ConvertedZone& zone : zones) {
+    for (std::size_t index = 0; index < zone.image_files.size(); ++index) {
+      files.push_back(
+          {zone.output.files.at(index), zone.image_files.at(index).bytes});
+    }
     ConversionOutput output = zone.output;
-    output.files.insert(output.files.end(), table_files.begin(),
-                        table_files.end());
+    for (const auto& table : shared) {
+      output.files.push_back(table.first);
+    }
     std::ranges::sort(output.files);
     batch.outputs.push_back(LegacyAliasOf(output, zone.record.legacy_zone));
     auto old = PreviousZoneId(zone.record.legacy_zone, output.id);
@@ -918,6 +894,7 @@ void AddZoneOutputs(std::span<const ConvertedZone> zones,
     }
     batch.outputs.push_back(std::move(output));
   }
+  return PublishImports(root, previous, std::span(&batch, 1), files, force);
 }
 
 }  // namespace
@@ -968,11 +945,10 @@ std::expected<ZoneConversionReport, std::string> ConvertDiscZones(
                                   *identities,
                                   catalog->has_value() ? &**catalog : nullptr);
   if (!zones) return std::unexpected(zones.error());
-  const auto tables = CheckedZoneTables(root, *zones);
+  auto tables = CheckedZoneTables(root, *zones);
   if (!tables) return std::unexpected(tables.error());
-  AddZoneOutputs(*zones, batch);
-  auto removed = PublishBatch(
-      root, previous, batch, [&] { return WriteZones(root, *zones, *tables); });
+  auto removed =
+      PublishZones(root, previous, batch, *zones, *std::move(tables), force);
   if (!removed) return std::unexpected(removed.error());
   report.converted = zones->size();
   report.removed = *removed;

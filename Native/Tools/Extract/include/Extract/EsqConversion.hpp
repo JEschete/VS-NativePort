@@ -78,10 +78,11 @@ UpgradeAnimationSetBindings(const std::filesystem::path& root);
 [[nodiscard]] std::expected<AnimationAuthoringReport, std::string>
 UpgradeAnimationSetIds(const std::filesystem::path& root);
 
-// Replaces every id `renamed` maps in `column` of the animation set request
-// table under `root`; whether it rewrote the table (false without one).
+// Read the request table under `root`, writing renamed rows to `destination`
+// only if they changed. During a file migration this is its staging directory.
 [[nodiscard]] std::expected<bool, std::string> RenameAnimationSetRequestIds(
-    const std::filesystem::path& root, std::string_view column,
+    const std::filesystem::path& root, const std::filesystem::path& destination,
+    std::string_view column,
     const std::map<std::string, std::string, std::less<>>& renamed);
 
 // One set's JSON file and manifest entry. The ESQ must decode strictly, and

@@ -9,6 +9,7 @@
 #include <iterator>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -941,6 +942,85 @@ TEST_CASE("Edited ZND zone tables load until --force replaces them",
   CheckLiveReads(root, source);
 }
 
+TEST_CASE("An incomplete zone set cannot overwrite shared tables or images",
+          "[content-tables][znd][table-repair]") {
+  auto sources = ZoneSources(Encoded(SampleZone()));
+  content::ZndFile other;
+  other.textures = std::vector<Bytes>{Tim(320, 256, 2, 0x7FFF)};
+  sources.push_back({.path = "MAP/ZONE002.ZND", .bytes = Encoded(other)});
+  const ModelRoot root(sources);
+  RecordArchetype(root.Root());
+  REQUIRE(Convert(root).converted == 2);
+  const ZoneSnapshot original(root);
+  const auto archetype = root.Root() / "models/archetypes/bb-1.json";
+  const auto unrelated = ReadText(archetype);
+  const auto manifest = Required(content::LoadConversionManifest(root.Root()));
+  REQUIRE(manifest);
+  const auto rooms = content::ZoneTablePath(ZoneTable::kRooms);
+  std::set<std::string> paths;
+  for (const auto number : {1U, 2U}) {
+    const auto* alias = manifest->Find(content::LegacyZoneId(number));
+    REQUIRE(alias != nullptr);
+    REQUIRE_FALSE(alias->alias_of.empty());
+    const auto* owner = manifest->FilesOf(*alias);
+    REQUIRE(owner != nullptr);
+    REQUIRE(std::ranges::contains(owner->files, rooms));
+    paths.insert(owner->files.begin(), owner->files.end());
+  }
+  for (const auto& missing : paths) {
+    DYNAMIC_SECTION("missing " << missing) {
+      if (missing == rooms) {
+        CheckEditedTexture(root);
+      } else {
+        CheckEditedRoom(root);
+      }
+      REQUIRE(fs::remove(root.Root() / missing));
+      const ZoneSnapshot edited(root);
+      const auto result = extract::ConvertDiscZones(root.Root(), false);
+      REQUIRE_FALSE(result);
+      CHECK(result.error().contains(missing));
+      CHECK(result.error().contains(
+          missing == rooms ? "textures/zone/ZONE001/01." : rooms));
+      CHECK(result.error().contains("--force"));
+      edited.CheckUnchanged(root);
+      CHECK(ReadText(archetype) == unrelated);
+      CHECK(Convert(root, true).converted == 2);
+      original.CheckUnchanged(root);
+      CHECK(Convert(root).unchanged == 2);
+      original.CheckUnchanged(root);
+      CHECK(ReadText(archetype) == unrelated);
+    }
+  }
+}
+
+TEST_CASE("Even forced zone conversion requires ownership of shared paths",
+          "[content-tables][znd][table-repair]") {
+  const ModelRoot root(ZoneSources(Encoded(SampleZone())));
+  RecordArchetype(root.Root());
+  REQUIRE(Convert(root).converted == 1);
+  const auto path = content::ZoneTablePath(ZoneTable::kRooms);
+  SECTION("unregistered file") {
+    EditManifest(root, [&](auto& manifest) {
+      for (auto& output : manifest.outputs) {
+        std::erase(output.files, path);
+      }
+    });
+  }
+  SECTION("another converter also owns the table") {
+    EditManifest(root, [&](auto& manifest) {
+      for (auto& output : manifest.outputs) {
+        if (output.id == kArchetypeId) output.files.push_back(path);
+      }
+    });
+  }
+  REQUIRE(fs::remove(root.Root() /
+                     content::ZoneTableSchemaPath(ZoneTable::kRooms)));
+  const ZoneSnapshot before(root);
+  for (const bool force : {false, true}) {
+    CheckRefusedConversion(root, path, before, force);
+  }
+}
+
 TEST_CASE("Zone conversion invalidates changed room dependencies",
           "[content-tables][znd][zone-dependencies]") {
   const ModelRoot root(ZoneSources(Encoded(SampleZone())));
@@ -1284,6 +1364,26 @@ TEST_CASE("Failed zone authoring upgrades preserve files and converter version",
   CHECK(AnyTemplateFile(root, templates));
   CHECK(OutputFiles(root) == before);
   CHECK(ReadText(root.Root() / "manifest.json") == manifest);
+}
+
+TEST_CASE("Zone authoring cannot publish new tables before registration",
+          "[zone-authoring][znd][table-repair]") {
+  const ModelRoot root(ZoneSources(Encoded(SampleZone())));
+  RecordArchetype(root.Root());
+  REQUIRE(Convert(root).converted == 1);
+  const auto templates = LegacyZoneAuthoring(root);
+  const ZoneSnapshot before(root);
+  const auto conflict = root.Root() / "manifest.json.bak";
+  WriteText(conflict, "unrelated");
+  const auto refused = extract::UpgradeZoneAuthoring(root.Root());
+  REQUIRE_FALSE(refused);
+  CHECK(refused.error().contains("manifest.json"));
+  before.CheckUnchanged(root);
+  CHECK(ReadText(conflict) == "unrelated");
+  REQUIRE(fs::remove(conflict));
+  REQUIRE(extract::UpgradeZoneAuthoring(root.Root()));
+  CHECK_FALSE(AnyTemplateFile(root, templates));
+  CHECK(Required(extract::UpgradeZoneAuthoring(root.Root())).written == 0);
 }
 
 TEST_CASE("Zone authoring refuses numeric kinds beside an enemy-kinds table",

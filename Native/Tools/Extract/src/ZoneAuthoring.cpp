@@ -29,7 +29,6 @@
 #include "Content/JsonText.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Content/ZoneTables.hpp"
-#include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/RoomNaming.hpp"
 #include "Extract/SceneAuthoring.hpp"
@@ -327,10 +326,17 @@ bool ListTableFiles(Content::ConversionManifest& manifest) {
   return changed;
 }
 
-std::expected<std::size_t, std::string> RemoveFiles(const fs::path& root,
-                                                    const Paths& files) {
+std::expected<std::size_t, std::string> RemoveFiles(
+    const fs::path& root, const Paths& files,
+    const std::optional<Content::ConversionManifest>& manifest) {
   std::size_t removed = 0;
   for (const std::string& file : files) {
+    if (manifest &&
+        std::ranges::any_of(manifest->outputs, [&](const auto& owner) {
+          return std::ranges::contains(owner.files, file);
+        })) {
+      continue;
+    }
     std::error_code error;
     if (fs::remove(root / Platform::Utf8Path(file), error)) ++removed;
     if (error) {
@@ -382,19 +388,23 @@ std::expected<ZoneAuthoringReport, std::string> UpgradeZoneAuthoring(
   if (auto prepared = PrepareFiles(root, pending, retired, report); !prepared) {
     return std::unexpected(prepared.error());
   }
-  auto files = WriteTextFiles(root, pending);
-  if (!files) return std::unexpected(files.error());
-  report.written = *files;
   const bool lists_changed = *manifest && ListTableFiles(**manifest);
-  if ((version_changed || lists_changed) && *manifest) {
-    if (auto written = WriteConversionManifest(root, **manifest); !written) {
-      return std::unexpected(written.error());
+  if (version_changed || lists_changed || !pending.empty()) {
+    std::vector<OutputBytes> files;
+    for (const auto& [name, text] : pending) {
+      files.push_back({name, std::as_bytes(std::span(text))});
     }
-    ++report.written;
+    auto written = *manifest ? WriteRegisteredFiles(root, **manifest, files)
+                             : WriteOutputFiles(root, files);
+    if (!written) return std::unexpected(written.error());
+    report.written = files.size() + (manifest->has_value() ? 1 : 0);
   }
   // The manifest no longer lists them, so a failure leaves only stale files.
-  auto removed = RemoveFiles(root, retired);
-  if (!removed) return std::unexpected(removed.error());
+  auto removed = RemoveFiles(root, retired, *manifest);
+  if (!removed) {
+    return std::unexpected("zone authoring committed, stale cleanup failed: " +
+                           removed.error());
+  }
   report.removed = *removed;
   return report;
 }
@@ -834,7 +844,7 @@ Result<std::size_t> UpgradeZoneImages(const fs::path& root) {
   }
   std::vector<OutputBytes> files;
   for (const auto& [path, bytes] : pending) files.push_back({path, bytes});
-  if (auto written = WriteOutputFiles(root, files); !written) {
+  if (auto written = WriteRegisteredFiles(root, manifest, files); !written) {
     return std::unexpected(written.error());
   }
   return files.size();

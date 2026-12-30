@@ -18,7 +18,6 @@
 #include "Content/DataStore.hpp"
 #include "Content/MaterialCatalog.hpp"
 #include "Extract/WorkshopAuthoring.hpp"
-#include "Platform/Paths.hpp"
 
 namespace VS::Extract {
 using Content::BladeResult;
@@ -426,20 +425,6 @@ const ConversionOutput* UnchangedOutput(const ConversionManifest& manifest,
   return PresentOutput(root, output);
 }
 
-std::expected<void, std::string> WriteTables(
-    const fs::path& root, const std::vector<ConvertedTables>& converted) {
-  std::vector<OutputBytes> files;
-  for (const ConvertedTables& tables : converted) {
-    for (const TableFile& file : tables.files) {
-      files.push_back(
-          {.name = file.name, .bytes = std::as_bytes(std::span(file.text))});
-    }
-  }
-  if (files.empty()) return {};
-  return WriteOutputFiles(root / Platform::Utf8Path(kWorkshopTableDirectory),
-                          files);
-}
-
 }  // namespace
 
 std::expected<std::vector<std::byte>, std::string> EncodeSydBladeRecord(
@@ -664,8 +649,15 @@ std::expected<TableConversionReport, std::string> ConvertDiscTables(
     batch.outputs.push_back(tables->output);
     converted.push_back(std::move(*tables));
   }
-  auto removed = PublishBatch(root, previous, batch,
-                              [&] { return WriteTables(root, converted); });
+  std::vector<OutputBytes> files;
+  for (const auto& tables : converted) {
+    for (std::size_t index = 0; index < tables.files.size(); ++index) {
+      files.push_back({tables.output.files.at(index),
+                       std::as_bytes(std::span(tables.files.at(index).text))});
+    }
+  }
+  auto removed =
+      PublishImports(root, previous, std::span(&batch, 1), files, force);
   if (!removed) return std::unexpected(removed.error());
   report.converted = converted.size();
   report.removed = *removed;

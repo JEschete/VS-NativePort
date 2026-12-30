@@ -1,3 +1,5 @@
+#include <Windows.h>
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -22,6 +24,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <catch2/generators/catch_generators_range.hpp>
 
 #include "Content/ActorArchetype.hpp"
 #include "Content/ActorAssetsLive.hpp"
@@ -49,6 +52,7 @@
 #include "Content/ShpFile.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Content/SpeciesCatalog.hpp"
+#include "Content/WepModelFiles.hpp"
 #include "Content/ZndFile.hpp"
 #include "Content/ZudFile.hpp"
 #include "Extract/AnimationSetNaming.hpp"
@@ -64,6 +68,7 @@
 #include "Extract/WepModelConversion.hpp"
 #include "Extract/ZudConversion.hpp"
 #include "TestSupport/ModelFixtures.hpp"
+#include "TestSupport/WeaponFixture.hpp"
 
 namespace {
 
@@ -1959,15 +1964,199 @@ TEST_CASE("Authoring adds stable sequence-bank IDs to existing model files",
   CheckModelAuthoringRerun(root);
 }
 
+using ModelFiles = std::map<std::string, Bytes, std::less<>>;
+
 // Every file under `root` but the disc files, by path.
-std::map<std::string, Bytes, std::less<>> ConvertedFiles(const fs::path& root) {
-  std::map<std::string, Bytes, std::less<>> files;
+ModelFiles ConvertedFiles(const fs::path& root) {
+  ModelFiles files;
   for (const auto& entry : fs::recursive_directory_iterator(root)) {
     const std::string path = fs::relative(entry.path(), root).generic_string();
     if (!entry.is_regular_file() || path.starts_with("disc/")) continue;
     files.emplace(path, ReadModel(entry.path()));
   }
   return files;
+}
+
+std::vector<std::string> AliasedModelFiles(const ModelRoot& root,
+                                           std::string_view id) {
+  const auto manifest =
+      VS::test_support::Required(content::LoadConversionManifest(root.Root()));
+  if (!manifest) FAIL("missing model manifest");
+  const auto* owner = manifest->Find(id);
+  if (!owner) FAIL("missing model owner " << id);
+  REQUIRE_FALSE(owner->files.empty());
+  const auto alias = std::ranges::find(manifest->outputs, id,
+                                       &content::ConversionOutput::alias_of);
+  REQUIRE(alias != manifest->outputs.end());
+  REQUIRE(alias->files.empty());
+  REQUIRE(manifest->FilesOf(*alias) == owner);
+  return owner->files;
+}
+
+void CheckRepairFiles(const ModelRoot& root, const ModelFiles& expected) {
+  const auto actual = ConvertedFiles(root.Root());
+  CHECK(actual.size() == expected.size());
+  for (const auto& [path, bytes] : expected) {
+    CAPTURE(path);
+    CHECK((actual.contains(path) && actual.at(path) == bytes));
+  }
+}
+
+// A generated sibling may be repaired, but no surviving file (including
+// manifest.json and other converters' outputs) may change without consent.
+void CheckModelRepair(const ModelRoot& root, const ModelFiles& original,
+                      const std::string& missing, const auto& convert,
+                      bool expect_repair = false) {
+  using VS::test_support::Required;
+  CAPTURE(missing);
+  auto edited = ConvertedFiles(root.Root());
+  REQUIRE((edited != original));
+  REQUIRE((edited.at(missing) == original.at(missing)));
+  REQUIRE(fs::remove(root.Root() / missing));
+  const auto result = convert(root.Root(), false);
+  INFO(ErrorOf(result));
+  if (result) {
+    CheckRepairFiles(root, edited);
+    CHECK(Required(convert(root.Root(), false)).converted == 0);
+    CheckRepairFiles(root, edited);
+    REQUIRE(fs::remove(root.Root() / missing));
+  } else {
+    CHECK_FALSE(expect_repair);
+    CHECK(result.error().contains("--force"));
+    edited.erase(missing);
+    CheckRepairFiles(root, edited);
+  }
+  CHECK(Required(convert(root.Root(), true)).converted > 0);
+  CheckRepairFiles(root, original);
+  CHECK(Required(convert(root.Root(), false)).converted == 0);
+  CheckRepairFiles(root, original);
+}
+
+TEST_CASE("SHP and SEQ repair preserves edits to their shared model files",
+          "[content-models][shp][seq][model-repair]") {
+  using VS::test_support::Required;
+  const ModelRoot root(
+      {{.path = std::string(kBankPath), .bytes = SampleSeq()},
+       {.path = "OBJ/4F.SHP", .bytes = OwningShp(ModelRoot::kFirstLba)},
+       {.path = "OBJ/50.SHP", .bytes = Encoded(BorrowingShp())}});
+  REQUIRE(root.Convert().characters.converted == 2);
+  const auto files = AliasedModelFiles(root, kLenderId);
+  REQUIRE(AliasedModelFiles(root, kBankId) ==
+          std::vector<std::string>{files.at(0), files.at(1)});
+  const auto missing = GENERATE_COPY(Catch::Generators::from_range(files));
+  const auto original = ConvertedFiles(root.Root());
+  const auto store = Required(content::DataStore::LoadResources(root.Root()));
+  if (missing.ends_with(".gltf")) {
+    REQUIRE(MoveCorners(root, 2, std::numeric_limits<std::size_t>::max()) >= 3);
+    const auto moved =
+        Required(content::LoadConvertedModel(*store, root.Read(1)));
+    REQUIRE(Required(content::DecodeShp(moved)).vertices.at(2).x ==
+            SampleShp(false).vertices.at(2).x + 1);
+  } else {
+    root.EditGltf(content::kShpModelDirectory, kLenderStem, [](auto& gltf) {
+      SetCollisionRadius(gltf, kEditedRadius);
+      gltf["asset"]["extras"]["vs"]["sequences"][0]["animation"]["bank"]
+          ["clips"][0]["length"] = 1000;
+    });
+    REQUIRE(content::LoadConvertedSequence(*store, root.Read(0)) ==
+            SampleSeq(1000));
+    const auto edited =
+        Required(content::LoadConvertedModel(*store, root.Read(1)));
+    REQUIRE(content::ShpLayoutJson(Required(content::DecodeShp(edited)).layout)
+                .at("collision_radius") == kEditedRadius);
+  }
+  CheckModelRepair(root, original, missing, extract::ConvertDiscModels);
+}
+
+TEST_CASE("An edited SHP score survives repair of a shared animation buffer",
+          "[content-models][shp][seq][audio-sequence][model-repair]") {
+  using VS::test_support::Required;
+  auto shp = SampleShp(false);
+  NameBattleSequence(shp, ModelRoot::kFirstLba, 1);
+  const ModelRoot root({{.path = std::string(kBankPath), .bytes = SampleSeq()},
+                        {.path = "OBJ/4F.SHP", .bytes = Encoded(shp)}});
+  REQUIRE(root.Convert().characters.converted == 1);
+  const auto original = ConvertedFiles(root.Root());
+  const auto id = content::ShpSoundId(kLenderId);
+  const auto score = root.Root() / content::EmbeddedAudioPath(id);
+  auto audio = Required(content::ParseAudioSequence(ReadModel(score), id));
+  REQUIRE(audio.program.sounds.at(0));
+  REQUIRE(audio.program.sounds.at(2));
+  audio.program.sounds.at(0)->sample_bank = 8;
+  audio.program.sounds.at(2)->sample_bank = 8;
+  const auto text = Required(content::FormatAudioSequence(audio));
+  WriteFile(score, std::as_bytes(std::span(text)));
+  shp.sound.at(0x18) = std::byte{8};
+  const auto store = Required(content::DataStore::LoadResources(root.Root()));
+  REQUIRE(content::LoadConvertedModel(*store, root.Read(1)) == Encoded(shp));
+  const auto shared = AliasedModelFiles(root, kBankId);
+  CheckModelRepair(root, original, shared.at(1), extract::ConvertDiscModels,
+                   true);
+}
+
+TEST_CASE("Only the registered SHP and SEQ may share a repaired glTF",
+          "[content-models][shp][seq][model-repair]") {
+  using VS::test_support::Required;
+  const bool force = GENERATE(false, true);
+  CAPTURE(force);
+  const ModelRoot root(
+      {{.path = std::string(kBankPath), .bytes = SampleSeq()},
+       {.path = "OBJ/4F.SHP", .bytes = OwningShp(ModelRoot::kFirstLba)},
+       {.path = "OBJ/01.WEP",
+        .bytes = Required(
+            content::EncodeWep(VS::test_support::weapon::SampleWep()))}});
+  REQUIRE(root.Convert().weapons.converted == 1);
+  const auto shared = AliasedModelFiles(root, kBankId);
+  auto manifest = Required(content::LoadConversionManifest(root.Root()));
+  if (!manifest) FAIL("missing model manifest");
+  const auto weapon =
+      std::ranges::find(manifest->outputs, "model.weapon.untitled-001",
+                        &content::ConversionOutput::id);
+  REQUIRE(weapon != manifest->outputs.end());
+  weapon->files.push_back(shared.front());
+  REQUIRE(extract::WriteConversionManifest(root.Root(), *manifest));
+  REQUIRE(fs::remove(root.Root() / shared.at(1)));
+  const auto before = ConvertedFiles(root.Root());
+  const auto result = extract::ConvertDiscModels(root.Root(), force);
+  CHECK_FALSE(result);
+  CHECK(ErrorOf(result).contains(shared.front()));
+  CheckRepairFiles(root, before);
+}
+
+TEST_CASE(
+    "Weapon repair protects edits across model, texture and preview files",
+    "[content-models][wep][model-repair]") {
+  using VS::test_support::Required;
+  auto weapon = VS::test_support::weapon::SampleWep();
+  const ModelRoot root(
+      {{.path = "OBJ/4F.SHP", .bytes = Encoded(SampleShp(false))},
+       {.path = "OBJ/01.WEP", .bytes = Required(content::EncodeWep(weapon))}});
+  REQUIRE(root.Convert().weapons.converted == 1);
+  root.EditGltf(content::kShpModelDirectory, kLenderStem,
+                [](auto& gltf) { SetCollisionRadius(gltf, kEditedRadius); });
+  CheckReloadedRadius(root, kEditedRadius);
+  const auto files = AliasedModelFiles(root, "model.weapon.untitled-001");
+  const auto missing = GENERATE_COPY(Catch::Generators::from_range(files));
+  const auto original = ConvertedFiles(root.Root());
+  constexpr std::string_view kStem = "untitled-001";
+  if (missing.ends_with(".gltf")) {
+    const auto directory = root.Root() / content::kWepModelDirectory;
+    auto image = Required(content::LoadImageFiles(directory, kStem));
+    image.image.indices.front() = weapon.texture.pixels.front() = 1;
+    for (const auto& file : Required(extract::EncodeImageFiles(image, kStem))) {
+      WriteFile(directory / file.name, file.bytes);
+    }
+  } else {
+    weapon.rotations.at(1).reserved6 = 9;
+    root.EditGltf(content::kWepModelDirectory, kStem, [](auto& gltf) {
+      gltf["asset"]["extras"]["vs"]["bone_rotations"][1]["unread"]
+          ["reserved6"] = 9;
+    });
+  }
+  const auto store = Required(content::DataStore::LoadResources(root.Root()));
+  REQUIRE(content::LoadConvertedWeapon(*store, root.Read(1)) ==
+          Required(content::EncodeWep(weapon)));
+  CheckModelRepair(root, original, missing, extract::ConvertDiscWeapons);
 }
 
 using TextRenames = std::vector<std::pair<std::string, std::string>>;
@@ -2111,6 +2300,42 @@ TEST_CASE("Authoring gives disc-numbered models and banks their semantic ids",
   CHECK(VS::test_support::Required(extract::UpgradeModelAuthoring(root.Root()))
             .written == 0);
   CHECK(root.Convert().characters.unchanged == 1);
+}
+
+void CheckLockedRename(const ModelRoot& root, const fs::path& path,
+                       const auto& upgrade) {
+  const auto before = ConvertedFiles(root.Root());
+  const HANDLE lock =
+      CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  REQUIRE(lock != INVALID_HANDLE_VALUE);
+  const auto refused = upgrade(root.Root());
+  CloseHandle(lock);
+  REQUIRE_FALSE(refused);
+  CHECK(refused.error().contains(path.filename().string()));
+  CheckRepairFiles(root, before);
+}
+
+TEST_CASE("Model renames roll back shared files and external references",
+          "[content-models][model-naming][shp][seq][rename-transaction]") {
+  using VS::test_support::Required;
+  const ModelRoot root(
+      {{.path = std::string(kBankPath), .bytes = SampleSeq()},
+       {.path = "OBJ/4F.SHP", .bytes = OwningShp(ModelRoot::kFirstLba)}});
+  REQUIRE(root.Convert().characters.converted == 1);
+  const auto references = root.Root() / "textures" / "actor.csv";
+  fs::create_directories(references.parent_path());
+  const auto text = std::format("id\n{}\n", kLenderId);
+  WriteFile(references, std::as_bytes(std::span(text)));
+  const auto converted = ConvertedFiles(root.Root());
+  RestoreSoundViews(root);
+  WriteDiscPathModelIds(root);
+  const bool manifest = GENERATE(false, true);
+  CheckLockedRename(root, manifest ? root.Root() / "manifest.json" : references,
+                    extract::UpgradeModelIds);
+  CHECK(Required(extract::UpgradeModelAuthoring(root.Root())).named == 2);
+  CheckRepairFiles(root, converted);
+  CHECK(Required(extract::UpgradeModelAuthoring(root.Root())).written == 0);
 }
 
 TEST_CASE("Every SEQ bank needs the one model that loads it",
@@ -2315,6 +2540,38 @@ TEST_CASE("ESQ sets convert to JSON that loads as their bytes, edits included",
   CHECK(root.Convert().animation_sets.unchanged == 1);
   CheckEditedSetLoads(root);
   CheckRefusedSetLoads(root);
+}
+
+TEST_CASE("Set renames roll back the authored set and its request table",
+          "[content-models][esq][animation-set-naming][rename-transaction]") {
+  using VS::test_support::Required;
+  constexpr std::uint32_t kLegacyVersion = 7;
+  const ModelRoot root(SetSources(EncodedSet(SampleSet())), kSetFirstSector);
+  REQUIRE(root.Convert().animation_set_requests.converted == 1);
+  EditSet(root, [](auto& json) { json["display_name"] = "Edited set"; });
+  const auto converted = ConvertedFiles(root.Root());
+  auto manifest = Required(content::LoadConversionManifest(root.Root()));
+  REQUIRE(manifest);
+  std::erase_if(manifest->outputs, [](const auto& output) {
+    return output.converter == content::kEsqAnimationSetConverterName &&
+           !output.alias_of.empty();
+  });
+  auto set = std::ranges::find(manifest->outputs, kSetId,
+                               &content::ConversionOutput::id);
+  REQUIRE(set != manifest->outputs.end());
+  const std::string legacy = "models/animation-sets/E001.json";
+  fs::rename(root.Root() / set->files.at(0), root.Root() / legacy);
+  set->id = kLegacySetId;
+  set->files = {legacy};
+  manifest->converters[set->converter] = kLegacyVersion;
+  REQUIRE(extract::WriteConversionManifest(root.Root(), *manifest));
+  RewriteConvertedTexts(root.Root(),
+                        {{std::string(kSetId), std::string(kLegacySetId)}});
+  CheckLockedRename(root, root.Root() / "manifest.json",
+                    extract::UpgradeAnimationSetIds);
+  CHECK(Required(extract::UpgradeAnimationSetIds(root.Root())).written == 3);
+  CheckRepairFiles(root, converted);
+  CHECK(Required(extract::UpgradeAnimationSetIds(root.Root())).written == 0);
 }
 
 // The manifest and set file of `first` and `second` are the same bytes.
@@ -3061,6 +3318,58 @@ TEST_CASE(
   CheckRefusedSheetLoads(root);
 }
 
+TEST_CASE("ESQ repair rebuilds one missing set without changing its neighbour",
+          "[content-models][esq][model-repair]") {
+  using VS::test_support::Required;
+  constexpr std::size_t kNextSet = kSampleSet + 1;
+  auto program = SetProgram();
+  program.at(kSetOffsetsAt + kNextSet * sizeof(std::uint16_t)) = std::byte{1};
+  program.at(kSetSectorsAt + kNextSet) = std::byte{1};
+  auto set = SampleSet();
+  const auto bytes = EncodedSet(set);
+  REQUIRE(bytes.size() <= ModelRoot::kSectorBytes);
+  auto sources = SetSources(bytes, std::move(program));
+  sources.insert(sources.begin() + 1,
+                 extract::SourceFile{.path = "OBJ/E002.ESQ", .bytes = bytes});
+  const ModelRoot root(sources, kSetFirstSector);
+  REQUIRE(root.Convert().animation_sets.converted == 2);
+  CheckSetOutput(root);
+  const auto other = AliasedModelFiles(root, "animation-set.untitled-002");
+  REQUIRE(other.size() == 1);
+  const auto original = ConvertedFiles(root.Root());
+  EditSet(root, [](auto& json) {
+    json.at("entries").back().at("source_texture_row") = kEditedRow;
+  });
+  set.entries.back().texture_row = kEditedRow;
+  const auto store = Required(content::DataStore::LoadResources(root.Root()));
+  REQUIRE(content::LoadConvertedAnimationSet(*store, root.Read(0)) ==
+          EncodedSet(set));
+  CheckModelRepair(root, original, other.front(),
+                   extract::ConvertDiscAnimationSets, true);
+}
+
+TEST_CASE("ETM repair preserves edited pixels across all three actor regions",
+          "[content-models][etm][model-repair]") {
+  using VS::test_support::Required;
+  auto sheet = SampleSheet();
+  const ModelRoot root(SheetSources(EncodedSheet(sheet)), kSheetFirstSector);
+  REQUIRE(root.Convert().actor_textures.converted == 1);
+  const auto files = AliasedModelFiles(root, "actor-texture.untitled-001");
+  REQUIRE(files.size() == kSheetRegionFiles);
+  const auto missing = GENERATE_COPY(Catch::Generators::from_range(files));
+  const auto original = ConvertedFiles(root.Root());
+  const bool borrower = missing.ends_with(kLenderImageUri);
+  EditRegion(root, borrower ? kBorrowerStem : kLenderStem,
+             [](auto& document) { document.image.indices.front() = 1; });
+  auto& word =
+      sheet.words.at(borrower ? kBorrowerRow * content::kEtmLineWords : 0);
+  word = static_cast<std::uint16_t>(word | 1U);
+  const auto store = Required(content::DataStore::LoadResources(root.Root()));
+  REQUIRE(content::LoadConvertedActorTexture(*store, root.Read(0)) ==
+          EncodedSheet(sheet));
+  CheckModelRepair(root, original, missing, extract::ConvertDiscActorTextures);
+}
+
 constexpr std::string_view kSceneEvent = "EVENT/0004.EVT";
 
 std::vector<extract::SourceFile> SceneSources(std::size_t event_bytes) {
@@ -3222,6 +3531,28 @@ TEST_CASE(
   CHECK(reports.actor_textures.unchanged == 1);
   CHECK(reports.animation_set_requests.unchanged == 1);
   CHECK(ConvertedFiles(root.Root()) == converted);
+}
+
+TEST_CASE("Sheet renames roll back pixels, sidecars and the request table",
+          "[content-models][etm][texture-naming][rename-transaction]") {
+  using VS::test_support::Required;
+  const ModelRoot root(SheetSources(EncodedSheet(SampleSheet())),
+                       kSheetFirstSector);
+  const auto converted = WriteEditedLegacySheet(root);
+  const auto legacy = root.Root() / "textures/actors/E001";
+  auto locked = root.Root() / "manifest.json";
+  const bool interrupted = GENERATE(false, true);
+  if (interrupted) {
+    // The old upgrader moved the file but never edited its image ID.
+    fs::create_directories(SheetDirectory(root));
+    locked = SheetDirectory(root) / "untitled-081.image.json";
+    fs::rename(legacy / "51.image.json", locked);
+  }
+  CheckLockedRename(root, locked, extract::UpgradeActorTextureIds);
+  CHECK(Required(extract::UpgradeActorTextureIds(root.Root())).written == 8);
+  CheckRepairFiles(root, converted);
+  CHECK_FALSE(fs::exists(legacy));
+  CHECK(Required(extract::UpgradeActorTextureIds(root.Root())).written == 0);
 }
 
 const content::DataStore& OpenTextureStore(const ModelRoot& root) {
@@ -3551,6 +3882,32 @@ content::AnimationSetRequests SampleRequests() {
   return {.requests = {{.legacy_request = kSampleSet,
                         .animation_set = std::string(kSetId),
                         .effect_texture = "actor-texture.untitled-001"}}};
+}
+
+TEST_CASE("Animation request repair writes only the missing table or schema",
+          "[content-models][etm][animation-set-requests][model-repair]") {
+  using VS::test_support::Required;
+  const ModelRoot root(SheetSources(EncodedSheet(SampleSheet())),
+                       kSheetFirstSector);
+  REQUIRE(root.Convert().animation_set_requests.converted == 1);
+  const auto original = ConvertedFiles(root.Root());
+  const std::string missing(GENERATE(content::kAnimationSetRequestsPath,
+                                     content::kAnimationSetRequestsSchemaPath));
+  auto table = SampleRequests();
+  if (missing == content::kAnimationSetRequestsSchemaPath) {
+    table.requests.front().effect_texture.clear();
+    WriteRequests(root, table);
+  } else {
+    const auto schema = root.Root() / content::kAnimationSetRequestsSchemaPath;
+    auto bytes = ReadModel(schema);
+    bytes.push_back(std::byte{'\n'});
+    REQUIRE(content::ParseJsonText(bytes, "requests schema"));
+    WriteFile(schema, bytes);
+  }
+  const auto store = Required(content::DataStore::LoadResources(root.Root()));
+  REQUIRE(*Required(content::LoadAnimationSetRequests(*store)) == table);
+  CheckModelRepair(root, original, missing,
+                   extract::ConvertDiscAnimationSetRequests, true);
 }
 
 TEST_CASE(
@@ -4109,6 +4466,43 @@ TEST_CASE("ZUD bundles convert to archetypes that load as their bytes",
   CheckEditedOwnBodyLoads(root, borrowing);
   CheckEditedArchetypeLoads(root);
   CheckRefusedArchetypeLoads(root);
+}
+
+TEST_CASE("ZUD repair preserves authored headers and owned or borrowing bodies",
+          "[content-models][zud][model-repair]") {
+  using VS::test_support::Required;
+  const bool borrowing = GENERATE(false, true);
+  auto zud = ZudOf(ZudBody(borrowing));
+  const auto path = borrowing ? kBorrowingZudPath : kTexturedZudPath;
+  const std::string stem = borrowing ? "untitled-z001u01" : "untitled-z001u02";
+  const ModelRoot root(ZudSources(
+      {{.path = std::string(kZudPath), .bytes = EncodedZud(SampleZud())},
+       {.path = std::string(path), .bytes = EncodedZud(zud)}}));
+  REQUIRE(root.Convert().archetypes.converted == 2);
+  const auto files = AliasedModelFiles(root, "archetype." + stem);
+  const auto missing = GENERATE_COPY(Catch::Generators::from_range(files));
+  const auto original = ConvertedFiles(root.Root());
+  const auto store = Required(content::DataStore::LoadResources(root.Root()));
+  const auto& read = root.Read(kZudRead + 1);
+  if (missing == files.front()) {
+    root.EditGltf(content::kArchetypeDirectory, stem,
+                  [](auto& gltf) { SetCollisionRadius(gltf, kEditedRadius); });
+    const auto edited = Required(content::DecodeZudFile(
+        Required(content::LoadConvertedArchetype(*store, read))));
+    const auto body = Required(
+        content::DecodeShp(edited.Section(content::ZudSection::kBody), false));
+    REQUIRE(content::ShpLayoutJson(body.layout).at("collision_radius") ==
+            kEditedRadius);
+  } else {
+    const auto file = root.Root() / files.front();
+    auto header = Required(content::ParseJsonText(ReadModel(file), stem));
+    header.at("header").at("shield_material") = "silver";
+    const auto text = content::FormatJsonText(header) + "\n";
+    WriteFile(file, std::as_bytes(std::span(text)));
+    zud.identity.at(kShieldMaterialByte) = kEditedMaterial;
+    REQUIRE(content::LoadConvertedArchetype(*store, read) == EncodedZud(zud));
+  }
+  CheckModelRepair(root, original, missing, extract::ConvertDiscArchetypes);
 }
 
 TEST_CASE("Model sound upgrades protect authored SHP and ZUD bodies together",

@@ -133,7 +133,8 @@ struct AudioBatch {
         std::filesystem::exists(root / Platform::Utf8Path(path)) &&
         !std::filesystem::exists(root / Platform::Utf8Path(metadata))) {
       return std::unexpected(
-          path + ": missing import; preserve edits before reimport");
+          path +
+          ": missing import; preserve edits before reimport with --force");
     }
     auto write = RecordAuthoringOutput(previous, root, batch, output, force);
     if (!write) return std::unexpected(write.error());
@@ -224,8 +225,8 @@ Result<TableConversionReport> ConvertAudioSequences(
   for (const auto& [path, text] : run.pending) {
     files.push_back({path, Bytes(text)});
   }
-  auto published = PublishPreparedBatches(root, start->previous,
-                                          std::span(&run.batch, 1), files);
+  auto published = PublishImports(root, start->previous,
+                                  std::span(&run.batch, 1), files, force);
   if (!published) return std::unexpected(published.error());
   run.report.removed = *published;
   return run.report;

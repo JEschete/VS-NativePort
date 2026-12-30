@@ -15,7 +15,7 @@
 #include "Content/BackgroundLayout.hpp"
 #include "Content/ConvertedImages.hpp"
 #include "Content/JsonText.hpp"
-#include "Extract/ConversionManifestWriter.hpp"
+#include "Extract/ConverterBatch.hpp"
 #include "Extract/ImageConversion.hpp"
 #include "Platform/Paths.hpp"
 
@@ -529,23 +529,23 @@ UpgradeBackgroundAuthoring(const fs::path& root) {
   for (const auto& [name, bytes] : migration.files) {
     files.push_back({name, bytes});
   }
-  if (auto written = WriteOutputFiles(root, files); !written) {
-    return std::unexpected(written.error());
-  }
-  migration.report.files = files.size();
-  if (migration.after != migration.before) {
-    if (auto written = WriteConversionManifest(root, migration.after);
+  if (!files.empty() || migration.after != migration.before) {
+    if (auto written = WriteRegisteredFiles(root, migration.after, files);
         !written) {
       return std::unexpected(written.error());
     }
   }
+  migration.report.files = files.size();
   for (const auto& [old_path, new_path] : migration.renamed_paths) {
     (void)new_path;
     std::error_code error;
     if (fs::remove(root / Platform::Utf8Path(old_path), error)) {
       ++migration.report.removed;
     }
-    if (error) return std::unexpected(old_path + ": " + error.message());
+    if (error) {
+      return std::unexpected("outputs committed, stale cleanup failed: " +
+                             old_path + ": " + error.message());
+    }
   }
   return migration.report;
 }

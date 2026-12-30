@@ -113,14 +113,6 @@ struct RunStart {
     const Content::ConversionManifest& previous,
     std::span<const ConverterBatch> batches);
 
-// A single converter's run: writes its converted files with `write`, then
-// records `batch` (PublishBatches), and returns how many stale files it
-// removed. Nothing is recorded when a write fails.
-[[nodiscard]] std::expected<std::size_t, std::string> PublishBatch(
-    const std::filesystem::path& root,
-    const Content::ConversionManifest& previous, const ConverterBatch& batch,
-    const std::function<std::expected<void, std::string>()>& write);
-
 // A run that writes nothing because every output is unchanged: records `kept`
 // as `batch`'s outputs (PublishBatches) and returns how many stale files it
 // removed.
@@ -131,12 +123,14 @@ struct RunStart {
 
 // An authored-table converter's last step: refuses to convert `output` over
 // files it does not own (CheckAuthoringOwnership), records `output` in
-// `batch`, then writes and publishes like PublishBatch.
+// `batch`, then gives the writer an empty staging directory. Retention
+// decisions read the original root; only staged writes join the manifest.
 [[nodiscard]] std::expected<std::size_t, std::string> PublishAuthoredBatch(
     const Content::ConversionManifest& previous,
     const std::filesystem::path& root, ConverterBatch& batch,
     const Content::ConversionOutput& output, bool force,
-    const std::function<std::expected<void, std::string>()>& write);
+    const std::function<
+        std::expected<void, std::string>(const std::filesystem::path&)>& write);
 
 // A file to write: its name and its bytes.
 struct OutputBytes {
@@ -167,6 +161,8 @@ class OutputStaging {
 
   [[nodiscard]] std::expected<std::filesystem::path, std::string> Create(
       const std::filesystem::path& root);
+  // Returned names borrow this staging object.
+  [[nodiscard]] std::vector<OutputBytes> Files();
   [[nodiscard]] std::expected<std::size_t, std::string> Publish(
       const std::filesystem::path& root,
       const Content::ConversionManifest& previous,
@@ -174,6 +170,7 @@ class OutputStaging {
 
  private:
   std::filesystem::path directory_;
+  std::map<std::string, std::filesystem::path> staged_;
 };
 
 [[nodiscard]] std::expected<void, std::string> WriteRegisteredFiles(

@@ -724,10 +724,8 @@ bool PlanFiles(Content::ConversionManifest& manifest,
   return moved;
 }
 
-}  // namespace
-
-std::expected<bool, std::string> EditJsonOutput(
-    const fs::path& root, const std::string& file,
+std::expected<bool, std::string> PrepareJsonOutput(
+    const fs::path& root, const fs::path& destination, const std::string& file,
     const std::function<std::expected<bool, std::string>(Json&)>& edit) {
   const fs::path path = root / Platform::Utf8Path(file);
   std::error_code error;
@@ -746,10 +744,18 @@ std::expected<bool, std::string> EditJsonOutput(
   const std::string text = Content::FormatJsonText(*json) + "\n";
   const std::array outputs{
       OutputBytes{.name = file, .bytes = std::as_bytes(std::span(text))}};
-  if (auto written = WriteOutputFiles(root, outputs); !written) {
+  if (auto written = WriteOutputFiles(destination, outputs); !written) {
     return std::unexpected(written.error());
   }
   return true;
+}
+
+}  // namespace
+
+std::expected<bool, std::string> EditJsonOutput(
+    const fs::path& root, const std::string& file,
+    const std::function<std::expected<bool, std::string>(Json&)>& edit) {
+  return PrepareJsonOutput(root, root, file, edit);
 }
 
 Json LabeledJson(const Json& numbered, Json named) {
@@ -782,15 +788,20 @@ std::expected<std::size_t, std::string> UpgradeConverterOutputs(
   if (!*manifest) return 0;
   std::set<std::string> files;
   if (!PlanFiles(**manifest, steps, takes, files)) return 0;
+  OutputStaging staging;
+  auto destination = staging.Create(root);
+  if (!destination) return std::unexpected(destination.error());
   std::size_t written = 0;
   // One file at a time: the character models alone are over 100 MB of JSON.
   for (const std::string& file : files) {
-    auto edited = EditJsonOutput(
-        root, file, [&](Json& json) { return upgrade(file, json); });
+    auto edited = PrepareJsonOutput(root, *destination, file, [&](Json& json) {
+      return upgrade(file, json);
+    });
     if (!edited) return std::unexpected(edited.error());
     if (*edited) ++written;
   }
-  if (auto published = WriteConversionManifest(root, **manifest); !published) {
+  if (auto published = WriteRegisteredFiles(root, **manifest, staging.Files());
+      !published) {
     return std::unexpected(published.error());
   }
   return written + 1;

@@ -1,3 +1,5 @@
+#include <Windows.h>
+
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -62,6 +64,7 @@
 #include "Extract/WorkshopRecipeConversion.hpp"
 #include "Extract/ZndConversion.hpp"
 #include "Extract/ZudConversion.hpp"
+#include "Menu/HelpArtStore.hpp"
 #include "TestSupport/AudioConversionFixture.hpp"
 #include "TestSupport/EndingDisplayRecorder.hpp"
 
@@ -374,10 +377,12 @@ DataFiles TimCorpusInputs(
     if (tim.empty()) SKIP("An extracted TIM source file is unavailable");
     input_files.emplace(entry.path, tim);
     if (!entry.path.starts_with("BG/")) continue;
-    const std::string far = entry.path.substr(0, entry.path.size() - 3) + "FAR";
-    const Bytes layout = ReadBytes(source_root / "disc" / fs::path(far));
+    const std::string layout_path =
+        entry.path.substr(0, entry.path.size() - 3) + "FAR";
+    const Bytes layout =
+        ReadBytes(source_root / "disc" / fs::path(layout_path));
     if (layout.empty()) SKIP("An extracted background layout is unavailable");
-    input_files.emplace(far, layout);
+    input_files.emplace(layout_path, layout);
   }
   if (input_files.empty()) SKIP("The extracted data has no standalone TIMs");
   return input_files;
@@ -2863,6 +2868,292 @@ Content::ImageDocument RequiredImage(
   INFO((image ? std::string{} : image.error()));
   REQUIRE(image.has_value());
   return std::move(*image);
+}
+
+DataFiles ImageTree(const fs::path& root) {
+  DataFiles tree;
+  for (const auto& entry : fs::recursive_directory_iterator(root)) {
+    if (!entry.is_regular_file()) continue;
+    auto bytes = Extract::ReadFileBytes(entry.path());
+    if (!bytes) FAIL(bytes.error());
+    tree.emplace(entry.path().lexically_relative(root).generic_string(),
+                 std::move(*bytes));
+  }
+  return tree;
+}
+
+void CheckImageRecovery(const fs::path& root, bool force,
+                        const DataFiles& expected) {
+  RequireConverted(Extract::ConvertDiscImages(root, force));
+  CHECK((ImageTree(root) == expected));
+  const auto repeat = Extract::ConvertDiscImages(root, false);
+  RequireConverted(repeat);
+  CHECK(repeat->converted == 0);
+  CHECK((ImageTree(root) == expected));
+}
+
+void CheckImageRefusal(const fs::path& root, const DataFiles& pristine,
+                       std::string_view edited, std::string_view missing) {
+  CAPTURE(edited, missing);
+  REQUIRE(fs::remove(root / missing));
+  const auto before = ImageTree(root);
+  REQUIRE(before.at(std::string(edited)) != pristine.at(std::string(edited)));
+  const auto refused = Extract::ConvertDiscImages(root, false);
+  REQUIRE_FALSE(refused.has_value());
+  CHECK(refused.error().contains(edited));
+  CHECK(refused.error().contains("--force"));
+  CHECK((ImageTree(root) == before));
+  CheckImageRecovery(root, true, pristine);
+}
+
+// Write just the chosen member: re-encoding the whole image would also
+// replace the authored display name, or the PNG's preview palette.
+std::string EditImageMember(const fs::path& root, const std::string& stem,
+                            std::string_view suffix) {
+  const std::string path = stem + std::string(suffix);
+  const auto directory = (root / stem).parent_path();
+  const auto name = fs::path(stem).filename().string();
+  if (suffix == Content::kHelpAtlasSuffix) {
+    auto atlas = Content::ReadHelpAtlas(ReadBytes(root / path), path);
+    RequireConverted(atlas);
+    atlas->sprites.front().tile_ids.front() = atlas->tiles.back().id;
+    const auto text = Content::WriteHelpAtlas(*atlas);
+    RequireConverted(text);
+    const auto bytes = std::as_bytes(std::span(*text));
+    OverwriteFile(root / path, Bytes(bytes.begin(), bytes.end()));
+  } else {
+    auto document = Content::LoadImageFiles(directory, name);
+    RequireConverted(document);
+    auto& image = document->image;
+    if (suffix == Content::kImagePngSuffix) {
+      if (Content::IsIndexed(image.depth)) {
+        image.indices.front() ^= 1U;
+      } else {
+        image.texels.at(2) ^= 2U;
+      }
+    } else if (suffix == Content::kImagePalettesSuffix) {
+      image.palettes.at(1).at(1) ^= 1U;
+    }
+    auto files = Extract::EncodeImageFiles(*document, name);
+    RequireConverted(files);
+    if (suffix == Content::kImageSidecarSuffix) {
+      RequireConverted(Extract::NameImageSidecar(*files, "Authored artwork"));
+    }
+    const auto file = std::ranges::find(*files, name + std::string(suffix),
+                                        &Content::ImageFile::name);
+    REQUIRE(file != files->end());
+    OverwriteFile(root / path, file->bytes);
+  }
+  RequireConverted(Content::LoadImageFiles(directory, name));
+  return path;
+}
+
+constexpr auto kHelpStem = "textures/ui/help/help-basic-controls-indexed4";
+
+DataFiles HelpRepairSources(bool mixed_depth = false) {
+  DataFiles files;
+  auto sprite = help_art_tests::TextTopicSprite();
+  sprite.four_bit = true;
+  sprite.tiles = {0};
+  Content::HelpPage page{
+      .lines = {}, .illustrations = {sprite}, .diagram_lines = {}};
+  if (mixed_depth) {
+    page.illustrations.push_back(help_art_tests::TextTopicSprite());
+  }
+  files["SMALL/HELP01.HF0"] = help_art_tests::HelpPageHf0(page);
+  constexpr std::uint32_t kEightBitCluts = 16;
+  files["SMALL/HELP01.HF1"] = help_art_tests::HelpAssetBytes(2, kEightBitCluts);
+  for (std::uint32_t topic = 2; topic <= Content::kHelpTopicCount; ++topic) {
+    files[std::format("SMALL/HELP{:02}.HF0", topic)] =
+        help_art_tests::EmptyHelpPageBytes();
+    files[std::format("SMALL/HELP{:02}.HF1", topic)] =
+        help_art_tests::HelpAssetBytes(0, 0);
+  }
+  const auto [assets, context] = help_art_tests::EightBitTopic(2);
+  files["SMALL/HELP02.HF0"] = context;
+  files["SMALL/HELP02.HF1"] = assets;
+  return files;
+}
+
+TEST_CASE("HF1 repair protects each independently edited atlas member",
+          "[content-images][help-atlas][image-repair]") {
+  const auto edit =
+      GENERATE(Content::kImagePngSuffix, Content::kImageSidecarSuffix,
+               Content::kImagePalettesSuffix, Content::kHelpAtlasSuffix);
+  for (const auto missing :
+       {Content::kImagePngSuffix, Content::kImageSidecarSuffix,
+        Content::kImagePalettesSuffix, Content::kHelpAtlasSuffix}) {
+    if (missing == edit) continue;
+    DYNAMIC_SECTION("edit " << edit << ", remove " << missing) {
+      TemporaryData data;
+      const auto& root = data.Root();
+      data.WriteManifest(HelpRepairSources());
+      RequireConverted(Extract::ConvertDiscImages(root, false));
+      const auto pristine = ImageTree(root);
+      const auto edited = EditImageMember(root, kHelpStem, edit);
+      RequireConverted(Content::LoadHelpAtlasAssets(
+          root, RequiredManifest(root),
+          "image.ui.help.basic-controls.indexed4"));
+      CheckImageRefusal(root, pristine, edited,
+                        kHelpStem + std::string(missing));
+    }
+  }
+}
+
+TEST_CASE("HF1 repair keeps the other depth and repairs only missing files",
+          "[content-images][help-atlas][image-repair]") {
+  const auto missing =
+      GENERATE(Content::kImagePngSuffix, Content::kImageSidecarSuffix,
+               Content::kImagePalettesSuffix, Content::kHelpAtlasSuffix);
+  CAPTURE(missing);
+  TemporaryData data;
+  const auto& root = data.Root();
+  data.WriteManifest(HelpRepairSources(true));
+  RequireConverted(Extract::ConvertDiscImages(root, false));
+  EditImageMember(root, "textures/ui/help/help-basic-controls-indexed8",
+                  Content::kImageSidecarSuffix);
+  const auto expected = ImageTree(root);
+  const auto retained = root / std::format("{}{}", kHelpStem,
+                                           missing == Content::kImagePngSuffix
+                                               ? Content::kImageSidecarSuffix
+                                               : Content::kImagePngSuffix);
+  const auto stamp = fs::last_write_time(retained);
+  REQUIRE(fs::remove(root / (kHelpStem + std::string(missing))));
+  CheckImageRecovery(root, false, expected);
+  CHECK(fs::last_write_time(retained) == stamp);
+}
+
+TEST_CASE("Image repair respects unregistered files and foreign co-owners",
+          "[content-images][image-repair]") {
+  TemporaryData data;
+  const auto& root = data.Root();
+  data.WriteManifest(HelpRepairSources());
+  RequireConverted(Extract::ConvertDiscImages(root, false));
+  const auto png = EditImageMember(root, kHelpStem, Content::kImagePngSuffix);
+  auto manifest = RequiredManifest(root);
+  SECTION("unregistered survivor") {
+    for (auto& output : manifest.outputs) {
+      std::erase(output.files, png);
+    }
+  }
+  SECTION("registered by another converter too") {
+    auto owner = manifest.outputs.front();
+    owner.id = "image.custom.manual";
+    owner.converter = "custom-image";
+    owner.files = {png};
+    manifest.converters[owner.converter] = 1;
+    manifest.outputs.push_back(std::move(owner));
+  }
+  REQUIRE(Extract::WriteConversionManifest(root, manifest));
+  REQUIRE(fs::remove(root / std::format("{}.atlas.json", kHelpStem)));
+  const auto before = ImageTree(root);
+  for (const bool force : {false, true}) {
+    CAPTURE(force);
+    const auto refused = Extract::ConvertDiscImages(root, force);
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error().contains(png));
+    CHECK((ImageTree(root) == before));
+  }
+}
+
+TEST_CASE("Image publication rolls back a locked second file or manifest",
+          "[content-images][image-repair][converter-publication]") {
+  const auto blocked = GENERATE(std::format("{}.image.json", kHelpStem),
+                                std::string("manifest.json"));
+  CAPTURE(blocked);
+  TemporaryData data;
+  const auto& root = data.Root();
+  data.WriteManifest(HelpRepairSources());
+  RequireConverted(Extract::ConvertDiscImages(root, false));
+  const auto pristine = ImageTree(root);
+  EditImageMember(root, kHelpStem, Content::kImagePngSuffix);
+  REQUIRE(fs::remove(root / std::format("{}.palettes.png", kHelpStem)));
+  const auto before = ImageTree(root);
+  const auto path = root / blocked;
+  const HANDLE lock =
+      CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  REQUIRE(lock != INVALID_HANDLE_VALUE);
+  const auto failed = Extract::ConvertDiscImages(root, true);
+  CloseHandle(lock);
+  REQUIRE_FALSE(failed.has_value());
+  CHECK(failed.error().contains(path.filename().string()));
+  CHECK((ImageTree(root) == before));
+  CheckImageRecovery(root, true, pristine);
+}
+
+void CheckImageGroupRepair(const DataFiles& sources, std::string_view source,
+                           const std::string& stem, std::string_view alias) {
+  TemporaryData data;
+  const auto& root = data.Root();
+  data.WriteManifest(sources);
+  RequireConverted(Extract::ConvertDiscImages(root, false));
+  const auto pristine = ImageTree(root);
+  const auto manifest = RequiredManifest(root);
+  REQUIRE(pristine.contains(stem + ".png"));
+  if (!alias.empty()) {
+    const auto* copy = manifest.Find(alias);
+    REQUIRE(copy != nullptr);
+    REQUIRE_FALSE(copy->alias_of.empty());
+    const auto* owner = manifest.FilesOf(*copy);
+    REQUIRE(owner != nullptr);
+    REQUIRE(std::ranges::contains(owner->files, stem + ".png"));
+  }
+  for (const auto& output : manifest.outputs) {
+    if (output.source != source) continue;
+    for (const auto& missing : output.files) {
+      DYNAMIC_SECTION("remove " << missing) {
+        const auto edited = EditImageMember(root, stem,
+                                            missing == stem + ".png"
+                                                ? Content::kImageSidecarSuffix
+                                                : Content::kImagePngSuffix);
+        CheckImageRefusal(root, pristine, edited, missing);
+      }
+    }
+  }
+}
+
+TEST_CASE("Shared image repair preserves edited siblings and alias owners",
+          "[content-images][image-repair]") {
+  SECTION("TIM and its legacy alias") {
+    CheckImageGroupRepair(BackgroundTimFiles(), "BG/001OP01A.TIM",
+                          "textures/bg/castle-silhouette", "image.bg.001op01a");
+  }
+  SECTION("FBT page shared by two packages") {
+    CheckImageGroupRepair(
+        FbtDiscFiles({Effect(0, {Sample(0)}), Effect(1, {Sample(0)})}),
+        "EFFECT/E000_0.FBT", "textures/effect/E000_0", "image.effect.e001_0");
+  }
+  SECTION("FBC colour and STP files") {
+    CheckImageGroupRepair({{"EFFECT/E000_0.FBC", FbcBytes(1)}},
+                          "EFFECT/E000_0.FBC",
+                          "textures/effect/palettes/E000_0", {});
+  }
+  SECTION("DIS images in the same module") {
+    CheckImageGroupRepair(ResultsDisFiles(), "SMALL/END.DIS",
+                          "textures/dis/labels", {});
+  }
+}
+
+TEST_CASE("A missing GIM palette cannot replace an authored companion atlas",
+          "[content-images][content-gim][image-repair]") {
+  TemporaryData data;
+  const auto& root = data.Root();
+  data.WriteManifest({{"GIM/ENKEI.GIM", GimBytes(2)}});
+  RequireConverted(Extract::ConvertDiscImages(root, false));
+  const auto pristine = ImageTree(root);
+  EditImageMember(root, "textures/gim/manor-fire.indexed4",
+                  Content::kImagePalettesSuffix);
+  RequireConverted(Content::LoadGimCompositionAssets(
+      root, RequiredManifest(root), "asset.gim.manor-fire"));
+  REQUIRE(fs::remove(root / "textures/gim/manor-fire.indexed8.palettes.png"));
+  const auto before = ImageTree(root);
+  const auto refused = Extract::ConvertDiscImages(root, false);
+  REQUIRE_FALSE(refused.has_value());
+  CHECK(refused.error().contains("palettes.png"));
+  CHECK(refused.error().contains("--force"));
+  CHECK((ImageTree(root) == before));
+  CheckImageRecovery(root, true, pristine);
 }
 
 Bytes MenuBackgroundBytes() {

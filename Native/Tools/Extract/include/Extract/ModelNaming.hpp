@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "Content/DataStore.hpp"
+#include "Extract/ConverterBatch.hpp"
 #include "Extract/RoomNaming.hpp"
 
 // Semantic character, weapon and animation bank ids (#203, #204, #205, plan
@@ -153,11 +154,20 @@ ReadArchetypeIdentities(const std::filesystem::path& root,
 [[nodiscard]] std::string SequenceBankId(std::string_view owner_id,
                                          std::string_view role);
 
-// Moves `from` to `to` (paths under `root`): true when moved, false when only
-// `to` exists, so an interrupted upgrade resumes.
-[[nodiscard]] std::expected<bool, std::string> MoveUpgradedFile(
-    const std::filesystem::path& root, std::string_view from,
-    std::string_view to);
+// Legacy model, set and sheet renames keep their sources until the new files,
+// edited references and manifest have committed together.
+struct ModelFileMoves {
+  const std::filesystem::path& root;
+  const std::filesystem::path& staging;
+  std::vector<std::string> previous{};
+
+  // False when only `to` exists: resume an interrupted older upgrade.
+  [[nodiscard]] std::expected<bool, std::string> MoveUpgradedFile(
+      std::string_view from, std::string_view to);
+  [[nodiscard]] std::expected<void, std::string> Publish(
+      const Content::ConversionManifest& manifest,
+      std::span<const OutputBytes> files) const;
+};
 
 struct ModelIdUpgradeReport {
   std::size_t renamed = 0;  // outputs given their semantic ids

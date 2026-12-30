@@ -15,7 +15,8 @@ namespace VS::Extract {
 namespace {
 constexpr std::string_view kSchema = "vs.credits-font-import";
 
-std::expected<void, std::string> Write(const std::filesystem::path& root,
+std::expected<void, std::string> Write(const std::filesystem::path& staging,
+                                       const std::filesystem::path& root,
                                        const ImportedCreditsFont& imported,
                                        std::string_view hash, bool preserve) {
   const auto table = Content::FormatCreditsFont(imported.definitions);
@@ -34,7 +35,7 @@ std::expected<void, std::string> Write(const std::filesystem::path& root,
       pending.push_back(file);
     }
   }
-  return WriteOutputFiles(root, pending);
+  return WriteOutputFiles(staging, pending);
 }
 }  // namespace
 
@@ -183,8 +184,9 @@ std::expected<TableConversionReport, std::string> ConvertDiscCreditsFont(
                   std::string(Content::kCreditsFontSchemaPath),
                   std::string(kCreditsFontImportPath)};
   auto published = PublishAuthoredBatch(
-      start->previous, root, batch, output, force,
-      [&] { return Write(root, *imported, output.source_sha256, !force); });
+      start->previous, root, batch, output, force, [&](const auto& staging) {
+        return Write(staging, root, *imported, output.source_sha256, !force);
+      });
   if (!published) return std::unexpected(published.error());
   return TableConversionReport{.converted = 1, .removed = *published};
 }

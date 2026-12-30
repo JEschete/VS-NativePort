@@ -746,39 +746,6 @@ Result<bool> NameHeader(Content::JsonDocument& json, const std::string& where) {
   return true;
 }
 
-// The archetype files of the zud-json outputs when its converter still writes
-// numbered headers, moving it to its current version; whether it moved.
-bool PlanHeaderFiles(ConversionManifest& manifest,
-                     std::set<std::string>& files) {
-  const auto found =
-      manifest.converters.find(Content::kZudArchetypeConverterName);
-  if (found == manifest.converters.end() ||
-      found->second != kNumberedHeaderArchetypeVersion) {
-    return false;
-  }
-  found->second = kNamedHeaderArchetypeVersion;
-  for (const ConversionOutput& output : manifest.outputs) {
-    if (output.converter != Content::kZudArchetypeConverterName) continue;
-    for (const std::string& file : output.files) {
-      if (file.ends_with(kJsonSuffix)) files.insert(file);
-    }
-  }
-  return true;
-}
-
-Check UpgradeHeaderFile(const fs::path& root, const std::string& file,
-                        ArchetypeAuthoringReport& report) {
-  auto written = EditJsonOutput(
-      root, file,
-      [&file](Content::JsonDocument& json) { return NameHeader(json, file); });
-  if (!written) return std::unexpected(written.error());
-  if (*written) {
-    ++report.headers;
-    ++report.written;
-  }
-  return {};
-}
-
 }  // namespace
 
 Content::JsonDocument ItemNumberHeaderJson(
@@ -976,22 +943,18 @@ std::expected<ModelConversionReport, std::string> ConvertDiscArchetypes(
 
 std::expected<ArchetypeAuthoringReport, std::string> UpgradeArchetypeAuthoring(
     const fs::path& root) {
-  auto manifest = Content::LoadConversionManifest(root);
-  if (!manifest) return std::unexpected(manifest.error());
-  ArchetypeAuthoringReport report;
-  if (!*manifest) return report;
-  std::set<std::string> files;
-  if (!PlanHeaderFiles(**manifest, files)) return report;
-  for (const std::string& file : files) {
-    if (auto upgraded = UpgradeHeaderFile(root, file, report); !upgraded) {
-      return std::unexpected(upgraded.error());
-    }
-  }
-  if (auto written = WriteConversionManifest(root, **manifest); !written) {
-    return std::unexpected(written.error());
-  }
-  ++report.written;
-  return report;
+  constexpr std::array kSteps{AuthoringVersionStep{
+      Content::kZudArchetypeConverterName, kNumberedHeaderArchetypeVersion,
+      kNamedHeaderArchetypeVersion}};
+  auto written = UpgradeConverterOutputs(
+      root, kSteps,
+      [](std::string_view path) { return path.ends_with(kJsonSuffix); },
+      [](const std::string& file, Content::JsonDocument& json) {
+        return NameHeader(json, file);
+      });
+  if (!written) return std::unexpected(written.error());
+  return ArchetypeAuthoringReport{.headers = *written == 0 ? 0 : *written - 1,
+                                  .written = *written};
 }
 
 }  // namespace VS::Extract

@@ -400,9 +400,9 @@ std::expected<std::size_t, std::string> PublishAuthoredFile(
     const content::ConversionOutput& output, bool force, bool& wrote) {
   return extract::PublishAuthoredBatch(
       fixture.previous, fixture.root.Root(), batch, output, force,
-      [&]() -> std::expected<void, std::string> {
+      [&](const fs::path& staging) -> std::expected<void, std::string> {
         wrote = true;
-        Write(fixture.root.Root(), output.files.front(), "new");
+        Write(staging, output.files.front(), "new");
         return {};
       });
 }

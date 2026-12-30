@@ -1,7 +1,6 @@
 #include "Extract/AreaMapConversion.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -243,11 +242,12 @@ std::expected<TableConversionReport, std::string> ConvertDiscAreaMaps(
     ++report.converted;
     std::ranges::move(written, std::back_inserter(texts));
   }
-  if (auto written = WriteTextFiles(root, texts); !written) {
-    return std::unexpected(written.error());
+  std::vector<OutputBytes> outputs;
+  for (const auto& [path, text] : texts) {
+    outputs.push_back({path, TextBytes(text)});
   }
-  const std::array batches{batch};
-  auto published = PublishBatches(root, start->previous, batches);
+  auto published = PublishImports(root, start->previous, std::span(&batch, 1),
+                                  outputs, force);
   if (!published) return std::unexpected(published.error());
   report.removed = *published;
   Core::LogInfo("extract", "areas: {} converted, {} unchanged",

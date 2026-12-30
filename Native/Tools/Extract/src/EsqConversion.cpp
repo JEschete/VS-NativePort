@@ -34,7 +34,6 @@
 #include "Content/ShpFile.hpp"
 #include "Extract/AnimationAuthoring.hpp"
 #include "Extract/AnimationSetNaming.hpp"
-#include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ImageConversion.hpp"
 #include "Extract/ModelNaming.hpp"
 #include "Extract/SceneAuthoring.hpp"
@@ -599,7 +598,7 @@ constexpr std::uint32_t kBindingVersion = 7;
 }  // namespace
 
 std::expected<bool, std::string> RenameAnimationSetRequestIds(
-    const fs::path& root, std::string_view column,
+    const fs::path& root, const fs::path& destination, std::string_view column,
     const std::map<std::string, std::string, std::less<>>& renamed) {
   const fs::path path =
       root / Platform::Utf8Path(Content::kAnimationSetRequestsPath);
@@ -621,20 +620,13 @@ std::expected<bool, std::string> RenameAnimationSetRequestIds(
   const std::array files{
       OutputBytes{.name = Content::kAnimationSetRequestsPath,
                   .bytes = std::as_bytes(std::span(**renamed_text))}};
-  if (auto written = WriteOutputFiles(root, files); !written) {
+  if (auto written = WriteOutputFiles(destination, files); !written) {
     return std::unexpected(written.error());
   }
   return true;
 }
 
 namespace {
-
-// Rewrites the request table's set ids; whether it changed.
-Result<bool> RenameRequestTable(
-    const fs::path& root,
-    const std::map<std::string, std::string, std::less<>>& renamed) {
-  return RenameAnimationSetRequestIds(root, "animation_set", renamed);
-}
 
 // Names a version 8 manifest's request table rows that still use set aliases;
 // a request table kept from before the sets were named (the request converter
@@ -648,14 +640,14 @@ Result<bool> RenameAliasRequests(const fs::path& root,
       renamed.emplace(output.id, output.alias_of);
     }
   }
-  return RenameRequestTable(root, renamed);
+  return RenameAnimationSetRequestIds(root, root, "animation_set", renamed);
 }
 
 // Gives one version 7 set output its semantic id, moving its file and
 // recording its old ids in `renamed` and its legacy alias in `aliases`;
 // how many files it moved.
 Result<std::size_t> NameSetOutput(
-    const fs::path& root, ConversionOutput& output, const std::string& id,
+    ModelFileMoves& moves, ConversionOutput& output, const std::string& id,
     std::map<std::string, std::string, std::less<>>& renamed,
     std::vector<ConversionOutput>& aliases) {
   std::size_t moved = 0;
@@ -668,7 +660,7 @@ Result<std::size_t> NameSetOutput(
     const std::string file = std::format(
         "{}/{}", Content::kAnimationSetDirectory, AnimationSetFileName(id));
     if (output.files.front() != file) {
-      if (auto move = MoveUpgradedFile(root, output.files.front(), file);
+      if (auto move = moves.MoveUpgradedFile(output.files.front(), file);
           !move) {
         return std::unexpected(move.error());
       }
@@ -772,6 +764,10 @@ std::expected<AnimationAuthoringReport, std::string> UpgradeAnimationSetIds(
   if (!start) return std::unexpected(start.error());
   auto identities = ReadAnimationSetIdentities(root, start->entries);
   if (!identities) return std::unexpected(identities.error());
+  OutputStaging staged;
+  auto directory = staged.Create(root);
+  if (!directory) return std::unexpected(directory.error());
+  ModelFileMoves moves{.root = root, .staging = *directory};
   std::map<std::string, std::string, std::less<>> renamed;
   std::vector<ConversionOutput> outputs;
   std::vector<ConversionOutput> aliases;
@@ -789,18 +785,19 @@ std::expected<AnimationAuthoringReport, std::string> UpgradeAnimationSetIds(
       continue;
     }
     auto moved =
-        NameSetOutput(root, output, identity->second.id, renamed, aliases);
+        NameSetOutput(moves, output, identity->second.id, renamed, aliases);
     if (!moved) return std::unexpected(moved.error());
     report.written += *moved;
     outputs.push_back(std::move(output));
   }
   std::ranges::move(aliases, std::back_inserter(outputs));
   manifest.outputs = std::move(outputs);
-  auto table = RenameRequestTable(root, renamed);
+  auto table =
+      RenameAnimationSetRequestIds(root, *directory, "animation_set", renamed);
   if (!table) return std::unexpected(table.error());
   if (*table) ++report.written;
   version->second = Content::kEsqAnimationSetConverterVersion;
-  if (auto written = WriteConversionManifest(root, manifest); !written) {
+  if (auto written = moves.Publish(manifest, staged.Files()); !written) {
     return std::unexpected(written.error());
   }
   ++report.written;

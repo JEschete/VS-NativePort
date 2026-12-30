@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <format>
 #include <initializer_list>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -11,6 +12,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "Content/AudioSequence.hpp"
 #include "Content/AudioSequenceImport.hpp"
@@ -174,6 +176,35 @@ void WriteSequenceSources(const support::ScratchDataRoot& root) {
                          source.size()));
 }
 
+auto SequenceFiles(const support::ScratchDataRoot& root) {
+  std::map<std::string, std::string> files;
+  for (const auto& entry :
+       std::filesystem::recursive_directory_iterator(root.Root())) {
+    if (!entry.is_regular_file()) continue;
+    files.emplace(entry.path().lexically_relative(root.Root()).generic_string(),
+                  ReadTestFile(entry.path()));
+  }
+  return files;
+}
+
+void WriteRepairCues(const support::ScratchDataRoot& root) {
+  WriteSequenceSources(root);
+  const auto source = ReadTestFile(root.Root() / "disc/MUSIC/MUSIC000.DAT");
+  root.Write("disc/MUSIC/MUSIC001.DAT", source);
+  root.Write("files.tsv", ReadTestFile(root.Root() / "files.tsv") +
+                              std::format("3\t{}\traw\tMUSIC/MUSIC001.DAT\n",
+                                          source.size()));
+}
+
+void EditRepairCue(const support::ScratchDataRoot& root, std::string_view id) {
+  const auto path = std::format("audio/music/{}.seq.json", id);
+  root.Write(path, ReplacedOnce(ReadTestFile(root.Root() / path),
+                                R"("ticks": 48)", R"("ticks": 768)"));
+  const auto store = Required(content::DataStore::LoadResources(root.Root()));
+  const auto loaded = Required(content::LoadAudioSequence(*store, id));
+  REQUIRE(loaded->program.events.at(1).ticks == 768);
+}
+
 void CheckRetainedOwner(support::ScratchDataRoot& root, const std::string& path,
                         const std::string& edited) {
   root.Open();
@@ -212,6 +243,65 @@ TEST_CASE(
   CheckRetainedOwner(root, path, edited);
   CHECK(ReadTestFile(root.Root() / "manifest.json") == manifest);
   CHECK(ReadTestFile(root.Root() / "audio" / "sequences.json") == index);
+}
+
+TEST_CASE(
+    "Sequence repair protects edited cues, import layouts and registrations",
+    "[audio-sequence][model-repair]") {
+  support::ScratchDataRoot root("sequence-repair");
+  WriteRepairCues(root);
+  const auto publish = [&](bool force) {
+    return extract::ConvertAudioSequences(root.Root(), force);
+  };
+  REQUIRE(Required(publish(false)).converted == 2);
+  const auto original = SequenceFiles(root);
+  const auto id = content::kSequenceNames.front().id;
+  const auto score = std::format("audio/music/{}.seq.json", id);
+  const auto layout = std::format("audio/import/{}.json", id);
+  const std::string index = "audio/sequences.json";
+  const std::string schema = content::kAudioSequenceSchemaPath;
+  const auto missing = GENERATE_COPY(score, layout, index, schema);
+  const bool reformatted =
+      (missing == index || missing == schema) && GENERATE(false, true);
+  CAPTURE(missing, reformatted);
+  EditRepairCue(root, missing == score ? content::kSequenceNames.at(1).id : id);
+  if (missing == score) {
+    // The offline layout can be reformatted without changing reconstruction.
+    const auto text = original.at(layout) + "\n";
+    root.Write(layout, text);
+    const auto sequence =
+        Required(content::ParseAudioSequence(Bytes(original.at(score)), id));
+    const auto imported =
+        Required(content::ParseSequenceImport(Bytes(text), id));
+    REQUIRE(std::ranges::equal(
+        Required(content::RebuildAudioSequence(sequence, imported)),
+        Bytes(original.at("disc/MUSIC/MUSIC000.DAT"))));
+  } else if (reformatted) {
+    const auto& survivor = missing == index ? schema : index;
+    const auto text = original.at(survivor) + "\n";
+    REQUIRE(content::ParseJsonText(Bytes(text), survivor));
+    root.Write(survivor, text);
+    // A missing generated companion must not bypass the complete-pair guard.
+    CHECK_FALSE(publish(false));
+  }
+  auto edited = SequenceFiles(root);
+  REQUIRE(std::filesystem::remove(root.Root() / missing));
+  const auto repaired = publish(false);
+  INFO(support::ErrorOf(repaired));
+  if (repaired) {
+    CHECK((SequenceFiles(root) == edited));
+    CHECK(Required(publish(false)).unchanged == 2);
+    CHECK((SequenceFiles(root) == edited));
+    REQUIRE(std::filesystem::remove(root.Root() / missing));
+  } else {
+    CHECK(repaired.error().contains("--force"));
+    edited.erase(missing);
+    CHECK((SequenceFiles(root) == edited));
+  }
+  CHECK(Required(publish(true)).converted == 2);
+  CHECK((SequenceFiles(root) == original));
+  CHECK(Required(publish(false)).unchanged == 2);
+  CHECK((SequenceFiles(root) == original));
 }
 
 namespace {

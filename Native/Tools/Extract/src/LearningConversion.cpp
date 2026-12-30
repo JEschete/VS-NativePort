@@ -81,8 +81,9 @@ std::expected<bool, std::string> HasOriginalArtSchema(
 }
 
 std::expected<void, std::string> WriteLearning(
-    const std::filesystem::path& root, const ImportedLearning& imported,
-    std::string_view hash, bool preserve_existing, bool upgrade_art_schema) {
+    const std::filesystem::path& staging, const std::filesystem::path& root,
+    const ImportedLearning& imported, std::string_view hash,
+    bool preserve_existing, bool upgrade_art_schema) {
   const auto arts = Content::FormatBreakArtLearning(imported.definitions);
   const auto abilities = Content::FormatAbilityLearning(imported.definitions);
   auto checked = Content::ParseLearning(arts, abilities);
@@ -107,7 +108,7 @@ std::expected<void, std::string> WriteLearning(
       pending.push_back(file);
     }
   }
-  return WriteOutputFiles(root, pending);
+  return WriteOutputFiles(staging, pending);
 }
 }  // namespace
 
@@ -272,10 +273,10 @@ std::expected<TableConversionReport, std::string> ConvertDiscLearning(
                   std::string(Content::kAbilityLearningPath),
                   std::string(kArtSchema), std::string(kAbilitySchema),
                   std::string(kLearningImportPath)};
-  auto published =
-      PublishAuthoredBatch(start->previous, root, batch, output, force, [&] {
-        return WriteLearning(root, *imported, output.source_sha256, !force,
-                             *upgrade);
+  auto published = PublishAuthoredBatch(
+      start->previous, root, batch, output, force, [&](const auto& staging) {
+        return WriteLearning(staging, root, *imported, output.source_sha256,
+                             !force, *upgrade);
       });
   if (!published) return std::unexpected(published.error());
   return TableConversionReport{.converted = 1, .removed = *published};
