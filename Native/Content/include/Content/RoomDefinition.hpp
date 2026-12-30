@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -207,6 +208,18 @@ struct RoomRecordsDocument {
 // geometry, which is not read: view occlusion and platform group indices are
 // left to RoomOf. The other families must be objects.
 [[nodiscard]] std::expected<RoomRecordsDocument, std::string> RoomRecordsOf(
+    const JsonDocument& json, const RoomReferences& references,
+    const ImageFileReader& read, std::string_view where);
+
+// Offline saves need the entry scene and save-point triggers, not actor
+// placements, scripts or their model and animation resources.
+struct SaveRoom {
+  std::string id;
+  RoomNavigation navigation;
+  std::optional<RoomEnvironment> environment;
+  std::size_t placement_count;
+};
+[[nodiscard]] std::expected<SaveRoom, std::string> SaveRoomOf(
     const JsonDocument& json, const RoomReferences& references,
     const ImageFileReader& read, std::string_view where);
 

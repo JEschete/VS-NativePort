@@ -55,6 +55,12 @@ class CatalogDatabase {
       const std::filesystem::path& root,
       std::span<const CatalogTableSource> sources, bool use_cache = true,
       std::span<const CatalogIdentitySource> identities = {});
+  // Compile just these tables with their patches, ignoring other families'
+  // patches. A partial database must never replace the gameplay cache.
+  [[nodiscard]] static std::expected<CatalogDatabase, std::string> LoadSubset(
+      const std::filesystem::path& root,
+      std::span<const CatalogTableSource> sources,
+      std::span<const CatalogIdentitySource> identities);
   // Compile pending base CSVs with their declared schemas, unchanged base
   // tables and current layers. Never reads/writes the cache or replaces files;
   // typed consumers must validate this snapshot before converter publication.
@@ -72,7 +78,7 @@ class CatalogDatabase {
   [[nodiscard]] std::expected<void, std::string> PublishCache() const;
 
  private:
-  enum class Mode { kCached, kUncached, kPreview };
+  enum class Mode { kCached, kUncached, kPreview, kSubset };
   [[nodiscard]] static std::expected<CatalogDatabase, std::string> Compile(
       const std::filesystem::path& root,
       std::span<const CatalogTableSource> sources,

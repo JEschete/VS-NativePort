@@ -201,6 +201,11 @@ ParseConversionManifest(std::span<const std::byte> text, std::string_view name);
 // root\manifest.json, or nothing when there is none.
 [[nodiscard]] std::expected<std::optional<ConversionManifest>, std::string>
 LoadConversionManifest(const std::filesystem::path& root);
+// Read-only consumers that need just these converter families. Never publish
+// this projection as the root's conversion manifest.
+[[nodiscard]] std::expected<ConversionManifest, std::string>
+LoadConversionSubset(const std::filesystem::path& root,
+                     std::span<const std::string_view> converters);
 // Whether the manifest records each required converter at its version or
 // later; the error names the first one missing or too old.
 [[nodiscard]] std::expected<void, std::string> CheckRequiredConverters(

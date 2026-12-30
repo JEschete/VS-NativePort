@@ -87,6 +87,9 @@ ReadConvertedRoomSource(const DataStore& store, std::string_view room_id);
 [[nodiscard]] std::expected<SharedRoom, std::string> LoadConvertedRoom(
     const DataStore& store, std::string_view room_id);
 
+[[nodiscard]] std::expected<SaveRoom, std::string> LoadSaveRoom(
+    const DataStore& store, std::string_view room_id);
+
 // A room's navigation and gameplay records.
 struct ConvertedRoomRecords {
   std::string id;

@@ -172,6 +172,12 @@ class RoomFactsReader {
     if (const auto found = rooms_.find(*id); found != rooms_.end()) {
       return found->second;
     }
+    if (store_->IsSaveTransfer()) {
+      auto room = Content::LoadSaveRoom(*store_, *id);
+      if (!room) return std::unexpected(room.error());
+      return Remember(*id, room->navigation, room->environment,
+                      room->placement_count);
+    }
     if (!records_) {
       auto opened = Content::RoomRecordsReader::Open(*store_);
       if (!opened) return std::unexpected(opened.error());
@@ -179,23 +185,30 @@ class RoomFactsReader {
     }
     const auto records = records_->Load(*id);
     if (!records) return std::unexpected(records.error());
-    const auto& collision = records->navigation.collision;
+    return Remember(*id, records->navigation, records->gameplay.environment,
+                    records->gameplay.placements.size());
+  }
+
+ private:
+  std::expected<RoomFacts, std::string> Remember(
+      const std::string& id, const Content::RoomNavigation& navigation,
+      const std::optional<Content::RoomEnvironment>& environment,
+      std::size_t placements) {
+    const auto& collision = navigation.collision;
     if (!collision) {
-      return std::unexpected(std::format("{} has no collision grid", *id));
+      return std::unexpected(std::format("{} has no collision grid", id));
     }
-    const auto& environment = records->gameplay.environment;
     if (!environment) {
-      return std::unexpected(std::format("{} has no environment", *id));
+      return std::unexpected(std::format("{} has no environment", id));
     }
     const RoomFacts facts{.columns = collision->columns,
                           .rows = collision->rows,
                           .area_map_scene = environment->area_map_scene,
-                          .placements = records->gameplay.placements.size()};
-    rooms_.emplace(std::move(*id), facts);
+                          .placements = placements};
+    rooms_.emplace(id, facts);
     return facts;
   }
 
- private:
   const Content::DataStore* store_;
   std::optional<Content::RoomRecordsReader> records_;
   std::map<std::string, RoomFacts, std::less<>> rooms_;

@@ -115,8 +115,7 @@ void ReadRooms(Snapshot& state, const Image& image) {
   }
 }
 
-Result<void> ReadEntry(Document& document, const Image& image,
-                       const Store& store) {
+void ReadEntry(Document& document, const Image& image) {
   const auto& door = image.entry_door;
   auto& location = document.state.location;
   location.zone = door.destination_zone_id;
@@ -124,19 +123,9 @@ Result<void> ReadEntry(Document& document, const Image& image,
   if (image.protected_header.summary.save_location ==
       card::kClearSaveLocation) {
     document.new_game_entry = door;
-    return {};
+    return;
   }
   document.card_entry = door;
-  auto id = Content::ZoneSlotRoomId(store, location.zone, location.room);
-  if (!id) return std::unexpected(id.error());
-  auto rooms = Content::RoomRecordsReader::Open(store);
-  if (!rooms) return std::unexpected(rooms.error());
-  auto room = rooms->Load(*id);
-  if (!room) return std::unexpected(room.error());
-  if (!room->gameplay.environment) {
-    return std::unexpected(*id + ": missing environment");
-  }
-  location.scene = room->gameplay.environment->area_map_scene;
   location.floor_layer =
       static_cast<std::uint8_t>(door.tile_location.entry_surface);
   location.facing = door.entry_facing * kQuarterTurn;
@@ -148,7 +137,28 @@ Result<void> ReadEntry(Document& document, const Image& image,
   location.saved_placement = {
       location.previous_tile,
       static_cast<std::uint8_t>(door.entry_facing << kFacingShift)};
-  return {};
+}
+
+Result<NativeFileSummary> TransferSummary(Document& document,
+                                          const Store& store,
+                                          TransferDirection direction) {
+  if (document.new_game_entry) return DescribeNativeFile(document);
+  auto& location = document.state.location;
+  auto id = Content::ZoneSlotRoomId(store, location.zone, location.room);
+  if (!id) return std::unexpected(id.error());
+  auto room = Content::LoadSaveRoom(store, *id);
+  if (!room) return std::unexpected(room.error());
+  if (direction == TransferDirection::kImport) {
+    if (!room->environment) {
+      return std::unexpected(*id + ": missing environment");
+    }
+    const auto scene = room->environment->area_map_scene;
+    if (!std::in_range<std::uint16_t>(scene)) {
+      return std::unexpected(*id + ": invalid area map scene");
+    }
+    location.scene = static_cast<std::uint16_t>(scene);
+  }
+  return DescribeNativeFile(document, &room->navigation);
 }
 
 Result<Document> ImportDocument(const Image& image, const Store& store) {
@@ -164,9 +174,7 @@ Result<Document> ImportDocument(const Image& image, const Store& store) {
   state.settings = card::DecodeSettings(image.settings);
   state.ashley = State::DecodeCardAshley(image.ashley_snapshot).stats;
   ReadRooms(state, image);
-  if (auto entry = ReadEntry(document, image, store); !entry) {
-    return std::unexpected(entry.error());
-  }
+  ReadEntry(document, image);
   auto unlocked = card::DecodeActionUnlocks(
       std::as_bytes(std::span(image.learned_actions)), *store.Actions());
   if (!unlocked) return std::unexpected(unlocked.error());
@@ -189,7 +197,7 @@ Result<void> Import(const CardTransfer& request, const card::CardImage& source,
   if (!image) return std::unexpected(image.error());
   auto document = ImportDocument(**image, store);
   if (!document) return std::unexpected(document.error());
-  auto summary = DescribeNativeFile(*document);
+  auto summary = TransferSummary(*document, store, request.direction);
   if (!summary) return std::unexpected(summary.error());
   auto files = Files::Open(request.saves);
   if (!files) return std::unexpected(files.error());
@@ -388,7 +396,7 @@ Result<void> Export(const CardTransfer& request, card::CardImage& target,
   if (auto state = WriteState(*image, document, store); !state) {
     return state;
   }
-  auto summary = DescribeNativeFile(document);
+  auto summary = TransferSummary(loaded->document, store, request.direction);
   if (!summary) return std::unexpected(summary.error());
   if (!store.Conversions() || !store.FieldLocations()) {
     return std::unexpected("Missing prepared save icons or field locations");
@@ -517,14 +525,11 @@ Result<void> TransferSave(const CardTransfer& request) {
     return std::unexpected("The selected card file is empty.");
   }
   Store::ScopedOverride restore;
-  if (auto opened = Store::Open(request.data); !opened) {
+  if (auto opened = restore.OpenSaveTransfer(request.data); !opened) {
     return std::unexpected("Open prepared assets: " + opened.error());
   }
   const auto* store = Store::Get();
-  if (!store || !store->Items() || !store->Actions()) {
-    return std::unexpected(
-        "The selected data folder lacks the item or action catalogs.");
-  }
+  if (!store) return std::unexpected("Missing transfer data store.");
   return importing ? Import(request, *image, *store)
                    : Export(request, *image, *store);
 }

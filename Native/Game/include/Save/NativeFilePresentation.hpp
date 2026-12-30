@@ -10,6 +10,10 @@
 #include "Save/NativeFiles.hpp"
 #include "Save/NativeSnapshot.hpp"
 
+namespace VS::Content {
+struct RoomNavigation;
+}
+
 namespace VS::Menu::Files {
 struct State;
 }
@@ -27,7 +31,8 @@ struct NativeFileSummary {
 
 // Resolves an owned summary from extracted content, never live room globals.
 std::expected<NativeFileSummary, std::string> DescribeNativeFile(
-    const Document& document);
+    const Document& document,
+    const Content::RoomNavigation* navigation = nullptr);
 
 struct NativeFileScreen {
   bool title = false;

@@ -1573,6 +1573,15 @@ TEST_CASE("Runtime validation resolves only referenced content and is atomic",
   CHECK(LiveFingerprint(fixture) == before);
 }
 
+namespace {
+void CheckRejectedSnapshot(const Save::Snapshot& state,
+                           const std::string& error) {
+  const auto valid = Save::ValidateContent(state);
+  REQUIRE_FALSE(valid.has_value());
+  CHECK_THAT(valid.error(), ContainsSubstring(error));
+}
+}  // namespace
+
 TEST_CASE(
     "Runtime validation checks the converted room without mutating globals",
     "[save][runtime-snapshot]") {
@@ -1612,9 +1621,14 @@ TEST_CASE(
   std::optional<ContentFixture> variant;
   if (room != FixtureRoom()) variant.emplace(room);
   const auto before = LiveFingerprint(fixture);
-  const auto valid = Save::ValidateContent(state);
-  REQUIRE_FALSE(valid.has_value());
-  CHECK_THAT(valid.error(), ContainsSubstring(error));
+  CheckRejectedSnapshot(state, error);
+  {
+    Content::DataStore::ScopedOverride transfer;
+    const auto opened = transfer.OpenSaveTransfer(
+        variant ? variant->root : fixture.content.root);
+    if (!opened) FAIL(opened.error());
+    CheckRejectedSnapshot(state, error);
+  }
   CHECK(LiveFingerprint(fixture) == before);
 }
 

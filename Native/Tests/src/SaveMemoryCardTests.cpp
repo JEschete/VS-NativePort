@@ -2633,6 +2633,69 @@ void CheckNativeReplacement(const fs::path& saves, const std::string& original,
 }
 }  // namespace
 
+TEST_CASE(
+    "Transfer scope reads current item patches without loading or publishing "
+    "unrelated game data",
+    "[card-transfer][transfer-catalogs]") {
+  const VS::test_support::ScratchDataRoot root("test-card-catalogs");
+  PublishIntroCatalogs(root);
+  const auto* original = disc::DataStore::Get();
+  const auto path = root.Root() / ".cache" / "catalog.sqlite";
+  const auto cache = VS::test_support::ReadTestFile(path);
+  root.Write(
+      "catalog-layers.json",
+      R"({"schema":"vs.catalog-layers","schema_version":1,"layers":["mod"]})");
+  root.Write("mod/catalogs/enemies/enemies.csv", "not needed by saves");
+  root.Write("mod/catalogs/items/items.csv",
+             "id,legacy_id,kind,name,_op\nblade.practice-knife,,blade,,add\n");
+  {
+    disc::DataStore::ScopedOverride transfer;
+    const auto opened = transfer.OpenSaveTransfer(root.Root());
+    if (!opened) FAIL(opened.error());
+    const auto* data = disc::DataStore::Get();
+    if (!data || !data->Items()) FAIL("Missing transfer items");
+    CHECK(data->Items()->Find("blade.practice-knife"));
+    CHECK(data->Actions() != nullptr);
+  }
+  CHECK(disc::DataStore::Get() == original);
+  CHECK(VS::test_support::ReadTestFile(path) == cache);
+  root.Write("mod/catalogs/items/items.csv",
+             "id,kind,_op\nblade.bad,unknown,add\n");
+  disc::DataStore::ScopedOverride retry;
+  CHECK_FALSE(retry.OpenSaveTransfer(root.Root()));
+}
+
+TEST_CASE(
+    "Transfer manifest selection keeps typed checks and rejects ambiguous "
+    "ownership",
+    "[card-transfer][transfer-catalogs]") {
+  const VS::test_support::ScratchDataRoot root("test-card-manifest");
+  PublishIntroCatalogs(root);
+  const auto path = root.Root() / "manifest.json";
+  const auto text = VS::test_support::ReadTestFile(path);
+  constexpr std::array kSelected{disc::kItemConverterName};
+  const auto subset = disc::LoadConversionSubset(root.Root(), kSelected);
+  if (!subset) FAIL(subset.error());
+  REQUIRE(subset->outputs.size() == 1);
+  CHECK(subset->Find(disc::kItemOutputId) != nullptr);
+  SECTION("unsafe selected path") {
+    auto broken = text;
+    broken.replace(text.find(disc::kItemTablePath), disc::kItemTablePath.size(),
+                   "../items.csv");
+    root.Write("manifest.json", broken);
+  }
+  SECTION("duplicate across selected and excluded converters") {
+    auto broken = text;
+    broken.replace(text.find(disc::kActionOutputId),
+                   disc::kActionOutputId.size(), disc::kItemOutputId);
+    root.Write("manifest.json", broken);
+  }
+  SECTION("truncated manifest") {
+    root.Write("manifest.json", text.substr(0, text.size() / 2));
+  }
+  CHECK_FALSE(disc::LoadConversionSubset(root.Root(), kSelected));
+}
+
 TEST_CASE("Transfers reject invalid displayed slots before opening any files",
           "[save][card-transfer]") {
   const CardFixture fixture;

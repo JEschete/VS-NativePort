@@ -124,8 +124,10 @@ builds are not code-signed.
 Close the game and emulator first. Keep a separate copy of your card.
 In the launcher, select the **game save folder** used by the native game,
 then click **Transfer saves...**. Use the prepared `assets` folder, or
-choose `Native\data` in a development checkout. This tool never needs to
-re-extract your game or change the game's save format in place.
+choose `Native\data` in a development checkout. Transfers read the current
+save-related definitions, including item and action patches, and check the
+rooms and equipment in the save. They do not re-extract the game, start a
+gameplay session, or replace the gameplay catalog cache.
 
 - **Import:** open a local `.srm` or `.mcd`, choose an occupied card file
   (1–5) and a native Load menu slot (1–99). Confirm, then use **Continue**.
