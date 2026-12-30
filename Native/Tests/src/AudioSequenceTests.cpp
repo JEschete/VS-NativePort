@@ -23,6 +23,7 @@
 #include "Content/SequenceNames.hpp"
 #include "Content/ShpFile.hpp"
 #include "Content/ZudFile.hpp"
+#include "Extract/AssetLabels.hpp"
 #include "Extract/AudioSequenceConversion.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "TestSupport/ModelFixtures.hpp"
@@ -246,6 +247,55 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "A labeled sequence index remains exact on reimport and schema repair",
+    "[audio-sequence][sequence-labels]") {
+  support::ScratchDataRoot root("sequence-labels");
+  WriteSequenceSources(root);
+  REQUIRE(extract::ConvertAudioSequences(root.Root(), false));
+  REQUIRE(extract::LabelNativeAssets(root.Root()));
+  const std::string path = "audio/sequences.json";
+  const auto labeled = SequenceFiles(root);
+  REQUIRE(labeled.at(path).contains("display_name"));
+  REQUIRE(extract::ConvertAudioSequences(root.Root(), false));
+  CHECK((SequenceFiles(root) == labeled));
+  REQUIRE(
+      std::filesystem::remove(root.Root() / content::kAudioSequenceSchemaPath));
+  REQUIRE(extract::ConvertAudioSequences(root.Root(), false));
+  CHECK((SequenceFiles(root) == labeled));
+  root.Write(path,
+             ReplacedOnce(labeled.at(path), "SEP00000.DAT", "SEP00001.DAT"));
+  CHECK_FALSE(extract::ConvertAudioSequences(root.Root(), false));
+}
+
+namespace {
+void CheckSequenceRepair(const support::ScratchDataRoot& root,
+                         const std::string& missing, const auto& publish) {
+  auto edited = SequenceFiles(root);
+  REQUIRE(std::filesystem::remove(root.Root() / missing));
+  const auto repaired = publish(false);
+  INFO(support::ErrorOf(repaired));
+  if (repaired) {
+    CHECK((SequenceFiles(root) == edited));
+    CHECK(Required(publish(false)).unchanged == 2);
+    CHECK((SequenceFiles(root) == edited));
+    REQUIRE(std::filesystem::remove(root.Root() / missing));
+  } else {
+    CHECK(repaired.error().contains("--force"));
+    edited.erase(missing);
+    CHECK((SequenceFiles(root) == edited));
+  }
+}
+
+void CheckSequenceRecovery(const support::ScratchDataRoot& root,
+                           const auto& publish, const auto& original) {
+  CHECK(Required(publish(true)).converted == 2);
+  CHECK((SequenceFiles(root) == original));
+  CHECK(Required(publish(false)).unchanged == 2);
+  CHECK((SequenceFiles(root) == original));
+}
+}  // namespace
+
+TEST_CASE(
     "Sequence repair protects edited cues, import layouts and registrations",
     "[audio-sequence][model-repair]") {
   support::ScratchDataRoot root("sequence-repair");
@@ -284,24 +334,8 @@ TEST_CASE(
     // A missing generated companion must not bypass the complete-pair guard.
     CHECK_FALSE(publish(false));
   }
-  auto edited = SequenceFiles(root);
-  REQUIRE(std::filesystem::remove(root.Root() / missing));
-  const auto repaired = publish(false);
-  INFO(support::ErrorOf(repaired));
-  if (repaired) {
-    CHECK((SequenceFiles(root) == edited));
-    CHECK(Required(publish(false)).unchanged == 2);
-    CHECK((SequenceFiles(root) == edited));
-    REQUIRE(std::filesystem::remove(root.Root() / missing));
-  } else {
-    CHECK(repaired.error().contains("--force"));
-    edited.erase(missing);
-    CHECK((SequenceFiles(root) == edited));
-  }
-  CHECK(Required(publish(true)).converted == 2);
-  CHECK((SequenceFiles(root) == original));
-  CHECK(Required(publish(false)).unchanged == 2);
-  CHECK((SequenceFiles(root) == original));
+  CheckSequenceRepair(root, missing, publish);
+  CheckSequenceRecovery(root, publish, original);
 }
 
 namespace {
