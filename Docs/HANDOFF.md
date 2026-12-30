@@ -2,7 +2,7 @@
 
 ## Current state
 
-`feature/launcher-card-transfer` through `97523c4edf2db444664ab58444b751cbb90a74ee`,
+`feature/launcher-card-transfer` through `8e472f61c261a8fab1f4339ede429c9fc0348f4a`,
 based on `main` at `f57bbaa50`. Branch integration is tracked by
 [#743](https://github.com/JEschete/VS-NativePort/pull/743). The Phase 1 release blockers remain closed.
 
@@ -15,17 +15,19 @@ and [Play preparation](https://github.com/JEschete/VS-NativePort/issues/740#issu
 are fixed on the branch.
 
 Playthrough fixes cover [intro audio continuity](https://github.com/JEschete/VS-NativePort/issues/747#issuecomment-8226155731),
-[the residence skyline](https://github.com/JEschete/VS-NativePort/issues/745#issuecomment-8226315519)
-and [Chain and Defense cursor placement](https://github.com/JEschete/VS-NativePort/issues/746#issuecomment-8226475803).
+[the residence skyline](https://github.com/JEschete/VS-NativePort/issues/745#issuecomment-8226315519),
+[Chain and Defense cursor placement](https://github.com/JEschete/VS-NativePort/issues/746#issuecomment-8226475803)
+and [the two title attract animation bindings](https://github.com/JEschete/VS-NativePort/issues/748#issuecomment-8232704918).
 
 ## Next step
 
-Review the branch for integration. The playthrough log identified two guarded
-animation map overruns ([#748](https://github.com/JEschete/VS-NativePort/issues/748)).
-Capture the actor, model, bank and clip mapping at the two script commands before
-deciding on a fix. No general index fallback is warranted.
+Review the branch for integration. Retain the distinction between
+[playback aliases and authored maps](pipeline/SHARED_ANIMATION_SETS.md#shared-set-definitions-and-publication).
 
 ## Open limits
+
+The separate child-release, camera and weapon attachment warnings in the
+playthrough remain unverified. No link to the corrected animations was established.
 
 The transfer tool supports raw USA `.srm` and `.mcd` cards, not save states
 or every regional or modded edition. Imported saves use natural door spawn.
