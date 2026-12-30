@@ -821,8 +821,9 @@ class ReferenceModelQueue final : public VS::Render::ModelPacketQueue {
             std::uint32_t depth) override {
     auto* destination =
         static_cast<std::uint32_t*>(VS::Render::packetScratch.primitive_cursor);
-    if (depth >= 2048 || words.empty() || words.size() > remaining_)
+    if (depth >= 2048 || words.empty() || words.size() > remaining_) {
       return false;
+    }
     std::ranges::copy(words, destination);
     VS::Legacy::setlen(destination, words.size() - 1);
     VS::Legacy::AddPrim(
@@ -838,10 +839,22 @@ class ReferenceModelQueue final : public VS::Render::ModelPacketQueue {
   std::size_t remaining_ = 0x20000 / sizeof(std::uint32_t);
 };
 
+static void SetUpModelPacketTriangle() {
+  enum { kTriangleCorners = 3, kVertexDepth = 1024 };
+  auto& context = VS::Actors::modelRenderContext;
+  memset(&context, 0, sizeof context);
+  context.projected_vertex_count = kTriangleCorners;
+  context.projected_vertices[0] = (80 << 16) | 80;
+  context.projected_vertices[1] = (80 << 16) | 160;
+  context.projected_vertices[2] = (160 << 16) | 80;
+  for (int index = 0; index < kTriangleCorners; ++index) {
+    context.vertex_depths[index] = kVertexDepth;
+  }
+}
+
 static int ModelPolygonPackets(int colored, int split, int limb,
                                unsigned pulse_mask, unsigned appearance,
                                int override_kind) {
-  enum { kTriangleCorners = 3, kVertexDepth = 1024 };
   unsigned modelWords[32] = {0};
   VS::Actors::ShpModel* model =
       reinterpret_cast<VS::Actors::ShpModel*>(modelWords);
@@ -867,15 +880,7 @@ static int ModelPolygonPackets(int colored, int split, int limb,
   VS::Render::legacyPrimitiveBuffers[0] = memory + 8;
   VS::Render::ModelWorkspace()->palette = 0x1234;
   VS::Render::ModelWorkspace()->texture_page = 0x15;
-  memset(&VS::Actors::modelRenderContext, 0,
-         sizeof VS::Actors::modelRenderContext);
-  VS::Actors::modelRenderContext.projected_vertex_count = 3;
-  VS::Actors::modelRenderContext.projected_vertices[0] = (80 << 16) | 80;
-  VS::Actors::modelRenderContext.projected_vertices[1] = (80 << 16) | 160;
-  VS::Actors::modelRenderContext.projected_vertices[2] = (160 << 16) | 80;
-  for (int index = 0; index < kTriangleCorners; ++index) {
-    VS::Actors::modelRenderContext.vertex_depths[index] = kVertexDepth;
-  }
+  SetUpModelPacketTriangle();
   BuildModelPacketFixture(model, &instance, &options);
   const CVECTOR tint = {128, 96, 64, 0};
   const auto& context = VS::Actors::modelRenderContext;

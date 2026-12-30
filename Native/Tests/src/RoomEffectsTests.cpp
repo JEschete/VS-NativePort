@@ -1640,6 +1640,14 @@ class CapturedRoomSounds {
       VS::Audio::Driver::commandArguments;
   int saved_cursor_ = VS::Audio::nextSfxChannelGroup200;
 };
+
+void CheckSilentRoomAfterPlayback() {
+  LiveRoom silent;
+  CHECK(silent.instance.Instance().sound_bank == nullptr);
+  fx::LiveRoomEffectState().sound_id = 1;
+  fx::LiveRestartRoomEffectSound();
+  CHECK(CapturedRoomSounds::Programs().size() == 1);
+}
 }  // namespace
 
 TEST_CASE("Live room effects play the room instance's sound bank",
@@ -1669,12 +1677,7 @@ TEST_CASE("Live room effects play the room instance's sound bank",
   const auto released = static_cast<VS::Audio::Playback::DataRef>(
       CapturedRoomSounds::Programs().front());
   CHECK(VS::Audio::BoundSound(released).sound == nullptr);
-  // A room without sound effects has no bank and plays nothing.
-  LiveRoom silent;
-  CHECK(silent.instance.Instance().sound_bank == nullptr);
-  fx::LiveRoomEffectState().sound_id = 1;
-  fx::LiveRestartRoomEffectSound();
-  CHECK(CapturedRoomSounds::Programs().size() == 1);
+  CheckSilentRoomAfterPlayback();
 }
 
 TEST_CASE("The room effect module symbols are retired",
