@@ -1010,6 +1010,8 @@ struct GameplayInspectionFixture {
       VS::Menu::Framework::SessionWorkspace().rows;
   VS::Menu::Framework::TrackedItems saved_text =
       VS::Menu::Framework::SessionItemRows();
+  std::vector<VS::Menu::Framework::ListTextIds> saved_labels = std::exchange(
+      VS::Menu::Framework::SessionState().main_menu.list_text, {});
   menu_session_tests::SavedMenuControl saved_menu;
   decltype(VS::Event::isMenuTransitionActive) saved_event_menu =
       VS::Event::isMenuTransitionActive;
@@ -1057,6 +1059,8 @@ struct GameplayInspectionFixture {
     VS::Items::lootListHead = saved_loot;
     VS::Menu::Framework::SessionWorkspace().rows = saved_menu_items;
     VS::Menu::Framework::SessionItemRows() = saved_text;
+    VS::Menu::Framework::SessionState().main_menu.list_text =
+        std::move(saved_labels);
     VS::Event::isMenuTransitionActive = saved_event_menu;
     VS::State::stateFlags.menu_f_submenu = saved_results_kind;
     VS::Menu::Framework::SessionState().submenu_states = saved_submenus;
