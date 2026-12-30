@@ -16,6 +16,7 @@
 
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/DiscLayout.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Content/RoomGeometry.hpp"
@@ -27,6 +28,34 @@
 #include "Platform/Paths.hpp"
 
 namespace VS::Extract {
+
+std::optional<BinaryUse> DiscBinaryUse(std::string_view path) {
+  if (path == "SLUS_010.40" || path == "BATTLE/BATTLE.PRG") {
+    return BinaryUse::kModuleData;
+  }
+  if (path == "MENU/OPMCIMG1.BIN" || path == "MENU/OPMCIMG2.BIN") {
+    return BinaryUse::kIntroSave;
+  }
+  if (path == "TITLE/TITLE.PRG" || path == "ENDING/ENDING.PRG" ||
+      path == "EFFECT/EFFPURGE.BIN") {
+    return BinaryUse::kPortedCode;
+  }
+  const bool plugin = path.starts_with("EFFECT/PLG") && path.ends_with(".BIN");
+  const bool overlay = path == "BATTLE/INITBTL.PRG" ||
+                       path == "GIM/SCREFF2.PRG" ||
+                       (path.starts_with("MENU/") && path.ends_with(".PRG"));
+  if (!plugin && !overlay) return std::nullopt;
+  // Only nonempty programs in the supported edition, not arbitrary BINs
+  // or PRGs. Menu, boot and screen overlays still queue image reads.
+  const auto& files = Content::disc::kFiles;
+  const auto file = std::ranges::lower_bound(files, path, {},
+                                             &Content::disc::FileEntry::path);
+  if (file == files.end() || file->path != path || !file->extent.size) {
+    return std::nullopt;
+  }
+  return plugin ? BinaryUse::kPortedCode : BinaryUse::kOverlayRead;
+}
+
 namespace {
 namespace fs = std::filesystem;
 using Platform::PathText;
@@ -43,8 +72,13 @@ std::string Header(std::string_view receipt) {
                      Launcher::kSupportedDiscSha256);
 }
 
-std::expected<std::string, std::string> Inventory(const fs::path& root,
-                                                  std::string_view receipt) {
+struct FileInventory {
+  std::string lines;
+  std::string runtime_sources;
+};
+
+std::expected<FileInventory, std::string> Inventory(const fs::path& root,
+                                                    std::string_view receipt) {
   std::map<std::string, std::string> hashes;
   for (auto it = fs::recursive_directory_iterator(root);
        it != fs::recursive_directory_iterator(); ++it) {
@@ -66,31 +100,47 @@ std::expected<std::string, std::string> Inventory(const fs::path& root,
     if (!hash) return std::unexpected(hash.error());
     hashes.emplace(path, *std::move(hash));
   }
-  std::string lines;
+  FileInventory inventory;
   for (const auto& [path, hash] : hashes) {
-    lines += std::format("{}  {}\n", hash, path);
+    const auto line = std::format("{}  {}\n", hash, path);
+    inventory.lines += line;
+    if (receipt == kOutputReceipt &&
+        (path == Content::DataStore::ManifestName ||
+         (path.starts_with("disc/") && path != "disc/MOV/TITLE.STR.mkv"))) {
+      inventory.runtime_sources += line;
+    }
   }
-  return lines;
+  return inventory;
 }
 
-bool Supported(std::string_view receipt, std::string_view lines) {
+Result CheckEdition(std::string_view receipt, const FileInventory& inventory) {
   // SLUS-01040: SHA-256 of sorted "HEX  relative/path\n" records, including
   // files.tsv and both original interleaved extents.
   constexpr std::string_view kStageDigest =
       "f6d3f3a7e52389b6a47a3fd2a80a7726badab2182dc96984eed4f3d631283337";
-  return receipt != kSourceReceipt ||
-         Core::Sha256Hex(std::as_bytes(std::span(lines))) == kStageDigest;
+  // The verified stage's 5,160 raw files and sorted runtime files.tsv.
+  // This also binds placeholders and binaries without conversion outputs.
+  constexpr std::string_view kRuntimeSourceDigest =
+      "e582277f8fbe258d2d9960f1e07c373f85925011a75381e58f8e7429beb107a4";
+  const bool stage = receipt == kSourceReceipt;
+  const auto& sources = stage ? inventory.lines : inventory.runtime_sources;
+  if (Core::Sha256Hex(std::as_bytes(std::span(sources))) !=
+      (stage ? kStageDigest : kRuntimeSourceDigest)) {
+    return std::unexpected(
+        stage ? "Staged files differ from the supported disc inventory"
+              : "Runtime disc sources or files.tsv differ from SLUS-01040");
+  }
+  return {};
 }
 
 Result Seal(const fs::path& root, std::string_view receipt) {
-  auto lines = Inventory(root, receipt);
-  if (!lines) return std::unexpected(lines.error());
-  if (!Supported(receipt, *lines)) {
-    return std::unexpected(
-        "Staged files differ from the supported disc inventory");
+  auto inventory = Inventory(root, receipt);
+  if (!inventory) return std::unexpected(inventory.error());
+  if (auto valid = CheckEdition(receipt, *inventory); !valid) {
+    return valid;
   }
   return Platform::WriteFileAtomically(root / Utf8Path(receipt),
-                                       Header(receipt) + *lines);
+                                       Header(receipt) + inventory->lines);
 }
 
 Result Verify(const fs::path& root, std::string_view receipt) {
@@ -106,9 +156,9 @@ Result Verify(const fs::path& root, std::string_view receipt) {
     return std::unexpected(PathText(file) +
                            ": wrong pipeline version or edition");
   }
-  auto lines = Inventory(root, receipt);
-  if (!lines) return std::unexpected(lines.error());
-  std::string_view remaining(*lines);
+  auto inventory = Inventory(root, receipt);
+  if (!inventory) return std::unexpected(inventory.error());
+  std::string_view remaining(inventory->lines);
   while (std::getline(in, line)) {
     line += '\n';
     if (!remaining.starts_with(line)) {
@@ -122,10 +172,7 @@ Result Verify(const fs::path& root, std::string_view receipt) {
     return std::unexpected(PathText(file) +
                            ": incomplete inventory or additional files");
   }
-  if (!Supported(receipt, *lines)) {
-    return std::unexpected("Not a supported SLUS-01040 staging inventory");
-  }
-  return {};
+  return CheckEdition(receipt, *inventory);
 }
 
 // Publish only by renaming a private sibling. A failed attempt cannot
@@ -189,18 +236,64 @@ Result WriteStage(const Content::Disc& disc, const fs::path& root) {
   return Seal(root, kSourceReceipt);
 }
 
-bool PartialModule(std::string_view path) {
-  return path == "SLUS_010.40" || path.ends_with(".PRG") ||
-         (path.starts_with("EFFECT/") && path.ends_with(".BIN")) ||
-         path == "MENU/OPMCIMG1.BIN" || path == "MENU/OPMCIMG2.BIN";
-}
-
 struct Coverage {
-  std::string table = "path\tstatus\n";
+  std::string table = "path\tstatus\tuse\n";
+  std::string previous_table = "path\tstatus\n";
   std::size_t converted = 0;
   std::size_t skipped = 0;
-  std::vector<std::string> partial;
+  std::size_t ported = 0;
+  std::vector<std::string> dependencies;
+
+  void Record(const std::string& path, std::string_view status,
+              std::string_view use = {}) {
+    table += std::format("{}\t{}\t{}\n", path, status, use);
+    previous_table +=
+        std::format("{}\t{}\n", path, use.empty() ? status : "unconverted");
+  }
+
+  void Report() const {
+    Core::LogInfo("extract",
+                  "runtime inventory: {} converted, {} skipped, {} "
+                  "ported-code, {} tracked-compat-binary, 0 unsupported",
+                  converted, skipped, ported, dependencies.size());
+  }
 };
+
+Result AccountBinary(Coverage& coverage, const std::string& path, BinaryUse use,
+                     const Content::ConversionManifest& manifest) {
+  if (use == BinaryUse::kPortedCode) {
+    ++coverage.ported;
+    coverage.Record(path, "ported-code", "no-runtime-read");
+    return {};
+  }
+  std::string_view reason = "overlay-read";
+  if (use == BinaryUse::kModuleData) {
+    reason = "module-data";
+  } else if (use == BinaryUse::kIntroSave) {
+    const auto* icon = manifest.Find(path == "MENU/OPMCIMG1.BIN"
+                                         ? "image.ui.courtyard-card-icon"
+                                         : "image.ui.dtok-card-icon");
+    if (!icon || icon->source != path) {
+      return std::unexpected(path + ": missing converted checkpoint icon");
+    }
+    reason = "intro-save-snapshot";
+  }
+  coverage.dependencies.push_back(path);
+  coverage.Record(path, "tracked-compat-binary", reason);
+  return {};
+}
+
+bool Skippable(const Content::DataStore& store,
+               const Content::DataStore::Entry& file) {
+  if (file.size <= 1 || file.path == "SYSTEM.CNF" ||
+      (file.path.ends_with(".HF1") && file.size == kEmptyHelpBytes)) {
+    return true;
+  }
+  if (!file.path.ends_with(".EVT")) return false;
+  const auto bytes = store.ReadAll(file);
+  return bytes &&
+         std::ranges::all_of(*bytes, [](u8 byte) { return byte == 0; });
+}
 
 std::expected<Coverage, std::string> CheckRuntime(const fs::path& root) {
   Content::DataStore::ScopedOverride restore;
@@ -233,20 +326,20 @@ std::expected<Coverage, std::string> CheckRuntime(const fs::path& root) {
   Coverage result;
   for (const auto& file : store->Entries()) {
     const auto& path = file.path;
-    if (file.size != 0 && PartialModule(path)) {
-      result.partial.push_back(path);
-      result.table += path + "\tunconverted\n";
+    if (const auto binary = DiscBinaryUse(path)) {
+      if (auto valid =
+              AccountBinary(result, path, *binary, *store->Conversions());
+          !valid) {
+        return std::unexpected(valid.error());
+      }
     } else if (sources.contains(path)) {
       ++result.converted;
-      result.table += path + "\tconverted\n";
-    } else if (file.size <= 1 || path == "SYSTEM.CNF" ||
-               (path.ends_with(".HF1") && file.size == kEmptyHelpBytes) ||
-               path.ends_with(".EVT")) {
+      result.Record(path, "converted");
+    } else if (Skippable(*store, file)) {
       ++result.skipped;
-      result.table += path + "\tskipped\n";
+      result.Record(path, "skipped");
     } else {
-      return std::unexpected(path +
-                             ": no native conversion or placeholder policy");
+      return std::unexpected(path + ": unsupported or unaccounted disc file");
     }
   }
   return result;
@@ -261,10 +354,7 @@ Result SealRuntime(const fs::path& root) {
   fs::remove(cache / "source-verification.json");
   fs::remove(cache / "catalog.sqlite");
   if (fs::is_directory(cache) && fs::is_empty(cache)) fs::remove(cache);
-  Core::LogInfo(
-      "extract",
-      "runtime verified: {} converted, {} skipped, {} not fully converted",
-      coverage->converted, coverage->skipped, coverage->partial.size());
+  coverage->Report();
   if (auto written = Platform::WriteFileAtomically(root / Utf8Path(kCoverage),
                                                    coverage->table);
       !written) {
@@ -373,22 +463,32 @@ Result StageDisc(const fs::path& cue, const fs::path& stage) {
       [&](const fs::path& root) { return WriteStage(**disc, root); });
 }
 
-Result ValidateOutput(const fs::path& output, bool runtime_only) {
+Result ValidateOutput(const fs::path& output, Validation mode) {
   if (auto valid = Verify(output, kOutputReceipt); !valid) {
     return valid;
   }
   auto report = CheckRuntime(output);
   if (!report) return std::unexpected(report.error());
-  Core::LogInfo("extract",
-                "runtime inventory: {} converted, {} skipped, {} not "
-                "whole-file conversions",
-                report->converted, report->skipped, report->partial.size());
-  if (!runtime_only && !report->partial.empty()) {
-    for (const auto& path : report->partial) {
-      Core::LogError("extract", "not fully converted: {}", path);
+  auto bytes = ReadFileBytes(output / Utf8Path(kCoverage));
+  if (!bytes) return std::unexpected(bytes.error());
+  const auto matches = [&](const std::string& table) {
+    return std::ranges::equal(*bytes, std::as_bytes(std::span(table)));
+  };
+  if (!matches(report->table)) {
+    if (!matches(report->previous_table)) {
+      return std::unexpected(
+          "coverage.tsv disagrees with the runtime inventory");
+    }
+    Core::LogInfo("extract", "verified previous two-column coverage.tsv");
+  }
+  report->Report();
+  if (mode == Validation::kStrictNoBinaryDeps &&
+      !report->dependencies.empty()) {
+    for (const auto& path : report->dependencies) {
+      Core::LogError("extract", "tracked runtime binary dependency: {}", path);
     }
     return std::unexpected(
-        "Full conversion readiness is incomplete; see coverage.tsv");
+        "Runtime binary dependencies remain; see coverage.tsv");
   }
   return {};
 }
@@ -408,7 +508,7 @@ Result ConvertStage(const fs::path& stage, const fs::path& output,
   if (auto verified = VerifyStage(source); !verified) {
     return verified;
   }
-  if (fs::exists(target)) return ValidateOutput(target, true);
+  if (fs::exists(target)) return ValidateOutput(target);
   const auto entries = Content::DataStore::LoadManifest(source);
   if (!entries) return std::unexpected(entries.error());
   std::vector<Content::DiscEntry> files;

@@ -122,7 +122,12 @@
 - **Asset gate:**
   - 1a requires the extractor skeleton, the manifest, Tier 1 for the tables that 1b reads, and text.
   - **1b requires the title-slice assets:** title art, fonts, menu text, `TITLE.STR`, and the title music and its banks.
-  - **The Phase 1 exit gate requires CONTENT_LEDGER at 100 %.** Every row must be `converted` + `round_trip=pass`, or `skipped` with a reason, and the manifest must have 0 `unconverted` entries.
+  - **Source accounting ([#217](https://github.com/JEschete/VS-NativePort/issues/217)):** convertible assets require
+    `converted` + `round_trip=pass` or a justified `skipped`. The whole-file ledger above deliberately leaves
+    executables and intro save snapshots `unconverted`. [Runtime validation](STAGED_CONVERSION.md) accounts for
+    them separately as ported code or tracked binary dependencies, never as whole-file conversions. Unsupported
+    or unaccounted files fail validation. `--strict-no-binary-deps` additionally rejects any remaining module,
+    queued overlay or snapshot payload read; see [MODULE_DATA](../ledgers/MODULE_DATA.csv) for module-copy rows.
 
 ---
 

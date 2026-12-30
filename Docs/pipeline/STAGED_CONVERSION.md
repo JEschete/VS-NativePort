@@ -41,7 +41,6 @@ new conversion at an existing modded installation.
 .\VS.Extract.exe stage 'D:\My discs\SLUS-01040.cue' 'D:\Work\Original files'
 .\VS.Extract.exe verify-stage 'D:\Work\Original files'
 .\VS.Extract.exe convert 'D:\Work\Original files' 'D:\Games\Native\data' --ffmpeg 'D:\Media tools\ffmpeg.exe'
-.\VS.Extract.exe validate 'D:\Games\Native\data' --runtime-only
 .\VS.Extract.exe validate 'D:\Games\Native\data'
 ```
 
@@ -59,15 +58,28 @@ Check `$LASTEXITCODE` after each command; zero means that check succeeded.
   includes its own `disc` source files for validation and remaining compatibility
   readers; it does not refer back to the staging directory. The source image
   and stage can be taken offline for play.
-- `validate --runtime-only` checks the generated file inventory and runtime
-  startup contract, not visual fidelity. `runtime.sha256` version 1 covers
-  the generated files including `manifest.json` and `coverage.tsv`, excluding
-  disposable `.cache` files. The inventories detect changes; they are not
-  signatures. The game uses its normal typed validation for authored data.
-- `validate` additionally requires whole-file conversion. It **returns nonzero**
-  and lists each unresolved source while module or menu files have only partial
-  conversions. `coverage.tsv` distinguishes converted, deliberately skipped
-  and unconverted inputs. A runnable extraction is not full readiness.
+- `validate` (also accepted as `validate --runtime-only`) exits **0** when
+  the generated inventory, schemas, catalogs, manifest and source dependencies
+  validate and every disc file is accounted for. A missing, changed or
+  unsupported asset fails validation. `runtime.sha256` version 1 covers the
+  generated files including `manifest.json` and `coverage.tsv`, excluding
+  disposable `.cache` files. The raw originals and `files.tsv` also have an
+  independent edition check. Inventories detect changes; they are not signatures.
+  The game uses its normal typed validation for authored data.
+
+`coverage.tsv` reports each path, status and binary use. `converted` means
+whole-file conversion; `skipped` covers known placeholders, filler and boot
+configuration. `ported-code` means code replaced by C++ with no runtime
+payload read. `tracked-compat-binary` distinguishes module data, queued
+overlay reads and the two intro save snapshots. The snapshots' icons are
+converted, not their game-state payloads. An older two-column report is
+accepted only when it exactly matches the previous classification; validation
+still recomputes and prints the current counts without rewriting the tree.
+
+For a separate **developer audit**, run
+`.\VS.Extract.exe validate 'D:\Games\Native\data' --strict-no-binary-deps`.
+It performs the same checks, lists every tracked runtime binary and returns
+**1** while any remain. Ported code alone does not fail this audit.
 
 Repeat the same commands to check and reuse a completed stage or runtime tree.
 Changes, missing files, stale versions and unrecognized destinations are refused

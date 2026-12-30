@@ -19,6 +19,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Content/Disc.hpp"
+#include "Content/ModuleData.hpp"
 #include "Content/MovieEncoder.hpp"
 #include "Extract/AssetPipeline.hpp"
 #include "Launcher/Setup.hpp"
@@ -462,9 +463,46 @@ TEST_CASE("Incomplete and nested trees cannot start a staged conversion",
   const auto nested = VS::Extract::ConvertStage(stage, stage / "data", convert);
   REQUIRE_FALSE(nested);
   CHECK(nested.error().contains("separate"));
-  CHECK_FALSE(VS::Extract::ValidateOutput(stage, true));
+  CHECK_FALSE(VS::Extract::ValidateOutput(stage));
   CHECK_FALSE(called);
   CHECK_FALSE(fs::exists(out));
+}
+
+TEST_CASE("Binary coverage distinguishes retired code from live disc reads",
+          "[asset-pipeline]") {
+  using VS::Extract::BinaryUse;
+  using VS::Extract::DiscBinaryUse;
+  CHECK(DiscBinaryUse("EFFECT/PLG005.BIN") == BinaryUse::kPortedCode);
+  CHECK(DiscBinaryUse("TITLE/TITLE.PRG") == BinaryUse::kPortedCode);
+  CHECK(DiscBinaryUse("SLUS_010.40") == BinaryUse::kModuleData);
+  CHECK(DiscBinaryUse("BATTLE/BATTLE.PRG") == BinaryUse::kModuleData);
+  CHECK(DiscBinaryUse("BATTLE/INITBTL.PRG") == BinaryUse::kOverlayRead);
+  CHECK(DiscBinaryUse("MENU/MAINMENU.PRG") == BinaryUse::kOverlayRead);
+  CHECK(DiscBinaryUse("MENU/OPMCIMG1.BIN") == BinaryUse::kIntroSave);
+  CHECK(DiscBinaryUse("MENU/OPMCIMG2.BIN") == BinaryUse::kIntroSave);
+}
+
+TEST_CASE("Binary coverage never exempts arbitrary files or empty overlays",
+          "[asset-pipeline]") {
+  for (const auto* path :
+       {"EFFECT/PLG999.BIN", "EFFECT/UNKNOWN.BIN", "MENU/MENUA.PRG",
+        "MENU/UNKNOWN.PRG", "MENU/OPMCIMG3.BIN", "OTHER/TITLE.PRG"}) {
+    CAPTURE(path);
+    CHECK_FALSE(VS::Extract::DiscBinaryUse(path));
+  }
+}
+
+TEST_CASE("The binary audit includes every module copy and relocation source",
+          "[asset-pipeline][module]") {
+  const auto check = [](const auto& entries) {
+    for (const auto& entry : entries) {
+      CAPTURE(entry.module);
+      CHECK(VS::Extract::DiscBinaryUse(entry.module) ==
+            VS::Extract::BinaryUse::kModuleData);
+    }
+  };
+  check(Content::ModuleDataEntries());
+  check(Content::ModulePointerTables());
 }
 
 TEST_CASE("The extractor stops when a movie cannot be converted",

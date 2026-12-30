@@ -314,9 +314,9 @@ map every entry to its old path, so moving an entry back restores it.
 ## 5. Convert the game data (asset extraction)
 
 For a fresh checkout or converter ZIP use the [staged pipeline](pipeline/STAGED_CONVERSION.md).
-`pipeline` combines `stage` and `convert`; `validate --runtime-only` checks the generated
-tree. Strict `validate` also reports every incomplete whole-file conversion and fails until
-none remain. Both game configurations use the same `Native\data`.
+`pipeline` combines `stage` and `convert`; `validate` checks the generated tree and accounts
+for every disc file. `validate --strict-no-binary-deps` also rejects tracked runtime binary
+reads. Both game configurations use the same `Native\data`.
 
 **Existing developer commands:**
 

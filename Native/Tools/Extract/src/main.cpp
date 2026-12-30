@@ -106,7 +106,8 @@ int Usage() {
       "  VS.Extract stage <disc.cue> <stage>\n"
       "  VS.Extract verify-stage <stage>\n"
       "  VS.Extract convert <stage> <outdir> [--ffmpeg <ffmpeg.exe>]\n"
-      "  VS.Extract validate <outdir> [--runtime-only]\n"
+      "  VS.Extract validate <outdir> [--strict-no-binary-deps | "
+      "--runtime-only]\n"
       "  VS.Extract room-preview <datadir> <room-id> <new-folder>\n"
       "  VS.Extract list    <disc.cue|disc.chd|folder>\n"
       "  VS.Extract streams <disc.cue|disc.chd|folder> <outdir> [--ffmpeg "
@@ -1258,10 +1259,18 @@ std::optional<int> PipelineCommand(std::string_view cmd, int argc,
     return ReportStage(cmd, Extract::StageDisc(path(2), path(kOutputArgument)));
   }
   if (cmd == "validate") {
-    const bool runtime = argc == kExtractArguments &&
-                         std::string_view(argv[3]) == "--runtime-only";
-    if (!runtime && argc != kMinimumArguments) return Usage();
-    return ReportStage(cmd, Extract::ValidateOutput(path(2), runtime));
+    auto mode = Extract::Validation::kRuntime;
+    if (argc == kExtractArguments) {
+      const std::string_view flag = argv[3];
+      if (flag == "--strict-no-binary-deps") {
+        mode = Extract::Validation::kStrictNoBinaryDeps;
+      } else if (flag != "--runtime-only") {
+        return Usage();
+      }
+    } else if (argc != kMinimumArguments) {
+      return Usage();
+    }
+    return ReportStage(cmd, Extract::ValidateOutput(path(2), mode));
   }
   if (cmd != "convert" && cmd != "pipeline") return std::nullopt;
   const int args =
@@ -1294,7 +1303,7 @@ std::optional<int> PipelineCommand(std::string_view cmd, int argc,
     return ExtractDisc(disc, pending, ffmpeg, files);
   };
   return ReportStage(
-      "runtime conversion (see coverage.tsv for partial sources)",
+      "runtime conversion (see coverage.tsv for source dispositions)",
       Extract::ConvertStage(stage, out, convert));
 }
 
