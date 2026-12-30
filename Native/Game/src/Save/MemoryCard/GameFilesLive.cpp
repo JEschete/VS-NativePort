@@ -99,22 +99,8 @@ static_assert(offsetof(VS::Save::SaveFileStats, map_completion) ==
 static_assert(sizeof(VS::Save::GameSaveImage::settings) == kSettingsBytes);
 static_assert(offsetof(VS::State::StateFlags, puzzle_mode) ==
               kStateFlagsPuzzleModeOffset);
-// One room of the card's recent-room section (D_80061078_t). The live rooms
-// hold native records; only this adapter converts them.
-struct LegacyRoomEnemyStates {
-  std::uint8_t recency;
-  std::uint8_t zone_id;
-  std::uint16_t map_id;
-  std::uint32_t next_slot;
-  std::array<VS::Actors::LegacyRoomActorRecord, VS::State::kRoomActorStateSlots>
-      actor_states;
-};
-static_assert(sizeof(LegacyRoomEnemyStates) == kRoomEnemyStatesBytes);
-static_assert(offsetof(LegacyRoomEnemyStates, next_slot) ==
-              kRoomEnemyNextSlotOffset);
 static_assert(std::extent_v<decltype(VS::State::recentRoomEnemyStates)> ==
               kRoomStateSlotCount);
-using LegacySection = std::array<LegacyRoomEnemyStates, kRoomStateSlotCount>;
 static_assert(Content::kSaveFileIconCount == kFileIconCount);
 static_assert(Content::kSaveFileIconColors * sizeof(std::uint16_t) ==
               kIconPaletteBytes);

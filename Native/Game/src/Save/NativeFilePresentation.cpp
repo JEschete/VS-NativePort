@@ -123,6 +123,22 @@ std::expected<Content::NativeText, std::string> RoomName(
   }
   return name;
 }
+int SavePointArtwork(const Content::RoomNavigation& navigation) {
+  int artwork = -1;
+  // F00547 Field_CurrentSavePointId, BATTLE/146C.c:15530: kind16 activation is
+  // the original saveLocations/artwork ID. F02756/F03623 subtract one; chest
+  // IDs and arbitrary rooms have no image.
+  for (const Content::RoomFloorTrigger& trigger : navigation.floor_triggers) {
+    if (trigger.kind != Content::RoomFloorTriggerKind::kSavePoint) continue;
+    const std::uint32_t id = trigger.save_point_id;
+    if (id == 0 || id > kArtworkCount) continue;
+    const int candidate = static_cast<int>(id) - 1;
+    if (artwork != -1 && artwork != candidate) return -1;
+    artwork = candidate;
+  }
+  return artwork;
+}
+
 std::expected<int, std::string> LocationArtwork(const Content::DataStore& store,
                                                 const Location& location) {
   const auto room_id =
@@ -138,20 +154,7 @@ std::expected<int, std::string> LocationArtwork(const Content::DataStore& store,
   if (!records) {
     return std::unexpected(std::format("save summary: {}", records.error()));
   }
-  int artwork = -1;
-  // F00547 Field_CurrentSavePointId, BATTLE/146C.c:15530: kind16 activation is
-  // the original saveLocations/artwork ID. F02756/F03623 subtract one; chest
-  // IDs and arbitrary rooms have no image.
-  for (const Content::RoomFloorTrigger& trigger :
-       records->navigation.floor_triggers) {
-    if (trigger.kind != Content::RoomFloorTriggerKind::kSavePoint) continue;
-    const std::uint32_t id = trigger.save_point_id;
-    if (id == 0 || id > kArtworkCount) continue;
-    const int candidate = static_cast<int>(id) - 1;
-    if (artwork != -1 && artwork != candidate) return -1;
-    artwork = candidate;
-  }
-  return artwork;
+  return SavePointArtwork(records->navigation);
 }
 
 class Frontend {
@@ -399,7 +402,7 @@ unsigned FileMapCompletion(const VS::State::RoomVisitFlags& visits,
 }
 
 std::expected<NativeFileSummary, std::string> DescribeNativeFile(
-    const Document& document) {
+    const Document& document, const Content::RoomNavigation* navigation) {
   if (document.new_game_entry) {
     NativeFileSummary summary;
     constexpr std::string_view kClearName = "CLEAR GAME";
@@ -416,6 +419,9 @@ std::expected<NativeFileSummary, std::string> DescribeNativeFile(
   }
   const auto name = RoomName(*store, document.state.location);
   if (!name) return std::unexpected(name.error());
+  if (navigation) {
+    return NativeFileSummary{*name, SavePointArtwork(*navigation)};
+  }
   const auto artwork = LocationArtwork(*store, document.state.location);
   if (!artwork) return std::unexpected(artwork.error());
   return NativeFileSummary{*name, *artwork};

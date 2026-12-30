@@ -9,6 +9,10 @@
 #include <string_view>
 #include <vector>
 
+namespace VS::Content {
+class Disc;
+}
+
 namespace VS::Launcher {
 
 struct Settings {
@@ -52,6 +56,8 @@ struct ProgressUpdate {
   int percent = -1;
 };
 using Progress = std::function<void(const ProgressUpdate&)>;
+inline constexpr std::string_view kSetupPrefix = "Setup: ";
+inline constexpr auto kSetupVerified = "Asset verification complete.";
 
 enum class CuePolicy { kAllowRenamed, kRequireDeclared };
 std::expected<std::filesystem::path, std::string> ValidateCue(
@@ -69,9 +75,17 @@ Result SaveSettings(const std::filesystem::path& state,
 std::expected<bool, std::string> MigrateLegacyState(
     const std::filesystem::path& legacy, const std::filesystem::path& state);
 Result CleanAssetLeftovers(const std::filesystem::path& state);
+Result VerifyExtractedAssets(const std::filesystem::path& data,
+                             const Content::Disc& disc,
+                             const Progress& progress);
 // Only for a fresh, verified import. Never reseal an existing edit tree.
 Result WriteImportedAssetInventory(const std::filesystem::path& staging,
-                                   const VerifiedDisc& source);
+                                   const VerifiedDisc& source,
+                                   const Progress& progress = {});
+Result RunAssetSetup(const std::vector<std::string>& arguments,
+                     const std::filesystem::path& log,
+                     const std::filesystem::path& staging,
+                     const Progress& progress);
 Result ActivateAssets(const std::filesystem::path& staging,
                       const std::filesystem::path& data,
                       const std::filesystem::path& previous);

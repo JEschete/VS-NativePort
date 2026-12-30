@@ -75,16 +75,13 @@ See [compact font metrics](FORMAT_MAP.md#compact-hud-font) for advances and kern
 **GIM atlases and compositions (#209):** `VS.Extract images` converts each
 `GIM\*.GIM` into indexed 4-bit and 8-bit atlas PNGs, their `.image.json`
 sidecars and palette rows, plus a `vs.gim-composition` version 2 JSON document.
-`gim-composition` version 3 imports semantic identities from
-`Content/SplashImages.hpp`, such as `asset.gim.manor-fire` and
-`image.gim.credits-music-and-sound.indexed4`. Source filenames remain in
-provenance and explicit compatibility mappings; event JSON writes the semantic
-IDs and still accepts the old source IDs when reading existing authored events.
-Visually similar caption and logo variants retain distinct identities.
-Upgrading version 2 output preserves authored layouts, names and image data
-while rebinding the composition and both atlases together. An invalid native
-resource or changed import source is an error unless `images --force`
-explicitly requests reimport; unchanged runs validate and retain native edits.
+`gim-composition` v3 uses distinct semantic IDs from `Content/SplashImages.hpp`
+(e.g. `asset.gim.manor-fire`), including caption and logo variants. Event JSON
+writes semantic IDs but accepts old IDs; source filenames remain in provenance
+and compatibility mappings. Upgrading v2 rebinds the composition and both
+atlases without changing authored layouts, names or pixels. Unchanged runs
+validate and retain edits. Invalid resources or changed sources require
+`images --force` to reimport.
 The composition records stable asset and image IDs, source hash and
 byte length, source layer indices, palette modes, offsets and tile words, and
 each layer's native palette binding and atlas-cell placement. `source_word` and
@@ -97,7 +94,10 @@ screen cells are row-major, and array order determines layer order. A null
 `atlas` makes a screen cell empty. Named `palette_mode` values select a
 layer-local 4-bit palette, the shared 8-bit palette, or the image-owned 8-bit
 palette. `palette_row` selects the image palette; `backdrop_color_word` must
-agree with that row's first colour. The two atlas depths are views of the same
+agree with that row's first colour. Shrinking full-screen scene backdrops
+panning up use a uniform scale floor to cover the top edge, without changing
+overlays or tweens ([#745](https://github.com/JEschete/VS-NativePort/issues/745)).
+The two atlas depths are views of the same
 packed texels, so pixel edits must keep those views consistent; palette edits
 are independent. `gim-composition.schema.json` defines the document shape.
 The manifest registers one composition and two atlas image outputs per

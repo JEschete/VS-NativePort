@@ -814,6 +814,39 @@ Render::GimImageSet NativeSet(const VS::Content::GimCompositionAssets& assets) {
   return set;
 }
 
+TEST_CASE(
+    "A full scene backdrop covers the top of the residence window during the "
+    "camera pullback",
+    "[render-gim][gim-backdrop]") {
+  auto set = NativeSet(MakeAssets());
+  auto& layer = set.layers.front();
+  layer.columns = Render::kGimScreenWidth / Render::kGimTileWidth;
+  layer.rows = Render::kGimScreenHeight / Render::kGimTileHeight;
+  const auto cell = layer.cells.front();
+  layer.cells.assign(layer.columns * layer.rows, cell);
+  layer.backdrop_color = 0x0800;
+  constexpr int kEndScale = 21 * kQ12Unit / 32;
+  layer.placement = {.offset_x = 20,
+                     .offset_y = -20,
+                     .scale_and_order = Render::kGimSceneOrderFlag | kEndScale};
+  const auto firstTile = [&] {
+    Render::GimDraws draws;
+    REQUIRE(Render::DrawGimLayer(draws, set, 0));
+    const auto tile = std::ranges::find_if(
+        draws, [](const auto& draw) { return draw.material.textured; });
+    if (tile == draws.end()) FAIL("Missing backdrop tiles");
+    return tile->corners.front();
+  };
+  const auto sky = firstTile();
+  CHECK(sky.y <= 0);
+  CHECK(layer.placement.scale_and_order ==
+        (Render::kGimSceneOrderFlag | kEndScale));
+  layer.placement.scale_and_order = kEndScale;
+  const auto overlay = firstTile();
+  CHECK(overlay.y == 21);
+  CHECK(overlay.x == 75);
+}
+
 struct NativeGimRenderer {
   VS::test_support::GpuFixture gpu;
   Render::FieldText field{gpu.renderer};

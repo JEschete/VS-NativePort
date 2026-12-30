@@ -35,6 +35,7 @@ inline constexpr std::size_t kDirectoryCapacity = 15;
 inline constexpr std::size_t kFilenameBytes = 32;
 inline constexpr std::size_t kDirectoryNameBytes = 20;
 inline constexpr std::uint32_t kSaveSignature = 0x20000107;
+inline constexpr std::uint8_t kClearSaveLocation = 0x30;
 // Slot states at or above this are in-use saves; the value is the save's
 // random identity.
 inline constexpr std::uint32_t kFirstInUseSlotState = 3;
@@ -454,6 +455,15 @@ CardReadiness AdvanceCardReadiness(CardReadinessState& state, CardHost& card,
 // host. `apply` checks only the applied blocks.
 std::expected<void, SaveImageError> ValidateAndApplyLoadedSave(
     SaveStateHost& state, SaveImage incoming, bool apply);
+// Offline transfer checks the entire file, including the storage container,
+// without applying anything to live game state.
+[[nodiscard]] std::expected<void, SaveImageError> DecodeCardFile(
+    SaveImage image);
+// Package a copy of an existing save, not a new gameplay save. Keep both
+// save counters, the captured Ashley data and the source container intact.
+[[nodiscard]] std::expected<void, SaveImageError> PackageCardCopy(
+    SaveStateHost& state, SaveWorkspace workspace, ConstSummaryTable summaries,
+    std::int32_t target_file);
 std::expected<void, SaveImageError> PackageGameSave(SaveStateHost& state,
                                                     SaveWorkspace workspace,
                                                     ConstSummaryTable summaries,

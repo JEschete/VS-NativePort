@@ -689,9 +689,19 @@ TEST_CASE("Prepared-cache metadata cannot bypass source-disc verification",
   fixture.Ready();
   REQUIRE(Launcher::CheckAssets(fixture.root / "assets", fixture.image)
               .has_value());
-  for (const auto* name : {"VS.Desktop.exe", "VS.Extract.exe", "SDL3.dll",
-                           "dav1d.dll", "sfizz.dll", "webm.dll", "chdr.dll"}) {
-    std::ofstream(fixture.root / name) << "synthetic installation";
+#ifdef _DEBUG
+  const auto desktop = fixture.root / "Desktop";
+  const auto tools = fixture.root.parent_path() / "Release";
+  fs::create_directories(desktop);
+  fs::create_directories(tools);
+#else
+  const auto& desktop = fixture.root;
+  const auto& tools = fixture.root;
+#endif
+  std::ofstream(tools / "VS.Extract.exe") << "synthetic converter";
+  for (const auto* name : {"VS.Desktop.exe", "SDL3.dll", "dav1d.dll",
+                           "sfizz.dll", "webm.dll", "chdr.dll"}) {
+    std::ofstream(desktop / name) << "synthetic installation";
   }
   const auto saves = fixture.root / "uncreated saves";
   std::vector<Launcher::SetupStage> stages;
@@ -1126,6 +1136,14 @@ TEST_CASE(
   const auto arguments =
       Launcher::GameArguments(fixture.root, fixture.root / "assets", settings);
   REQUIRE(arguments.size() == 5);
+#ifdef _DEBUG
+  std::ofstream(fixture.root / "VS.Desktop.exe") << "stale executable";
+  CHECK(VS::Platform::Utf8Path(arguments.front()) ==
+        fixture.root / "Desktop" / "VS.Desktop.exe");
+#else
+  CHECK(VS::Platform::Utf8Path(arguments.front()) ==
+        fixture.root / "VS.Desktop.exe");
+#endif
   CHECK(arguments[1] == "--data");
   CHECK(arguments[3] == "--save-dir");
   CHECK(VS::Platform::Utf8Path(arguments[4]) == settings.saves);
@@ -1168,4 +1186,58 @@ TEST_CASE("Setup subprocesses add to the log instead of overwriting it",
   REQUIRE(earlier != std::string::npos);
   REQUIRE(later != std::string::npos);
   CHECK(earlier < later);
+}
+
+TEST_CASE(
+    "Asset preparation streams stages without losing diagnostics or blocking "
+    "on a full pipe",
+    "[launcher][platform][setup-progress]") {
+  LauncherFixture fixture;
+  const auto log = fixture.root / "setup.log";
+  std::ofstream(log) << "earlier run\n";
+  const std::vector<std::string> arguments{
+      "cmd.exe", "/d", "/c",
+      "(echo Setup: Reading disc files...) & "
+      "(for /L %i in (1,1,4096) do @echo diagnostic %i) & "
+      "(echo extra detail 1>&2) & (echo Setup: Asset verification complete.)"};
+  std::vector<std::string> updates;
+  const auto result =
+      Launcher::RunAssetSetup(arguments, log, fixture.root,
+                              [&](const Launcher::ProgressUpdate& update) {
+                                updates.push_back(update.message);
+                              });
+  if (!result) FAIL(result.error());
+  CHECK(updates == std::vector<std::string>{"Reading disc files...",
+                                            "Asset verification complete."});
+  const auto text = LauncherFixture::Read(log);
+  CHECK(text.starts_with("earlier run"));
+  CHECK(text.contains("diagnostic 4096"));
+  CHECK(text.contains("extra detail"));
+  CHECK(text.contains("Setup: Asset verification complete."));
+}
+
+TEST_CASE(
+    "Setup distinguishes a closed console, converter failure and missing "
+    "verification",
+    "[launcher][platform][setup-progress]") {
+  LauncherFixture fixture;
+  const auto log = fixture.root / "setup.log";
+  const auto staging = fixture.root / "incomplete";
+  const auto run = [&](const std::string& command) {
+    return Launcher::RunAssetSetup({"cmd.exe", "/d", "/c", command}, log,
+                                   staging,
+                                   [](const Launcher::ProgressUpdate&) {});
+  };
+  const auto interrupted = run("exit /b -1073741510");
+  REQUIRE_FALSE(interrupted);
+  CHECK(interrupted.error().contains("interrupted"));
+  CHECK(interrupted.error().contains(VS::Platform::PathText(staging)));
+  CHECK(interrupted.error().contains(VS::Platform::PathText(log)));
+  const auto failed =
+      run("(echo Setup: Asset verification complete.) & exit /b 7");
+  REQUIRE_FALSE(failed);
+  CHECK(failed.error().contains("exit code 7"));
+  const auto incomplete = run("exit /b 0");
+  REQUIRE_FALSE(incomplete);
+  CHECK(incomplete.error().contains("did not confirm"));
 }

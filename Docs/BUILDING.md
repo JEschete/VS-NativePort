@@ -209,7 +209,7 @@ C++ targets, ClangCL, Windows SDK and bundled vcpkg components from section 1.
 3. Set **VS.Desktop** as the startup project (it is the default).
 4. Press F5. The first build restores the vcpkg packages automatically.
 
-`VS.Desktop` Debug keeps symbols, detailed/frame logs and GPU validation while linking optimized Release libraries. Its runtime is `build\Debug\Desktop\`; this preserves Debug DLLs for other targets and leaves catalog validation enabled ([#592](https://github.com/JEschete/VS-NativePort/issues/592)).
+Debug Desktop builds and links Release Engine, Content and Game, retaining symbols, logs and GPU validation in `build\Debug\Desktop\`. Debug Launcher waits for Desktop before building Release `VS.Extract` for setup. No prior Release build is needed ([#742](https://github.com/JEschete/VS-NativePort/issues/742)).
 
 ### 4.3 Output
 
@@ -633,11 +633,10 @@ trace event.
 Release builds show the problems in a warning box. `--scripted` runs never read the file. The launcher does not
 forward `--input-config` yet.
 
-The native file menu's initial milestone is on #18. Native slots
-are `slot00.vssave` through `slot99.vssave`, with recoverable `.bak` files;
-these are versioned semantic JSON, not PS1 memory-card images. Import and old
-schema migration are not implemented. Recovery/replacement requires explicit
-confirmation, and invalid files without a valid backup are not overwritten.
+Native slots `slot00.vssave` through `slot99.vssave` are versioned JSON with
+recoverable `.bak` files. Use the [launcher](TESTER_RELEASE.md#transfer-saves)
+for PS1 card transfers. Recovery/replacement requires confirmation; invalid
+files without a valid backup are not overwritten.
 A validated clear leaves a one-shot offer in `Boot::SessionState`; the title
 file menu writes it as a distinct clear save, refused unless staged with a
 matching clear count.

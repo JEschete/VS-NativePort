@@ -644,9 +644,11 @@ std::expected<CatalogRecords, std::string> ReadCatalogGraph(
   if (!records) return std::unexpected(records.error());
   const auto* text = store.SaveText();
   if (records->items) {
-    auto references = ValidateItemTextReferences(
-        database, text == nullptr ? nullptr : &text->catalog);
-    if (!references) return std::unexpected(references.error());
+    if (!store.IsSaveTransfer()) {
+      auto references = ValidateItemTextReferences(
+          database, text == nullptr ? nullptr : &text->catalog);
+      if (!references) return std::unexpected(references.error());
+    }
     const auto* manifest = store.Conversions();
     if (!manifest) return std::unexpected("item catalog without a manifest");
     auto models = records->items->WithModels(*manifest);
@@ -908,15 +910,18 @@ std::expected<std::optional<LoadedCatalogs>, std::string> LoadListedCatalogs(
   if (families.items && !families.enemies) {
     CatalogIdentitySource models{.table = "weapon-models", .ids = {}};
     for (const auto& output : manifest->outputs) {
-      if (output.converter == kWepModelConverterName)
+      if (output.converter == kWepModelConverterName) {
         models.ids.push_back(output.id);
+      }
     }
     if (!models.ids.empty()) identities.push_back(std::move(models));
   }
   if (families.recipes && !families.materials) {
     identities.push_back(OriginalWorkshopMaterialIdentities());
   }
-  auto database = CatalogDatabase::Load(root, sources, true, identities);
+  auto database = store.IsSaveTransfer()
+                      ? CatalogDatabase::LoadSubset(root, sources, identities)
+                      : CatalogDatabase::Load(root, sources, true, identities);
   if (!database) {
     return std::unexpected(
         database.error() +
@@ -1000,6 +1005,39 @@ DataStore::ScopedOverride::ScopedOverride() {
 }
 
 DataStore::ScopedOverride::~ScopedOverride() { Restore(); }
+
+std::expected<void, std::string> DataStore::ScopedOverride::OpenSaveTransfer(
+    const fs::path& root) {
+  if (!m_active_) return std::unexpected("Save transfer scope has ended");
+  constexpr std::string_view kConverters[]{
+      kMaterialConverterName,        kItemConverterName,
+      kWepModelConverterName,        kActionCategoryConverter.name,
+      kActionCatalogConverter.name,  kEffectPackageConverter.name,
+      kFieldLocationsConverter.name, kRoomConverterName,
+      kAreaMapConverter.name,        kSaveScreenConverter.name};
+  auto entries = LoadManifest(root);
+  if (!entries) return std::unexpected(entries.error());
+  auto manifest = LoadConversionSubset(root, kConverters);
+  if (!manifest) return std::unexpected(manifest.error());
+  auto store = std::make_shared<DataStore>();
+  store->m_save_transfer_ = true;
+  store->m_root_ = root;
+  store->m_entries_ = std::move(*entries);
+  store->m_conversion_manifest_ = std::move(*manifest);
+  auto tables = LoadListedCatalogs(*store);
+  if (!tables) return std::unexpected(tables.error());
+  if (!*tables || !(**tables).records.items || !(**tables).records.actions) {
+    return std::unexpected(
+        "The selected data folder lacks the item or action catalogs.");
+  }
+  auto& records = (**tables).records;
+  store->m_items_ =
+      std::make_shared<const ItemCatalog>(std::move(*records.items));
+  store->m_actions_ = std::move(records.actions);
+  store->m_field_locations_ = std::move(records.field_locations);
+  Instance() = std::move(store);
+  return {};
+}
 
 void DataStore::ScopedOverride::Restore() noexcept {
   if (!m_active_) return;

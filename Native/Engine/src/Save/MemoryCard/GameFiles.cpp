@@ -131,7 +131,6 @@ constexpr std::int32_t kRandomWordBits = 32;
 constexpr std::int32_t kRandomByteBits = 8;
 constexpr std::uint32_t kFallbackSlotState = 0x17385CA9;
 constexpr std::uint16_t kMaxSaveCount = 9999;
-constexpr std::uint8_t kClearSaveLocation = 0x30;
 // VS::Input::Settings.menu_flags bit 5 and mode_flags bit 3.
 constexpr std::uint32_t kClearedMenuFlags = 0xFFDF;
 constexpr unsigned kPuzzleModeSettingShift = 3;
@@ -535,7 +534,7 @@ bool CommitWrite(SaveWriteState& state, CardHost& card) {
   return false;
 }
 
-enum class PackageKind : std::uint8_t { kGame, kClear };
+enum class PackageKind : std::uint8_t { kGame, kClear, kCopy };
 
 std::expected<void, SaveImageError> CheckPackageInputs(
     SaveStateHost& state, std::int32_t target_file) {
@@ -738,7 +737,7 @@ std::expected<void, SaveImageError> PackageSave(SaveStateHost& state,
     if (!state.CaptureSnapshot()) {
       return std::unexpected(SaveImageError::kSnapshotNotRepresentable);
     }
-  } else {
+  } else if (kind == PackageKind::kClear) {
     const std::span<std::byte> settings = state.Section(SaveSection::kSettings);
     state.SetPlayTime(0);
     StoreHalf(settings, kSettingsMenuFlagsOffset,
@@ -751,7 +750,9 @@ std::expected<void, SaveImageError> PackageSave(SaveStateHost& state,
   WriteCardHeader(state, workspace.outgoing, target_file);
   AssignSlotIdentity(state, workspace.incoming, kind);
   WriteCipherHeader(state, workspace.outgoing, summaries);
-  CountSave(state.Section(SaveSection::kSettings), kind);
+  if (kind != PackageKind::kCopy) {
+    CountSave(state.Section(SaveSection::kSettings), kind);
+  }
   if (kind == PackageKind::kClear) {
     ClearMiscItems(state, workspace.incoming);
   }
@@ -1161,16 +1162,13 @@ CardReadiness AdvanceCardReadiness(CardReadinessState& state, CardHost& card,
   return CardReadiness::kPending;
 }
 
-// decomp: MENU7.PRG applyLoadedSaveFile (src/MENU/memcard.h:581; was
-// _applyLoadedSaveFile), TITLE.PRG applyLoadedSaveFile (src/MENU/memcard.h:581;
-// was _applyLoadedSaveFile)
-std::expected<void, SaveImageError> ValidateAndApplyLoadedSave(
-    SaveStateHost& state, SaveImage incoming, bool apply) {
+namespace {
+std::expected<void, SaveImageError> DecodeChecked(SaveImage incoming,
+                                                  std::size_t blocks) {
   const auto record = incoming.subspan<kSummaryOffset, kRecordBytes>();
   DecodeSaveBytes(LoadWord(record, kSummaryKeyOffset),
                   incoming.subspan<kCipherStart>());
-  const auto checksum_error =
-      HasChecksumError(incoming, apply ? kAppliedBlockCount : kImageBlockCount);
+  const auto checksum_error = HasChecksumError(incoming, blocks);
   if (!checksum_error.has_value()) {
     return std::unexpected(checksum_error.error());
   }
@@ -1180,9 +1178,29 @@ std::expected<void, SaveImageError> ValidateAndApplyLoadedSave(
   if (LoadWord(record, kSummarySignatureOffset) != kSaveSignature) {
     return std::unexpected(SaveImageError::kSignatureMismatch);
   }
-  if (!apply) {
-    return {};
+  return {};
+}
+}  // namespace
+
+std::expected<void, SaveImageError> DecodeCardFile(SaveImage image) {
+  if (!std::ranges::equal(image.first(kCardMagic.size()), kCardMagic)) {
+    return std::unexpected(SaveImageError::kSignatureMismatch);
   }
+  if (auto decoded = DecodeChecked(image, kImageBlockCount); !decoded) {
+    return decoded;
+  }
+  return CheckRoomState(image);
+}
+
+// decomp: MENU7.PRG applyLoadedSaveFile (src/MENU/memcard.h:581; was
+// _applyLoadedSaveFile), TITLE.PRG applyLoadedSaveFile (src/MENU/memcard.h:581;
+// was _applyLoadedSaveFile)
+std::expected<void, SaveImageError> ValidateAndApplyLoadedSave(
+    SaveStateHost& state, SaveImage incoming, bool apply) {
+  auto decoded =
+      DecodeChecked(incoming, apply ? kAppliedBlockCount : kImageBlockCount);
+  if (!decoded || !apply) return decoded;
+  const auto record = incoming.subspan<kSummaryOffset, kRecordBytes>();
   if (auto room_state = CheckRoomState(incoming); !room_state) {
     return room_state;
   }
@@ -1202,6 +1220,14 @@ std::expected<void, SaveImageError> ValidateAndApplyLoadedSave(
   state.SetSoundOutput(VS::Input::DecodeSoundOutput(
       std::to_integer<std::uint8_t>(settings[kSettingsMonoSoundOffset])));
   return {};
+}
+
+std::expected<void, SaveImageError> PackageCardCopy(SaveStateHost& state,
+                                                    SaveWorkspace workspace,
+                                                    ConstSummaryTable summaries,
+                                                    std::int32_t target_file) {
+  return PackageSave(state, workspace, summaries, target_file,
+                     PackageKind::kCopy);
 }
 
 // decomp: MENU7.PRG packageGameSaveData (src/MENU/memcard.h:637; was

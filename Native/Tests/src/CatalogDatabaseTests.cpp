@@ -1356,6 +1356,27 @@ void CheckPreviewPreservation(const WorkshopRecipeRoot& root,
 }
 }  // namespace
 
+TEST_CASE(
+    "A scoped catalog applies its patches but cannot displace the game cache",
+    "[catalog-cache][transfer-catalogs]") {
+  const WorkshopRecipeRoot root;
+  WriteInherited(root);
+  Publish(LoadInherited(root));
+  const auto cache_path = root.Root() / ".cache" / "catalog.sqlite";
+  const auto cache = Read(cache_path);
+  Layers(root);
+  Write(root.Root() / "patch" / "enemy-variants.csv", "id,hp\nenemy.base,31\n");
+  Write(root.Root() / "mod" / "catalogs" / "other.csv", "id,hp\nother,7\n");
+  const std::array sources{
+      content::CatalogTableSource{kInheritedSpec, "enemy-variants.csv"}};
+  const auto subset = VS::test_support::Required(
+      content::CatalogDatabase::LoadSubset(root.Root(), sources, {}));
+  CHECK(ExpandedRows(subset)[0].values[1] == 31);
+  CHECK_FALSE(subset.PublishCache());
+  CHECK(Read(cache_path) == cache);
+  CHECK_FALSE(content::CatalogDatabase::Load(root.Root(), sources));
+}
+
 TEST_CASE("Pending catalogs combine new base rows with current layers",
           "[catalog-preview][catalog-layers]") {
   const WorkshopRecipeRoot root;

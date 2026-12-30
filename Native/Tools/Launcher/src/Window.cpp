@@ -3,9 +3,7 @@
 #include <Windows.h>
 #include <commctrl.h>
 #include <shellapi.h>
-#include <shobjidl.h>
 #include <uxtheme.h>
-#include <wrl/client.h>
 
 #include <algorithm>
 #include <array>
@@ -17,14 +15,15 @@
 #include <utility>
 #include <vector>
 
+#include "Launcher/CardDialog.hpp"
 #include "Launcher/Updates.hpp"
 #include "Platform/App.hpp"
 #include "Platform/Paths.hpp"
+#include "Save/CardTransfer.hpp"
 
 namespace VS::Launcher {
 namespace {
 namespace fs = std::filesystem;
-using Microsoft::WRL::ComPtr;
 constexpr COLORREF kCanvas = RGB(15, 23, 35);
 constexpr COLORREF kCard = RGB(25, 36, 51);
 constexpr COLORREF kInput = RGB(12, 21, 33);
@@ -94,9 +93,10 @@ enum Control {
   kFooterDetail,
   kMediaState,
   kProgress,
-  kCheckUpdates
+  kCheckUpdates,
+  kTransfer
 };
-enum class Job { kNone, kVerify, kPlay, kUpdate };
+enum class Job { kNone, kVerify, kPlay, kUpdate, kTransfer };
 
 // How a control follows the window width: a fixed box, a box that ends at the
 // content's right edge, or one that fills to `extent` before that edge.
@@ -111,14 +111,15 @@ struct Slot {
   bool in_footer = false;
   int right_gap = 0;
 };
-constexpr std::array<Slot, 19> kSlots{{
+constexpr std::array<Slot, 20> kSlots{{
     {kCue, Span::kStretch, 45, 154, 169, 26},
     {kCueBrowse, Span::kFromRight, 0, 149, 112, 36},
     {kDiscState, Span::kStretch, 44, 197, 232, 24},
     {kVerify, Span::kFromRight, 0, 192, 168, 34},
     {kProgress, Span::kStretch, 44, 237, 44, 8},
-    {kSaves, Span::kStretch, 45, 340, 169, 26},
-    {kSaveBrowse, Span::kFromRight, 0, 335, 112, 36},
+    {kSaves, Span::kStretch, 45, 340, 327, 26},
+    {kSaveBrowse, Span::kFromRight, 0, 335, 112, 36, false, 158},
+    {kTransfer, Span::kFromRight, 0, 335, 146, 36},
     {kFfmpeg, Span::kStretch, 45, 443, 169, 26},
     {kFfmpegBrowse, Span::kFromRight, 0, 438, 112, 36},
     {kMediaState, Span::kFromRight, 0, 409, 230, 22},
@@ -340,6 +341,7 @@ struct App {
     Add(kProgress, PROGRESS_CLASSW, L"", PBS_SMOOTH);
     Add(kSaves, L"EDIT", settings.saves.wstring(), edit);
     Add(kSaveBrowse, L"BUTTON", L"Choose folder...", button, true);
+    Add(kTransfer, L"BUTTON", L"Transfer saves...", button, true);
     Add(kFfmpeg, L"EDIT", settings.ffmpeg.wstring(), edit);
     Add(kFfmpegBrowse, L"BUTTON", L"Browse...", button, true);
     Add(kMediaState, L"STATIC",
@@ -423,6 +425,7 @@ struct App {
     EnableWindow(Find(kPlay),
                  !Busy() && verified && !Text(Find(kSaves)).empty());
     EnableWindow(Find(kVerify), !Busy() && !Text(Find(kCue)).empty());
+    EnableWindow(Find(kTransfer), !Busy() && !checking_updates);
     EnableWindow(Find(kCheckUpdates), !checking_updates && job != Job::kUpdate);
     InvalidateRect(window, nullptr, FALSE);
   }
@@ -589,18 +592,17 @@ struct App {
     }
   }
 
-  void Work(const Settings& settings, Job requested) const {
-    Completion completion{requested, false, {}};
-    try {
-      if (requested == Job::kVerify) {
-        VerifyJob(settings, completion);
-      } else {
-        PlayJob(settings, completion);
+  void StartJob(Job requested, auto run) {
+    worker = std::thread([this, requested, run = std::move(run)] {
+      Completion completion{requested, false, {}};
+      try {
+        run(completion);
+      } catch (const std::exception& error) {
+        completion.error = error.what();
       }
-    } catch (const std::exception& error) {
-      completion.error = error.what();
-    }
-    Post(kFinished, std::move(completion));
+      Post(kFinished, std::move(completion));
+    });
+    job = requested;
   }
 
   template <class T>
@@ -623,7 +625,7 @@ struct App {
 
   void Begin(Job requested) {
     if (Busy()) return;
-    const auto settings = CurrentSettings();
+    auto settings = CurrentSettings();
     if (settings.cue.empty()) {
       Error(window, "Choose the .cue, .chd or .bin for your game disc first.");
       return;
@@ -638,8 +640,14 @@ struct App {
         return;
       }
     }
-    worker = std::thread(&App::Work, this, settings, requested);
-    job = requested;
+    StartJob(requested, [this, settings = std::move(settings),
+                         requested](Completion& completion) {
+      if (requested == Job::kVerify) {
+        VerifyJob(settings, completion);
+      } else {
+        PlayJob(settings, completion);
+      }
+    });
     verified = false;
     last_error.clear();
     disc_color = kGold;
@@ -649,6 +657,45 @@ struct App {
         L"The whole disc is checked before any assets or game code are used.");
     Bar(0);
     Enable();
+  }
+
+  void BeginTransfer() {
+    if (Busy() || checking_updates) return;
+    const auto saves = Text(Find(kSaves));
+    if (saves.empty()) {
+      Error(window, "Choose your native save folder first.");
+      return;
+    }
+    const auto request = ChooseCardTransfer(window, fs::absolute(saves), state);
+    if (!request) return;
+    const auto card = L"Card file " + std::to_wstring(request->card_file);
+    const auto native = L"Native slot " + std::to_wstring(request->native_slot);
+    const bool importing =
+        request->direction == Game::Save::TransferDirection::kImport;
+    StartJob(Job::kTransfer, [transfer = *request](Completion& completion) {
+      if (const auto result = Game::Save::TransferSave(transfer); !result) {
+        completion.error = result.error();
+      }
+    });
+    Set(kFooterTitle, importing ? L"Importing save" : L"Exporting save");
+    Set(kFooterDetail,
+        importing ? card + L" to " + native : native + L" to " + card);
+    Bar(-1);
+    Enable();
+  }
+
+  void FinishTransfer(const Completion& completion) {
+    Bar(verified ? kPercentComplete : 0);
+    if (!completion.error.empty()) {
+      Set(kFooterTitle, L"Save transfer failed");
+      Set(kFooterDetail,
+          Wide(completion.error.substr(0, completion.error.find('\n'))));
+      Error(window, completion.error);
+    } else {
+      Set(kFooterTitle, L"Save transferred");
+      MessageBoxW(window, Text(Find(kFooterDetail)).c_str(),
+                  L"Save transferred", MB_OK | MB_ICONINFORMATION);
+    }
   }
 
   void Update(const UiUpdate& update) {
@@ -672,13 +719,7 @@ struct App {
     InvalidateRect(window, nullptr, FALSE);
   }
 
-  void Finish(const Completion& completion) {
-    if (worker.joinable()) worker.join();
-    job = Job::kNone;
-    if (completion.job == Job::kUpdate) {
-      FinishUpdate(completion);
-      return;
-    }
+  void FinishDisc(const Completion& completion) {
     verified = completion.verified;
     last_error = completion.error;
     Bar(verified ? kPercentComplete : 0);
@@ -699,6 +740,20 @@ struct App {
       Set(kFooterDetail,
           L"Your disc is supported. First play prepares assets automatically.");
       Set(kDetails, L"Disc details");
+    }
+  }
+
+  void Finish(const Completion& completion) {
+    if (worker.joinable()) worker.join();
+    job = Job::kNone;
+    if (completion.job == Job::kUpdate) {
+      FinishUpdate(completion);
+      return;
+    }
+    if (completion.job == Job::kTransfer) {
+      FinishTransfer(completion);
+    } else {
+      FinishDisc(completion);
     }
     Enable();
     if (pending_update) {
@@ -723,40 +778,10 @@ struct App {
     Enable();
   }
 
-  void Browse(int id, bool folder, const wchar_t* pattern) {
-    ComPtr<IFileOpenDialog> dialog;
-    HRESULT result =
-        CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
-                         IID_PPV_ARGS(&dialog));
-    if (FAILED(result)) {
-      throw std::runtime_error("Cannot open the Windows file picker.");
-    }
-    DWORD options = 0;
-    result = dialog->GetOptions(&options);
-    if (SUCCEEDED(result)) {
-      result =
-          dialog->SetOptions(options | FOS_FORCEFILESYSTEM |
-                             (folder ? FOS_PICKFOLDERS : FOS_FILEMUSTEXIST));
-    }
-    const COMDLG_FILTERSPEC filter{pattern, pattern};
-    if (SUCCEEDED(result) && !folder) result = dialog->SetFileTypes(1, &filter);
-    if (FAILED(result)) {
-      throw std::runtime_error("Cannot configure the file picker.");
-    }
-    result = dialog->Show(window);
-    if (result == HRESULT_FROM_WIN32(ERROR_CANCELLED)) return;
-    if (FAILED(result)) throw std::runtime_error("The file picker failed.");
-    ComPtr<IShellItem> selection;
-    PWSTR path = nullptr;
-    result = dialog->GetResult(&selection);
-    if (SUCCEEDED(result)) {
-      result = selection->GetDisplayName(SIGDN_FILESYSPATH, &path);
-    }
-    if (FAILED(result)) {
-      throw std::runtime_error("Cannot read the selected path.");
-    }
-    Set(id, path);
-    CoTaskMemFree(path);
+  void Browse(int id, Picker mode, const wchar_t* pattern = nullptr) {
+    const auto path = PickPath(window, mode, pattern);
+    if (path.empty()) return;
+    Set(id, path.wstring());
     if (id == kCue) Begin(Job::kVerify);
   }
 
@@ -878,24 +903,15 @@ struct App {
     }
   }
 
-  void UpdateJob(const LatestRelease& release) const {
-    Completion completion{Job::kUpdate, false, {}};
-    try {
+  void BeginUpdate(const LatestRelease& release) {
+    if (Busy()) return;
+    StartJob(Job::kUpdate, [this, release = release](Completion& completion) {
       const auto result = InstallRelease(
           release, installation, [this](const std::string& text, int percent) {
             Post(kUpdate, UiUpdate{SetupStage::kDisc, text, percent});
           });
       if (!result) completion.error = result.error();
-    } catch (const std::exception& error) {
-      completion.error = error.what();
-    }
-    Post(kFinished, std::move(completion));
-  }
-
-  void BeginUpdate(const LatestRelease& release) {
-    if (Busy()) return;
-    worker = std::thread(&App::UpdateJob, this, release);
-    job = Job::kUpdate;
+    });
     Set(kFooterTitle, Wide("Updating to version " + release.version));
     Set(kFooterDetail, L"Starting the download...");
     Bar(0);
@@ -953,13 +969,16 @@ struct App {
     if (notification != BN_CLICKED) return;
     switch (id) {
       case kCueBrowse:
-        Browse(kCue, false, L"*.cue;*.chd;*.bin");
+        Browse(kCue, Picker::kFile, L"*.cue;*.chd;*.bin");
         break;
       case kSaveBrowse:
-        Browse(kSaves, true, L"");
+        Browse(kSaves, Picker::kFolder);
+        break;
+      case kTransfer:
+        BeginTransfer();
         break;
       case kFfmpegBrowse:
-        Browse(kFfmpeg, false, L"ffmpeg.exe");
+        Browse(kFfmpeg, Picker::kFile, L"ffmpeg.exe");
         break;
       case kVerify:
         Begin(Job::kVerify);
@@ -1115,7 +1134,7 @@ std::optional<LRESULT> Dispatch(App& app, HWND window, UINT message,
     case WM_CLOSE:
       if (app.Busy()) {
         Error(window,
-              "A disc check, setup, update or game session is active. "
+              "A disc check, setup, update, transfer or game is active. "
               "Wait for it to finish or close the game first.");
         return 0;
       }

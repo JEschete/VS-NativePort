@@ -2,31 +2,39 @@
 
 ## Current state
 
-`main` through `e075c6bf4aae512f056247b794fdce69af71b43f`. The three Phase 1
-release blockers are closed in order:
+`feature/launcher-card-transfer` through `8e472f61c261a8fab1f4339ede429c9fc0348f4a`,
+based on `main` at `f57bbaa50`. Branch integration is tracked by
+[#743](https://github.com/JEschete/VS-NativePort/pull/743). The Phase 1 release blockers remain closed.
 
-- [Runtime failures and teardown](https://github.com/JEschete/VS-NativePort/issues/736#issuecomment-8208776766):
-  rejected checkpoints do not enter battle, failed overlays can retry, and
-  both presentation hosts distinguish a submitted skip from an error.
-- [Launcher preservation](https://github.com/JEschete/VS-NativePort/issues/737#issuecomment-8208977492):
-  invalidation does not authorize replacement. Follow the
-  [backup and recovery instructions](TESTER_RELEASE.md#data-saves-and-failures)
-  for an old or edited tree.
-- [Converter integrity](https://github.com/JEschete/VS-NativePort/issues/738#issuecomment-8211040914):
-  incomplete sets protect survivors and converter registration shares the
-  payload rollback batch. The [sequence label blocker](https://github.com/JEschete/VS-NativePort/issues/739#issuecomment-8210849300)
-  found during full repeat verification is also closed.
+The [launcher transfer](TESTER_RELEASE.md#transfer-saves) uses scoped, read-only
+save catalogs rather than opening the full game. See [transfer compatibility](https://github.com/JEschete/VS-NativePort/issues/741#issuecomment-8212443351),
+[overwrite consent](https://github.com/JEschete/VS-NativePort/issues/741#issuecomment-8212807799)
+and [transfer performance](https://github.com/JEschete/VS-NativePort/issues/744#issuecomment-8225586387).
+[Debug build order](https://github.com/JEschete/VS-NativePort/issues/742#issuecomment-8214545350)
+and [Play preparation](https://github.com/JEschete/VS-NativePort/issues/740#issuecomment-8213322659)
+are fixed on the branch.
+
+Playthrough fixes cover [intro audio continuity](https://github.com/JEschete/VS-NativePort/issues/747#issuecomment-8226155731),
+[the residence skyline](https://github.com/JEschete/VS-NativePort/issues/745#issuecomment-8226315519),
+[Chain and Defense cursor placement](https://github.com/JEschete/VS-NativePort/issues/746#issuecomment-8226475803)
+and [the two title attract animation bindings](https://github.com/JEschete/VS-NativePort/issues/748#issuecomment-8232704918).
 
 ## Next step
 
-No Phase 1 assignment is in progress. Phase 2 has not started; await a separate
-assignment. Use the [staged converter](pipeline/STAGED_CONVERSION.md) for a new
-tree and [scoped upgrades](pipeline/READABLE_NAMES.md) for existing edits.
+Review the branch for integration. Retain the distinction between
+[playback aliases and authored maps](pipeline/SHARED_ANIMATION_SETS.md#shared-set-definitions-and-publication).
 
 ## Open limits
 
-Converter rollback covers one nonconcurrent publication, not a crash or an
-entire sequence of converters. The [roadmap](https://github.com/JEschete/VS-NativePort/issues/217#issuecomment-8207524626)
+The separate child-release, camera and weapon attachment warnings in the
+playthrough remain unverified. No link to the corrected animations was established.
+
+The transfer tool supports raw USA `.srm` and `.mcd` cards, not save states
+or every regional or modded edition. Imported saves use natural door spawn.
+The Windows transfer dialogs were not manually exercised. The separate in-game
+`card-import-export` enhancement remains planned; no Phase 2 behavior was enabled.
+
+The [roadmap](https://github.com/JEschete/VS-NativePort/issues/217#issuecomment-8207524626)
 waivers still apply: an independent clean Windows package trial and uninterrupted progression
 through the ending, credits and clear save for roadmap closure. Neither was demonstrated.
 The [MAP135 to MAP136 transition](https://github.com/JEschete/VS-NativePort/issues/726#issuecomment-8206453004)

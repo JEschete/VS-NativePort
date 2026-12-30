@@ -108,13 +108,19 @@ outputs, changed dependencies, provenance mismatches, duplicate selectors and
 invalid bank references fail explicitly. Earlier owners survive edits and
 store teardown. `ValidateAnimationSetDefinition` never invokes an encoder.
 
-Gameplay and previews use `LoadPlayableAnimationSet`. In the MAP138 ending,
-`animation-set.scene-secondary-residence-one-week-later` binds `model.character.secondary-residence-epilogue-actor` to one clip.
-Its original play request at index 1 and later seek at index 0 both select
-that clip ([#725](https://github.com/JEschete/VS-NativePort/issues/725)).
-Only this single-model, single-clip binding with map `[0]` gets a second
-playback index. An explicit index 1, including `null`, takes precedence.
-Authoring and offline reconstruction keep the declared map.
+Gameplay and previews use `LoadPlayableAnimationSet`. Three single-model,
+single-clip bindings have additional script requests for clip 0:
+
+| Set | Model | Declared map | Playback request |
+| --- | --- | --- | --- |
+| `animation-set.scene-secondary-residence-one-week-later` | `model.character.secondary-residence-epilogue-actor` | `[0]` | 1 ([#725](https://github.com/JEschete/VS-NativePort/issues/725)) |
+| `animation-set.scene-headquarters-night-2` | `model.character.headquarters-night-shared-actor` | `[null, 0]` | 3, leaving 2 unbound ([#748](https://github.com/JEschete/VS-NativePort/issues/748)) |
+| `animation-set.scene-demo-standoff` | `model.character.dinas-walk-demo-actor` | `[0]` | 1 ([#748](https://github.com/JEschete/VS-NativePort/issues/748)) |
+
+Aliases require the matching set and model identities (including their
+previous names) and the exact declared map. Authored mappings, including
+explicit `null` entries, take precedence. Authoring and offline reconstruction
+keep the declared map. Runtime selection never reads motion bytes as mappings.
 
 Production stages and validates the set before binding any actor. Every bound
 actor must have the declared bone count and exact normalized

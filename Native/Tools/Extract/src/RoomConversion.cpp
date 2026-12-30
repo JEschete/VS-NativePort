@@ -34,6 +34,7 @@
 #include "Content/SourceBytes.hpp"
 #include "Content/ZndFile.hpp"
 #include "Content/ZoneTables.hpp"
+#include "Core/Log.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/NamedSources.hpp"
 #include "Extract/RoomNaming.hpp"
@@ -686,6 +687,12 @@ Result<std::vector<ConvertedRoom>> ConvertNamedRooms(
       return std::unexpected(std::format("{}: {}", source.path, room.error()));
     }
     rooms.push_back(*std::move(room));
+    constexpr std::size_t kProgressInterval = 25;
+    if (rooms.size() % kProgressInterval == 0 ||
+        rooms.size() == sources.size()) {
+      Core::LogDebug("setup", "Rooms: {} of {} processed", rooms.size(),
+                     sources.size());
+    }
   }
   return rooms;
 }
@@ -704,17 +711,21 @@ Result<std::vector<SourceFile>> ReadRoomSources(
   }
   return sources;
 }
-}  // namespace
 
-std::expected<RoomConversionReport, std::string> ConvertDiscRooms(
-    const fs::path& root, bool force) {
+Result<RunStart> StartRoomConversion(const fs::path& root) {
   if (auto roles = UpgradeWorldRoles(root); !roles) {
     return std::unexpected(roles.error());
   }
   if (auto images = UpgradeZoneImages(root); !images) {
     return std::unexpected(images.error());
   }
-  auto start = StartRun(root);
+  return StartRun(root);
+}
+}  // namespace
+
+std::expected<RoomConversionReport, std::string> ConvertDiscRooms(
+    const fs::path& root, bool force) {
+  auto start = StartRoomConversion(root);
   if (!start) return std::unexpected(start.error());
   const ConversionManifest& previous = start->previous;
   ConverterBatch batch = StartBatch(previous, Content::kRoomConverterName,
@@ -765,6 +776,7 @@ std::expected<RoomConversionReport, std::string> ConvertDiscRooms(
   RoomContext context{.catalogs = *catalogs, .zones = zones, .hashes = hashes};
   auto converted = ConvertNamedRooms(sources, *identities, context);
   if (!converted) return std::unexpected(converted.error());
+  Core::LogDebug("setup", "Binding zone images and writing room files...");
   auto& rooms = *converted;
   auto bound = BoundImagesOf(rooms, zones);
   if (!bound) return std::unexpected(bound.error());

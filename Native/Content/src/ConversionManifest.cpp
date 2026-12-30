@@ -1,11 +1,14 @@
 // Native\data\manifest.json (ConversionManifest.hpp).
 #include "Content/ConversionManifest.hpp"
 
+#include <sqlite3.h>
+
 #include <algorithm>
 #include <cstddef>
 #include <format>
 #include <fstream>
 #include <limits>
+#include <memory>
 #include <ranges>
 #include <set>
 #include <string>
@@ -328,17 +331,9 @@ std::expected<ConversionManifest, std::string> ParseConversionManifest(
   return manifest;
 }
 
-std::expected<std::optional<ConversionManifest>, std::string>
-LoadConversionManifest(const fs::path& root) {
-  const fs::path path = root / Platform::Utf8Path(kConversionManifestName);
-  std::error_code error;
-  if (!fs::exists(path, error)) {
-    if (error) {
-      return std::unexpected(std::format(
-          "cannot inspect {}: {}", Platform::PathText(path), error.message()));
-    }
-    return std::optional<ConversionManifest>{};
-  }
+namespace {
+std::expected<std::vector<char>, std::string> ReadManifest(
+    const fs::path& path) {
   std::ifstream input(path, std::ios::binary);
   if (!input) {
     return std::unexpected(
@@ -352,7 +347,104 @@ LoadConversionManifest(const fs::path& root) {
     return std::unexpected(
         std::format("cannot read {}", Platform::PathText(path)));
   }
-  auto manifest = ParseConversionManifest(std::as_bytes(std::span(data)),
+  return data;
+}
+
+// Keep the full-file validity check separate: SQLite can release its parse
+// buffer before iterating the output array.
+using Query = std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)>;
+std::expected<Query, std::string> ManifestQuery(sqlite3* db, const char* sql,
+                                                std::span<const char> data) {
+  sqlite3_stmt* raw = nullptr;
+  const int prepared = sqlite3_prepare_v2(db, sql, -1, &raw, nullptr);
+  Query query(raw, sqlite3_finalize);
+  if (prepared != SQLITE_OK ||
+      sqlite3_bind_text64(raw, 1, data.data(), data.size(), SQLITE_STATIC,
+                          SQLITE_UTF8) != SQLITE_OK) {
+    return std::unexpected(sqlite3_errmsg(db));
+  }
+  return query;
+}
+
+// Most of the manifest is unrelated dependency lists. Project the outputs
+// before constructing the JSON object tree, then use the normal typed reader.
+std::expected<std::string, std::string> SelectOutputs(
+    std::span<const char> data, std::span<const std::string_view> converters) {
+  sqlite3* raw = nullptr;
+  const int opened = sqlite3_open(":memory:", &raw);
+  std::unique_ptr<sqlite3, decltype(&sqlite3_close_v2)> db(raw,
+                                                           sqlite3_close_v2);
+  if (opened != SQLITE_OK) return std::unexpected(sqlite3_errstr(opened));
+  {
+    auto valid = ManifestQuery(raw, "SELECT json_valid(?1)", data);
+    if (!valid) return std::unexpected(valid.error());
+    if (sqlite3_step(valid->get()) != SQLITE_ROW) {
+      return std::unexpected(sqlite3_errmsg(raw));
+    }
+    if (!sqlite3_column_int(valid->get(), 0)) {
+      return std::unexpected("invalid JSON in conversion manifest");
+    }
+  }
+  constexpr auto kSelect = R"sql(
+    SELECT json_group_object(key, CASE
+      WHEN key = 'outputs' AND type = 'array' THEN (
+        SELECT json_group_array(json(value)) FILTER (
+          WHERE json_extract(value, '$.converter') IN (SELECT value FROM json_each(?2)))
+        FROM jsonb_each(header.value)
+        HAVING count(*) = count(DISTINCT json_extract(value, '$.id')))
+      WHEN type IN ('object','array') THEN json(value)
+      WHEN type IN ('true','false') THEN json(type)
+      ELSE value END)
+    FROM jsonb_each(?1) AS header
+    HAVING count(*) = count(DISTINCT key)
+  )sql";
+  auto query = ManifestQuery(raw, kSelect, data);
+  if (!query) return std::unexpected(query.error());
+  auto* statement = query->get();
+  const auto names = Json(converters).dump();
+  if (sqlite3_bind_text64(statement, 2, names.data(), names.size(),
+                          SQLITE_TRANSIENT, SQLITE_UTF8) != SQLITE_OK) {
+    return std::unexpected(sqlite3_errmsg(raw));
+  }
+  const int result = sqlite3_step(statement);
+  if (result == SQLITE_DONE) {
+    return std::unexpected("duplicate manifest member");
+  }
+  if (result != SQLITE_ROW) return std::unexpected(sqlite3_errmsg(raw));
+  const auto* text = sqlite3_column_text(statement, 0);
+  if (!text) return std::unexpected(sqlite3_errmsg(raw));
+  return std::string(reinterpret_cast<const char*>(text),
+                     sqlite3_column_bytes(statement, 0));
+}
+}  // namespace
+
+std::expected<ConversionManifest, std::string> LoadConversionSubset(
+    const fs::path& root, std::span<const std::string_view> converters) {
+  const auto path = root / Platform::Utf8Path(kConversionManifestName);
+  auto data = ReadManifest(path);
+  if (!data) return std::unexpected(data.error());
+  auto subset = SelectOutputs(*data, converters);
+  if (!subset) {
+    return std::unexpected(Platform::PathText(path) + ": " + subset.error());
+  }
+  return ParseConversionManifest(std::as_bytes(std::span(*subset)),
+                                 Platform::PathText(path));
+}
+
+std::expected<std::optional<ConversionManifest>, std::string>
+LoadConversionManifest(const fs::path& root) {
+  const fs::path path = root / Platform::Utf8Path(kConversionManifestName);
+  std::error_code error;
+  if (!fs::exists(path, error)) {
+    if (error) {
+      return std::unexpected(std::format(
+          "cannot inspect {}: {}", Platform::PathText(path), error.message()));
+    }
+    return std::optional<ConversionManifest>{};
+  }
+  auto data = ReadManifest(path);
+  if (!data) return std::unexpected(data.error());
+  auto manifest = ParseConversionManifest(std::as_bytes(std::span(*data)),
                                           Platform::PathText(path));
   if (!manifest) return std::unexpected(manifest.error());
   return std::optional<ConversionManifest>(std::move(*manifest));

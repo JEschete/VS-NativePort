@@ -5,6 +5,7 @@
 #include <cstring>
 #include <deque>
 #include <expected>
+#include <filesystem>
 #include <format>
 #include <functional>
 #include <initializer_list>
@@ -15,6 +16,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -31,10 +33,13 @@
 #include "Input/ControllerLive.hpp"
 #include "Input/Settings.hpp"
 #include "Legacy/Psx.hpp"
+#include "Save/CardTransfer.hpp"
+#include "Save/MemoryCard/CardImage.hpp"
 #include "Save/MemoryCard/GameFiles.hpp"
 #include "Save/MemoryCard/GameFilesLive.hpp"
 #include "Save/MemoryCard/SaveImage.hpp"
 #include "Save/MenuAssetsLive.hpp"
+#include "Save/NativeFiles.hpp"
 #include "Save/Snapshot.hpp"
 #include "Save/SnapshotLive.hpp"
 #include "State/Ashley.hpp"
@@ -45,6 +50,7 @@
 #include "State/StateFlags.hpp"
 #include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/Inventory.hpp"
+#include "TestSupport/ScratchDataRoot.hpp"
 #include "Title/SaveFiles.hpp"
 
 namespace Files = VS::Save::MemoryCard;
@@ -2123,4 +2129,719 @@ TEST_CASE("The snapshot routines are no longer resident module exports",
                                           0x80042CA0U) == nullptr);
   CHECK(VS::Content::ResolveModuleAddress(symbols, "SLUS_010.40",
                                           0x80042CB0U) == nullptr);
+}
+
+namespace {
+namespace fs = std::filesystem;
+using Files::CardImage;
+
+constexpr std::size_t kCardSize = 0x20000;
+constexpr std::size_t kCardBlock = 0x2000;
+constexpr std::size_t kCardFrame = 0x80;
+constexpr std::size_t kCardName = 10;
+constexpr std::size_t kCardLink = 8;
+constexpr std::size_t kCardLength = 4;
+constexpr std::uint16_t kCardEnd = 0xFFFF;
+constexpr std::uint32_t kUnusedBlock = 0xA0;
+constexpr std::uint32_t kStartBlock = 0x51;
+constexpr std::uint32_t kMiddleBlock = 0x52;
+constexpr std::uint32_t kLastBlock = 0x53;
+constexpr std::uint32_t kSaveSize = 0x6000;
+constexpr std::size_t kFirstSectorEntry = 16;
+constexpr std::size_t kEndSectorEntries = 36;
+constexpr std::size_t kTestFrame = 63;
+constexpr int kLastSlot = 5;
+constexpr int kPastLastSlot = 6;
+constexpr std::byte kMarker{0xAB};
+
+// Build the wire records independently of CardImage, using physical block
+// numbers for frames, but zero-based block indices for the on-card links.
+std::span<std::byte> CardFrame(Bytes& card, std::size_t frame) {
+  return std::span(card).subspan(frame * kCardFrame, kCardFrame);
+}
+
+void SealFrame(Bytes& card, std::size_t index) {
+  auto frame = CardFrame(card, index);
+  frame.back() = std::byte{};
+  for (const auto part : frame.first(kCardFrame - 1)) frame.back() ^= part;
+}
+
+struct CardRecord {
+  std::uint32_t state = kStartBlock;
+  std::uint32_t size = 0;
+  std::uint16_t next = kCardEnd;
+  std::string_view name{};
+};
+
+void SetEntry(Bytes& card, std::size_t block, const CardRecord& entry) {
+  auto frame = CardFrame(card, block);
+  std::ranges::fill(frame, std::byte{});
+  Put(frame, 0, entry.state);
+  Put(frame, kCardLength, entry.size);
+  Put(frame, kCardLink, entry.next);
+  std::ranges::copy(std::as_bytes(std::span(entry.name)),
+                    frame.subspan(kCardName).begin());
+  SealFrame(card, block);
+}
+
+Bytes EmptyCard() {
+  Bytes card(kCardSize);
+  card[0] = std::byte{'M'};
+  card[1] = std::byte{'C'};
+  SealFrame(card, 0);
+  std::ranges::copy(CardFrame(card, 0), CardFrame(card, kTestFrame).begin());
+  for (std::size_t block = 1; block < kFirstSectorEntry; ++block) {
+    SetEntry(card, block, {.state = kUnusedBlock});
+  }
+  constexpr std::uint32_t kNoBrokenSector = 0xFFFFFFFF;
+  for (auto i = kFirstSectorEntry; i < kEndSectorEntries; ++i) {
+    SetEntry(card, i, {.state = kNoBrokenSector});
+  }
+  return card;
+}
+
+Bytes CardBytes(const fs::path& path) {
+  const auto data = VS::test_support::ReadTestFile(path);
+  const auto bytes = std::as_bytes(std::span(data));
+  return {bytes.begin(), bytes.end()};
+}
+
+struct CardFixture {
+  VS::test_support::ScratchDataRoot scratch{"test-card-directory"};
+  fs::path path = scratch.Root() / "card.srm";
+
+  CardFixture() { fs::create_directories(scratch.Root()); }
+
+  void Write(const Bytes& card) const {
+    std::string data(card.size(), '\0');
+    std::memcpy(data.data(), card.data(), card.size());
+    scratch.Write("card.srm", data);
+  }
+
+  std::vector<fs::path> Backups() const {
+    std::vector<fs::path> result;
+    for (const auto& entry : fs::directory_iterator(scratch.Root())) {
+      CHECK(entry.path().extension() != ".tmp");
+      if (entry.path().extension() == ".bak") result.push_back(entry.path());
+    }
+    return result;
+  }
+};
+}  // namespace
+
+namespace {
+void FillBlankCard(CardImage& card) {
+  Bytes image(kImageBytes, kMarker);
+  for (int number : {-1, 0, kPastLastSlot}) {
+    CHECK_FALSE(card.HasFile(number));
+    CHECK_FALSE(card.Read(number));
+    CHECK_FALSE(card.Put(number, ImageOf(image), true));
+  }
+  for (int number = 1; number <= kLastSlot; ++number) {
+    CHECK_FALSE(card.HasFile(number));
+    CHECK_FALSE(card.Read(number));
+    image.front() = static_cast<std::byte>(number);
+    REQUIRE(card.Put(number, ImageOf(image), false));
+    CHECK(card.HasFile(number));
+  }
+}
+
+void CheckFullCard(const CardFixture& fixture) {
+  const auto full = CardImage::Open(fixture.path);
+  if (!full) FAIL(full.error());
+  Bytes image(kImageBytes, kMarker);
+  for (int number = 1; number <= kLastSlot; ++number) {
+    const auto file = full->Read(number);
+    REQUIRE(file);
+    image.front() = static_cast<std::byte>(number);
+    CHECK(std::ranges::equal(*file, image));
+  }
+  CHECK(fixture.Backups().empty());
+}
+}  // namespace
+
+TEST_CASE("Blank cards create only and file numbers are one based",
+          "[save][save-memory-card][card-directory]") {
+  CardFixture fixture;
+  const auto path = fixture.scratch.Root() / "new.MCD";
+  CHECK_FALSE(CardImage::Open(path));
+  CHECK_FALSE(fs::exists(path));
+  auto card = CardImage::Blank();
+  REQUIRE(card.Commit(path));
+  CHECK(std::ranges::equal(CardBytes(path), EmptyCard()));
+  FillBlankCard(card);
+  CHECK_FALSE(card.Commit(path));
+  CHECK(std::ranges::equal(CardBytes(path), EmptyCard()));
+  REQUIRE(card.Commit(fixture.path));
+  CheckFullCard(fixture);
+}
+
+namespace {
+Bytes CardWithOneFile() {
+  auto bytes = EmptyCard();
+  SetEntry(bytes, 1,
+           {.size = kSaveSize, .next = 1, .name = "BASLUS-01040VAG1"});
+  SetEntry(bytes, 2, {.state = kMiddleBlock, .next = 2});
+  SetEntry(bytes, 3, {.state = kLastBlock});
+  return bytes;
+}
+
+void CheckInvalidCard(const Bytes& bytes) {
+  CardFixture fixture;
+  fixture.Write(bytes);
+  CHECK_FALSE(CardImage::Open(fixture.path));
+  CHECK(std::ranges::equal(CardBytes(fixture.path), bytes));
+}
+}  // namespace
+
+TEST_CASE("Raw cards refuse malformed metadata before exposing any file",
+          "[save][save-memory-card][card-directory]") {
+  auto bytes = CardWithOneFile();
+  SECTION("short card") { bytes.pop_back(); }
+  SECTION("wrapper or trailing data") { bytes.push_back(kMarker); }
+  SECTION("wrong magic with correct checksum") {
+    bytes[0] = kMarker;
+    SealFrame(bytes, 0);
+  }
+  SECTION("bad checksum even on unused records") {
+    const auto frame = GENERATE(0U, 1U, 15U, 35U);
+    CardFrame(bytes, frame).back() ^= kMarker;
+  }
+  SECTION("sector remapping") {
+    SetEntry(bytes, kFirstSectorEntry, {.state = 1});
+  }
+  SECTION("incomplete, ambiguous or unsupported save name") {
+    const auto name = GENERATE("", "BASLUS-01040VAG1X", "BASLUS-01040VAGA",
+                               "BASLUS-01040VAG6", "123456789012345678901");
+    SetEntry(bytes, 1, {.size = kSaveSize, .next = 1, .name = name});
+  }
+  SECTION("duplicate file") {
+    constexpr std::size_t kOther = 4;
+    SetEntry(bytes, kOther,
+             {.size = kSaveSize, .next = 4, .name = "BASLUS-01040VAG1"});
+    SetEntry(bytes, kOther + 1, {.state = kMiddleBlock, .next = 5});
+    SetEntry(bytes, kOther + 2, {.state = kLastBlock});
+  }
+  CheckInvalidCard(bytes);
+}
+
+TEST_CASE("Raw cards reject malformed allocations and overlapping files",
+          "[save][save-memory-card][card-directory]") {
+  auto bytes = CardWithOneFile();
+  constexpr std::size_t kThird = 3;
+  SECTION("orphaned, deleted or unknown allocation") {
+    const auto state = GENERATE(0x52U, 0x53U, 0xA1U, 0x1A0U);
+    SetEntry(bytes, Files::kDirectoryCapacity, {.state = state});
+  }
+  SECTION("bad size") {
+    const auto size = GENERATE(0U, 0x5C00U, 0x20000U);
+    SetEntry(bytes, 1, {.size = size, .next = 1, .name = "OTHER"});
+  }
+  SECTION("unsupported allocation for this title") {
+    SetEntry(bytes, 1, {.size = kCardBlock, .name = "BASLUS-01040VAG1"});
+    SetEntry(bytes, 2, {.state = kUnusedBlock});
+    SetEntry(bytes, kThird, {.state = kUnusedBlock});
+  }
+  SECTION("cycle, early termination, out of range or free link") {
+    const auto next = GENERATE(0U, 1U, 3U, 15U, 0xFFFFU);
+    SetEntry(bytes, 2,
+             {.state = kMiddleBlock, .next = static_cast<std::uint16_t>(next)});
+  }
+  SECTION("last block with a link") {
+    SetEntry(bytes, kThird, {.state = kLastBlock, .next = 1});
+  }
+  SECTION("a foreign file shares a block with a save") {
+    constexpr std::size_t kOther = 4;
+    SetEntry(bytes, kOther,
+             {.size = 2 * kCardBlock, .next = 2, .name = "OTHER"});
+  }
+  CheckInvalidCard(bytes);
+}
+
+namespace {
+void CheckCardFile(const fs::path& path, int number, const Bytes& expected) {
+  const auto saved = CardImage::Open(path);
+  if (!saved) FAIL(saved.error());
+  const auto updated = saved->Read(number);
+  if (!updated) FAIL(updated.error());
+  CHECK(std::ranges::equal(*updated, expected));
+}
+
+void CheckCardReplacement(const CardFixture& fixture, const Bytes& image,
+                          std::size_t padding) {
+  auto reopened = CardImage::Open(fixture.path);
+  if (!reopened) FAIL(reopened.error());
+  Bytes replacement(kImageBytes, std::byte{1});
+  CHECK_FALSE(reopened->Put(kLastSlot, ImageOf(replacement), false));
+  const auto read = reopened->Read(kLastSlot);
+  if (!read) FAIL(read.error());
+  CHECK(std::ranges::equal(*read, image));
+  REQUIRE(reopened->Put(kLastSlot, ImageOf(replacement), true));
+  REQUIRE(reopened->Commit(fixture.path));
+  CHECK(fixture.Backups().size() == 2);
+  CHECK(CardBytes(fixture.path).at(padding) == kMarker);
+  CheckCardFile(fixture.path, kLastSlot, replacement);
+}
+}  // namespace
+
+TEST_CASE("Fragmented slots round trip without moving or clearing other data",
+          "[save][save-memory-card][card-directory]") {
+  CardFixture fixture;
+  auto bytes = EmptyCard();
+  constexpr std::size_t kThird = 3;
+  constexpr std::size_t kFourth = 4;
+  constexpr std::size_t kFifth = 5;
+  constexpr std::size_t kSixth = 6;
+  SetEntry(bytes, 1,
+           {.size = 2 * kCardBlock,
+            .next = kFourth,
+            .name = "OTHER000000000000001"});
+  SetEntry(bytes, kThird, {.size = kCardBlock, .name = "OTHER2"});
+  SetEntry(bytes, kFifth, {.state = kLastBlock});
+  std::ranges::fill(std::span(bytes).subspan(kCardBlock), kMarker);
+  fixture.Write(bytes);
+  auto card = CardImage::Open(fixture.path);
+  REQUIRE(card);
+  Bytes image(kImageBytes);
+  image[0] = std::byte{1};
+  image[kCardBlock] = std::byte{2};
+  image[2 * kCardBlock] = kMarker;
+  image.back() = kMarker;
+  REQUIRE(card->Put(kLastSlot, ImageOf(image), false));
+  REQUIRE(card->Commit(fixture.path));
+  const auto backups = fixture.Backups();
+  REQUIRE(backups.size() == 1);
+  CHECK(std::ranges::equal(CardBytes(backups.front()), bytes));
+
+  SetEntry(bytes, 2,
+           {.size = kSaveSize, .next = kThird, .name = "BASLUS-01040VAG5"});
+  SetEntry(bytes, kFourth, {.state = kMiddleBlock, .next = kFifth});
+  SetEntry(bytes, kSixth, {.state = kLastBlock});
+  auto allocated = image;
+  allocated.resize(kSaveSize);
+  for (std::size_t i = 0; i < kSaveSize / kCardBlock; ++i) {
+    std::ranges::copy(
+        std::span(allocated).subspan(i * kCardBlock, kCardBlock),
+        std::span(bytes).subspan((i + 1) * 2 * kCardBlock).begin());
+  }
+  CHECK(std::ranges::equal(CardBytes(fixture.path), bytes));
+
+  // Padding in an already allocated final block belongs to the card, not to
+  // the save image. An overwrite must leave it alone.
+  constexpr auto kPadding = (kSixth + 1) * kCardBlock - 1;
+  bytes[kPadding] = kMarker;
+  fixture.Write(bytes);
+  CheckCardReplacement(fixture, image, kPadding);
+}
+
+TEST_CASE("A failed allocation leaves no partial directory or data edits",
+          "[save][save-memory-card][card-directory]") {
+  CardFixture fixture;
+  auto bytes = EmptyCard();
+  for (std::size_t i = 1; i <= Files::kDirectoryCapacity - 2; ++i) {
+    SetEntry(bytes, i, {.size = kCardBlock, .name = std::format("OTHER{}", i)});
+  }
+  fixture.Write(bytes);
+  auto card = CardImage::Open(fixture.path);
+  REQUIRE(card);
+  Bytes image(kImageBytes, kMarker);
+  CHECK_FALSE(card->Put(1, ImageOf(image), true));
+  CHECK_FALSE(card->HasFile(1));
+  REQUIRE(card->Commit(fixture.path));
+  CHECK(std::ranges::equal(CardBytes(fixture.path), bytes));
+}
+
+namespace {
+void CheckNoCardCommit(const CardFixture& fixture, const CardImage& card,
+                       const fs::path& target, const Bytes& bytes) {
+  CHECK_FALSE(card.Commit(target));
+  CHECK(fixture.Backups().empty());
+  const auto remaining = fs::exists(fixture.path)
+                             ? fixture.path
+                             : fixture.scratch.Root() / "other.mcd";
+  CHECK(std::ranges::equal(CardBytes(remaining), bytes));
+}
+}  // namespace
+
+TEST_CASE("Card commit refuses a changed, missing or aliased destination",
+          "[save][save-memory-card][card-directory]") {
+  CardFixture fixture;
+  auto bytes = EmptyCard();
+  fixture.Write(bytes);
+  auto card = CardImage::Open(fixture.path);
+  REQUIRE(card);
+  Bytes image(kImageBytes, kMarker);
+  REQUIRE(card->Put(1, ImageOf(image), false));
+  auto target = fixture.path;
+  const auto other = fixture.scratch.Root() / "other.mcd";
+  SECTION("external edit outside the directory") {
+    bytes.back() = kMarker;
+    fixture.Write(bytes);
+  }
+  SECTION("file replaced by a byte-identical copy") {
+    fs::rename(fixture.path, other);
+    fixture.Write(bytes);
+  }
+  SECTION("missing card") { fs::rename(fixture.path, other); }
+  SECTION("unrelated card with identical content") {
+    fs::copy_file(fixture.path, other);
+    target = other;
+  }
+  CheckNoCardCommit(fixture, *card, target, bytes);
+}
+
+TEST_CASE("Card operations refuse a linked parent directory",
+          "[save][save-memory-card][card-directory]") {
+  CardFixture fixture;
+  const auto bytes = EmptyCard();
+  fixture.Write(bytes);
+  auto card = CardImage::Open(fixture.path);
+  if (!card) FAIL(card.error());
+  const auto link = fixture.scratch.Root() / "link";
+  std::error_code error;
+  fs::create_directory_symlink(fs::absolute(fixture.scratch.Root()), link,
+                               error);
+  if (error) SKIP("Creating a Windows directory symlink requires permission");
+  CHECK_FALSE(CardImage::Open(link / fixture.path.filename()));
+  CHECK_FALSE(CardImage::Blank().Commit(link / "new.mcd"));
+  CHECK_FALSE(fs::exists(fixture.scratch.Root() / "new.mcd"));
+  CheckNoCardCommit(fixture, *card, link / fixture.path.filename(), bytes);
+}
+
+TEST_CASE("Card operations refuse link and stream aliases",
+          "[save][save-memory-card][card-directory]") {
+  CardFixture fixture;
+  const auto bytes = EmptyCard();
+  fixture.Write(bytes);
+  auto card = CardImage::Open(fixture.path);
+  if (!card) FAIL(card.error());
+  auto target = fixture.path;
+  const auto other = fixture.scratch.Root() / "other.mcd";
+  SECTION("hard linked card") {
+    fs::create_hard_link(fixture.path, other);
+    CHECK_FALSE(CardImage::Open(fixture.path));
+    CHECK_FALSE(CardImage::Open(other));
+  }
+  SECTION("alternate stream") {
+    target += L":other.mcd";
+    CHECK_FALSE(CardImage::Blank().Commit(target));
+    CHECK_FALSE(CardImage::Open(target));
+  }
+  CheckNoCardCommit(fixture, *card, target, bytes);
+}
+
+namespace {
+void CheckCardBackup(const CardFixture& fixture, const Bytes& bytes) {
+  const auto reopened = CardImage::Open(fixture.path);
+  if (!reopened) FAIL(reopened.error());
+  CHECK(reopened->HasFile(1));
+  const auto backups = fixture.Backups();
+  REQUIRE_FALSE(backups.empty());
+  for (const auto& backup : backups) {
+    CHECK(std::ranges::equal(CardBytes(backup), bytes));
+  }
+}
+}  // namespace
+
+TEST_CASE("A failed card replacement preserves the original and permits retry",
+          "[save][save-memory-card][card-directory]") {
+  CardFixture fixture;
+  const auto bytes = EmptyCard();
+  fixture.Write(bytes);
+  auto card = CardImage::Open(fixture.path);
+  REQUIRE(card);
+  Bytes image(kImageBytes, kMarker);
+  REQUIRE(card->Put(1, ImageOf(image), false));
+  fs::permissions(fixture.path, fs::perms::none);
+  const auto refused = card->Commit(fixture.path);
+  fs::permissions(fixture.path, fs::perms::all);
+  CHECK_FALSE(refused);
+  CHECK(std::ranges::equal(CardBytes(fixture.path), bytes));
+  REQUIRE(card->Commit(fixture.path));
+  CHECK_FALSE(card->Commit(fixture.path));
+  CheckCardBackup(fixture, bytes);
+}
+
+namespace {
+namespace native = VS::Game::Save;
+using native::TransferDirection;
+
+native::Document TransferCheckpoint() {
+  native::Document document;
+  document.generation = 1;
+  document.saved_unix_ms = 12345;
+  auto& state = document.state;
+  state.location.zone = 9;
+  state.location.room = 16;
+  state.location.scene = 1;
+  state.location.position = {694, 0, 440};
+  state.location.facing = 3074;
+  state.ashley.current_hp = 231;
+  state.ashley.max_hp = 250;
+  state.ashley.camera_distance = 1536;
+  state.camera.distance = state.ashley.camera_distance;
+  state.camera.zoom_mode = 1;
+  state.room_cache.front().recency = 4;
+  state.room_cache.front().zone = 9;
+  state.room_cache.front().map = 16;
+  state.settings.cumulative_save_count = 72;
+  state.play_ticks = 123456;
+  state.script_flags.back() = 41;
+  return document;
+}
+
+void CheckTransferredFile(const fs::path& path) {
+  const auto loaded = native::Decode(VS::test_support::ReadTestFile(path));
+  if (!loaded) FAIL(loaded.error());
+  if (!loaded->card_entry) FAIL("No card spawn");
+  const auto& door = *loaded->card_entry;
+  CHECK(door.entry_tile_x == 5);
+  CHECK(door.entry_tile_z == 3);
+  CHECK(door.entry_facing == 3);
+  CHECK(loaded->state.play_ticks == 123456);
+  CHECK(loaded->state.ashley.current_hp == 231);
+  CHECK(loaded->state.settings.cumulative_save_count == 72);
+  CHECK(loaded->state.script_flags.back() == 41);
+}
+
+void CheckCardExport(const native::CardTransfer& request) {
+  const auto exported = native::TransferSave(request);
+  if (!exported) FAIL(exported.error());
+  CHECK(native::CardSlots(request.card) ==
+        std::array{false, false, false, false, true});
+  const auto original = CardBytes(request.card);
+  CHECK_FALSE(native::TransferSave(request));
+  CHECK(CardBytes(request.card) == original);
+}
+
+void ConfirmReplacement(native::CardTransfer& request) {
+  REQUIRE(native::ConfirmCardDestination(
+              request, [](const std::string&) { return true; }) == true);
+  REQUIRE(request.overwrite);
+  const auto replaced = native::TransferSave(request);
+  if (!replaced) FAIL(replaced.error());
+}
+
+void CheckNativeReplacement(const fs::path& saves, const std::string& original,
+                            const native::Document& source) {
+  CHECK(VS::test_support::ReadTestFile(saves / "slot98.vssave.bak") ==
+        original);
+  const auto imported =
+      native::Decode(VS::test_support::ReadTestFile(saves / "slot98.vssave"));
+  if (!imported) FAIL(imported.error());
+  CHECK(imported->state.play_ticks == source.state.play_ticks);
+}
+}  // namespace
+
+TEST_CASE(
+    "Transfer scope reads current item patches without loading or publishing "
+    "unrelated game data",
+    "[card-transfer][transfer-catalogs]") {
+  const VS::test_support::ScratchDataRoot root("test-card-catalogs");
+  PublishIntroCatalogs(root);
+  const auto* original = disc::DataStore::Get();
+  const auto path = root.Root() / ".cache" / "catalog.sqlite";
+  const auto cache = VS::test_support::ReadTestFile(path);
+  root.Write(
+      "catalog-layers.json",
+      R"({"schema":"vs.catalog-layers","schema_version":1,"layers":["mod"]})");
+  root.Write("mod/catalogs/enemies/enemies.csv", "not needed by saves");
+  root.Write("mod/catalogs/items/items.csv",
+             "id,legacy_id,kind,name,_op\nblade.practice-knife,,blade,,add\n");
+  {
+    disc::DataStore::ScopedOverride transfer;
+    const auto opened = transfer.OpenSaveTransfer(root.Root());
+    if (!opened) FAIL(opened.error());
+    const auto* data = disc::DataStore::Get();
+    if (!data || !data->Items()) FAIL("Missing transfer items");
+    CHECK(data->Items()->Find("blade.practice-knife"));
+    CHECK(data->Actions() != nullptr);
+  }
+  CHECK(disc::DataStore::Get() == original);
+  CHECK(VS::test_support::ReadTestFile(path) == cache);
+  root.Write("mod/catalogs/items/items.csv",
+             "id,kind,_op\nblade.bad,unknown,add\n");
+  disc::DataStore::ScopedOverride retry;
+  CHECK_FALSE(retry.OpenSaveTransfer(root.Root()));
+}
+
+TEST_CASE(
+    "Transfer manifest selection keeps typed checks and rejects ambiguous "
+    "ownership",
+    "[card-transfer][transfer-catalogs]") {
+  const VS::test_support::ScratchDataRoot root("test-card-manifest");
+  PublishIntroCatalogs(root);
+  const auto path = root.Root() / "manifest.json";
+  const auto text = VS::test_support::ReadTestFile(path);
+  constexpr std::array kSelected{disc::kItemConverterName};
+  const auto subset = disc::LoadConversionSubset(root.Root(), kSelected);
+  if (!subset) FAIL(subset.error());
+  REQUIRE(subset->outputs.size() == 1);
+  CHECK(subset->Find(disc::kItemOutputId) != nullptr);
+  SECTION("unsafe selected path") {
+    auto broken = text;
+    broken.replace(text.find(disc::kItemTablePath), disc::kItemTablePath.size(),
+                   "../items.csv");
+    root.Write("manifest.json", broken);
+  }
+  SECTION("duplicate across selected and excluded converters") {
+    auto broken = text;
+    broken.replace(text.find(disc::kActionOutputId),
+                   disc::kActionOutputId.size(), disc::kItemOutputId);
+    root.Write("manifest.json", broken);
+  }
+  SECTION("truncated manifest") {
+    root.Write("manifest.json", text.substr(0, text.size() / 2));
+  }
+  CHECK_FALSE(disc::LoadConversionSubset(root.Root(), kSelected));
+}
+
+TEST_CASE("Transfers reject invalid displayed slots before opening any files",
+          "[save][card-transfer]") {
+  const CardFixture fixture;
+  native::CardTransfer request{};
+  request.saves = fixture.scratch.Root() / "saves";
+  request.card = fixture.path;
+  request.card_file = 1;
+  request.native_slot = 1;
+  SECTION("card") { request.card_file = GENERATE(-1, 0, 6); }
+  SECTION("native") { request.native_slot = GENERATE(-1, 0, 100); }
+  const auto result = native::TransferSave(request);
+  REQUIRE_FALSE(result);
+  CHECK(result.error().contains("slot"));
+  CHECK(fs::is_empty(fixture.scratch.Root()));
+}
+
+TEST_CASE("Card transfer asks again for the actual occupied destination",
+          "[save][card-transfer][card-confirmation]") {
+  const CardFixture fixture;
+  const auto direction =
+      GENERATE(TransferDirection::kImport, TransferDirection::kExport);
+  const bool approve = GENERATE(false, true);
+  native::CardTransfer request{direction,
+                               fixture.path,
+                               fixture.scratch.Root() / "saves",
+                               fixture.scratch.Root(),
+                               99,
+                               1,
+                               true};
+  const auto ask = [&](const std::string& warning) {
+    CHECK(warning.starts_with(
+        direction == TransferDirection::kImport
+            ? "Overwrite native slot 99 with card file 1?"
+            : "Overwrite card file 1 with native slot 99?"));
+    return approve;
+  };
+  REQUIRE(native::ConfirmCardDestination(request, ask) == true);
+  CHECK_FALSE(request.overwrite);
+  // The destination can become occupied after the picker was populated.
+  fixture.Write(CardWithOneFile());
+  fixture.scratch.Write("saves/slot98.vssave", "prior native save");
+  const auto before = CardBytes(fixture.path);
+  CHECK(native::ConfirmCardDestination(request, ask) == approve);
+  CHECK(request.overwrite == approve);
+  CHECK(CardBytes(fixture.path) == before);
+  CHECK(VS::test_support::ReadTestFile(request.saves / "slot98.vssave") ==
+        "prior native save");
+}
+
+TEST_CASE("A backup-only native destination also needs explicit consent",
+          "[save][card-transfer][card-confirmation]") {
+  const CardFixture fixture;
+  fixture.scratch.Write("saves/slot00.vssave.bak", "recovery");
+  native::CardTransfer request{TransferDirection::kImport,
+                               fixture.path,
+                               fixture.scratch.Root() / "saves",
+                               fixture.scratch.Root(),
+                               1,
+                               5,
+                               true};
+  int prompts = 0;
+  CHECK(native::ConfirmCardDestination(request, [&](const std::string&) {
+          ++prompts;
+          return false;
+        }) == false);
+  CHECK(prompts == 1);
+  CHECK_FALSE(request.overwrite);
+  CHECK_FALSE(fs::exists(request.saves / "slot00.vssave"));
+}
+
+TEST_CASE("Offline card decode checks storage beyond the gameplay header",
+          "[save][card-transfer]") {
+  auto plain = PlainImage({});
+  constexpr std::array kMagic{std::byte{0x53}, std::byte{0x43}, std::byte{0x11},
+                              std::byte{0x03}};
+  std::ranges::copy(kMagic, plain.begin());
+  auto bytes = Sealed(plain);
+  auto valid = bytes;
+  REQUIRE(Files::DecodeCardFile(ImageOf(valid)));
+  SECTION("storage corruption") {
+    bytes.at(Files::kContainerMiscOffset) ^= kMarker;
+    CHECK(Files::DecodeCardFile(ImageOf(bytes)) ==
+          Applied{std::unexpected(Error::kChecksumMismatch)});
+  }
+  SECTION("invalid card header even with correct checksums") {
+    plain.at(0) = kMarker;
+    bytes = Sealed(plain);
+    CHECK(Files::DecodeCardFile(ImageOf(bytes)) ==
+          Applied{std::unexpected(Error::kSignatureMismatch)});
+  }
+}
+
+TEST_CASE(
+    "Native menu slot 99 exports to card file five and imports to slot one",
+    "[extract][card-transfer]") {
+  const CardFixture fixture;
+  native::CardTransfer request{TransferDirection::kExport,
+                               fixture.path,
+                               fixture.scratch.Root() / "saves",
+                               fs::path("Native") / "data",
+                               99,
+                               5};
+  if (!fs::is_regular_file(request.data / "files.tsv")) {
+    SKIP("Prepared game data required for native transfer");
+  }
+  const auto encoded = native::Encode(TransferCheckpoint());
+  if (!encoded) FAIL(encoded.error());
+  fixture.scratch.Write("saves/slot98.vssave", *encoded);
+  CheckCardExport(request);
+  request.direction = TransferDirection::kImport;
+  request.native_slot = 1;
+  const auto imported = native::TransferSave(request);
+  if (!imported) FAIL(imported.error());
+  CheckTransferredFile(request.saves / "slot00.vssave");
+  CHECK_FALSE(native::TransferSave(request));
+  CHECK(VS::test_support::ReadTestFile(request.saves / "slot98.vssave") ==
+        *encoded);
+}
+
+TEST_CASE("Confirmed replacement keeps the prior native save and whole card",
+          "[extract][card-transfer][card-confirmation]") {
+  const CardFixture fixture;
+  native::CardTransfer request{TransferDirection::kExport,
+                               fixture.path,
+                               fixture.scratch.Root() / "saves",
+                               fs::path("Native") / "data",
+                               99,
+                               1};
+  if (!fs::is_regular_file(request.data / "files.tsv")) {
+    SKIP("Prepared game data required for native transfer");
+  }
+  auto source = TransferCheckpoint();
+  const auto original = native::Encode(source);
+  if (!original) FAIL(original.error());
+  fixture.scratch.Write("saves/slot98.vssave", *original);
+  REQUIRE(native::TransferSave(request));
+  const auto before = CardBytes(request.card);
+  ++source.state.play_ticks;
+  const auto changed = native::Encode(source);
+  if (!changed) FAIL(changed.error());
+  fixture.scratch.Write("saves/slot98.vssave", *changed);
+  ConfirmReplacement(request);
+  CheckCardBackup(fixture, before);
+  CHECK(CardBytes(fixture.path) != before);
+  request.direction = TransferDirection::kImport;
+  fixture.scratch.Write("saves/slot98.vssave", *original);
+  ConfirmReplacement(request);
+  CheckNativeReplacement(request.saves, *original, source);
 }

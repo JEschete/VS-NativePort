@@ -65,6 +65,10 @@ class DataStore {
    public:
     ScopedOverride();
     ~ScopedOverride();
+    // Only for offline card conversion. Snapshot codecs consult Get(); the
+    // override owns this partial store until the transfer returns.
+    [[nodiscard]] std::expected<void, std::string> OpenSaveTransfer(
+        const std::filesystem::path& root);
     ScopedOverride(const ScopedOverride&) = delete;
     ScopedOverride& operator=(const ScopedOverride&) = delete;
     ScopedOverride(ScopedOverride&&) = delete;
@@ -122,6 +126,7 @@ class DataStore {
       const std::filesystem::path& root);
   static const DataStore* Get();
 
+  [[nodiscard]] bool IsSaveTransfer() const { return m_save_transfer_; }
   const std::filesystem::path& Root() const { return m_root_; }
   const std::vector<Entry>& Entries() const { return m_entries_; }
   const Entry* Find(std::string_view path) const;
@@ -233,6 +238,7 @@ class DataStore {
       AssetHandle asset, std::span<u8> out) const;
 
  private:
+  bool m_save_transfer_ = false;
   std::filesystem::path m_root_;
   std::vector<Entry> m_entries_;  // sorted by lba
   std::optional<AssetCatalog> m_catalog_;

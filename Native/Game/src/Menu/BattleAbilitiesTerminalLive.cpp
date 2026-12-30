@@ -173,9 +173,8 @@ class LiveAssignmentHost final : public AssignmentHost {
     memory[slot] = static_cast<std::uint8_t>(cursor.highlighted);
     memory[slot + 1] = static_cast<std::uint8_t>(cursor.first);
   }
-  int DrawCursor(int animation, int position) override {
-    return Framework::DrawCursor(ctx_, static_cast<std::uint32_t>(animation),
-                                 static_cast<std::uint32_t>(position));
+  int DrawCursor(int animation, int row) override {
+    return Framework::DrawMainMenuCursor(ctx_, animation, row);
   }
   void SetRiskCost(std::uint8_t action) override {
     SetLiveRiskCost(ctx_, action);

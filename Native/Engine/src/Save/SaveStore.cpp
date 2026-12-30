@@ -233,6 +233,11 @@ std::expected<void, std::string> SaveStore::Save(int slot,
   const auto backup_exists = Exists(BackupPath(*path));
   if (!backup_exists) return std::unexpected(backup_exists.error());
   if (*current_exists || *backup_exists) {
+    if (consent == WriteConsent::kCreateOnly) {
+      return std::unexpected(
+          "Native save slot is occupied. Confirm replacement or choose another "
+          "slot.");
+    }
     const auto previous = Load(slot, validate);
     if (!previous) return std::unexpected(previous.error());
     if (previous->recovered_from_backup) {

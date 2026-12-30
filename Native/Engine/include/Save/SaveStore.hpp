@@ -19,7 +19,7 @@ struct LoadedSave {
   std::string recovery_reason;
 };
 
-enum class WriteConsent { kNormal, kReplaceRecovered };
+enum class WriteConsent { kNormal, kReplaceRecovered, kCreateOnly };
 
 class SaveStore {
  public:

@@ -83,8 +83,27 @@ nlohmann::json SourceIdentity(const fs::path& image,
           {"sha256", checksum}};
 }
 
-Result SealAssets(const fs::path& data, const VerifiedDisc& source_disc,
-                  const Content::Disc& disc) {
+fs::path DesktopPath(const fs::path& installation) {
+#ifdef _DEBUG
+  return installation / "Desktop" / "VS.Desktop.exe";
+#else
+  return installation / "VS.Desktop.exe";
+#endif
+}
+
+fs::path ExtractPath(const fs::path& installation) {
+#ifdef _DEBUG
+  return (installation / ".." / "Release" / "VS.Extract.exe")
+      .lexically_normal();
+#else
+  return installation / "VS.Extract.exe";
+#endif
+}
+}  // namespace
+
+Result VerifyExtractedAssets(const fs::path& data, const Content::Disc& disc,
+                             const Progress& progress) {
+  progress({SetupStage::kOutputs, "Checking the game catalogs..."});
   Content::DataStore::ScopedOverride restore;
   if (auto result = Content::DataStore::Open(data); !result) {
     return result;
@@ -93,11 +112,15 @@ Result SealAssets(const fs::path& data, const VerifiedDisc& source_disc,
   if (auto result = store->RequireCatalog(); !result) {
     return result;
   }
+  progress({SetupStage::kOutputs,
+            "Verifying conversions against the disc sources..."});
   if (auto result =
           store->RequireConversions(Content::SourceVerification::kFull);
       !result) {
     return result;
   }
+  progress({SetupStage::kOutputs,
+            "Checking the disc manifest, movies and audio..."});
   for (const auto& source : disc.Files()) {
     if (source.directory) continue;
     const auto* entry = store->Find(source.path);
@@ -130,8 +153,10 @@ Result SealAssets(const fs::path& data, const VerifiedDisc& source_disc,
                            })) {
     return std::unexpected("Audio bank import did not produce any banks");
   }
-  return WriteImportedAssetInventory(data, source_disc);
+  return {};
 }
+
+namespace {
 
 // Renaming a dump leaves the name inside its CUE stale. The BIN's bytes are
 // what identify the disc, so a BIN that is unambiguously the CUE's own will do.
@@ -440,7 +465,8 @@ fs::path LocalSavePath(const fs::path& state, const fs::path& saves) {
 }  // namespace
 
 Result WriteImportedAssetInventory(const fs::path& staging,
-                                   const VerifiedDisc& source) {
+                                   const VerifiedDisc& source,
+                                   const Progress& progress) {
   if (auto safe = UnlinkedTree(staging); !safe) {
     return safe;
   }
@@ -458,6 +484,12 @@ Result WriteImportedAssetInventory(const fs::path& staging,
     files.push_back({{"path", PathText(relative)},
                      {"bytes", entry.file_size()},
                      {"sha256", *std::move(digest)}});
+    constexpr std::size_t kReportInterval = 1000;
+    if (progress && files.size() % kReportInterval == 0) {
+      progress({SetupStage::kOutputs,
+                "Recording asset checksums: " + std::to_string(files.size()) +
+                    " files checked"});
+    }
   }
   return WriteJson(staging / kReadyFile,
                    {{"version", kAssetPipelineVersion},
@@ -692,9 +724,15 @@ std::expected<bool, std::string> MigrateLegacyState(const fs::path& legacy,
 }
 
 Result CheckInstallation(const fs::path& installation) {
-  for (const auto* file : {"VS.Desktop.exe", "VS.Extract.exe", "SDL3.dll",
-                           "dav1d.dll", "sfizz.dll", "webm.dll", "chdr.dll"}) {
-    if (auto result = RegularFile(installation / file); !result) {
+  const auto desktop = DesktopPath(installation);
+  for (const auto& executable : {desktop, ExtractPath(installation)}) {
+    if (auto result = RegularFile(executable); !result) {
+      return result;
+    }
+  }
+  for (const auto* file :
+       {"SDL3.dll", "dav1d.dll", "sfizz.dll", "webm.dll", "chdr.dll"}) {
+    if (auto result = RegularFile(desktop.parent_path() / file); !result) {
       return result;
     }
   }
@@ -737,12 +775,46 @@ Result CheckAssets(const fs::path& data, const fs::path& image) {
   return {};
 }
 
+Result RunAssetSetup(const std::vector<std::string>& arguments,
+                     const fs::path& log, const fs::path& staging,
+                     const Progress& progress) {
+  bool verified = false;
+  const auto result =
+      Platform::RunProcess(arguments, log, [&](std::string_view line) {
+        if (line.starts_with(kSetupPrefix)) {
+          line.remove_prefix(kSetupPrefix.size());
+          verified = line == kSetupVerified;
+          progress({SetupStage::kExtract, std::string(line)});
+        }
+      });
+  if (result && *result == 0 && verified) return {};
+  constexpr std::uint32_t kControlCExit = 0xC000013A;
+  std::string reason;
+  if (!result) {
+    reason = "Asset setup failed: " + result.error();
+  } else if (static_cast<std::uint32_t>(*result) == kControlCExit) {
+    reason = "Asset setup was interrupted. Press Play to try again.";
+  } else if (*result == 0) {
+    reason = "The converter did not confirm asset verification.";
+  } else {
+    reason = "Asset setup failed: exit code " + std::to_string(*result);
+  }
+  return std::unexpected(reason + "\nSee " + PathText(log) +
+                         "\nIncomplete assets retained at " +
+                         PathText(staging));
+}
+
 std::expected<fs::path, std::string> Prepare(const Settings& settings,
                                              const fs::path& installation,
                                              const fs::path& state,
                                              const Progress& progress) {
   if (auto result = CheckInstallation(installation); !result) {
+#ifdef _DEBUG
+    return std::unexpected(
+        result.error() + "\nBuild Debug Desktop and Launcher before playing.");
+#else
     return std::unexpected(result.error() + "\nExtract the entire tester ZIP.");
+#endif
   }
   progress({SetupStage::kDisc, "Verifying the supported USA disc...", 0});
   const auto verified = VerifyDisc(settings.cue, [&](int percent) {
@@ -789,31 +861,22 @@ std::expected<fs::path, std::string> Prepare(const Settings& settings,
     return std::unexpected("Setup staging already exists: " +
                            PathText(staging));
   }
-  const auto run = [&](std::vector<std::string> arguments) -> Result {
-    const auto result = Platform::RunProcess(arguments, state / "setup.log");
-    if (!result || *result != 0) {
-      return std::unexpected(
-          "Asset setup failed: " +
-          (result ? "exit code " + std::to_string(*result) : result.error()) +
-          "\nSee " + PathText(state / "setup.log") +
-          "\nIncomplete assets retained at " + PathText(staging));
-    }
-    return {};
-  };
-  progress({SetupStage::kExtract,
-            "Preparing disc files, models, sound banks, intro and streamed "
-            "audio..."});
-  if (auto result = run({PathText(installation / "VS.Extract.exe"), "extract",
-                         PathText(verified->image), PathText(staging),
-                         "--ffmpeg", PathText(settings.ffmpeg)});
+  progress({SetupStage::kExtract, "Starting asset conversion..."});
+  if (auto result = RunAssetSetup(
+          {PathText(ExtractPath(installation)), "launcher-extract",
+           PathText(verified->image), PathText(staging), "--ffmpeg",
+           PathText(settings.ffmpeg)},
+          state / "setup.log", staging, progress);
       !result) {
     return std::unexpected(result.error());
   }
-  progress({SetupStage::kOutputs, "Verifying all prepared assets..."});
-  if (auto result = SealAssets(staging, *verified, **disc); !result) {
+  progress({SetupStage::kOutputs, "Recording asset checksums..."});
+  if (auto result = WriteImportedAssetInventory(staging, *verified, progress);
+      !result) {
     return std::unexpected(result.error() +
                            "\nIncomplete assets: " + PathText(staging));
   }
+  progress({SetupStage::kOutputs, "Activating the verified assets..."});
   if (auto result =
           ActivateAssets(staging, data, state / ("assets-previous-" + suffix));
       !result) {
@@ -826,7 +889,7 @@ std::expected<fs::path, std::string> Prepare(const Settings& settings,
 std::vector<std::string> GameArguments(const fs::path& installation,
                                        const fs::path& data,
                                        const Settings& settings) {
-  return {PathText(installation / "VS.Desktop.exe"), "--data", PathText(data),
+  return {PathText(DesktopPath(installation)), "--data", PathText(data),
           "--save-dir", PathText(settings.saves)};
 }
 }  // namespace VS::Launcher

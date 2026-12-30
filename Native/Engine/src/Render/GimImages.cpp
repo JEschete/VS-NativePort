@@ -63,6 +63,24 @@ int Scale(const GimLayer& layer) {
   return layer.placement.scale_and_order & kGimScaleMask;
 }
 
+int TileScale(const GimLayer& layer) {
+  const int scale = Scale(layer);
+  const bool scene =
+      (layer.placement.scale_and_order & kGimSceneOrderFlag) != 0;
+  if (!scene || layer.routine != GimDrawRoutine::kTiles ||
+      !layer.backdrop_color ||
+      layer.columns * kGimTileWidth != kGimScreenWidth ||
+      layer.rows * kGimTileHeight != kGimScreenHeight || scale == 0 ||
+      scale >= kGimUnitScale || layer.placement.offset_y >= 0) {
+    return scale;
+  }
+  // During the residence pullback a full scene plate pans upward and
+  // shrinks. Keep its sky at the top edge, preserving aspect and tween state.
+  constexpr int kHalfHeight = kGimScreenHeight / 2;
+  const int center = kHalfHeight + layer.placement.offset_y;
+  return std::max(scale, center * kGimUnitScale / kHalfHeight);
+}
+
 std::uint32_t Shade(std::uint16_t color, std::uint32_t brightness) {
   constexpr unsigned kChannelBits = 5;
   constexpr unsigned kByteBits = 8;
@@ -154,7 +172,7 @@ void Tile(GimDraws& draws, const Grid& grid, const Content::GimTileCell& cell,
 
 void Tiles(GimDraws& draws, const GimLayer& layer, std::uint8_t brightness,
            bool blend) {
-  const Grid grid{layer, Scale(layer)};
+  const Grid grid{layer, TileScale(layer)};
   const auto color = Shade(layer.backdrop_color, brightness);
   if (layer.backdrop_color) Border(draws, grid, color, blend);
   const bool fill = layer.backdrop_color &&

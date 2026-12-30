@@ -28,6 +28,7 @@
 #include "Content/SeqFile.hpp"
 #include "Content/SequenceDirectory.hpp"
 #include "Content/ShpFile.hpp"
+#include "Core/Log.hpp"
 #include "Extract/AnimationAuthoring.hpp"
 #include "Extract/ImageConversion.hpp"
 #include "Extract/ImageFilesWriter.hpp"
@@ -1555,6 +1556,12 @@ std::expected<ModelConversionReport, std::string> RunModelConverter(
       add_companion(job, companion);
     }
     converted.push_back(std::move(*model));
+    constexpr std::size_t kProgressInterval = 25;
+    const auto completed = converted.size() + report.unchanged;
+    if (completed % kProgressInterval == 0 || completed == jobs.size()) {
+      Core::LogDebug("setup", "{}: {} of {} processed", spec.directory,
+                     completed, jobs.size());
+    }
   }
   auto removed = PublishModels(root, previous, spec, batches, converted);
   if (!removed) return std::unexpected(removed.error());

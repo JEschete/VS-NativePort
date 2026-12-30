@@ -359,6 +359,30 @@ Result<SharedRoom> LoadConvertedRoom(const DataStore& store,
   return ConvertedRoomOf(*source);
 }
 
+Result<SaveRoom> LoadSaveRoom(const DataStore& store,
+                              std::string_view room_id) {
+  auto file = ReadRoomJson(store, room_id);
+  if (!file) return std::unexpected(file.error());
+  const auto zones = LoadConvertedZoneTables(store);
+  if (!zones) return std::unexpected(zones.error());
+  const auto actions = ActionIdsOf(store);
+  if (!actions) return std::unexpected(actions.error());
+  const auto references = RoomReferencesOf({.zones = **zones,
+                                            .items = ItemsOf(store),
+                                            .backgrounds = {},
+                                            .actions = **actions,
+                                            .enemy_imports = {}},
+                                           room_id);
+  if (!references) return std::unexpected(references.error());
+  auto room = SaveRoomOf(file->json, *references, file->read, file->where);
+  if (!room) return std::unexpected(room.error());
+  if (room->id != room_id) {
+    return std::unexpected(
+        std::format("{} names {}, not {}", file->where, room->id, room_id));
+  }
+  return room;
+}
+
 Result<RoomRecordsReader> RoomRecordsReader::Open(const DataStore& store) {
   auto zones = LoadConvertedZoneTables(store);
   if (!zones) return std::unexpected(zones.error());

@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <array>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -91,11 +92,55 @@ std::filesystem::path ExecutableDir() {
   return Utf8Path(base);
 }
 
+namespace {
+std::expected<void, std::string> StreamOutput(SDL_Process* process,
+                                              SDL_IOStream* log,
+                                              const ProcessLine& observe) {
+  auto* pipe = SDL_GetProcessOutput(process);
+  if (!pipe) return std::unexpected(std::string(SDL_GetError()));
+  constexpr std::size_t kBufferSize = 8192;
+  std::array<char, kBufferSize> bytes{};
+  std::string pending;
+  for (;;) {
+    const auto count = SDL_ReadIO(pipe, bytes.data(), bytes.size());
+    if (count == 0) {
+      const auto status = SDL_GetIOStatus(pipe);
+      if (status == SDL_IO_STATUS_EOF) break;
+      if (status != SDL_IO_STATUS_NOT_READY) {
+        return std::unexpected("Cannot read process output: " +
+                               std::string(SDL_GetError()));
+      }
+      constexpr int kPollMilliseconds = 20;
+      SDL_Delay(kPollMilliseconds);
+      continue;
+    }
+    if (SDL_WriteIO(log, bytes.data(), count) != count) {
+      return std::unexpected("Cannot write process output: " +
+                             std::string(SDL_GetError()));
+    }
+    pending.append(bytes.data(), count);
+    std::string_view rest(pending);
+    for (auto end = rest.find('\n'); end != rest.npos; end = rest.find('\n')) {
+      auto line = rest.substr(0, end);
+      if (line.ends_with('\r')) line.remove_suffix(1);
+      observe(line);
+      rest.remove_prefix(end + 1);
+    }
+    pending.erase(0, pending.size() - rest.size());
+  }
+  if (!pending.empty()) observe(pending);
+  return {};
+}
+}  // namespace
+
 std::expected<int, std::string> RunProcess(
-    std::span<const std::string> arguments,
-    const std::filesystem::path& output) {
+    std::span<const std::string> arguments, const std::filesystem::path& output,
+    const ProcessLine& observe) {
   if (arguments.empty() || arguments.front().empty()) {
     return std::unexpected("process executable is missing");
+  }
+  if (observe && output.empty()) {
+    return std::unexpected("Streaming process output requires a log file");
   }
   std::vector<const char*> pointers;
   pointers.reserve(arguments.size() + 1);
@@ -131,10 +176,12 @@ std::expected<int, std::string> RunProcess(
   if (file) {
     configured =
         configured &&
-        SDL_SetNumberProperty(properties, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER,
-                              SDL_PROCESS_STDIO_REDIRECT) &&
-        SDL_SetPointerProperty(
-            properties, SDL_PROP_PROCESS_CREATE_STDOUT_POINTER, file.get()) &&
+        SDL_SetNumberProperty(
+            properties, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER,
+            observe ? SDL_PROCESS_STDIO_APP : SDL_PROCESS_STDIO_REDIRECT) &&
+        (observe ||
+         SDL_SetPointerProperty(
+             properties, SDL_PROP_PROCESS_CREATE_STDOUT_POINTER, file.get())) &&
         SDL_SetBooleanProperty(
             properties, SDL_PROP_PROCESS_CREATE_STDERR_TO_STDOUT_BOOLEAN, true);
   }
@@ -143,6 +190,24 @@ std::expected<int, std::string> RunProcess(
       SDL_CreateProcessWithProperties(properties), SDL_DestroyProcess);
   if (!process) return std::unexpected(std::string(SDL_GetError()));
   int exit_code = 0;
+  // A child blocked on a full pipe cannot exit. Drain before waiting, and
+  // never leave it writing into staging after an observer or log failure.
+  if (observe) {
+    struct StopOnFailure {
+      SDL_Process* child;
+      ~StopOnFailure() {
+        if (child) {
+          SDL_KillProcess(child, true);
+          SDL_WaitProcess(child, true, nullptr);
+        }
+      }
+    } guard{process.get()};
+    if (auto streamed = StreamOutput(process.get(), file.get(), observe);
+        !streamed) {
+      return std::unexpected(streamed.error());
+    }
+    guard.child = nullptr;
+  }
   if (!SDL_WaitProcess(process.get(), true, &exit_code)) {
     return std::unexpected(std::string(SDL_GetError()));
   }

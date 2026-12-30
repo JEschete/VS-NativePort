@@ -1454,6 +1454,7 @@
     <ClCompile Include="src\Menu\TextBoxUpdateLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\Save\CardTransfer.cpp" />
     <ClCompile Include="src\Save\FileMenu.cpp" />
     <ClCompile Include="src\Save\FileMenuLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -2346,6 +2347,7 @@
     <ClInclude Include="include\Menu\TextBoxUpdate.hpp" />
     <ClInclude Include="include\Menu\TextBoxUpdateLive.hpp" />
     <ClInclude Include="include\Menu\VariableText.hpp" />
+    <ClInclude Include="include\Save\CardTransfer.hpp" />
     <ClInclude Include="include\Save\FileMenu.hpp" />
     <ClInclude Include="include\Save\FileMenuLive.hpp" />
     <ClInclude Include="include\Save\MemoryCard\ActionUnlockCodec.hpp" />

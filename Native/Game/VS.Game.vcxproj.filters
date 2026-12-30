@@ -3006,6 +3006,9 @@
     <ClCompile Include="src\Menu\TextBoxUpdateLive.cpp">
       <Filter>src\Menu</Filter>
     </ClCompile>
+    <ClCompile Include="src\Save\CardTransfer.cpp">
+      <Filter>src\Save</Filter>
+    </ClCompile>
     <ClCompile Include="src\Save\FileMenu.cpp">
       <Filter>src\Save</Filter>
     </ClCompile>
@@ -4883,6 +4886,9 @@
     </ClInclude>
     <ClInclude Include="include\Menu\VariableText.hpp">
       <Filter>include\Menu</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Save\CardTransfer.hpp">
+      <Filter>include\Save</Filter>
     </ClInclude>
     <ClInclude Include="include\Save\FileMenu.hpp">
       <Filter>include\Save</Filter>

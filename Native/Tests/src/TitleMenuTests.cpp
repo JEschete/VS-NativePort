@@ -165,6 +165,8 @@ class FakeHost final : public title::Host,
   bool movie_plays = false;
   bool movie_playing = false;
   int audio_tails = 0;
+  int last_audio_tick = 0;
+  int longest_audio_gap = 0;
 
   int visit_count = 1;
   bool clear_save_pending = false;
@@ -433,13 +435,20 @@ class FakeHost final : public title::Host,
     Log("StartIntroMovie");
     movie_playing = movie_plays;
   }
-  void PlayIntroMovie() override { Log("PlayIntroMovie"); }
+  void PlayIntroMovie() override {
+    Log("PlayIntroMovie");
+    last_audio_tick = ticks;
+  }
   void StopIntroMovie() override {
     Log("StopIntroMovie");
     movie_playing = false;
   }
   void StopIntroMovieAfterAudioTail() override {
     Frame("AudioTail");
+    if (movie_playing) {
+      longest_audio_gap = std::max(longest_audio_gap, ticks - last_audio_tick);
+      last_audio_tick = ticks;
+    }
     ++audio_tails;
   }
   bool IntroMoviePlaying() override { return movie_playing; }
@@ -1743,6 +1752,15 @@ TEST_CASE("Title run sets a new game up in order", "[title][title-menu]") {
   CHECK(host.Precedes("ResetSession", "SetGameModes"));
   CHECK(host.Precedes("SetGameModes", "ClearIntroMoviePlaying"));
   CHECK(host.Precedes("StartIntroMovie", "DisplayOn"));
+}
+
+TEST_CASE("Title fade services the soundtrack before its 100 ms queue runs dry",
+          "[title][title-menu][intro-audio]") {
+  Fixture fixture;
+  REQUIRE(RunNewGame(fixture) == 0);
+  constexpr int kMaxRefillTicks = 4;  // Two ticks of headroom for presentation.
+  CHECK(fixture.host.audio_tails > 0);
+  CHECK(fixture.host.longest_audio_gap <= kMaxRefillTicks);
 }
 
 TEST_CASE("Title run plays an opening cutscene after idling",

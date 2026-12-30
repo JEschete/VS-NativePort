@@ -195,6 +195,23 @@ TEST_CASE("Empty and boundary slots have explicit presence and load results",
   CheckPresence(*store, slot, true);
 }
 
+TEST_CASE("Create-only transfers never replace a primary or its recovery copy",
+          "[save-store][card-transfer]") {
+  TemporaryDirectory directory;
+  const auto store = SaveStore::Open(directory.root);
+  REQUIRE(store);
+  const auto path = store->SlotPath(0);
+  REQUIRE(path);
+  constexpr auto kCreate = VS::Save::WriteConsent::kCreateOnly;
+  REQUIRE(store->Save(0, "v1:original", Validate, kCreate));
+  CHECK_FALSE(store->Save(0, "v1:incoming", Validate, kCreate));
+  CHECK(Get(*path) == "v1:original");
+  fs::rename(*path, Backup(*path));
+  CHECK_FALSE(store->Save(0, "v1:incoming", Validate, kCreate));
+  CHECK_FALSE(fs::exists(*path));
+  CHECK(Get(Backup(*path)) == "v1:original");
+}
+
 TEST_CASE("Atomic saves retain exact bytes and the previous valid generation",
           "[save-store]") {
   TemporaryDirectory directory;

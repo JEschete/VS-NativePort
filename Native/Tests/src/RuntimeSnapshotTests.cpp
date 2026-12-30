@@ -1573,6 +1573,15 @@ TEST_CASE("Runtime validation resolves only referenced content and is atomic",
   CHECK(LiveFingerprint(fixture) == before);
 }
 
+namespace {
+void CheckRejectedSnapshot(const Save::Snapshot& state,
+                           const std::string& error) {
+  const auto valid = Save::ValidateContent(state);
+  REQUIRE_FALSE(valid.has_value());
+  CHECK_THAT(valid.error(), ContainsSubstring(error));
+}
+}  // namespace
+
 TEST_CASE(
     "Runtime validation checks the converted room without mutating globals",
     "[save][runtime-snapshot]") {
@@ -1612,9 +1621,14 @@ TEST_CASE(
   std::optional<ContentFixture> variant;
   if (room != FixtureRoom()) variant.emplace(room);
   const auto before = LiveFingerprint(fixture);
-  const auto valid = Save::ValidateContent(state);
-  REQUIRE_FALSE(valid.has_value());
-  CHECK_THAT(valid.error(), ContainsSubstring(error));
+  CheckRejectedSnapshot(state, error);
+  {
+    Content::DataStore::ScopedOverride transfer;
+    const auto opened = transfer.OpenSaveTransfer(
+        variant ? variant->root : fixture.content.root);
+    if (!opened) FAIL(opened.error());
+    CheckRejectedSnapshot(state, error);
+  }
   CHECK(LiveFingerprint(fixture) == before);
 }
 
@@ -2101,6 +2115,31 @@ void CheckCanceledStaticResume(const RuntimeFixture& fixture,
   CHECK(LiveFingerprint(fixture) == before);
 }
 }  // namespace
+
+TEST_CASE("Card resume stages its door and clock and cancel restores both",
+          "[save][runtime-snapshot][card-transfer]") {
+  RuntimeFixture fixture;
+  Save::Document document{1, 0, fixture.Capture()};
+  auto& entry = document.card_entry.emplace();
+  entry.destination_zone_id =
+      static_cast<std::uint8_t>(document.state.location.zone);
+  entry.destination_room_id =
+      static_cast<std::uint8_t>(document.state.location.room);
+  entry.entry_tile_x = 3;
+  entry.entry_tile_z = 2;
+  document.state.play_ticks = 123;
+  document.state.camera = {};
+  const auto before = LiveFingerprint(fixture);
+  REQUIRE(Save::PrepareResume(document));
+  CHECK(VS::State::savedEntryDoor.entry_tile_x == 3);
+  CHECK(VS::State::playTime.seconds == 2);
+  CHECK(VS::State::playTime.frames == 3);
+  Save::CancelResume();
+  CHECK(LiveFingerprint(fixture) == before);
+  entry.entry_tile_x = 31;
+  CHECK_FALSE(Save::PrepareResume(document));
+  CHECK_FALSE(Save::ResumePending());
+}
 
 TEST_CASE("Schema3 resumes both static floors and a settled nondefault orbit",
           "[save][runtime-snapshot]") {

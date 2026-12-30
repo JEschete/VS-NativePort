@@ -42,9 +42,9 @@ std::expected<Document, std::string> CaptureClearGame(
 // After confirmation, before the C-only boot transition. Stages an owned copy
 // and installs the persistent inputs consumed by the original boot/spawn code.
 // Container ownership remains with the caller's per-file session manager.
-// Schema4 clear-game documents install their original entry door and persistent
-// carryover. They use natural starting-room placement/camera/RNG, not schema3's
-// checkpoint finalization. Cancellation restores either kind of staged input.
+// Clear games and card imports install their entry door and persistent state.
+// They use natural placement/camera/RNG, not checkpoint finalization.
+// Cancellation restores the prior state, including the play clock.
 std::expected<void, std::string> PrepareResume(const Document& document);
 bool ResumePending();
 // Also call on reset, return to title, shutdown and an abandoned boot. Restores

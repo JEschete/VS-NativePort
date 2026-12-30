@@ -52,6 +52,7 @@ struct CatalogInputs {
   fs::path root;
   std::vector<fs::path> tables;
   std::string contract;
+  bool subset = false;
 };
 
 // NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
@@ -639,6 +640,7 @@ std::expected<std::string, std::string> InputFingerprint(
             return (layer / relative).lexically_normal() ==
                    file.lexically_normal();
           });
+      if (inputs.subset && !table) continue;
       if (auto read = HashInputFile(hash, file, table ? snapshot : nullptr);
           !read) {
         return std::unexpected(read.error());
@@ -703,7 +705,7 @@ std::expected<InputFiles, std::string> PendingInputs(
 std::expected<std::vector<SourceTable>, std::string> ReadLayers(
     const fs::path& root, std::span<const CatalogTableSource> sources,
     std::vector<CatalogConflict>& conflicts, const InputFiles& snapshot,
-    std::span<const CatalogIdentitySource> identities) {
+    std::span<const CatalogIdentitySource> identities, bool subset) {
   auto layers = LayerRoots(root, &snapshot);
   if (!layers) return std::unexpected(layers.error());
   std::vector<SourceTable> tables;
@@ -718,8 +720,10 @@ std::expected<std::vector<SourceTable>, std::string> ReadLayers(
     tables.push_back(std::move(table));
   }
   for (const auto& layer : *layers) {
-    if (auto supported = CheckLayerFiles(layer, sources); !supported) {
-      return std::unexpected(supported.error());
+    if (!subset) {
+      if (auto supported = CheckLayerFiles(layer, sources); !supported) {
+        return std::unexpected(supported.error());
+      }
     }
     for (auto& table : tables) {
       auto aliases = BuildAliases(tables);
@@ -1112,6 +1116,14 @@ std::expected<CatalogDatabase, std::string> CatalogDatabase::Load(
                  use_cache ? Mode::kCached : Mode::kUncached, {});
 }
 
+std::expected<CatalogDatabase, std::string> CatalogDatabase::LoadSubset(
+    const fs::path& root, std::span<const CatalogTableSource> sources,
+    std::span<const CatalogIdentitySource> identities) {
+  auto unique = UniqueSources(sources);
+  if (!unique) return std::unexpected(unique.error());
+  return Compile(root, *unique, identities, Mode::kSubset, {});
+}
+
 std::expected<CatalogDatabase, std::string> CatalogDatabase::Preview(
     const fs::path& root, std::span<const CatalogTableSource> sources,
     std::span<const PendingCatalogTable> pending,
@@ -1132,6 +1144,7 @@ std::expected<CatalogDatabase, std::string> CatalogDatabase::Compile(
   auto inputs = DescribeInputs(root, sources, *identity_snapshot);
   if (!inputs) return std::unexpected(inputs.error());
   state->inputs = std::move(*inputs);
+  state->inputs.subset = mode == Mode::kSubset;
   auto replacements = PendingInputs(state->inputs.root, sources, pending);
   if (!replacements) return std::unexpected(replacements.error());
   InputFiles snapshot;
@@ -1152,7 +1165,7 @@ std::expected<CatalogDatabase, std::string> CatalogDatabase::Compile(
     }
   }
   auto tables = ReadLayers(state->inputs.root, sources, state->conflicts,
-                           snapshot, *identity_snapshot);
+                           snapshot, *identity_snapshot, mode == Mode::kSubset);
   if (!tables) return std::unexpected(tables.error());
   sqlite3* raw = nullptr;
   const int opened = sqlite3_open(":memory:", &raw);
@@ -1197,6 +1210,9 @@ std::expected<void, std::string> CatalogDatabase::PublishCache() const {
   if (!state_) return std::unexpected("catalog database has been moved");
   if (state_->preview) {
     return std::unexpected("pending catalog previews cannot publish a cache");
+  }
+  if (state_->inputs.subset) {
+    return std::unexpected("partial catalogs cannot publish a cache");
   }
   if (state_->cache_hit || state_->published) return {};
   auto current = InputFingerprint(state_->inputs);

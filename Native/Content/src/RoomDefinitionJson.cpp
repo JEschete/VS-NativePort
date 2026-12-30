@@ -11,6 +11,7 @@
 
 #include "Content/ConversionManifest.hpp"
 #include "Content/RoomDefinition.hpp"
+#include "Content/RoomGameplayJsonFormat.hpp"
 
 namespace VS::Content {
 namespace {
@@ -166,6 +167,39 @@ std::expected<RoomDocument, std::string> RoomOf(
     return std::unexpected(std::format("{}: {}", where, valid.error()));
   }
   return document;
+}
+
+std::expected<SaveRoom, std::string> SaveRoomOf(
+    const JsonDocument& json, const RoomReferences& references,
+    const ImageFileReader& read, std::string_view where) {
+  const JsonMembers members(json, std::string(where));
+  auto header = RoomMembersOf(members, where);
+  if (!header) return std::unexpected(header.error());
+  const JsonMembers gameplay(*header->families.gameplay,
+                             members.Where("gameplay"));
+  auto field = gameplay.Get("environment");
+  if (!field) return std::unexpected(field.error());
+  room_gameplay_json::JsonErrors errors;
+  auto environment = room_gameplay_json::EnvironmentOf(
+      errors, **field, references, gameplay.Where("environment"));
+  if (errors.Failed()) return std::unexpected(errors.Error());
+  const auto placements = gameplay.Get("placements");
+  if (!placements) return std::unexpected(placements.error());
+  if (!(*placements)->is_array() ||
+      !std::ranges::all_of(**placements, [](const auto& placement) {
+        return placement.is_object() && placement.contains("kind") &&
+               (placement.at("kind") == "enemy" ||
+                placement.at("kind") == "object");
+      })) {
+    return std::unexpected(gameplay.Where("placements") +
+                           ": invalid placement list");
+  }
+  auto navigation = RoomNavigationOf(
+      *header->families.navigation, references, read,
+      std::numeric_limits<std::size_t>::max(), members.Where("navigation"));
+  if (!navigation) return std::unexpected(navigation.error());
+  return SaveRoom{std::move(header->id), *std::move(navigation),
+                  std::move(environment), (*placements)->size()};
 }
 
 std::expected<RoomRecordsDocument, std::string> RoomRecordsOf(

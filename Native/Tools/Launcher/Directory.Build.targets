@@ -1,0 +1,19 @@
+<Project>
+  <!-- Play needs the host. Finish its optimized libraries before Extract
+       can build against the same Engine and Content intermediates. -->
+  <PropertyGroup Condition="'$(Configuration)'=='Debug' and '$(VSCoverage)'!='true'">
+    <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(Configuration)'=='Debug' and '$(VSCoverage)'!='true'">
+    <ProjectReference Include="$(VSNative)Desktop\VS.Desktop.vcxproj"
+                      ReferenceOutputAssembly="false" LinkLibraryDependencies="false" Private="false" />
+  </ItemGroup>
+  <!-- Keep the Debug tools' DLLs separate. Setup runs the optimized converter
+       as a process, not as a library linked into the Debug launcher. -->
+  <Target Name="BuildSetupConverter" BeforeTargets="ComputeLinkInputsFromProject"
+          Condition="'$(Configuration)'=='Debug' and '$(DesignTimeBuild)'!='true' and '$(VSCoverage)'!='true'">
+    <MSBuild Projects="$(VSNative)Tools\Extract\VS.Extract.vcxproj"
+             Properties="Configuration=Release;Platform=x64;BuildProjectReferences=true"
+             RemoveProperties="CurrentSolutionConfigurationContents;BuildingSolutionFile;BuildingInsideVisualStudio" />
+  </Target>
+</Project>

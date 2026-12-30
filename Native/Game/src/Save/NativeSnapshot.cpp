@@ -40,6 +40,7 @@ constexpr std::uint32_t kLegacyClearVersion = 4;
 constexpr std::uint32_t kPreviousClearVersion = 6;
 constexpr std::uint32_t kVersion = 7;
 constexpr std::uint32_t kClearVersion = 8;
+constexpr std::uint32_t kCardVersion = 9;
 constexpr int kMaximumDepth = 64;
 constexpr std::size_t kMaximumListEntries = 256;
 constexpr std::size_t kMaximumActionIds = 65536;
@@ -994,6 +995,14 @@ std::expected<void, std::string> ValidateModel(const Document& document) {
        document.new_game_entry->destination_room_id != 0)) {
     return std::unexpected("/new_game_entry: expected the original start room");
   }
+  if (document.card_entry &&
+      (document.new_game_entry ||
+       document.card_entry->destination_zone_id != state.location.zone ||
+       document.card_entry->destination_room_id != state.location.room ||
+       document.card_entry->tile_location.entry_surface > 1)) {
+    return std::unexpected(
+        "/card_entry: invalid or inconsistent card destination");
+  }
   if (state.location.zone == 0 || state.location.zone > kMaximumLocationId ||
       state.location.room > kMaximumLocationId ||
       state.location.scene > kMaximumSceneId || state.location.facing < 0 ||
@@ -1112,11 +1121,13 @@ std::expected<Json, std::string> ReadEnvelope(std::string_view data) {
   Reader reader;
   reader.Read((*document)["version"], version, "/version");
   if (!reader.Good()) return std::unexpected(reader.Error());
-  if (version < kLegacyVersion || version > kClearVersion) {
+  if (version < kLegacyVersion || version > kCardVersion) {
     return std::unexpected("/version: unsupported version");
   }
   const bool clear = IsClearVersion(version);
-  if (document->size() != kKeys.size() + (clear ? 1 : 0) ||
+  const bool card = version == kCardVersion;
+  if (document->size() != kKeys.size() + (clear || card ? 1 : 0) ||
+      document->contains("card_entry") != card ||
       document->contains("new_game_entry") != clear) {
     return std::unexpected("/: incorrect save envelope fields");
   }
@@ -1136,14 +1147,20 @@ std::expected<Json, std::string> ReadEnvelope(std::string_view data) {
 std::expected<std::string, std::string> Encode(const Document& document) {
   const auto valid = ValidateModel(document);
   if (!valid) return std::unexpected(valid.error());
+  const auto version = document.new_game_entry ? kClearVersion
+                       : document.card_entry   ? kCardVersion
+                                               : kVersion;
   Json encoded{{"format", kFormat},
-               {"version", document.new_game_entry ? kClearVersion : kVersion},
+               {"version", version},
                {"source_game", kSource},
                {"generation", document.generation},
                {"saved_unix_ms", document.saved_unix_ms},
                {"state", EncodeValue(document.state)}};
   if (document.new_game_entry) {
     encoded["new_game_entry"] = EncodeValue(*document.new_game_entry);
+  }
+  if (document.card_entry) {
+    encoded["card_entry"] = EncodeValue(*document.card_entry);
   }
   encoded["checksum"] = Checksum(encoded);
   auto text = encoded.dump(2);
@@ -1183,6 +1200,10 @@ std::expected<Document, std::string> Decode(std::string_view data) {
     reader.Read((*encoded)["new_game_entry"], *document.new_game_entry,
                 "/new_game_entry");
   }
+  if (version == kCardVersion) {
+    document.card_entry.emplace();
+    reader.Read((*encoded)["card_entry"], *document.card_entry, "/card_entry");
+  }
   if (!reader.Good()) return std::unexpected(reader.Error());
   const auto valid = ValidateModel(document);
   if (!valid) return std::unexpected(valid.error());
@@ -1203,11 +1224,16 @@ std::expected<bool, std::string> SameDocument(const Document& before,
   if (!current_valid) return std::unexpected(current_valid.error());
   if (before.generation != current.generation ||
       before.saved_unix_ms != current.saved_unix_ms ||
-      before.new_game_entry.has_value() != current.new_game_entry.has_value()) {
+      before.new_game_entry.has_value() != current.new_game_entry.has_value() ||
+      before.card_entry.has_value() != current.card_entry.has_value()) {
     return false;
   }
   if (before.new_game_entry && EncodeValue(*before.new_game_entry) !=
                                    EncodeValue(*current.new_game_entry)) {
+    return false;
+  }
+  if (before.card_entry &&
+      EncodeValue(*before.card_entry) != EncodeValue(*current.card_entry)) {
     return false;
   }
   return EncodeValue(before.state) == EncodeValue(current.state);
