@@ -256,7 +256,6 @@ void InitializeGameplayOverlay(GameplayOverlayHost& host) {
   host.LoadSystemResources();
   host.InitializeActorAiHook();
   host.ResetVibrationPatterns();
-  host.ApplyLearnedActionUnlocks();
   host.ApplyGameplayDefaults(defaults);
   host.SetRoomActorScale(defaults.room_actor_scale);
   host.ClearActorSlots(defaults.actor_slot_count);

@@ -53,8 +53,6 @@ struct ProfileFixture {
   decltype(VS::State::stateFlags) saved_flags = VS::State::stateFlags;
   decltype(VS::State::artsStatus) saved_arts = VS::State::artsStatus;
   VS::test_support::LiveInventoryScope inventory_scope;
-  decltype(std::to_array(VS::State::learnedActionFlags)) saved_learned =
-      std::to_array(VS::State::learnedActionFlags);
   decltype(VS::State::unlockedActionIds) saved_unlocked =
       VS::State::unlockedActionIds;
   decltype(VS::Battle::chainAbilityActionIds) saved_chain =
@@ -80,7 +78,6 @@ struct ProfileFixture {
         VS::Items::LiveInventory().Deliver(std::move(weapon)));
     VS::test_support::InventoryOk(
         VS::Items::LiveInventory().SetEquipped(item, true));
-    std::fill_n(VS::State::learnedActionFlags, saved_learned.size(), 0);
     const std::array<char, 3> chain{22, 23, 24}, defense{40, 41, 42};
     std::copy(chain.begin(), chain.end(),
               VS::Battle::chainAbilityActionIds.begin());
@@ -96,8 +93,6 @@ struct ProfileFixture {
     VS::Input::LiveSettings() = saved_settings;
     VS::State::stateFlags = saved_flags;
     VS::State::artsStatus = saved_arts;
-    std::copy(saved_learned.begin(), saved_learned.end(),
-              VS::State::learnedActionFlags);
     VS::State::unlockedActionIds = std::move(saved_unlocked);
     std::copy(saved_chain.begin(), saved_chain.end(),
               VS::Battle::chainAbilityActionIds.begin());
@@ -221,9 +216,7 @@ TEST_CASE("Prologue Lab profiles preserve normal starting restrictions",
       VS::Game::EncounterProfile::kPrologue);
   CHECK(VS::Input::LiveSettings().menu_flags == 0x2D8);
   CHECK(VS::State::stateFlags.intro_state == 0);
-  CHECK(std::all_of(std::begin(VS::State::learnedActionFlags),
-                    std::end(VS::State::learnedActionFlags),
-                    [](char value) { return value == 0; }));
+  CHECK(VS::State::unlockedActionIds.empty());
 }
 
 TEST_CASE("Post-prologue Lab profiles enable original Setup and Score gates",
@@ -306,10 +299,10 @@ TEST_CASE("All-spells profile supports repeat entry and saved presets",
   BindFullSpellClasses(classes);
   VS::Game::InitializeEncounterPlayerProfile(
       VS::Game::EncounterProfile::kAllSpells);
-  const auto learned = std::to_array(VS::State::learnedActionFlags);
+  const auto learned = VS::State::unlockedActionIds;
   VS::Game::InitializeEncounterPlayerProfile(
       VS::Game::EncounterProfile::kAllSpells);
-  CHECK(std::to_array(VS::State::learnedActionFlags) == learned);
+  CHECK(VS::State::unlockedActionIds == learned);
   VS::Game::EncounterSetup setup;
   setup.profile = VS::Game::EncounterProfile::kAllSpells;
   const auto json = VS::combat_lab::EncodeSetup(setup);
@@ -380,10 +373,10 @@ TEST_CASE("All-abilities profile supports repeat entry and saved presets",
   BindFullBattleAbilities();
   VS::Game::InitializeEncounterPlayerProfile(
       VS::Game::EncounterProfile::kAllAbilities);
-  const auto learned = std::to_array(VS::State::learnedActionFlags);
+  const auto learned = VS::State::unlockedActionIds;
   VS::Game::InitializeEncounterPlayerProfile(
       VS::Game::EncounterProfile::kAllAbilities);
-  CHECK(std::to_array(VS::State::learnedActionFlags) == learned);
+  CHECK(VS::State::unlockedActionIds == learned);
   VS::Game::EncounterSetup setup;
   setup.profile = VS::Game::EncounterProfile::kAllAbilities;
   const auto json = VS::combat_lab::EncodeSetup(setup);
@@ -412,10 +405,10 @@ TEST_CASE("All-Break-Arts profile grants all forty original arts only",
     CHECK(VS::Battle::LiveActionUnlocked(static_cast<int>(action)) ==
           (action >= 184 && action < 224));
   }
-  const auto learned = std::to_array(VS::State::learnedActionFlags);
+  const auto learned = VS::State::unlockedActionIds;
   VS::Game::InitializeEncounterPlayerProfile(
       VS::Game::EncounterProfile::kAllBreakArts);
-  CHECK(std::to_array(VS::State::learnedActionFlags) == learned);
+  CHECK(VS::State::unlockedActionIds == learned);
   VS::Game::EncounterSetup setup;
   setup.profile = VS::Game::EncounterProfile::kAllBreakArts;
   const auto json = VS::combat_lab::EncodeSetup(setup);
@@ -479,7 +472,7 @@ TEST_CASE(
     "[combat][profile][items]") {
   ProfileFixture fixture;
   const auto equipment = VS::Items::LiveInventory().State();
-  const auto learned = std::to_array(VS::State::learnedActionFlags);
+  const auto learned = VS::State::unlockedActionIds;
   std::set<int> supplied;
   for (const auto profile : {VS::Game::EncounterProfile::kAllItemsA,
                              VS::Game::EncounterProfile::kAllItemsB}) {
@@ -490,7 +483,7 @@ TEST_CASE(
     unchanged.misc = equipment.misc;
     unchanged.order.misc = equipment.order.misc;
     CHECK(unchanged == equipment);
-    CHECK(std::to_array(VS::State::learnedActionFlags) == learned);
+    CHECK(VS::State::unlockedActionIds == learned);
     CHECK(VS::Input::LiveSettings().menu_flags == 0x3F8);
     CHECK(VS::State::stateFlags.intro_state == 3);
     CAPTURE(profile);

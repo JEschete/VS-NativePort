@@ -77,8 +77,6 @@ struct LiveFoundationFixture : equipment_detail_tests::LiveFixture {
       VS::State::artsStatus};
   ValueRestore<decltype(VS::State::unlockedActionIds)> saved_action_unlocks{
       VS::State::unlockedActionIds};
-  ArrayRestore<std::uint8_t, std::size(VS::State::learnedActionFlags)>
-      saved_legacy_unlocks{VS::State::learnedActionFlags};
   ValueRestore<VS::Input::Settings> saved_settings{VS::Input::LiveSettings()};
   ValueRestore<decltype(framework::SessionState().text_headers)> saved_headers{
       framework::SessionState().text_headers};
@@ -112,7 +110,6 @@ struct LiveFoundationFixture : equipment_detail_tests::LiveFixture {
     REQUIRE(store != nullptr);
     REQUIRE(store->Actions() != nullptr);
     VS::State::ClearActionUnlocks();
-    VS::Battle::SyncLiveActionUnlockCompatibility();
     VS::Battle::characterState = &actor;
     actor.equipped_weapon_category = 1;
     VS::State::artsStatus = {};
@@ -253,16 +250,14 @@ TEST_CASE("MENU2 unlock notice unlocks a Break Art and reload ends its timer",
   CHECK(UnlockNotifications::Advance() == UnlockNotifications::kCheckBreakArt);
 }
 
-TEST_CASE("Overlay unlock synchronization includes native-only actions",
+TEST_CASE("Restoring learned actions includes native-only abilities",
           "[battle-abilities-live][action-unlock]") {
   const LiveFoundationFixture fixture;
   const auto identity = VS::Content::BreakArtActionIdentity(1, 1);
   const auto runtime_index = VS::Battle::LiveActionRuntimeIndex(identity);
   REQUIRE(runtime_index.has_value());
   REQUIRE(*runtime_index >= static_cast<int>(VS::Content::kActionCount));
-  VS::Battle::SetLiveActionUnlocked(*runtime_index, true);
-
-  VS::Battle::ApplyLearnedActionUnlocks();
+  VS::Battle::ApplyLearnedActionUnlocks({std::string(identity)});
 
   CHECK(VS::State::IsActionUnlocked(identity));
   CHECK(VS::Battle::LiveActionUnlocked(*runtime_index));

@@ -330,7 +330,6 @@ class GameplayOverlayHost {
   virtual void LoadSystemResources() = 0;
   virtual void InitializeActorAiHook() = 0;
   virtual void ResetVibrationPatterns() = 0;
-  virtual void ApplyLearnedActionUnlocks() = 0;
   virtual void ApplyGameplayDefaults(
       const GameplayOverlayDefaults& defaults) = 0;
   virtual void SetRoomActorScale(const Core::Math::Vec3& scale) = 0;

@@ -77,8 +77,9 @@ and both menu readers use them directly, with no reconstructed halfword table, m
   unlock state is a native set of semantic identities, separate from both `LearningCatalog` and immutable
   `ActionRule` definitions. Native snapshots persist identities and upgrade legacy numeric lists through the action
   catalog. The PS1 memory-card bitmap is encoded/decoded by an explicit codec: original numbers map to identities,
-  and export refuses a learned action without an original number. The old action-bit array/table remains a
-  compatibility projection, not the native state source. #183's owner policy still banks successful ability timing,
+  and export refuses a learned action without an original number. New games and restores replace the identity
+  set directly; overlay entry needs no bitmap or rule mutation ([#217](https://github.com/JEschete/VS-NativePort/issues/217)).
+  #183's owner policy still banks successful ability timing,
   including lethal hits and pending rewards, saturating at 65535; only a qualifying death starts learning. A
   weapon-kill award the uint16 counter cannot hold is refused and rolls back its kill-counted mark; it does not
   truncate the threshold or add a clamp. Changing persistent progress width is separate work. Threshold edits are

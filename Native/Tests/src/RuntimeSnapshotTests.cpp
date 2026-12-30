@@ -37,7 +37,6 @@
 #include "Audio/Seq/Channel.hpp"
 #include "Audio/SoundBanksLive.hpp"
 #include "Battle/AbilityState.hpp"
-#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/ActorStateStore.hpp"
@@ -319,8 +318,6 @@ struct RuntimeFixture {
       VS::Render::FrameScratchpad().camera;
   decltype(std::to_array(VS::State::recentRoomEnemyStates)) caches =
       std::to_array(VS::State::recentRoomEnemyStates);
-  decltype(std::to_array(VS::State::learnedActionFlags)) learned =
-      std::to_array(VS::State::learnedActionFlags);
   decltype(VS::State::unlockedActionIds) unlocked_actions =
       VS::State::unlockedActionIds;
   decltype(VS::Battle::actors) actors = VS::Battle::actors;
@@ -440,8 +437,6 @@ struct RuntimeFixture {
     VS::State::artsStatus.kills.total_kills = 1234;
     VS::State::scoreData = {};
     VS::State::scoreData.boss_time_trial_scores[7][2].time = 0xABCDEF;
-    std::fill_n(VS::State::learnedActionFlags, learned.size(),
-                static_cast<char>(0));
     VS::State::ClearActionUnlocks();
     for (const auto index : {0, 7, 8, 97, 255}) {
       const auto* store = Content::DataStore::Get();
@@ -453,7 +448,6 @@ struct RuntimeFixture {
       }
       VS::State::SetActionUnlocked(rule->id, true);
     }
-    VS::Battle::SyncLiveActionUnlockCompatibility();
   }
 
   void SetWorld() {
@@ -710,7 +704,6 @@ struct RuntimeFixture {
     for (std::size_t index = 0; index < caches.size(); ++index) {
       VS::State::recentRoomEnemyStates[index] = std::move(caches[index]);
     }
-    std::copy(learned.begin(), learned.end(), VS::State::learnedActionFlags);
     VS::State::unlockedActionIds = std::move(unlocked_actions);
     std::copy(actors.begin(), actors.end(), VS::Battle::actors.begin());
     std::copy(models.begin(), models.end(), VS::Actors::actorRecords.begin());
@@ -783,7 +776,6 @@ LiveStateFingerprint LiveFingerprint(const RuntimeFixture& fixture) {
   Append(bytes, VS::State::artsStatus);
   Append(bytes, VS::State::scoreData);
   Append(bytes, VS::State::currentRoomStateSlot);
-  Append(bytes, VS::State::learnedActionFlags);
   for (const auto& identity : VS::State::unlockedActionIds) {
     const auto length = static_cast<std::uint32_t>(identity.size());
     Append(bytes, length);
@@ -1935,7 +1927,6 @@ TEST_CASE("Resume staging can be canceled repeatedly without leaking inputs",
   state.script_flags[64] = 177;
   state.learned_actions = ActionIdentities({97});
   VS::State::ClearActionUnlocks();
-  VS::Battle::SyncLiveActionUnlockCompatibility();
   const auto before = LiveFingerprint(fixture);
   for (int iteration = 0; iteration < 3; ++iteration) {
     REQUIRE(Save::PrepareResume({1, 0, state}).has_value());

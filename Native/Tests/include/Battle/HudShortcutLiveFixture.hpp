@@ -43,7 +43,6 @@ class LiveShortcut {
     std::ranges::fill(VS::Battle::chainAbilityActionIds, char{0});
     std::ranges::fill(VS::Battle::defenseAbilityActionIds, char{0});
     VS::State::ClearActionUnlocks();
-    VS::Battle::SyncLiveActionUnlockCompatibility();
   }
   ~LiveShortcut() {
     Restore();
@@ -69,7 +68,6 @@ class LiveShortcut {
   VS::Battle::Actor* saved_character_;
   VS::Actors::ActorRecord* saved_record_;
   decltype(VS::State::unlockedActionIds) saved_action_unlocks_;
-  std::array<std::uint8_t, VS::State::kLearnedActionFlagBytes> saved_flags_{};
   std::array<std::uint8_t, 4> counts_{};
   std::array<std::uint8_t*, 4> ids_{};
   std::array<char, 16> chain_{}, defense_{};
@@ -78,7 +76,6 @@ class LiveShortcut {
 
   void Capture() {
     saved_action_unlocks_ = VS::State::unlockedActionIds;
-    std::ranges::copy(VS::State::learnedActionFlags, saved_flags_.begin());
     std::ranges::copy(VS::Battle::spellClassCounts, counts_.begin());
     std::ranges::copy(VS::Battle::spellClassSpellIds, ids_.begin());
     std::ranges::copy(VS::Battle::chainAbilityActionIds, chain_.begin());
@@ -99,7 +96,6 @@ class LiveShortcut {
     std::ranges::copy(shaman_, std::begin(VS::Menu::Magic::shamanSpellIds));
     std::ranges::copy(enchanter_,
                       std::begin(VS::Menu::Magic::enchanterSpellIds));
-    std::ranges::copy(saved_flags_, std::begin(VS::State::learnedActionFlags));
   }
 };
 }  // namespace hud_rendering_fixture

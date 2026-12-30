@@ -56,23 +56,6 @@ EntryDoor PlaceEntryDoor(const EntryDoor& pending, TilePlacement placement,
   return door;
 }
 
-// decomp: SLUS_010.40 vs_main_captureSaveState (src/SLUS_010.40/main.c:1237;
-// was func_80042CB0), the learned-action loop. The original shifts a char held
-// in a register; the copied C read four bytes through `*(int*)&actionsLearned`.
-LearnedActions PackLearnedActions(SnapshotHost& host) {
-  LearnedActions learned{};
-  for (std::size_t index = 0; index < kLearnedActionBytes; ++index) {
-    unsigned bits = 0;
-    for (std::size_t bit = 0; bit < kActionsPerLearnedByte; ++bit) {
-      const bool unlocked =
-          host.ActionUnlocked(index * kActionsPerLearnedByte + bit);
-      bits = (bits << 1U) | (unlocked ? 1U : 0U);
-    }
-    learned.at(index) = static_cast<std::uint8_t>(bits & kByteMask);
-  }
-  return learned;
-}
-
 // decomp: SLUS_010.40 vs_main_setCharacterRestorePending
 // (src/SLUS_010.40/main.c:1232; was func_80042CA0)
 void MarkAshleySnapshotValid(std::span<std::byte, kAshleySnapshotBytes> bytes) {
@@ -87,7 +70,6 @@ void CaptureAshleySnapshot(SnapshotHost& host) {
   host.StoreEntryDoor(PlaceEntryDoor(host.PendingDestinationDoor(),
                                      host.AshleyPlacement(),
                                      host.SnapshotDoorFlagId()));
-  host.StoreLearnedActions(PackLearnedActions(host));
   if (const auto stats = host.AshleyStats(); stats.has_value()) {
     host.StoreSnapshot({.stats = *stats, .camera = host.Camera()});
   }

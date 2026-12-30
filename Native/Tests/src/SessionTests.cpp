@@ -312,9 +312,6 @@ class RecordingGameplayOverlayHost final
   }
   void InitializeActorAiHook() override { calls.emplace_back("actor-ai"); }
   void ResetVibrationPatterns() override { calls.emplace_back("vibration"); }
-  void ApplyLearnedActionUnlocks() override {
-    calls.emplace_back("action-unlocks");
-  }
   void ApplyGameplayDefaults(
       const VS::Boot::GameplayOverlayDefaults& defaults) override {
     calls.emplace_back("gameplay-defaults");
@@ -675,7 +672,6 @@ TEST_CASE("gameplay overlay initialization preserves order and defaults",
                                                "system-resources",
                                                "actor-ai",
                                                "vibration",
-                                               "action-unlocks",
                                                "gameplay-defaults",
                                                "room-actor-scale",
                                                "actor-slots",

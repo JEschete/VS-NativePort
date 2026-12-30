@@ -21,7 +21,7 @@
 
 #include "Actors/RoomActorCache.hpp"
 #include "Audio/SoundBanksLive.hpp"
-#include "Battle/ActionCatalogLive.hpp"
+#include "Battle/ActionOutcomesLive.hpp"
 #include "Content/CdDriveLive.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/DiscLayout.hpp"
@@ -137,7 +137,7 @@ static_assert(LaysOut(SaveSection::kStateFlags,
                       sizeof(VS::State::stateFlags)));
 static_assert(LaysOut(SaveSection::kLearnedActions,
                       offsetof(VS::Save::GameSaveImage, learned_actions),
-                      sizeof(VS::State::learnedActionFlags)));
+                      sizeof(ActionUnlockImage)));
 static_assert(LaysOut(SaveSection::kMapStatus,
                       offsetof(VS::Save::GameSaveImage, map_status),
                       sizeof(VS::State::roomVisitProgress)));
@@ -413,8 +413,7 @@ class LiveSaveState final : public SaveStateHost {
       case SaveSection::kStateFlags:
         return BytesOf(VS::State::stateFlags);
       case SaveSection::kLearnedActions:
-        if (!importing_) return action_unlocks_;
-        return std::as_writable_bytes(std::span{VS::State::learnedActionFlags});
+        return action_unlocks_;
       case SaveSection::kMapStatus:
         return BytesOf(VS::State::roomVisitProgress);
       case SaveSection::kSettings:
@@ -536,7 +535,7 @@ class LiveSaveState final : public SaveStateHost {
     }
     const auto& staged_actions = loaded_sections_.at(
         static_cast<std::size_t>(SaveSection::kLearnedActions));
-    const auto learned_actions = DecodeActionUnlocks(staged_actions, *actions);
+    auto learned_actions = DecodeActionUnlocks(staged_actions, *actions);
     if (!learned_actions) {
       Core::Errorf(kDiagnosticChannel, "Legacy action import refused: %s",
                    learned_actions.error().c_str());
@@ -562,8 +561,7 @@ class LiveSaveState final : public SaveStateHost {
       State::ashleySnapshot = State::DecodeCardAshley(ashley_);
     }
     Items::ReplaceLiveInventory(std::move(*inventory));
-    VS::State::unlockedActionIds = std::move(*learned_actions);
-    VS::Battle::SyncLiveActionUnlockCompatibility();
+    VS::Battle::ApplyLearnedActionUnlocks(std::move(*learned_actions));
     CommitSettings();
     CommitLoadedRooms();
     if (loaded_play_time_) {

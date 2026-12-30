@@ -24,7 +24,7 @@
 #include "Audio/Seq/Channel.hpp"
 #include "Audio/SoundBanksLive.hpp"
 #include "Battle/AbilityState.hpp"
-#include "Battle/ActionCatalogLive.hpp"
+#include "Battle/ActionOutcomesLive.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorCleanupLive.hpp"
 #include "Battle/Ai/ActorState.hpp"
@@ -457,11 +457,8 @@ void ApplyPersistent(const Snapshot& state) {
     VS::State::SetLiveScriptFlag(static_cast<std::int16_t>(index),
                                  static_cast<char>(state.script_flags[index]));
   }
-  VS::State::ClearActionUnlocks();
-  for (const auto& action : state.learned_actions) {
-    VS::State::SetActionUnlocked(action, true);
-  }
-  VS::Battle::SyncLiveActionUnlockCompatibility();
+  VS::Battle::ApplyLearnedActionUnlocks(
+      {state.learned_actions.begin(), state.learned_actions.end()});
   VS::Input::LiveSettings() = state.settings;
   VS::State::roomVisitProgress = state.visits;
   VS::State::scoreData = state.score;

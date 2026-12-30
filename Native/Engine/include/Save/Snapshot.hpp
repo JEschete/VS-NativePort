@@ -8,18 +8,13 @@
 #include <span>
 
 // The save snapshot of Ashley (SLUS_010.40 main.c func_80042CA0 and
-// func_80042CB0): the entry door a reload starts from, the learned-action
-// bits and Ashley's combat statistics and camera, captured before a save is
+// func_80042CB0): the entry door a reload starts from and Ashley's
+// combat statistics and camera, captured before a save is
 // packaged. The game state reaches the core through SnapshotHost.
 namespace VS::Save {
 
 inline constexpr std::size_t kAshleySnapshotBytes = 0x100;
 inline constexpr std::size_t kEntryDoorBytes = 0xC;
-inline constexpr std::size_t kLearnedActionBytes = 32;
-inline constexpr std::size_t kActionsPerLearnedByte = 8;
-inline constexpr std::size_t kLearnedActionCount = 256;
-static_assert(kLearnedActionCount ==
-              kLearnedActionBytes * kActionsPerLearnedByte);
 inline constexpr std::size_t kSnapshotLimbCount = 6;
 inline constexpr std::size_t kSnapshotLimbTypeCount = 4;
 inline constexpr std::size_t kSnapshotLimbAffinityCount = 8;
@@ -29,8 +24,6 @@ inline constexpr std::int32_t kSnapshotRoomActorCount = 16;
 
 // A VS::Field::MpdDoorRecord's bytes.
 using EntryDoor = std::array<std::byte, kEntryDoorBytes>;
-// VS::State::learnedActionFlags: action 8n+k is bit 7-k of byte n.
-using LearnedActions = std::array<std::uint8_t, kLearnedActionBytes>;
 
 // VS::Actors::TileTarget: where Ashley stands.
 struct TilePlacement {
@@ -89,12 +82,10 @@ class SnapshotHost {
   // VS::Field::snapshotDoorFlagSource.required_flag_id.
   virtual std::uint16_t SnapshotDoorFlagId() = 0;
   virtual TilePlacement AshleyPlacement() = 0;
-  virtual bool ActionUnlocked(std::size_t action) = 0;
   // Nothing when Ashley has no battle actor.
   virtual std::optional<AshleyCombatStats> AshleyStats() = 0;
   virtual CameraPose Camera() = 0;
   virtual void StoreEntryDoor(const EntryDoor& door) = 0;
-  virtual void StoreLearnedActions(const LearnedActions& learned) = 0;
   // Writes the statistics, leaving the pending flag as it is.
   virtual void StoreSnapshot(const AshleySnapshot& snapshot) = 0;
   virtual void StoreRoomActorState(std::int32_t actor) = 0;
@@ -106,7 +97,6 @@ class SnapshotHost {
 [[nodiscard]] EntryDoor PlaceEntryDoor(const EntryDoor& pending,
                                        TilePlacement placement,
                                        std::uint16_t flag_id);
-[[nodiscard]] LearnedActions PackLearnedActions(SnapshotHost& host);
 // Sets VS::State::AshleySnapshot's pending flag in its bytes.
 void MarkAshleySnapshotValid(std::span<std::byte, kAshleySnapshotBytes> bytes);
 void CaptureAshleySnapshot(SnapshotHost& host);

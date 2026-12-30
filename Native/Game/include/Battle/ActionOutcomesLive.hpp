@@ -1,6 +1,8 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 
+#include "State/Progress.hpp"
+
 namespace VS::Core::Math {
 struct SVECTOR;
 }  // namespace VS::Core::Math
@@ -12,5 +14,5 @@ int PlayLiveWeaponHitSounds(int source_actor);
 void ApplyLiveActionSourceEffects(int source_actor,
                                   VS::Core::Math::SVECTOR* unused);
 int BeginLiveActorDefeatAnimation(int actor);
-void ApplyLearnedActionUnlocks();
+void ApplyLearnedActionUnlocks(State::ActionUnlocks learned);
 }  // namespace VS::Battle

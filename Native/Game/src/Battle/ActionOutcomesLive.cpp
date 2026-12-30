@@ -15,7 +15,6 @@
 #include "Battle/Action.hpp"
 #include "Battle/ActionAnimation.hpp"
 #include "Battle/ActionAnimationsLive.hpp"
-#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionOutcomes.hpp"
 #include "Battle/ActionResultsLive.hpp"
@@ -241,5 +240,7 @@ int BeginLiveActorDefeatAnimation(int actor) {
   LiveDefeatWorld world;
   return BeginActorDefeatAnimation(actor, world);
 }
-void ApplyLearnedActionUnlocks() { SyncLiveActionUnlockCompatibility(); }
+void ApplyLearnedActionUnlocks(State::ActionUnlocks learned) {
+  State::unlockedActionIds = std::move(learned);
+}
 }  // namespace VS::Battle

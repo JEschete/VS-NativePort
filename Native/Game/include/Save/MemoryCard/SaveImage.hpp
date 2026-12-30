@@ -11,6 +11,7 @@
 #include "Field/Mpd.hpp"
 #include "Input/Settings.hpp"
 #include "Items/ItemRecords.hpp"
+#include "Save/MemoryCard/ActionUnlockCodec.hpp"
 #include "Save/MemoryCard/GameFiles.hpp"
 #include "Save/Snapshot.hpp"
 #include "State/Ashley.hpp"
@@ -107,7 +108,7 @@ struct GameSaveImage {
   char reserved_100[MemoryCard::kRecordBytes];
   SaveProtectedHeader protected_header;
   char state_flags[kStateFlagBytes];
-  char learned_actions[kLearnedActionBytes];
+  char learned_actions[MemoryCard::kActionUnlockBytes];
   char map_status[kMapStatusBytes];
   MemoryCard::SettingsImage settings;
   VS::State::CardAshleySnapshot ashley_snapshot;

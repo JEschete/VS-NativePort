@@ -77,11 +77,8 @@ struct LiveProgress {
 struct ActionUnlockStateRestore {
   decltype(VS::State::unlockedActionIds) unlocked =
       VS::State::unlockedActionIds;
-  decltype(std::to_array(VS::State::learnedActionFlags)) learned =
-      std::to_array(VS::State::learnedActionFlags);
   ~ActionUnlockStateRestore() {
     VS::State::unlockedActionIds = std::move(unlocked);
-    std::copy(learned.begin(), learned.end(), VS::State::learnedActionFlags);
   }
 };
 struct CatalogPoints : VS::Test::ability_terminal::PointsWorld {

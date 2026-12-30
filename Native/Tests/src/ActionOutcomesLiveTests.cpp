@@ -14,13 +14,14 @@
 
 #include "Actors/ActorRecord.hpp"
 #include "Battle/Action.hpp"
+#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionOutcomesLive.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/ModuleData.hpp"
-#include "Save/Snapshot.hpp"
+#include "Save/MemoryCard/ActionUnlockCodec.hpp"
 #include "State/Progress.hpp"
 #include "TestSupport/ActionRoot.hpp"
 
@@ -34,15 +35,12 @@ struct LiveReset {
   ActionState* state = VS::Battle::actionState;
   decltype(VS::Battle::actors) actors = VS::Battle::actors;
   decltype(VS::Actors::actorRecords) records = VS::Actors::actorRecords;
-  decltype(std::to_array(VS::State::learnedActionFlags)) learned =
-      std::to_array(VS::State::learnedActionFlags);
   decltype(VS::State::unlockedActionIds) unlocked =
       VS::State::unlockedActionIds;
   ~LiveReset() {
     VS::Battle::actionState = state;
     std::ranges::copy(actors, std::begin(VS::Battle::actors));
     std::ranges::copy(records, std::begin(VS::Actors::actorRecords));
-    std::ranges::copy(learned, std::begin(VS::State::learnedActionFlags));
     VS::State::unlockedActionIds = std::move(unlocked);
   }
 };
@@ -57,7 +55,7 @@ TEST_CASE("F00048 live native room slots retain their full target index",
   CHECK(actor.stats == nullptr);
   CHECK(actor.defeated == 0);
 }
-TEST_CASE("Action outcome module bindings preserve all five original ABIs",
+TEST_CASE("Action outcome bindings exclude the retired unlock projection",
           "[action-outcomes][redirect-binding]") {
   static_assert(std::is_same_v<decltype(&b::ResolveLiveEnemyDefeat),
                                void (*)(int, int, int)>);
@@ -67,8 +65,6 @@ TEST_CASE("Action outcome module bindings preserve all five original ABIs",
                                void (*)(int, SVECTOR*)>);
   static_assert(std::is_same_v<decltype(&b::BeginLiveActorDefeatAnimation),
                                int (*)(int)>);
-  static_assert(
-      std::is_same_v<decltype(&b::ApplyLearnedActionUnlocks), void (*)()>);
   const auto symbols = VS::Content::ModuleSymbols();
   const auto resolve = [&](const char* module, std::uint32_t address) {
     return VS::Content::ResolveModuleAddress(symbols, module, address);
@@ -81,8 +77,8 @@ TEST_CASE("Action outcome module bindings preserve all five original ABIs",
         reinterpret_cast<void*>(&b::ApplyLiveActionSourceEffects));
   CHECK(resolve("BATTLE/BATTLE.PRG", 0x80074A20) ==
         reinterpret_cast<void*>(&b::BeginLiveActorDefeatAnimation));
-  CHECK(resolve("BATTLE/INITBTL.PRG", 0x800F9818) ==
-        reinterpret_cast<void*>(&b::ApplyLearnedActionUnlocks));
+  CHECK(resolve("BATTLE/INITBTL.PRG", 0x800F9818) == nullptr);
+  CHECK(resolve("SLUS_010.40", 0x8005FFB8) == nullptr);
 }
 TEST_CASE("F00059 live full native target count uses real placement services",
           "[action-outcomes][F00059][actors-state]") {
@@ -159,75 +155,56 @@ TEST_CASE("F00156 live refresh and living path require no unused action state",
   CHECK(actor.command_state == 0);
   CHECK(VS::Battle::actionState == nullptr);
 }
-TEST_CASE("F01851 applies MSB-first flags by index and clears stale unlocks",
+TEST_CASE("F01851 replaces stale unlocks with original and native identities",
           "[action-outcomes][F01851]") {
   const LiveReset reset;
   VS::test_support::ActionRoot root;
-  const auto* actions = VS::Content::DataStore::Get()->Actions();
-  REQUIRE(actions != nullptr);
-  VS::State::ClearActionUnlocks();
-  std::ranges::fill(VS::State::learnedActionFlags, 0xFF);
-
-  for (const int index : std::array<int, 3>{0, 7, 8}) {
-    const auto* rule = actions->Rule(index);
-    REQUIRE(rule != nullptr);
-    VS::State::SetActionUnlocked(rule->id, true);
-  }
-  b::ApplyLearnedActionUnlocks();
-
-  std::array<std::uint8_t, VS::State::kLearnedActionFlagBytes> expected{};
-  expected[0] = 0x81;
-  expected[1] = 0x80;
-  CHECK(std::to_array(VS::State::learnedActionFlags) == expected);
-
-  VS::State::ClearActionUnlocks();
-  b::ApplyLearnedActionUnlocks();
-  CHECK(std::to_array(VS::State::learnedActionFlags) ==
-        std::array<std::uint8_t, VS::State::kLearnedActionFlagBytes>{});
-}
-TEST_CASE("F01851 live changes only the unlock bit of every raw definition",
-          "[action-outcomes][F01851]") {
-  const auto pattern = GENERATE(0, 1, 2);
-  const LiveReset reset;
-  VS::test_support::ActionRoot root;
-  const auto* actions = VS::Content::DataStore::Get()->Actions();
-  REQUIRE(actions != nullptr);
-  VS::State::ClearActionUnlocks();
-  std::array<std::uint8_t, VS::State::kLearnedActionFlagBytes> expected_flags{};
-  for (std::size_t byte = 0; byte < expected_flags.size(); ++byte) {
-    const auto bits =
-        static_cast<std::uint8_t>(pattern == 0   ? 0x81
-                                  : pattern == 1 ? 0
-                                                 : byte * 109 + 37);
-    expected_flags.at(byte) = bits;
-    for (std::size_t bit = 0; bit < VS::Save::kActionsPerLearnedByte; ++bit) {
-      if ((bits & (0x80u >> bit)) == 0) continue;
-      const auto* rule = actions->Rule(
-          static_cast<int>(byte * VS::Save::kActionsPerLearnedByte + bit));
-      REQUIRE(rule != nullptr);
-      VS::State::SetActionUnlocked(rule->id, true);
-    }
-    VS::State::learnedActionFlags[byte] = static_cast<std::uint8_t>(~bits);
-  }
   VS::Content::ActionRule native;
   native.id = "action.native-unlock";
   native.name = "Native unlock";
+  native.behavior = VS::Content::kBehaviorStartsUnlocked;
   root.definitions.native_actions.push_back(std::move(native));
   root.Publish();
-  const auto* native_actions = VS::Content::DataStore::Get()->Actions();
-  REQUIRE(native_actions != nullptr);
-  const auto native_index =
-      native_actions->RuntimeIndex("action.native-unlock");
-  REQUIRE(native_index);
-  CHECK(*native_index >= static_cast<int>(VS::Save::kLearnedActionCount));
-  VS::State::SetActionUnlocked("action.native-unlock", true);
-  b::ApplyLearnedActionUnlocks();
-  CHECK(std::to_array(VS::State::learnedActionFlags) == expected_flags);
-  CHECK(VS::State::IsActionUnlocked("action.native-unlock"));
-  VS::State::ClearActionUnlocks();
-  b::ApplyLearnedActionUnlocks();
-  CHECK_FALSE(VS::State::IsActionUnlocked("action.native-unlock"));
-  CHECK(std::ranges::all_of(VS::State::learnedActionFlags,
-                            [](std::uint8_t bits) { return bits == 0; }));
+  const auto index = b::LiveActionRuntimeIndex("action.native-unlock");
+  if (!index) FAIL("missing native action");
+  REQUIRE(b::InitializeLiveActionUnlocks());
+  CHECK(b::LiveActionUnlocked(*index));
+  CHECK(b::LiveActionUnlocked(7));
+  b::ApplyLearnedActionUnlocks(
+      {b::RequireLiveActionRule(8).id, "action.native-unlock"});
+  CHECK_FALSE(b::LiveActionUnlocked(7));
+  CHECK(b::LiveActionUnlocked(8));
+  CHECK(b::LiveActionUnlocked(*index));
+  b::ApplyLearnedActionUnlocks({});
+  CHECK(VS::State::unlockedActionIds.empty());
+}
+
+TEST_CASE("F01851 applies every decoded action without changing its rule",
+          "[action-outcomes][F01851]") {
+  namespace card = VS::Save::MemoryCard;
+  const auto pattern = GENERATE(0, 1, 2);
+  const LiveReset reset;
+  VS::test_support::ActionRoot root;
+  const auto* actions = b::LiveActionCatalog();
+  if (!actions) FAIL("missing action catalog");
+  const auto original = *actions;
+  card::ActionUnlockImage image{};
+  for (std::size_t i = 0; i < image.size(); ++i) {
+    image.at(i) =
+        static_cast<std::byte>(pattern == 0   ? 0x81
+                               : pattern == 1 ? 0
+                                              : (i * 109 + 37) & 0xFF);
+  }
+  auto learned = card::DecodeActionUnlocks(image, *actions);
+  if (!learned) FAIL(learned.error());
+  b::ApplyLearnedActionUnlocks(std::move(*learned));
+  for (std::size_t i = 0; i < actions->actions.size(); ++i) {
+    const bool expected =
+        (std::to_integer<unsigned>(image.at(i / 8)) & (0x80u >> (i % 8))) != 0;
+    CHECK(b::LiveActionUnlocked(static_cast<int>(i)) == expected);
+  }
+  CHECK(card::EncodeActionUnlocks(VS::State::unlockedActionIds, *actions) ==
+        image);
+  CHECK(*actions == original);
 }
 }  // namespace

@@ -33,7 +33,6 @@ inline void SetActionAiFlags(Content::ActionRule& rule, ActionAiFlags flags) {
 [[nodiscard]] bool LiveActionUnlocked(int runtime_index);
 void SetLiveActionUnlocked(int runtime_index, bool unlocked);
 [[nodiscard]] bool InitializeLiveActionUnlocks();
-void SyncLiveActionUnlockCompatibility();
 [[nodiscard]] const Content::ActionRule& RequireLiveActionRule(
     int runtime_index);
 

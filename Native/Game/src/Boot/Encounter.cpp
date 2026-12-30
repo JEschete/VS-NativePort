@@ -29,7 +29,6 @@
 #include "Battle/ActionCatalogLive.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionMenu.hpp"
-#include "Battle/ActionOutcomesLive.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/ActorStateStore.hpp"
@@ -570,7 +569,6 @@ void LearnProfileSpells(bool all_spells) {
       }
     }
   }
-  Battle::ApplyLearnedActionUnlocks();
 }
 }  // namespace
 
@@ -629,8 +627,6 @@ void InitializeEncounterPlayerProfile(EncounterProfile profile) {
   for (const auto action : arts) LearnAction(action);
   if (profile == EncounterProfile::kPostMinotaur || all_spells) {
     LearnProfileSpells(all_spells);
-  } else if (all_abilities || all_break_arts) {
-    Battle::ApplyLearnedActionUnlocks();
   }
   VS::Core::LogInfo("encounter.profile",
                     "Ashley={} representative_test_actions={} all_spells={} "

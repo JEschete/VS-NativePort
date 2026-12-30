@@ -658,13 +658,11 @@ class FakeProbe final : public Files::TitleCardProbeHost {
 
 class FakeSnapshotHost final : public Save::SnapshotHost {
  public:
-  std::set<std::size_t> unlocked;
   std::vector<std::string> log;
   std::optional<Save::AshleyCombatStats> stats;
   std::optional<Save::AshleySnapshot> stored_snapshot;
   Save::EntryDoor pending{};
   Save::EntryDoor stored_door{};
-  Save::LearnedActions stored_learned{};
   Save::TilePlacement placement;
   Save::CameraPose camera;
   int camera_reads = 0;
@@ -673,9 +671,6 @@ class FakeSnapshotHost final : public Save::SnapshotHost {
   Save::EntryDoor PendingDestinationDoor() override { return pending; }
   std::uint16_t SnapshotDoorFlagId() override { return flag_id; }
   Save::TilePlacement AshleyPlacement() override { return placement; }
-  bool ActionUnlocked(std::size_t action) override {
-    return unlocked.contains(action);
-  }
   std::optional<Save::AshleyCombatStats> AshleyStats() override {
     return stats;
   }
@@ -686,10 +681,6 @@ class FakeSnapshotHost final : public Save::SnapshotHost {
   void StoreEntryDoor(const Save::EntryDoor& door) override {
     stored_door = door;
     log.emplace_back("door");
-  }
-  void StoreLearnedActions(const Save::LearnedActions& learned) override {
-    stored_learned = learned;
-    log.emplace_back("learned");
   }
   void StoreSnapshot(const Save::AshleySnapshot& snapshot) override {
     stored_snapshot = snapshot;
@@ -1726,7 +1717,7 @@ std::array<int, 12> KeptFields(const VS::Field::MpdDoorRecord& door) {
 }
 
 std::vector<std::string> CaptureLog(bool with_stats) {
-  std::vector<std::string> log = {"door", "learned"};
+  std::vector<std::string> log = {"door"};
   if (with_stats) {
     log.emplace_back("snapshot");
   }
@@ -1753,24 +1744,11 @@ TEST_CASE("The entry door takes Ashley's tile, surface, facing and flag",
   CHECK(KeptFields(DoorRecordOf(door)) == KeptFields(DoorRecordOf(pending)));
 }
 
-TEST_CASE("Learned actions pack eight to a byte from the high bit",
-          "[save][save-memory-card]") {
-  FakeSnapshotHost host;
-  host.unlocked = {0, 7, 8, 100, 255};
-  Save::LearnedActions expected{};
-  expected.at(0) = 0x81;
-  expected.at(1) = 0x80;
-  expected.at(12) = 0x08;
-  expected.at(31) = 0x01;
-  CHECK(Save::PackLearnedActions(host) == expected);
-}
-
-TEST_CASE("A capture stores the door, actions, statistics and room actors",
+TEST_CASE("A capture stores the door, statistics and room actors",
           "[save][save-memory-card]") {
   FakeSnapshotHost host;
   host.stats = Save::AshleyCombatStats{.current_hp = 120, .max_hp = 150};
   host.camera = {.pitch = -64, .distance = 0x900};
-  host.unlocked = {3};
   host.flag_id = 0x155;
   Save::CaptureAshleySnapshot(host);
   CHECK(host.log == CaptureLog(true));
@@ -1780,7 +1758,6 @@ TEST_CASE("A capture stores the door, actions, statistics and room actors",
   CHECK(hp == std::array<std::int16_t, 2>{120, 150});
   const std::array camera = {stored.camera.pitch, stored.camera.distance};
   CHECK(camera == std::array{-64, 0x900});
-  CHECK(host.stored_learned.at(0) == 0x10);
   CHECK(EntryFields(DoorRecordOf(host.stored_door)).at(3) == 0x155);
 }
 

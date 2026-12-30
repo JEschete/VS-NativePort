@@ -23,6 +23,25 @@ const Content::ActionCatalog& Actions() {
 }
 }  // namespace
 
+TEST_CASE("Learned actions pack eight to a byte from the high bit",
+          "[save][save-memory-card][action-unlock-codec]") {
+  Support::ActionRoot root;
+  const auto& catalog = Actions();
+  std::set<std::string, std::less<>> identities;
+  for (const int index : {0, 3, 7, 8, 100, 255}) {
+    const auto* rule = catalog.Rule(index);
+    REQUIRE(rule != nullptr);
+    identities.insert(rule->id);
+  }
+  MemoryCard::ActionUnlockImage expected{};
+  expected.at(0) = std::byte{0x91};
+  expected.at(1) = std::byte{0x80};
+  expected.at(12) = std::byte{0x08};
+  expected.at(31) = std::byte{0x01};
+  CHECK(MemoryCard::EncodeActionUnlocks(identities, catalog) == expected);
+  CHECK(MemoryCard::DecodeActionUnlocks(expected, catalog) == identities);
+}
+
 TEST_CASE("Memory-card action unlock codec maps legacy numbers to identities",
           "[action-unlock-codec][memory-card]") {
   Support::ActionRoot root;

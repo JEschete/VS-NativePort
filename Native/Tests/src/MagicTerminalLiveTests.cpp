@@ -57,8 +57,6 @@ struct MagicLiveFixture : equipment_detail_tests::LiveFixture {
   VS::Core::Memory::ScopedLiveGameHeap heap{arena};
   ValueRestore<decltype(VS::State::unlockedActionIds)> saved_action_unlocks{
       VS::State::unlockedActionIds};
-  ArrayRestore<std::uint8_t, std::size(VS::State::learnedActionFlags)>
-      saved_legacy_unlocks{VS::State::learnedActionFlags};
   ValueRestore<decltype(VS::Battle::characterState)> saved_actor{
       VS::Battle::characterState};
   ValueRestore<VS::Battle::Actor*> saved_ashley{VS::Battle::actors[0]};

@@ -7,6 +7,11 @@
 
 namespace VS::Save::MemoryCard {
 
+static_assert(kActionUnlockBytes * 8 == Content::kActionCount);
+
+// decomp: SLUS_010.40 vs_main_captureSaveState (src/SLUS_010.40/main.c:1237;
+// was func_80042CB0), the learned-action loop. The original shifts a char held
+// in a register; the copied C read four bytes through `*(int*)&actionsLearned`.
 std::expected<ActionUnlockImage, std::string> EncodeActionUnlocks(
     const std::set<std::string, std::less<>>& identities,
     const Content::ActionCatalog& catalog) {

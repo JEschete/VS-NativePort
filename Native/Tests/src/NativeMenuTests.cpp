@@ -830,8 +830,6 @@ struct ClearInputsFixture {
   decltype(VS::State::playTime) time = VS::State::playTime;
   decltype(std::to_array(VS::State::recentRoomEnemyStates)) caches =
       std::to_array(VS::State::recentRoomEnemyStates);
-  decltype(std::to_array(VS::State::learnedActionFlags)) learned =
-      std::to_array(VS::State::learnedActionFlags);
   decltype(VS::State::unlockedActionIds) action_unlocks =
       VS::State::unlockedActionIds;
   int cache_slot = VS::State::currentRoomStateSlot;
@@ -868,8 +866,6 @@ struct ClearInputsFixture {
     std::fill_n(VS::State::recentRoomEnemyStates,
                 std::size(VS::State::recentRoomEnemyStates),
                 VS::State::RoomEnemyStates{});
-    std::fill_n(VS::State::learnedActionFlags,
-                std::size(VS::State::learnedActionFlags), 0);
     VS::State::ClearActionUnlocks();
     VS::State::SetActionUnlocked("action.normal", true);
     VS::Input::LiveSettings() = {};
@@ -886,7 +882,6 @@ struct ClearInputsFixture {
     VS::State::scoreData = score;
     VS::State::playTime = time;
     std::move(caches.begin(), caches.end(), VS::State::recentRoomEnemyStates);
-    std::copy(learned.begin(), learned.end(), VS::State::learnedActionFlags);
     VS::State::unlockedActionIds = std::move(action_unlocks);
     VS::State::currentRoomStateSlot = cache_slot;
   }
@@ -1492,12 +1487,6 @@ constexpr std::uint8_t kInvalidDifficulty = 2;
 // More than any picker needs to finish an answered prompt.
 constexpr int kPickerTicks = 8;
 
-using LearnedFlags = decltype(std::to_array(VS::State::learnedActionFlags));
-
-LearnedFlags LearnedNow() {
-  return std::to_array(VS::State::learnedActionFlags);
-}
-
 template <class T>
 bool SameBytes(const T& before, const T& after) {
   return std::memcmp(&before, &after, sizeof(T)) == 0;
@@ -1655,7 +1644,7 @@ struct GamePlan {
 struct LoadedState {
   VS::State::StateFlags flags{};
   VS::State::ScoreData score{};
-  LearnedFlags learned{};
+  VS::State::ActionUnlocks learned;
   VS::Field::MpdDoorRecord entry{};
   VS::State::PlayTime time{};
   int hp = 0;
@@ -1681,7 +1670,7 @@ struct LoadedState {
   static LoadedState Capture() {
     return {.flags = VS::State::stateFlags,
             .score = VS::State::scoreData,
-            .learned = LearnedNow(),
+            .learned = VS::State::unlockedActionIds,
             .entry = VS::State::savedEntryDoor,
             .time = VS::State::playTime,
             .hp = VS::State::ashleySnapshot.stats.current_hp,
@@ -1718,7 +1707,7 @@ struct EndingRecord {
   std::optional<VS::Ending::ClearResults> results;
   VS::State::StateFlags flags{};
   VS::State::ScoreData score{};
-  LearnedFlags learned{};
+  VS::State::ActionUnlocks learned;
 };
 
 // The slot files in the save root, without the content directory.
@@ -1893,7 +1882,7 @@ class FlowSession final : public VS::Boot::SessionHost,
                        .results = host.committed,
                        .flags = VS::State::stateFlags,
                        .score = VS::State::scoreData,
-                       .learned = LearnedNow()});
+                       .learned = VS::State::unlockedActionIds});
     if (!shown || !host.committed) {
       return std::nullopt;
     }

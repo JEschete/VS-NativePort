@@ -1430,8 +1430,6 @@ struct ReactionInspectionFixture : GameplayInspectionFixture {
   int saved_tick_speed = VS::State::tickSpeed;
   decltype(VS::State::unlockedActionIds) saved_action_unlocks =
       VS::State::unlockedActionIds;
-  decltype(std::to_array(VS::State::learnedActionFlags)) saved_legacy_unlocks =
-      std::to_array(VS::State::learnedActionFlags);
   std::unique_ptr<ActionState> action = std::make_unique<ActionState>();
   VS::Battle::Actor player{};
   VS::Battle::Actor enemy{};
@@ -1456,7 +1454,6 @@ struct ReactionInspectionFixture : GameplayInspectionFixture {
                                          Present(catalogs.actions));
     catalogs.Publish();
     VS::State::ClearActionUnlocks();
-    VS::Battle::SyncLiveActionUnlockCompatibility();
     VS::Field::controlMode = 2;
     VS::Battle::actionFlowMode = 7;
     VS::State::tickSpeed = 2;
@@ -1499,8 +1496,6 @@ struct ReactionInspectionFixture : GameplayInspectionFixture {
     VS::Battle::actionFlowMode = saved_phase;
     VS::State::tickSpeed = saved_tick_speed;
     VS::State::unlockedActionIds = std::move(saved_action_unlocks);
-    std::copy(saved_legacy_unlocks.begin(), saved_legacy_unlocks.end(),
-              VS::State::learnedActionFlags);
     std::copy(saved_shaman.begin(), saved_shaman.end(),
               VS::Menu::Magic::shamanSpellIds);
   }

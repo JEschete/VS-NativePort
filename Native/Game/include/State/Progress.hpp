@@ -9,7 +9,6 @@
 #include <string_view>
 
 namespace VS::State {
-inline constexpr std::size_t kLearnedActionFlagBytes = 32;
 inline constexpr std::size_t kArtsLearnedBytes = 12;
 inline constexpr std::size_t kKillWeaponCategories = 10;
 inline constexpr std::size_t kVisitedRoomWords = 16;
@@ -82,8 +81,8 @@ static_assert(sizeof(ScoreData) == kScoreDataBytes);
 
 // decomp: vs_main_actionsLearned (src/SLUS_010.40/main.c:1040): one bit per
 // action.
-extern std::uint8_t learnedActionFlags[kLearnedActionFlagBytes];
-extern std::set<std::string, std::less<>> unlockedActionIds;
+using ActionUnlocks = std::set<std::string, std::less<>>;
+extern ActionUnlocks unlockedActionIds;
 [[nodiscard]] bool IsActionUnlocked(std::string_view identity);
 void SetActionUnlocked(std::string_view identity, bool unlocked);
 void ClearActionUnlocks();

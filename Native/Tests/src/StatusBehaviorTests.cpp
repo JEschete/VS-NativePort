@@ -41,8 +41,6 @@ struct ConditionFixture {
   VS::test_support::BattleCatalogRoot catalog;
   decltype(VS::State::unlockedActionIds) saved_action_unlocks =
       VS::State::unlockedActionIds;
-  decltype(std::to_array(VS::State::learnedActionFlags)) saved_legacy_unlocks =
-      std::to_array(VS::State::learnedActionFlags);
   decltype(std::to_array(VS::Core::randomShuffleTable)) saved_random =
       std::to_array(VS::Core::randomShuffleTable);
   int saved_random_index = VS::Core::randomShuffleIndex;
@@ -86,8 +84,6 @@ struct ConditionFixture {
     VS::Battle::floatingLabels = saved_labels;
     VS::Battle::floatingLabelCount = saved_label_count;
     VS::State::unlockedActionIds = std::move(saved_action_unlocks);
-    std::copy(saved_legacy_unlocks.begin(), saved_legacy_unlocks.end(),
-              VS::State::learnedActionFlags);
     std::copy(saved_random.begin(), saved_random.end(),
               VS::Core::randomShuffleTable);
     VS::Core::randomShuffleIndex = saved_random_index;
@@ -129,7 +125,6 @@ struct ConditionFixture {
     actions[141].kind = static_cast<std::uint8_t>(kActionTypeBreakArt);
     catalog.Publish();
     VS::State::ClearActionUnlocks();
-    VS::Battle::SyncLiveActionUnlockCompatibility();
     for (const int id : {97, 141, 224}) {
       VS::Battle::SetLiveActionUnlocked(id, true);
     }

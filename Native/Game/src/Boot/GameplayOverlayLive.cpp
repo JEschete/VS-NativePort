@@ -11,7 +11,6 @@
 #include "Battle/AbilityState.hpp"
 #include "Battle/Action.hpp"
 #include "Battle/ActionFlow.hpp"
-#include "Battle/ActionOutcomesLive.hpp"
 #include "Battle/Ai/ActorCleanupLive.hpp"
 #include "Battle/CombatActionLive.hpp"
 #include "Battle/Damage.hpp"
@@ -123,9 +122,6 @@ class LiveGameplayOverlayHost final : public GameplayOverlayHost {
   }
   void ResetVibrationPatterns() override {
     VS::Input::ResetLiveVibrationPatterns();
-  }
-  void ApplyLearnedActionUnlocks() override {
-    VS::Battle::ApplyLearnedActionUnlocks();
   }
   void ApplyGameplayDefaults(const GameplayOverlayDefaults& defaults) override {
     VS::Field::zoneContext.scene_id = 0;

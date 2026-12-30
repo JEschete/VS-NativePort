@@ -178,8 +178,6 @@ struct BreakArtMenuFixture {
   int last_action{};
   decltype(VS::State::unlockedActionIds) saved_action_unlocks =
       VS::State::unlockedActionIds;
-  decltype(std::to_array(VS::State::learnedActionFlags)) saved_legacy_unlocks =
-      std::to_array(VS::State::learnedActionFlags);
   VS::Menu::Framework::ActionSelection saved_selection =
       VS::Menu::Framework::SessionState().action_selection;
   decltype(VS::Menu::Framework::SessionState().shortcut_invoked)
@@ -200,7 +198,6 @@ struct BreakArtMenuFixture {
     REQUIRE(store != nullptr);
     REQUIRE(store->Actions() != nullptr);
     VS::State::ClearActionUnlocks();
-    VS::Battle::SyncLiveActionUnlockCompatibility();
     const int learning_category = category % 10;
     for (int tier = 1; tier <= 4; ++tier) {
       const auto runtime_index = VS::Battle::LiveActionRuntimeIndex(
@@ -226,8 +223,6 @@ struct BreakArtMenuFixture {
     VS::Menu::Framework::SessionState().submenu_states[kStateIndex] =
         saved_state;
     VS::State::unlockedActionIds = std::move(saved_action_unlocks);
-    std::copy(saved_legacy_unlocks.begin(), saved_legacy_unlocks.end(),
-              VS::State::learnedActionFlags);
     VS::Battle::characterState = saved_character;
     VS::Battle::actors[0] = saved_actor;
     VS::Menu::Framework::SessionState().shortcut_invoked = saved_shortcut;

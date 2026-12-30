@@ -1,6 +1,6 @@
 // Hand-maintained (tools/port/owned.csv).
 // Live binding for the Ashley save snapshot (Snapshot.cpp): the pending door
-// record, Ashley's placement and battle actor, the learned actions, the field
+// record, Ashley's placement and battle actor, the field
 // camera and the snapshot globals the save image carries.
 #include "Save/SnapshotLive.hpp"
 
@@ -8,7 +8,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
-#include <limits>
 #include <optional>
 #include <span>
 #include <type_traits>
@@ -18,7 +17,6 @@
 #include "Actors/RoomEnemyMemoryLive.hpp"
 #include "Battle/AbilityState.hpp"
 #include "Battle/Action.hpp"
-#include "Battle/ActionCatalogLive.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/StatValues.hpp"
 #include "Core/Diagnostics.hpp"
@@ -30,7 +28,6 @@
 #include "Save/Snapshot.hpp"
 #include "State/Ashley.hpp"
 #include "State/Location.hpp"
-#include "State/Progress.hpp"
 
 using VS::Battle::LimbStats;
 
@@ -44,9 +41,6 @@ static_assert(offsetof(VS::State::AshleySnapshot, stats) == 0);
 static_assert(offsetof(VS::State::AshleyStatsSnapshot, is_pending) == 0);
 static_assert(sizeof(VS::State::AshleyStatsSnapshot::is_pending) ==
               sizeof(std::int32_t));
-static_assert(std::extent_v<decltype(VS::State::learnedActionFlags)> ==
-              kLearnedActionBytes);
-static_assert(VS::Content::kActionCount == kLearnedActionCount);
 // The statistics the capture copies field by field.
 static_assert(std::extent_v<decltype(VS::State::AshleyStatsSnapshot::limbs)> ==
               kSnapshotLimbCount);
@@ -159,12 +153,6 @@ class LiveSnapshotHost final : public SnapshotHost {
         .tile_z = static_cast<std::uint8_t>(target.tile_z),
         .facing = static_cast<std::uint8_t>(target.facing)};
   }
-  bool ActionUnlocked(std::size_t action) override {
-    if (action > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
-      return false;
-    }
-    return VS::Battle::LiveActionUnlocked(static_cast<int>(action));
-  }
   std::optional<AshleyCombatStats> AshleyStats() override {
     const VS::Battle::Actor* actor = VS::Battle::characterState;
     if (actor == nullptr || actor->stats == nullptr) {
@@ -179,11 +167,6 @@ class LiveSnapshotHost final : public SnapshotHost {
   }
   void StoreEntryDoor(const EntryDoor& door) override {
     std::ranges::copy(door, BytesOf(VS::State::savedEntryDoor).begin());
-  }
-  void StoreLearnedActions(const LearnedActions& learned) override {
-    std::ranges::transform(
-        learned, std::begin(VS::State::learnedActionFlags),
-        [](std::uint8_t bits) { return static_cast<char>(bits); });
   }
   void StoreSnapshot(const AshleySnapshot& snapshot) override {
     VS::State::AshleyStatsSnapshot& stored = VS::State::ashleySnapshot.stats;
