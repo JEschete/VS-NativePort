@@ -67,6 +67,7 @@
 #include "Render/DisplayControlLive.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/ScreenOverlayLive.hpp"
+#include "Save/MemoryCard/GameFilesLive.hpp"
 #include "Save/NativeResume.hpp"
 #include "Save/RuntimeSnapshot.hpp"
 #include "Save/SnapshotLive.hpp"
@@ -112,6 +113,7 @@ void ReleaseGameplayOwners() {
 }
 
 void CleanupMenuOwners() {
+  VS::Save::MemoryCard::CancelLiveIntroSnapshot();
   Menu::Framework::DrainLiveMapScreen();
   if (!Menu::map::ResetMapTerminalColdState()) {
     VS::Core::Errorf("boot", "map cleanup refused before session reset");
@@ -477,6 +479,7 @@ class EntryModules final : public ModeModules {
 // reset only because nothing cleared it; the title overlay overwrote it anyway,
 // so a new session matches the first boot instead of inheriting its values.
 void ResetLiveSessionState() {
+  VS::Save::MemoryCard::CancelLiveIntroSnapshot();
   Field::LiveReleaseTiledBackground();
   VS::Game::Save::ResetSession();
   Event::ResetLiveEventCameraScratch();

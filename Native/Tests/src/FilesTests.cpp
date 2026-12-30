@@ -17,6 +17,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Content/CdDriveLive.hpp"
+#include "Content/DiscQueue.hpp"
 #include "Content/FileFonts.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/ModuleData.hpp"
@@ -31,6 +33,7 @@
 #include "Menu/FilesLive.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Render/TextureInstance.hpp"
+#include "Save/MemoryCard/GameFilesLive.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
 
 namespace {
@@ -38,6 +41,7 @@ namespace files = VS::Menu::Files;
 namespace framework = VS::Menu::Framework;
 using framework::PackXy;
 using VS::Menu::MenuSound;
+using VS::Save::MemoryCard::IntroSnapshotResult;
 
 constexpr std::uint32_t kCircle = 0x20;
 constexpr std::uint32_t kCross = 0x40;
@@ -218,9 +222,14 @@ class FakeHost final : public FakeCard<files::Host> {
   int CurrentSavePointId() override { return 0; }
   int SaveLocationId() override { return 0; }
   void SetSaveLocationId(int) override {}
-  files::GameFlags Flags() override { return {}; }
+  files::GameFlags flags{};
+  int battles = 0;
+  int difficulty_sets = 0;
+  std::vector<int> checkpoint_steps;
+  bool scripted_checkpoint = false;
+  files::GameFlags Flags() override { return flags; }
   void SetGameOver(bool) override {}
-  void SetDifficulty(std::uint8_t) override {}
+  void SetDifficulty(std::uint8_t) override { ++difficulty_sets; }
   std::uint8_t CursorMemory() override { return 0; }
   void SetCursorMemory(std::uint8_t) override {}
   VS::Input::SoundOutput CurrentSoundOutput() override {
@@ -230,13 +239,20 @@ class FakeHost final : public FakeCard<files::Host> {
   int UpdateDataLoadMenu(int) override { return 0; }
   int StepMenuResources(int) override { return 0; }
   void ReleaseMenuResources() override {}
-  void EnterBattle() override {}
+  void EnterBattle() override { ++battles; }
   void ResetToTitle() override { reset_to_title = true; }
   void SetFieldRendering(bool) override {}
   void FreeMusicSlot(int) override {}
   void FadeMusicSlotVolume(int, int, int) override {}
   void SetSoundOutput(VS::Input::SoundOutput) override {}
-  int LoadIntroSnapshotStep(int) override { return 0; }
+  IntroSnapshotResult LoadIntroSnapshotStep(int action) override {
+    checkpoint_steps.push_back(action);
+    if (scripted_checkpoint) {
+      return action == 0 ? IntroSnapshotResult::kApplied
+                         : IntroSnapshotResult::kPending;
+    }
+    return VS::Save::MemoryCard::LoadLiveIntroSnapshotStep(action);
+  }
   void SetCurrentMenu(int) override {}
   std::expected<VS::Content::NativeImage, std::string> LoadGameOverImage()
       override {
@@ -420,6 +436,89 @@ TEST_CASE("Invalid Game Over art returns to title without publishing a texture",
   CHECK_FALSE(screen.artwork);
   CHECK(fixture.host.overlay.empty());
   CHECK_FALSE(screen.pending_image);
+}
+
+namespace {
+void ChooseIntro(FilesFixture& fixture, files::GameOverScreen& screen) {
+  fixture.host.flags.intro_state = 1;
+  fixture.host.game_over = ChoiceImage();
+  fixture.AdvanceGameOver(screen, 24);
+  fixture.host.buttons.pressed = kCircle;
+  fixture.AdvanceGameOver(screen, 1);
+  fixture.host.buttons.pressed = 0;
+  fixture.AdvanceGameOver(screen, 16);
+}
+
+void CheckRejectedPoll(const FakeHost& host) {
+  CHECK(host.checkpoint_steps == std::vector<int>{1, 0});
+  CHECK(host.refusals.size() == 1);
+  CHECK(host.battles == 0);
+  CHECK(host.settings.cursor_memory == 1);
+  CHECK(host.reset_to_title);
+}
+}  // namespace
+
+TEST_CASE("Game Over cannot enter battle after checkpoint queue refusal",
+          "[game-over][intro-restart]") {
+  VS::Content::InitializeLiveDiscQueue();
+  for (auto& slot : VS::Content::discRequestSlots) {
+    REQUIRE(VS::Content::AllocateLiveDiscRequest({.bytes = 1}) == &slot);
+  }
+  FilesFixture fixture;
+  files::GameOverScreen screen;
+  ChooseIntro(fixture, screen);
+  fixture.AdvanceGameOver(screen, 2);
+  CHECK(fixture.host.checkpoint_steps == std::vector<int>{1});
+  CHECK(fixture.host.refusals.size() == 1);
+  CHECK(fixture.host.battles == 0);
+  CHECK(fixture.host.difficulty_sets == 0);
+  CHECK(fixture.host.reset_to_title);
+  for (auto& slot : VS::Content::discRequestSlots) {
+    CHECK(slot.state == VS::Content::DiscRequestState::kAllocated);
+    VS::Content::ReleaseLiveDiscRequest(&slot);
+  }
+}
+
+TEST_CASE(
+    "Game Over exits a failed live checkpoint poll without restoring settings",
+    "[game-over][intro-restart]") {
+  namespace content = VS::Content;
+  content::InitializeLiveDiscQueue();
+  FilesFixture fixture;
+  files::GameOverScreen screen;
+  ChooseIntro(fixture, screen);
+  auto& slot = content::discRequestSlots.front();
+  REQUIRE(slot.state == content::DiscRequestState::kEnqueued);
+  fixture.host.settings.cursor_memory = 1;
+  SECTION("Deferred error") {
+    slot.file.lba = -1;
+    content::UpdateLiveDiscQueue();
+    REQUIRE(slot.state == content::DiscRequestState::kError);
+  }
+  SECTION("Malformed image") {
+    --content::discRequestCounts.waiting;
+    slot.state = content::DiscRequestState::kLoaded;
+  }
+  fixture.AdvanceGameOver(screen, 3);
+  CheckRejectedPoll(fixture.host);
+  CHECK(content::LiveDiscRequestGeneration(&slot) == 0);
+}
+
+TEST_CASE("Game Over restores settings and enters battle once only on applied",
+          "[game-over][intro-restart]") {
+  FilesFixture fixture;
+  files::GameOverScreen screen;
+  fixture.host.scripted_checkpoint = true;
+  fixture.host.settings.cursor_memory = 1;
+  ChooseIntro(fixture, screen);
+  CHECK(fixture.host.battles == 0);
+  fixture.host.settings.cursor_memory = 0;
+  fixture.AdvanceGameOver(screen, 3);
+  CHECK(fixture.host.checkpoint_steps == std::vector<int>{1, 0});
+  CHECK(fixture.host.battles == 1);
+  CHECK(fixture.host.settings.cursor_memory == 1);
+  CHECK(fixture.host.difficulty_sets == 1);
+  CHECK_FALSE(fixture.host.reset_to_title);
 }
 
 TEST_CASE("Files digit counts follow the original", "[menu-files][menu]") {

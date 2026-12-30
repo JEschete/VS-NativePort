@@ -12,6 +12,7 @@
 #include <cstring>
 #include <expected>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -22,12 +23,10 @@
 #include "Actors/RoomActorCache.hpp"
 #include "Audio/SoundBanksLive.hpp"
 #include "Battle/ActionOutcomesLive.hpp"
-#include "Content/CdDriveLive.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/DiscLayout.hpp"
-#include "Content/DiscQueue.hpp"
+#include "Content/DiscReadLease.hpp"
 #include "Core/Diagnostics.hpp"
-#include "Core/Memory/HeapLive.hpp"
 #include "Core/RandomLive.hpp"
 #include "Field/MapLive.hpp"
 #include "Field/Mpd.hpp"
@@ -637,59 +636,53 @@ class LiveSaveState final : public SaveStateHost {
   std::optional<VS::Input::SoundOutput> loaded_sound_output_;
 };
 
-// _loadIntroSaveFile's disc request and high-end image.
+// The disc contains just the applied blocks; the decoder needs a full image.
 class LiveIntroHost final : public IntroSnapshotHost {
  public:
-  void BeginLoad(IntroSnapshot snapshot) override {
-    if (request_ != nullptr || image_ != nullptr) {
+  bool BeginLoad(IntroSnapshot snapshot) override {
+    if (pending_) {
       VS::Core::Errorf(kDiagnosticChannel,
                        "Intro snapshot requested while one is loading");
-      return;
+      Reset();
+      return false;
     }
-    void* allocation =
-        VS::Core::Memory::AllocateLiveFromHighEnd(kSaveImageBytes);
-    if (allocation == nullptr) {
-      return;
-    }
-    VS::Content::DiscFile file{};
-    file.lba = snapshot == IntroSnapshot::kCourtyard
-                   ? Locate("MENU/OPMCIMG1.BIN").lba
-                   : Locate("MENU/OPMCIMG2.BIN").lba;
-    file.size = Locate("MENU/OPMCIMG1.BIN").size;
-    request_ = VS::Content::AllocateLiveDiscRequest(&file);
-    if (request_ == nullptr) {
+    const auto file = snapshot == IntroSnapshot::kCourtyard
+                          ? Locate("MENU/OPMCIMG1.BIN")
+                          : Locate("MENU/OPMCIMG2.BIN");
+    auto pending = std::make_unique<Pending>();
+    const auto token =
+        pending->read.Allocate({.sector = file.lba, .bytes = file.size});
+    if (token == 0 || !pending->read.Enqueue(token, pending->image)) {
       VS::Core::Errorf(kDiagnosticChannel,
                        "No disc request for intro snapshot %d",
                        static_cast<int>(snapshot));
-      VS::Core::Memory::FreeLiveFromHighEnd(allocation);
-      return;
+      return false;
     }
-    image_ = static_cast<std::byte*>(allocation);
-    std::ranges::fill(Image(), std::byte{0});
-    VS::Content::EnqueueLiveDiscRequest(request_, image_);
+    pending_ = std::move(pending);
+    return true;
   }
-  bool LoadQueued() override { return request_ != nullptr; }
-  bool LoadComplete() override {
-    return request_ != nullptr &&
-           request_->state == VS::Content::DiscRequestState::kLoaded;
+  IntroReadStatus Poll() override {
+    if (!pending_) return IntroReadStatus::kFailed;
+    const auto& read = pending_->read;
+    switch (read.Status(read.Token())) {
+      case Content::DiscRequestState::kEnqueued:
+      case Content::DiscRequestState::kReading:
+        return IntroReadStatus::kPending;
+      case Content::DiscRequestState::kLoaded:
+        return IntroReadStatus::kReady;
+      default:
+        return IntroReadStatus::kFailed;
+    }
   }
-  SaveImage TakeImage() override {
-    VS::Content::ReleaseLiveDiscRequest(request_);
-    request_ = nullptr;
-    return Image();
-  }
-  void FreeImage() override {
-    VS::Core::Memory::FreeLiveFromHighEnd(image_);
-    image_ = nullptr;
-  }
+  SaveImage Image() override { return pending_->image; }
+  void Reset() override { pending_.reset(); }
 
  private:
-  [[nodiscard]] SaveImage Image() const {
-    return SaveImage{image_, kSaveImageBytes};
-  }
-
-  VS::Content::DiscQueueSlot* request_ = nullptr;
-  std::byte* image_ = nullptr;
+  struct Pending {
+    std::array<std::byte, kSaveImageBytes> image{};
+    Content::DiscReadLease read;  // Destroyed before its destination.
+  };
+  std::unique_ptr<Pending> pending_;
 };
 
 LiveCardHost liveCard;
@@ -883,14 +876,17 @@ int WriteLiveSaveStep(int request) {
   return static_cast<int>(status);
 }
 
-int LoadLiveIntroSnapshotStep(int action) {
+void CancelLiveIntroSnapshot() { liveIntro.Reset(); }
+
+IntroSnapshotResult LoadLiveIntroSnapshotStep(int action) {
   LiveSaveState state{LiveKeystream::kInterface, true};
   const IntroSnapshotResult result =
       LoadIntroSnapshotStep(liveIntro, state, action);
-  if (result == IntroSnapshotResult::kApplied) {
-    if (!state.CommitLoadedInventory()) return kLiveFailure;
+  if (result == IntroSnapshotResult::kApplied &&
+      !state.CommitLoadedInventory()) {
+    return IntroSnapshotResult::kRejected;
   }
-  return result == IntroSnapshotResult::kPending ? 0 : 1;
+  return result;
 }
 
 std::uint32_t NextLiveTitleCipherBits(int bits) {

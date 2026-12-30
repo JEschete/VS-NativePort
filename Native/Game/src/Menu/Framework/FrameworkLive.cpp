@@ -42,12 +42,12 @@
 #include "Content/DiscQueue.hpp"
 #include "Content/MenuImages.hpp"
 #include "Content/NativeText.hpp"
+#include "Content/OverlayFiles.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/ScreenDistortion/ScreenOverlaysLive.hpp"
-#include "Effects/ScreenEffectState.hpp"
 #include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
 #include "Input/ControllerLive.hpp"
@@ -106,6 +106,7 @@
 #include "Render/Render.hpp"
 #include "Render/TextureInstance.hpp"
 #include "Save/FileMenuLive.hpp"
+#include "Save/MemoryCard/GameFilesLive.hpp"
 #include "Save/NativeContainerLive.hpp"
 #include "Save/NativeMenu.hpp"
 #include "State/StateFlags.hpp"
@@ -279,6 +280,7 @@ void ReleaseDataMenuScreen(DataMenuScreenInstance& screen) {
 }
 
 void ReleaseGameOverScreen(GameOverScreenInstance& screen) {
+  VS::Save::MemoryCard::CancelLiveIntroSnapshot();
   VS::Game::Save::ResetFileMenuSession(screen.picker);
 }
 
@@ -355,7 +357,6 @@ struct MenuImageStorage {
   Content::DiscImage main_menu;
   Content::DiscImage submenu;
   Content::DiscImage* loading = nullptr;
-  bool failed = false;
 };
 
 MenuImageStorage& MenuImages() {
@@ -368,7 +369,6 @@ void ResetMenuImages() {
   images.main_menu.Reset();
   images.submenu.Reset();
   images.loading = nullptr;
-  images.failed = false;
   overlayRequest = nullptr;
 }
 
@@ -797,7 +797,6 @@ class LiveHost final : public Host {
           static_cast<std::size_t>(sub_menu) >= kMenuFiles.size()) {
         Refuse("menu overlay outside the menu files");
         ForgetOverlayLoad();
-        MenuImages().failed = true;
         return;
       }
       file_data = kMenuFiles[static_cast<std::size_t>(sub_menu)];
@@ -811,50 +810,32 @@ class LiveHost final : public Host {
         file));
   }
 
-  bool IsOverlayLoaded() override {
-    const MenuImageStorage& images = MenuImages();
-    if (images.failed) return false;
-    if (images.loading != nullptr) {
-      return images.loading->Loaded(overlayRequest);
-    }
-    if (overlayRequest != nullptr) {
-      Refuse("menu read has no image owner");
-      return false;
-    }
-    return true;
-  }
-
-  void FinishOverlayLoad() override {
+  Content::OverlayLoadResult PollOverlayLoad() override {
     MenuImageStorage& images = MenuImages();
-    std::optional<int> loaded_lba;
-    if (images.loading != nullptr) {
-      if (overlayRequest == nullptr ||
-          !images.loading->Loaded(overlayRequest)) {
-        Refuse("menu image completion without a loaded owned read");
-        return;
-      }
-      loaded_lba = overlayRequest->file.lba;
-      if (!images.loading->ReleaseRead(overlayRequest)) return;
-      images.loading = nullptr;
-      overlayRequest = nullptr;
-    } else if (images.failed || overlayRequest != nullptr) {
-      Refuse("menu image completion without an image owner");
-      return;
+    if (images.loading == nullptr || overlayRequest == nullptr) {
+      return Content::OverlayLoadResult::kFailed;
     }
+    const auto result =
+        Content::OverlayReadStatus(images.loading->Status(overlayRequest));
+    if (result != Content::OverlayLoadResult::kReady) return result;
+    const int loaded_lba = overlayRequest->file.lba;
+    if (!images.loading->ReleaseRead(overlayRequest)) {
+      return Content::OverlayLoadResult::kFailed;
+    }
+    images.loading = nullptr;
+    overlayRequest = nullptr;
     VS::Boot::WaitForOverlayReadyLive();
-    if (!loaded_lba) {
-      return;
-    }
-    if (*loaded_lba == Locate("MENU/MAINMENU.PRG").lba) {
+    if (loaded_lba == Locate("MENU/MAINMENU.PRG").lba) {
       // The core handles ordinary MAINMENU loads; the item shortcut can
       // load that same program for a nonzero logical submenu.
       if (frameworkState.loaded_sub_menu != 0) {
         frameworkState.main_menu = {};
         ResetMainMenuOverlay();
       }
-      return;
+    } else {
+      ResetLoadedSubmenu(loaded_lba);
     }
-    ResetLoadedSubmenu(*loaded_lba);
+    return result;
   }
 
   void ForgetOverlayLoad() override {
@@ -1197,7 +1178,6 @@ class LiveHost final : public Host {
     VS::Battle::reuseSphereVolumes = 0;
     VS::Battle::hudStatusIconsHidden = 0;
     VS::Battle::hudSlideOffset = 0;
-    VS::Effects::screenEffectOverlay = nullptr;
     VS::Battle::targetSphere = nullptr;
     VS::Render::ForgetLiveGimImages();
     VS::Battle::lowerScreenUiState = 0;
@@ -1440,7 +1420,6 @@ Content::DiscQueueSlot* BeginLiveMenuImageRead(MenuImageKind kind,
   }
   if (images.loading != nullptr) images.loading->Reset();
   images.loading = next;
-  images.failed = false;
   overlayRequest = next->Allocate(file);
   if (overlayRequest != nullptr) {
     if (!next->Enqueue(overlayRequest)) {
@@ -1450,7 +1429,6 @@ Content::DiscQueueSlot* BeginLiveMenuImageRead(MenuImageKind kind,
   } else {
     overlayRequest = next->CompleteRefused();
   }
-  images.failed = overlayRequest == nullptr;
   return overlayRequest;
 }
 
@@ -1510,7 +1488,7 @@ void SetSessionLootEntry(VS::Items::BattleLoot* entry) {
 // BATTLE.PRG (5BF94.c).
 int LoadLiveMenuOverlay(int packed_menu_state) {
   LiveCall call;
-  return LoadMenuOverlay(call.Ctx(), packed_menu_state);
+  return static_cast<int>(LoadMenuOverlay(call.Ctx(), packed_menu_state));
 }
 
 MenuRow* LiveMenuItem(int row) {
@@ -1603,14 +1581,32 @@ void InitLiveGameInterface() {
   InitGameInterface(call.Ctx());
 }
 
-void ResetLiveBattleProgramState() { ResetBattleProgramState(frameworkState); }
+namespace {
+void ResetLiveOverlayLoads() {
+  if (frameworkState.control.loading != 0) {
+    LiveCall call;
+    CancelPendingMenuOverlay(call.Ctx());
+  } else {
+    ResetMenuImages();
+  }
+  Effects::ScreenDistortion::ResetLiveScreenOverlay();
+}
+}  // namespace
+
+void ResetLiveBattleProgramState() {
+  ResetLiveOverlayLoads();
+  ResetBattleProgramState(frameworkState);
+}
 
 void ResumeLiveAfterActionSelection() {
   LiveCall call;
   ResumeAfterActionSelection(call.Ctx());
 }
 
-void DestroyLiveMenuScreens() { DestroyOwners(); }
+void DestroyLiveMenuScreens() {
+  DestroyOwners();
+  ResetLiveOverlayLoads();
+}
 
 const VS::Menu::BattleAbilities::AbilityScreenState*
 LiveBattleAbilitiesScreen() {

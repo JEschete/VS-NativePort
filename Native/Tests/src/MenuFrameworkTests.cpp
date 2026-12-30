@@ -53,6 +53,7 @@ namespace {
 namespace fw = VS::Menu::Framework;
 namespace content = VS::Content;
 namespace screen_overlay = VS::Effects::ScreenDistortion;
+using content::OverlayLoadResult;
 
 struct LiveMenuImageFixture {
   menu_session_tests::SavedMenuState menu;
@@ -72,6 +73,9 @@ struct LiveMenuImageFixture {
     std::ranges::fill(content::discRequestSlots, content::DiscQueueSlot{});
     content::discRequestCounts = {};
     content::overlayWorkspaceOwner = 0;
+    fw::SessionState().control = {};
+    fw::SessionState().shortcut_invoked = 0;
+    fw::SessionState().opened_without_main_menu = 0;
     fw::SessionState().loaded_sub_menu = 0;
     fw::SessionWorkspace() = {};
   }
@@ -99,7 +103,7 @@ void CompleteMenuImage(fw::Context& ctx, content::DiscQueueSlot& request) {
   REQUIRE(request.state == content::DiscRequestState::kEnqueued);
   request.state = content::DiscRequestState::kLoaded;
   --content::discRequestCounts.waiting;
-  ctx.host.FinishOverlayLoad();
+  REQUIRE(ctx.host.PollOverlayLoad() == OverlayLoadResult::kReady);
   CHECK(content::LiveDiscRequestGeneration(&request) == 0);
 }
 
@@ -250,7 +254,7 @@ TEST_CASE("Live menu image replacement retires the previous generation",
     auto* current = BeginMenuImage(ctx, submenu);
     CHECK(content::LiveDiscRequestGeneration(current) > generation);
     CHECK(content::discRequestCounts.waiting == 1);
-    CHECK_FALSE(ctx.host.IsOverlayLoaded());
+    CHECK(ctx.host.PollOverlayLoad() == OverlayLoadResult::kPending);
     ctx.host.ForgetOverlayLoad();
     CHECK(content::discRequestCounts.waiting == 0);
     CHECK(content::LiveDiscRequestGeneration(current) == 0);
@@ -278,8 +282,11 @@ TEST_CASE("Live menu stale reads cannot poll or release a reused slot",
       --content::discRequestCounts.waiting;
     }
     const auto state = other->state;
-    CHECK_FALSE(ctx.host.IsOverlayLoaded());
-    ctx.host.ForgetOverlayLoad();
+    ctx.state.loaded_sub_menu = static_cast<std::int8_t>(submenu);
+    ctx.state.control.loading = 1;
+    CHECK(fw::LoadMenuOverlay(ctx, submenu) == OverlayLoadResult::kFailed);
+    CHECK(fw::MenuOverlayRequest() == nullptr);
+    CHECK(ctx.state.control.loading == 0);
     CheckMenuHandoffRequest(*other, generation, bytes.data(), state);
     content::CancelLiveDiscRequest(other);
     content::ReleaseLiveDiscRequest(other);
@@ -290,11 +297,17 @@ TEST_CASE("Live empty submenu images retain the completion boundary",
           "[menu-overlay-images]") {
   const LiveMenuImageFixture fixture;
   fw::WithLiveContext([](fw::Context& ctx) {
-    auto* request = BeginMenuImage(ctx, 11);
+    ctx.state.opened_without_main_menu = 1;
+    REQUIRE(fw::LoadMenuOverlay(ctx, 11) == OverlayLoadResult::kPending);
+    auto* request = fw::MenuOverlayRequest();
+    REQUIRE(request != nullptr);
     CHECK(request->file.size == 0);
-    CHECK_FALSE(ctx.host.IsOverlayLoaded());
-    CompleteMenuImage(ctx, *request);
-    CHECK(ctx.host.IsOverlayLoaded());
+    CHECK(ctx.host.PollOverlayLoad() == OverlayLoadResult::kPending);
+    content::CancelLiveDiscRequest(request);
+    request->state = content::DiscRequestState::kLoaded;
+    CHECK(fw::LoadMenuOverlay(ctx, 11) == OverlayLoadResult::kReady);
+    CHECK(content::LiveDiscRequestGeneration(request) == 0);
+    CHECK(fw::LoadMenuOverlay(ctx, 11) == OverlayLoadResult::kReady);
     CHECK(content::discRequestCounts.waiting == 0);
   });
 }
@@ -307,7 +320,28 @@ TEST_CASE("Live invalid menu image loads cannot report completion",
     ctx.host.BeginOverlayLoad(-1, false);
     CHECK(content::discRequestCounts.waiting == 0);
     CHECK(content::LiveDiscRequestGeneration(previous) == 0);
-    CHECK_FALSE(ctx.host.IsOverlayLoaded());
+    CHECK(ctx.host.PollOverlayLoad() == OverlayLoadResult::kFailed);
+  });
+}
+
+TEST_CASE("A lost menu request closes once and the same image can retry",
+          "[menu-overlay-images][overlay-failure]") {
+  const int submenu = GENERATE(0, 3);
+  const LiveMenuImageFixture fixture;
+  fw::WithLiveContext([submenu](fw::Context& ctx) {
+    ctx.state.loaded_sub_menu = -1;
+    REQUIRE(fw::LoadMenuOverlay(ctx, submenu) == OverlayLoadResult::kPending);
+    auto* request = fw::MenuOverlayRequest();
+    REQUIRE(request != nullptr);
+    const auto generation = content::LiveDiscRequestGeneration(request);
+    fw::MenuOverlayRequest() = nullptr;
+    CHECK(fw::LoadMenuOverlay(ctx, submenu) == OverlayLoadResult::kFailed);
+    CHECK(content::LiveDiscRequestGeneration(request) == 0);
+    CHECK(content::discRequestCounts.waiting == 0);
+    CHECK(ctx.state.control.current_menu == fw::kMenuClosed);
+    REQUIRE(fw::LoadMenuOverlay(ctx, submenu) == OverlayLoadResult::kPending);
+    CHECK(content::LiveDiscRequestGeneration(fw::MenuOverlayRequest()) >
+          generation);
   });
 }
 
@@ -427,11 +461,18 @@ class FakeHost final : public fw::Host {
   bool HasUnlockedBattleAbility(int /*ability*/) override { return false; }
   std::span<const std::uint8_t> AshleyName() override { return {}; }
   const char* LimbName(int /*limb*/) override { return ""; }
-  void BeginOverlayLoad(int /*sub_menu*/, bool /*main_menu_program*/) override {
+  void BeginOverlayLoad(int sub_menu, bool /*main_menu_program*/) override {
+    overlay_begins.push_back(sub_menu);
   }
-  bool IsOverlayLoaded() override { return true; }
-  void FinishOverlayLoad() override {}
-  void ForgetOverlayLoad() override {}
+  OverlayLoadResult PollOverlayLoad() override {
+    ++overlay_polls;
+    return overlay_result;
+  }
+  void ForgetOverlayLoad() override { ++overlay_discards; }
+  OverlayLoadResult overlay_result = OverlayLoadResult::kReady;
+  std::vector<int> overlay_begins;
+  int overlay_polls = 0;
+  int overlay_discards = 0;
   void ResetMainMenuOverlay() override {}
   bool ReleaseBackgroundBuffer() override { return false; }
   void StoreEquippedStats() override {}
@@ -444,7 +485,10 @@ class FakeHost final : public fw::Host {
     return true;
   }
   void ForgetBackgroundBuffer() override {}
-  void UpdateMiscItemShortcut(int /*mode*/) override {}
+  void UpdateMiscItemShortcut(int mode) override {
+    shortcut_steps.push_back(mode);
+  }
+  std::vector<int> shortcut_steps;
   int RunSubmenu(fw::Submenu submenu, int /*state_index*/) override {
     submenus_run.push_back(submenu);
     return submenu_result;
@@ -1082,6 +1126,18 @@ void CheckEventMenuClosed(const Fixture& f) {
   CHECK(f.state.control.current_menu == fw::kMenuClosed);
 }
 
+void CheckFailedMenu(const Fixture& f) {
+  CHECK(f.state.loaded_sub_menu == -1);
+  CHECK(f.state.control.loading == 0);
+  CHECK(f.state.control.current_menu == fw::kMenuClosed);
+  CHECK(f.state.action_selection.menu_status == kMenuDone);
+  CHECK(f.state.action_selection.selection_kind == 0);
+  CHECK_FALSE(f.state.action_selection.item);
+  CHECK(fw::ExecuteAbilityAction(f.state.action_selection) == 0);
+  CHECK(f.host.submenus_run.empty());
+  CHECK(f.host.overlay_discards == 1);
+}
+
 // One in 4.12 fixed point, and a quarter turn.
 constexpr std::int16_t kFixedOne = 0x1000;
 constexpr std::int16_t kQuarterTurn = 0x400;
@@ -1640,6 +1696,62 @@ TEST_CASE("Menu framework keeps calling a pending event results screen",
   CHECK(f.host.submenus_run.size() == kPendingFrames);
   CHECK(f.state.control.current_menu == kChallengeMenu);
   CHECK(f.state.action_selection.menu_status == 0);
+}
+
+TEST_CASE("A failed submenu cancels the selection without dispatch or repoll",
+          "[menu-framework][menu-overlay-images][overlay-failure]") {
+  const bool event = GENERATE(false, true);
+  Fixture f;
+  const auto target = event ? kChallengeMenu : 3;
+  f.state.control.current_menu =
+      static_cast<std::uint8_t>(target | (event ? 0 : fw::kOpenedFromMainMenu));
+  f.state.action_restrictions = event ? kEvent : 0;
+  f.state.action_selection.menu_status = 1;
+  f.state.action_selection.selection_kind = 3;
+  fw::SetExecuteAbility(
+      f.state.action_selection, 42,
+      VS::Items::ItemHandle{VS::Items::InventoryTable::kMisc, 280, 7, 99});
+  f.state.submenu_states[Index(target)] = 3;
+  f.host.overlay_result = OverlayLoadResult::kPending;
+  fw::UpdateMenuOverlay(f.ctx);
+  REQUIRE(f.state.control.loading == 1);
+  f.host.overlay_result = OverlayLoadResult::kFailed;
+  fw::UpdateMenuOverlay(f.ctx);
+  fw::UpdateMenuOverlay(f.ctx);
+  CheckFailedMenu(f);
+  CHECK(f.state.submenu_states[Index(target)] == 0);
+  CHECK(f.host.overlay_polls == 2);
+  CHECK(f.host.overlay_begins == std::vector<int>{target});
+  CHECK_FALSE(f.host.refusals.empty());
+}
+
+namespace {
+void CheckShortcutCancelled(const Fixture& f) {
+  CheckFailedMenu(f);
+  CHECK(f.state.shortcut_invoked == 0);
+  CHECK(f.state.opened_without_main_menu == 0);
+  CHECK(f.host.shortcut_steps.empty());
+}
+}  // namespace
+
+TEST_CASE("A failed main image cannot enter an item shortcut before retry",
+          "[menu-framework][menu-overlay-images][overlay-failure]") {
+  Fixture f;
+  f.state.loaded_sub_menu = -1;
+  f.state.control.current_menu = fw::kMenuClosed;
+  f.host.overlay_result = OverlayLoadResult::kFailed;
+  REQUIRE(fw::OpenShortcutMenu(f.ctx, 5) == 1);
+  fw::UpdateMenuOverlay(f.ctx);
+  fw::UpdateMenuOverlay(f.ctx);
+  CheckShortcutCancelled(f);
+  REQUIRE(fw::OpenShortcutMenu(f.ctx, 5) == 1);
+  f.host.overlay_result = OverlayLoadResult::kReady;
+  fw::UpdateMenuOverlay(f.ctx);
+  fw::UpdateMenuOverlay(f.ctx);
+  CHECK(f.host.overlay_begins == std::vector<int>{0, 0});
+  CHECK(f.host.overlay_polls == 2);
+  CHECK(f.host.shortcut_steps == std::vector<int>{1, 0});
+  CHECK(f.host.overlay_discards == 1);
 }
 
 namespace {

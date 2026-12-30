@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "Core/Types.hpp"
 
@@ -25,6 +26,30 @@ struct SwapchainClearColor {
   float g = 0.0f;
   float b = 0.0f;
   float a = 1.0f;
+};
+
+// Both non-error outcomes require a successful command submission.
+enum class Presentation : std::uint8_t { kPresented, kTemporarilyUnavailable };
+using PresentationResult = std::expected<Presentation, std::string>;
+
+// One command buffer per presentation. A successful acquisition need not
+// supply a texture (for example, when minimized).
+class PresentationCommands {
+ public:
+  virtual ~PresentationCommands() = default;
+  virtual std::expected<void, std::string> PrepareImage(i32 width, i32 height,
+                                                        u32 bytes) = 0;
+  virtual std::expected<void, std::string> PrepareNative(
+      NativeTargetHandle target) = 0;
+  virtual void* MapUpload() = 0;
+  virtual void UnmapUpload() = 0;
+  virtual bool AcquireCommand() = 0;
+  virtual bool UploadImage() = 0;
+  virtual bool AcquireSwapchain(bool& available) = 0;
+  virtual void Blit(float aspect) = 0;
+  virtual bool Clear(const SwapchainClearColor& color) = 0;
+  virtual bool Cancel() = 0;
+  virtual bool Submit() = 0;
 };
 
 // SDL GPU debug mode (driver validation layers), as SDL reported it when the
@@ -56,6 +81,7 @@ class Device {
  public:
   static constexpr float kDefaultDisplayAspect = 4.0f / 3.0f;
   Device();
+  explicit Device(PresentationCommands& commands);
   ~Device();
   Device(const Device&) = delete;
   Device& operator=(const Device&) = delete;
@@ -64,15 +90,15 @@ class Device {
   std::expected<void, std::string> Init(SDL_Window* window, bool validation);
   void Shutdown();
 
-  // Acquires the swapchain, clears it and presents. Returns false if the frame
-  // was skipped (e.g. minimized window).
-  bool PresentClear(const SwapchainClearColor& color);
+  [[nodiscard]] PresentationResult PresentClear(
+      const SwapchainClearColor& color);
 
   // Shows an RGBA8 image (0xAABBGGRR) letterboxed at the given display aspect
   // (4:3 for the PS1 TV picture).
-  bool PresentImage(const u32* rgba, i32 width, i32 height,
-                    float aspect = kDefaultDisplayAspect);
-  std::expected<bool, std::string> PresentNative(
+  [[nodiscard]] PresentationResult PresentImage(
+      const u32* rgba, i32 width, i32 height,
+      float aspect = kDefaultDisplayAspect);
+  [[nodiscard]] PresentationResult PresentNative(
       NativeTargetHandle target, float aspect = kDefaultDisplayAspect);
   NativeRenderer& Native();
 
@@ -82,8 +108,11 @@ class Device {
   GpuValidation Validation() const { return m_validation_; }
 
  private:
-  bool EnsureFrameTexture(i32 width, i32 height);
+  struct SdlCommands;
+  std::expected<void, std::string> EnsureFrameTexture(i32 width, i32 height,
+                                                      u32 bytes);
 
+  PresentationCommands* commands_ = nullptr;
   SDL_Window* m_window_ = nullptr;
   SDL_GPUDevice* m_device_ = nullptr;
   SDL_GPUTexture* m_frame_ = nullptr;
@@ -91,6 +120,19 @@ class Device {
   i32 m_frame_w_ = 0, m_frame_h_ = 0;
   GpuValidation m_validation_ = GpuValidation::kOff;
   std::unique_ptr<NativeRenderer> m_native_;
+};
+
+// Host boundary: failures unwind to the host's diagnostic and nonzero exit.
+Presentation RequirePresentation(const PresentationResult& result);
+
+struct PresentedFrame {
+  std::vector<u32> pixels;
+  i32 width = 0;
+  i32 height = 0;
+  float aspect = Device::kDefaultDisplayAspect;
+  std::optional<NativeTargetHandle> native;
+
+  Presentation Present(Device& gpu, bool enabled) const;
 };
 
 }  // namespace VS::Render

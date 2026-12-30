@@ -43,6 +43,27 @@ std::uint32_t TintFontColor(std::uint16_t shade, std::uint32_t color) {
 }
 }  // namespace
 
+LabPresentation LabPresentation::Select(
+    bool encounter, bool help,
+    const std::optional<Render::NativePresentation>& native, bool inspecting) {
+  if (help) return {LabView::kHelp};
+  if (!encounter) return {LabView::kEditor};
+  if (!native || !native->enabled) return {LabView::kClear};
+  return {inspecting ? LabView::kInspector : LabView::kNative, native->target};
+}
+
+Render::Presentation LabPresentation::Present(
+    Render::Device& gpu, const std::uint32_t* canvas) const {
+  if (view == LabView::kNative) {
+    return Render::RequirePresentation(gpu.PresentNative(target));
+  }
+  if (view == LabView::kClear) {
+    return Render::RequirePresentation(gpu.PresentClear({}));
+  }
+  return Render::RequirePresentation(
+      gpu.PresentImage(canvas, Canvas::kWidth, Canvas::kHeight));
+}
+
 Canvas::Canvas() : Canvas(ReadSystemFont()) {}
 
 Canvas::Canvas(Content::CompactFontAsset asset)

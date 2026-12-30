@@ -4,6 +4,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "Save/MemoryCard/GameFiles.hpp"
+
 namespace VS::Save {
 struct CardFileInfoRecord;
 struct GameSaveImage;
@@ -53,8 +55,9 @@ void PackageLiveGameSave(int target_file);
 // 0 while running, 1 when done, -1 when given up.
 int ReadLiveSaveStep(int request);
 int WriteLiveSaveStep(int request);
-// 0 while the snapshot loads; 1 once the step has finished.
-int LoadLiveIntroSnapshotStep(int action);
+// kApplied includes committing the staged inventory and campaign.
+[[nodiscard]] IntroSnapshotResult LoadLiveIntroSnapshotStep(int action);
+void CancelLiveIntroSnapshot();
 // The title's keystream, which also encodes the clear-game save.
 std::uint32_t NextLiveTitleCipherBits(int bits);
 void PackageLiveClearSave(int target_file);

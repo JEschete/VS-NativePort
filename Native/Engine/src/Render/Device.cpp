@@ -134,6 +134,7 @@ std::string_view GpuValidationName(GpuValidation validation) {
 }
 
 Device::Device() = default;
+Device::Device(PresentationCommands& commands) : commands_(&commands) {}
 Device::~Device() { Shutdown(); }
 
 std::expected<void, std::string> Device::Init(SDL_Window* window,
@@ -208,11 +209,14 @@ std::optional<u32> Device::FrameByteCount(i32 width, i32 height) {
   return static_cast<u32>(bytes);
 }
 
-bool Device::EnsureFrameTexture(i32 width, i32 height) {
-  const auto bytes = FrameByteCount(width, height);
-  if (!bytes || !m_device_) return false;
+std::expected<void, std::string> Device::EnsureFrameTexture(i32 width,
+                                                            i32 height,
+                                                            u32 bytes) {
+  if (!m_device_) {
+    return std::unexpected("image presentation requires a device");
+  }
   if (m_frame_ && m_upload_ && m_frame_w_ == width && m_frame_h_ == height) {
-    return true;
+    return {};
   }
   SDL_GPUTextureCreateInfo ti{};
   ti.type = SDL_GPU_TEXTURETYPE_2D;
@@ -224,19 +228,17 @@ bool Device::EnsureFrameTexture(i32 width, i32 height) {
   ti.num_levels = 1;
   SDL_GPUTexture* frame = SDL_CreateGPUTexture(m_device_, &ti);
   if (!frame) {
-    VS::Core::LogError("render", "frame texture {}x{}: {}", width, height,
-                       SDL_GetError());
-    return false;
+    return std::unexpected(std::string("SDL_CreateGPUTexture: ") +
+                           SDL_GetError());
   }
   SDL_GPUTransferBufferCreateInfo bi{};
   bi.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
-  bi.size = *bytes;
+  bi.size = bytes;
   SDL_GPUTransferBuffer* upload = SDL_CreateGPUTransferBuffer(m_device_, &bi);
   if (!upload) {
+    const std::string error = SDL_GetError();
     SDL_ReleaseGPUTexture(m_device_, frame);
-    VS::Core::LogError("render", "frame upload {}x{}: {}", width, height,
-                       SDL_GetError());
-    return false;
+    return std::unexpected("SDL_CreateGPUTransferBuffer: " + error);
   }
   if (m_frame_) SDL_ReleaseGPUTexture(m_device_, m_frame_);
   if (m_upload_) SDL_ReleaseGPUTransferBuffer(m_device_, m_upload_);
@@ -244,90 +246,190 @@ bool Device::EnsureFrameTexture(i32 width, i32 height) {
   m_upload_ = upload;
   m_frame_w_ = width;
   m_frame_h_ = height;
-  return true;
+  return {};
 }
 
-bool Device::PresentImage(const u32* rgba, i32 width, i32 height,
-                          float aspect) {
-  const auto bytes = FrameByteCount(width, height);
-  if (rgba == nullptr || !bytes || !EnsureFrameTexture(width, height)) {
-    return false;
-  }
-  void* map = SDL_MapGPUTransferBuffer(m_device_, m_upload_, true);
-  if (!map) {
-    return false;
-  }
-  SDL_memcpy(map, rgba, *bytes);
-  SDL_UnmapGPUTransferBuffer(m_device_, m_upload_);
+struct Device::SdlCommands final : PresentationCommands {
+  explicit SdlCommands(Device& owner) : device(owner) {}
 
-  SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(m_device_);
-  if (!cmd) {
-    return false;
+  std::expected<void, std::string> PrepareImage(i32 width, i32 height,
+                                                u32 bytes) override {
+    if (auto ready = device.EnsureFrameTexture(width, height, bytes); !ready) {
+      return ready;
+    }
+    source.texture = device.m_frame_;
+    source.w = static_cast<Uint32>(width);
+    source.h = static_cast<Uint32>(height);
+    source.d = 1;
+    return {};
   }
-  SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-  SDL_GPUTextureTransferInfo src{};
-  src.transfer_buffer = m_upload_;
-  SDL_GPUTextureRegion dst{};
-  dst.texture = m_frame_;
-  dst.w = static_cast<Uint32>(width);
-  dst.h = static_cast<Uint32>(height);
-  dst.d = 1;
-  SDL_UploadToGPUTexture(copy, &src, &dst, true);
-  SDL_EndGPUCopyPass(copy);
 
+  std::expected<void, std::string> PrepareNative(
+      NativeTargetHandle target) override {
+    if (!device.m_native_) {
+      return std::unexpected("native presentation requires a device");
+    }
+    const auto description = device.m_native_->Describe(target);
+    if (!description) return std::unexpected(description.error());
+    source.texture = device.m_native_->PresentationTexture(target);
+    if (!source.texture) {
+      return std::unexpected("missing native presentation texture");
+    }
+    source.w = description->pixels.width;
+    source.h = description->pixels.height;
+    return {};
+  }
+
+  void* MapUpload() override {
+    return SDL_MapGPUTransferBuffer(device.m_device_, device.m_upload_, true);
+  }
+
+  void UnmapUpload() override {
+    SDL_UnmapGPUTransferBuffer(device.m_device_, device.m_upload_);
+  }
+
+  bool AcquireCommand() override {
+    command = SDL_AcquireGPUCommandBuffer(device.m_device_);
+    return command != nullptr;
+  }
+
+  bool UploadImage() override {
+    auto* copy = SDL_BeginGPUCopyPass(command);
+    if (!copy) return false;
+    SDL_GPUTextureTransferInfo src{};
+    src.transfer_buffer = device.m_upload_;
+    SDL_UploadToGPUTexture(copy, &src, &source, true);
+    SDL_EndGPUCopyPass(copy);
+    return true;
+  }
+
+  bool AcquireSwapchain(bool& available) override {
+    if (!SDL_WaitAndAcquireGPUSwapchainTexture(command, device.m_window_,
+                                               &swapchain, &sw, &sh)) {
+      return false;
+    }
+    available = swapchain != nullptr;
+    return true;
+  }
+
+  void Blit(float aspect) override {
+    // Letterbox both image sources into the largest rectangle that fits.
+    float w = static_cast<float>(sw), h = static_cast<float>(sh);
+    if (w / h > aspect) {
+      w = h * aspect;
+    } else {
+      h = w / aspect;
+    }
+    SDL_GPUBlitInfo blit{};
+    blit.source.texture = source.texture;
+    blit.source.w = source.w;
+    blit.source.h = source.h;
+    blit.destination.texture = swapchain;
+    blit.destination.x = static_cast<Uint32>((static_cast<float>(sw) - w) / 2);
+    blit.destination.y = static_cast<Uint32>((static_cast<float>(sh) - h) / 2);
+    blit.destination.w = static_cast<Uint32>(w);
+    blit.destination.h = static_cast<Uint32>(h);
+    blit.load_op = SDL_GPU_LOADOP_CLEAR;
+    blit.clear_color = {0, 0, 0, 1};
+    blit.filter = SDL_GPU_FILTER_NEAREST;
+    SDL_BlitGPUTexture(command, &blit);
+  }
+
+  bool Clear(const SwapchainClearColor& color) override {
+    SDL_GPUColorTargetInfo target{};
+    target.texture = swapchain;
+    target.clear_color = SDL_FColor{color.r, color.g, color.b, color.a};
+    target.load_op = SDL_GPU_LOADOP_CLEAR;
+    target.store_op = SDL_GPU_STOREOP_STORE;
+    auto* pass = SDL_BeginGPURenderPass(command, &target, 1, nullptr);
+    if (!pass) return false;
+    SDL_EndGPURenderPass(pass);
+    return true;
+  }
+
+  bool Cancel() override { return SDL_CancelGPUCommandBuffer(command); }
+  bool Submit() override { return SDL_SubmitGPUCommandBuffer(command); }
+
+  Device& device;
+  SDL_GPUTextureRegion source{};
+  SDL_GPUCommandBuffer* command = nullptr;
   SDL_GPUTexture* swapchain = nullptr;
   Uint32 sw = 0, sh = 0;
-  if (!SDL_WaitAndAcquireGPUSwapchainTexture(cmd, m_window_, &swapchain, &sw,
-                                             &sh) ||
-      !swapchain) {
-    SDL_SubmitGPUCommandBuffer(cmd);
-    return false;
+};
+
+namespace {
+std::unexpected<std::string> CancelFailedFrame(PresentationCommands& commands,
+                                               std::string error) {
+  if (!commands.Cancel()) {
+    error += std::string("; SDL_CancelGPUCommandBuffer: ") + SDL_GetError();
   }
-  // letterbox: largest rectangle of the display aspect that fits the window
-  float w = static_cast<float>(sw), h = static_cast<float>(sh);
-  if (w / h > aspect) {
-    w = h * aspect;
-  } else {
-    h = w / aspect;
-  }
-  SDL_GPUBlitInfo blit{};
-  blit.source.texture = m_frame_;
-  blit.source.w = static_cast<Uint32>(width);
-  blit.source.h = static_cast<Uint32>(height);
-  blit.destination.texture = swapchain;
-  blit.destination.x = static_cast<Uint32>((static_cast<float>(sw) - w) / 2);
-  blit.destination.y = static_cast<Uint32>((static_cast<float>(sh) - h) / 2);
-  blit.destination.w = static_cast<Uint32>(w);
-  blit.destination.h = static_cast<Uint32>(h);
-  blit.load_op = SDL_GPU_LOADOP_CLEAR;
-  blit.clear_color = SDL_FColor{0, 0, 0, 1};
-  blit.filter = SDL_GPU_FILTER_NEAREST;
-  SDL_BlitGPUTexture(cmd, &blit);
-  SDL_SubmitGPUCommandBuffer(cmd);
-  return true;
+  return std::unexpected(error);
 }
 
-bool Device::PresentClear(const SwapchainClearColor& color) {
-  SDL_GPUCommandBuffer* cmd = SDL_AcquireGPUCommandBuffer(m_device_);
-  if (!cmd) {
-    return false;
+PresentationResult SubmitFrame(PresentationCommands& commands, bool upload,
+                               float aspect, const SwapchainClearColor* clear) {
+  if (!commands.AcquireCommand()) {
+    return std::unexpected(std::string("SDL_AcquireGPUCommandBuffer: ") +
+                           SDL_GetError());
   }
-  SDL_GPUTexture* swapchain = nullptr;
-  if (!SDL_WaitAndAcquireGPUSwapchainTexture(cmd, m_window_, &swapchain,
-                                             nullptr, nullptr) ||
-      !swapchain) {
-    SDL_SubmitGPUCommandBuffer(cmd);
-    return false;
+  if (upload && !commands.UploadImage()) {
+    return CancelFailedFrame(
+        commands, std::string("SDL_BeginGPUCopyPass: ") + SDL_GetError());
   }
-  SDL_GPUColorTargetInfo target{};
-  target.texture = swapchain;
-  target.clear_color = SDL_FColor{color.r, color.g, color.b, color.a};
-  target.load_op = SDL_GPU_LOADOP_CLEAR;
-  target.store_op = SDL_GPU_STOREOP_STORE;
-  SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &target, 1, nullptr);
-  SDL_EndGPURenderPass(pass);
-  SDL_SubmitGPUCommandBuffer(cmd);
-  return true;
+  bool available = false;
+  if (!commands.AcquireSwapchain(available)) {
+    return CancelFailedFrame(
+        commands, std::string("SDL_WaitAndAcquireGPUSwapchainTexture: ") +
+                      SDL_GetError());
+  }
+  // SDL forbids cancellation after acquiring a texture. Even a minimized
+  // window must submit the command buffer before it can count as a skip.
+  std::string error;
+  if (available) {
+    if (!clear) {
+      commands.Blit(aspect);
+    } else if (!commands.Clear(*clear)) {
+      error = std::string("SDL_BeginGPURenderPass: ") + SDL_GetError();
+    }
+  }
+  if (!commands.Submit()) {
+    if (!error.empty()) error += "; ";
+    error += std::string("SDL_SubmitGPUCommandBuffer: ") + SDL_GetError();
+  }
+  if (!error.empty()) return std::unexpected(error);
+  return available ? Presentation::kPresented
+                   : Presentation::kTemporarilyUnavailable;
+}
+}  // namespace
+
+PresentationResult Device::PresentImage(const u32* rgba, i32 width, i32 height,
+                                        float aspect) {
+  const auto bytes = FrameByteCount(width, height);
+  if (!rgba || !bytes || !std::isfinite(aspect) || aspect <= 0) {
+    return std::unexpected("invalid image or presentation aspect");
+  }
+  SdlCommands sdl(*this);
+  PresentationCommands& commands = commands_ ? *commands_ : sdl;
+  if (auto ready = commands.PrepareImage(width, height, *bytes); !ready) {
+    return std::unexpected(ready.error());
+  }
+  void* map = commands.MapUpload();
+  if (!map) {
+    return std::unexpected(std::string("SDL_MapGPUTransferBuffer: ") +
+                           SDL_GetError());
+  }
+  SDL_memcpy(map, rgba, *bytes);
+  commands.UnmapUpload();
+  return SubmitFrame(commands, true, aspect, nullptr);
+}
+
+PresentationResult Device::PresentClear(const SwapchainClearColor& color) {
+  if (!commands_ && !m_device_) {
+    return std::unexpected("clear presentation requires a device");
+  }
+  SdlCommands sdl(*this);
+  return SubmitFrame(commands_ ? *commands_ : sdl, false, kDefaultDisplayAspect,
+                     &color);
 }
 
 NativeRenderer& Device::Native() {
@@ -338,64 +440,31 @@ NativeRenderer& Device::Native() {
   return *m_native_;
 }
 
-std::expected<bool, std::string> Device::PresentNative(
-    NativeTargetHandle target, float aspect) {
-  if (!m_native_ || !std::isfinite(aspect) || aspect <= 0) {
-    return std::unexpected(
-        "native presentation requires an initialized device and positive "
-        "aspect");
+PresentationResult Device::PresentNative(NativeTargetHandle target,
+                                         float aspect) {
+  if (!std::isfinite(aspect) || aspect <= 0) {
+    return std::unexpected("invalid native presentation aspect");
   }
-  const auto description = m_native_->Describe(target);
-  if (!description) return std::unexpected(description.error());
-  auto* texture = m_native_->PresentationTexture(target);
-  auto* command = SDL_AcquireGPUCommandBuffer(m_device_);
-  if (command == nullptr) {
-    return std::unexpected(std::string("native presentation command: ") +
-                           SDL_GetError());
+  SdlCommands sdl(*this);
+  PresentationCommands& commands = commands_ ? *commands_ : sdl;
+  if (auto ready = commands.PrepareNative(target); !ready) {
+    return std::unexpected(ready.error());
   }
-  SDL_GPUTexture* swapchain = nullptr;
-  Uint32 width = 0;
-  Uint32 height = 0;
-  if (!SDL_WaitAndAcquireGPUSwapchainTexture(command, m_window_, &swapchain,
-                                             &width, &height)) {
-    const std::string error = SDL_GetError();
-    SDL_SubmitGPUCommandBuffer(command);
-    return std::unexpected("native swapchain acquisition: " + error);
+  return SubmitFrame(commands, false, aspect, nullptr);
+}
+
+Presentation RequirePresentation(const PresentationResult& result) {
+  if (!result) {
+    throw std::runtime_error("presentation failed: " + result.error());
   }
-  if (swapchain == nullptr) {
-    if (!SDL_SubmitGPUCommandBuffer(command)) {
-      return std::unexpected(std::string("native skipped presentation: ") +
-                             SDL_GetError());
-    }
-    return false;
-  }
-  float shown_width = static_cast<float>(width);
-  float shown_height = static_cast<float>(height);
-  if (shown_width / shown_height > aspect) {
-    shown_width = shown_height * aspect;
-  } else {
-    shown_height = shown_width / aspect;
-  }
-  SDL_GPUBlitInfo blit{};
-  blit.source.texture = texture;
-  blit.source.w = description->pixels.width;
-  blit.source.h = description->pixels.height;
-  blit.destination.texture = swapchain;
-  blit.destination.x =
-      static_cast<Uint32>((static_cast<float>(width) - shown_width) / 2);
-  blit.destination.y =
-      static_cast<Uint32>((static_cast<float>(height) - shown_height) / 2);
-  blit.destination.w = static_cast<Uint32>(shown_width);
-  blit.destination.h = static_cast<Uint32>(shown_height);
-  blit.load_op = SDL_GPU_LOADOP_CLEAR;
-  blit.clear_color = {0, 0, 0, 1};
-  blit.filter = SDL_GPU_FILTER_NEAREST;
-  SDL_BlitGPUTexture(command, &blit);
-  if (!SDL_SubmitGPUCommandBuffer(command)) {
-    return std::unexpected(std::string("native presentation submission: ") +
-                           SDL_GetError());
-  }
-  return true;
+  return *result;
+}
+
+Presentation PresentedFrame::Present(Device& gpu, bool enabled) const {
+  if (!enabled) return RequirePresentation(gpu.PresentClear({}));
+  if (native) return RequirePresentation(gpu.PresentNative(*native, aspect));
+  return RequirePresentation(
+      gpu.PresentImage(pixels.data(), width, height, aspect));
 }
 
 const char* Device::BackendName() const {

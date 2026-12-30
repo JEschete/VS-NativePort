@@ -7,6 +7,7 @@
 #include "Content/DiscImage.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
+#include "Content/OverlayFiles.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
 #include "Core/Log.hpp"
 #include "Effects/ScreenDistortion/RadialWarpLive.hpp"
@@ -100,39 +101,52 @@ void DrawLiveVignette() {
 }
 
 namespace {
-Content::DiscImage& ScreenOverlayImage() {
-  static Content::DiscImage image;
-  return image;
-}
-
 class LiveScreenOverlayLoader final : public ScreenOverlayLoader {
  public:
-  void AcquireWorkspace(int owner_tag) override {
-    static_cast<void>(Content::AcquireLiveOverlayWorkspace(owner_tag));
+  bool AcquireWorkspace(int owner_tag) override {
+    if (Content::AcquireLiveOverlayWorkspace(owner_tag) == 0) return false;
+    owns_workspace_ = true;
+    return true;
   }
   void ReleaseWorkspace(int owner_tag) override {
-    ScreenOverlayImage().Reset();
-    static_cast<void>(Content::ReleaseLiveOverlayWorkspace(owner_tag));
+    image_.Reset();
+    // Menus use the same tag; a detached controller must not drop their claim.
+    if (owns_workspace_) {
+      static_cast<void>(Content::ReleaseLiveOverlayWorkspace(owner_tag));
+      owns_workspace_ = false;
+    }
   }
   VS::Content::DiscQueueSlot* AllocateOverlayRead() override {
     const auto file = Locate("GIM/SCREFF2.PRG");
-    return ScreenOverlayImage().Allocate(
-        {.sector = file.lba, .bytes = file.size});
+    return image_.Allocate({.sector = file.lba, .bytes = file.size});
   }
-  void EnqueueOverlayRead(VS::Content::DiscQueueSlot* read) override {
-    static_cast<void>(ScreenOverlayImage().Enqueue(read));
+  bool EnqueueOverlayRead(VS::Content::DiscQueueSlot* read) override {
+    return image_.Enqueue(read);
   }
   VS::Content::DiscQueueSlot* CompleteRefusedOverlayRead() override {
-    return ScreenOverlayImage().CompleteRefused();
+    return image_.CompleteRefused();
   }
-  bool OverlayReadLoaded(const VS::Content::DiscQueueSlot* read) override {
-    return ScreenOverlayImage().Loaded(read);
+  Content::OverlayLoadResult OverlayReadStatus(
+      const VS::Content::DiscQueueSlot* read) override {
+    return Content::OverlayReadStatus(image_.Status(read));
   }
-  void ReleaseOverlayRead(VS::Content::DiscQueueSlot* read) override {
-    static_cast<void>(ScreenOverlayImage().ReleaseRead(read));
+  bool ReleaseOverlayRead(VS::Content::DiscQueueSlot* read) override {
+    return image_.ReleaseRead(read);
+  }
+  void ReportLoadFailure() override {
+    Core::LogError("effects", "SCREFF2.PRG load failed; overlay disabled");
   }
   void WaitForOverlayReady() override { Boot::WaitForOverlayReadyLive(); }
+
+ private:
+  Content::DiscImage image_;
+  bool owns_workspace_ = false;
 };
+
+LiveScreenOverlayLoader& ScreenLoader() {
+  static LiveScreenOverlayLoader loader;
+  return loader;
+}
 
 class LiveScreenOverlayPainter final : public ScreenOverlayPainter {
  public:
@@ -164,6 +178,11 @@ ScreenOverlayLifetime ReadLiveLifetime() {
 // written to the defaults, as the original's reset cleared them.
 void WriteLiveLifetime(const ScreenOverlayLifetime& lifetime) {
   if (!lifetime.attached) {
+    if (screenEffectOverlay != nullptr &&
+        screenEffectOverlay != &screenEffectDefaults) {
+      *screenEffectOverlay = {};
+      WriteControls(*screenEffectOverlay, lifetime.controls);
+    }
     screenEffectOverlay = nullptr;
   } else if (screenEffectOverlay == nullptr) {
     screenEffectOverlay = &screenEffectDefaults;
@@ -183,7 +202,7 @@ void UpdateLiveLifetime(Update update) {
 }  // namespace
 
 void ResetLiveScreenOverlay() {
-  ScreenOverlayImage().Reset();
+  ScreenLoader().ReleaseWorkspace(kScreenOverlayWorkspaceOwner);
   UpdateLiveLifetime(
       [](ScreenOverlayLifetime& lifetime) { ResetScreenOverlay(lifetime); });
 }
@@ -193,30 +212,26 @@ void LoadLiveScreenOverlay(int begin_load) {
     return;
   }
   UpdateLiveLifetime([&](ScreenOverlayLifetime& lifetime) {
-    LiveScreenOverlayLoader loader;
-    LoadScreenOverlay(lifetime, begin_load, loader);
+    LoadScreenOverlay(lifetime, begin_load, ScreenLoader());
   });
 }
 
 void DrawLiveScreenOverlay() {
   UpdateLiveLifetime([](ScreenOverlayLifetime& lifetime) {
-    LiveScreenOverlayLoader loader;
     LiveScreenOverlayPainter painter;
-    DrawScreenOverlay(lifetime, loader, painter);
+    DrawScreenOverlay(lifetime, ScreenLoader(), painter);
   });
 }
 
 void AcquireLiveScreenOverlay() {
   UpdateLiveLifetime([](ScreenOverlayLifetime& lifetime) {
-    LiveScreenOverlayLoader loader;
-    AcquireScreenOverlay(lifetime, loader);
+    AcquireScreenOverlay(lifetime, ScreenLoader());
   });
 }
 
 void ReleaseLiveScreenOverlay() {
   UpdateLiveLifetime([](ScreenOverlayLifetime& lifetime) {
-    LiveScreenOverlayLoader loader;
-    ReleaseScreenOverlay(lifetime, loader);
+    ReleaseScreenOverlay(lifetime, ScreenLoader());
   });
 }
 }  // namespace VS::Effects::ScreenDistortion

@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <limits>
 #include <memory>
@@ -16,7 +18,10 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
+#include "CombatLab/Canvas.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Content/NativeImage.hpp"
@@ -28,6 +33,7 @@
 #include "Legacy/Render/LibGpu.hpp"
 #include "Platform/Enhancements.hpp"
 #include "Platform/GameFiber.hpp"
+#include "Render/Device.hpp"
 #include "Render/DrawList.hpp"
 #include "Render/DrawPolygon.hpp"
 #include "Render/FieldTextLive.hpp"
@@ -60,6 +66,104 @@ namespace platform = VS::Platform;
 using VS::test_support::Required;
 
 using VS::test_support::GpuFixture;
+
+struct PresentationProbe final : render::PresentationCommands {
+  static constexpr auto kTarget =
+      std::bit_cast<render::NativeTargetHandle>(std::uint64_t{1});
+  std::vector<std::uint32_t> mapped;
+  std::string calls;
+  std::string_view failure;
+  bool texture_available = true;
+
+  ~PresentationProbe() override { SDL_ClearError(); }
+
+  bool Step(const char* operation) {
+    if (!calls.empty()) calls += ' ';
+    calls += operation;
+    return failure != operation ||
+           SDL_SetError("injected %s failure", operation);
+  }
+
+  std::expected<void, std::string> PrepareImage(VS::i32, VS::i32,
+                                                VS::u32 bytes) override {
+    if (!Step("image")) return std::unexpected(SDL_GetError());
+    mapped.resize(bytes / sizeof(VS::u32));
+    return {};
+  }
+
+  std::expected<void, std::string> PrepareNative(
+      render::NativeTargetHandle target) override {
+    if (target != kTarget) {
+      return std::unexpected("missing target");
+    }
+    if (!Step("native")) return std::unexpected(SDL_GetError());
+    return {};
+  }
+
+  void* MapUpload() override { return Step("map") ? mapped.data() : nullptr; }
+  void UnmapUpload() override { Step("unmap"); }
+  bool AcquireCommand() override { return Step("command"); }
+  bool UploadImage() override { return Step("upload"); }
+  bool AcquireSwapchain(bool& available) override {
+    if (!Step("swapchain")) return false;
+    available = texture_available;
+    return true;
+  }
+  void Blit(float) override { Step("blit"); }
+  bool Clear(const render::SwapchainClearColor&) override {
+    return Step("clear");
+  }
+  bool Cancel() override {
+    SDL_ClearError();  // The acquisition diagnostic must already be owned.
+    return Step("cancel");
+  }
+  bool Submit() override { return Step("submit"); }
+};
+
+enum class FrameSource { kNative, kImage, kClear };
+
+template <typename Show>
+void CheckHostPresentation(PresentationProbe& probe, FrameSource source,
+                           const Show& show) {
+  const auto refuse = [&](std::string_view operation,
+                          const std::string& calls) {
+    probe.calls.clear();
+    probe.failure = operation;
+    CHECK_THROWS_WITH(show(),
+                      Catch::Matchers::ContainsSubstring(
+                          "injected " + std::string(operation) + " failure"));
+    CHECK(probe.calls == calls);
+  };
+  const bool image = source == FrameSource::kImage;
+  const std::string begin = image ? "image map unmap command"
+                            : source == FrameSource::kNative ? "native command"
+                                                             : "command";
+  const auto acquire = begin + (image ? " upload swapchain" : " swapchain");
+  const auto draw =
+      acquire + (source == FrameSource::kClear ? " clear" : " blit");
+  if (image) {
+    refuse("image", "image");
+    refuse("map", "image map");
+    refuse("upload", begin + " upload cancel");
+  } else if (source == FrameSource::kNative) {
+    refuse("native", "native");
+  }
+  refuse("command", begin);
+  refuse("swapchain", acquire + " cancel");
+  if (source == FrameSource::kClear) refuse("clear", draw + " submit");
+  refuse("submit", draw + " submit");
+  probe.texture_available = false;
+  refuse("submit", acquire + " submit");
+
+  probe.failure = {};
+  probe.calls.clear();
+  CHECK(show() == render::Presentation::kTemporarilyUnavailable);
+  CHECK(probe.calls == acquire + " submit");
+  probe.texture_available = true;
+  probe.calls.clear();
+  CHECK(show() == render::Presentation::kPresented);
+  CHECK(probe.calls == draw + " submit");
+}
 
 std::array<render::NativeVertex, 4> Quad(float x, float y, float width,
                                          float height,
@@ -229,6 +333,54 @@ void CheckReleased(const render::NativeRenderer& renderer) {
   CHECK_FALSE(renderer.Presentation());
 }
 }  // namespace
+
+TEST_CASE(
+    "Desktop fails presentation errors and resumes after a missing texture",
+    "[native-renderer][presentation]") {
+  const auto source =
+      GENERATE(FrameSource::kNative, FrameSource::kImage, FrameSource::kClear);
+  PresentationProbe probe;
+  render::Device device(probe);
+  render::PresentedFrame frame{
+      .pixels = {1}, .width = 1, .height = 1, .native = std::nullopt};
+  if (source != FrameSource::kImage) {
+    frame.native = PresentationProbe::kTarget;
+  }
+  CheckHostPresentation(probe, source, [&] {
+    return frame.Present(device, source != FrameSource::kClear);
+  });
+  if (source == FrameSource::kImage) CHECK(probe.mapped == frame.pixels);
+}
+
+TEST_CASE(
+    "Every Combat Lab view rejects failed presentation and recovers from a "
+    "skip",
+    "[native-renderer][presentation][combat-lab]") {
+  using VS::combat_lab::Canvas;
+  using VS::combat_lab::LabPresentation;
+  using VS::combat_lab::LabView;
+  const auto view =
+      GENERATE(LabView::kLoading, LabView::kEditor, LabView::kHelp,
+               LabView::kInspector, LabView::kNative, LabView::kClear);
+  const render::NativePresentation native{PresentationProbe::kTarget,
+                                          view != LabView::kClear};
+  const auto frame = view == LabView::kLoading
+                         ? LabPresentation{LabView::kLoading}
+                         : LabPresentation::Select(
+                               view != LabView::kEditor, view == LabView::kHelp,
+                               native, view == LabView::kInspector);
+  REQUIRE(frame.view == view);
+  const auto source = view == LabView::kClear    ? FrameSource::kClear
+                      : view == LabView::kNative ? FrameSource::kNative
+                                                 : FrameSource::kImage;
+  const std::vector<std::uint32_t> canvas(
+      std::size_t{Canvas::kWidth} * Canvas::kHeight, 1);
+  PresentationProbe probe;
+  render::Device device(probe);
+  CheckHostPresentation(probe, source,
+                        [&] { return frame.Present(device, canvas.data()); });
+  if (source == FrameSource::kImage) CHECK(probe.mapped == canvas);
+}
 
 TEST_CASE("Native GPU targets draw base pixels without a compatibility surface",
           "[native-renderer][gpu]") {

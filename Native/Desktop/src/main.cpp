@@ -599,13 +599,7 @@ void ReportStartupFailure(const char* title, const std::string& message,
   }
 }
 
-struct PresentedFrame {
-  std::vector<u32> pixels;
-  i32 width = 0;
-  i32 height = 0;
-  float aspect = Render::Device::kDefaultDisplayAspect;
-  std::optional<Render::NativeTargetHandle> native;
-};
+using Render::PresentedFrame;
 
 bool UpdatePresentedFrame(PresentedFrame& frame) {
   frame.native.reset();
@@ -847,21 +841,6 @@ bool RunLogicalTick(Game::GameApp& game, Input::InputSystem& input,
   return shown;
 }
 
-void PresentFrame(Render::Device& gpu, const PresentedFrame& frame,
-                  bool shown) {
-  if (shown && frame.native) {
-    if (auto presented = gpu.PresentNative(*frame.native, frame.aspect);
-        !presented) {
-      throw std::runtime_error(presented.error());
-    }
-  } else if (shown) {
-    gpu.PresentImage(frame.pixels.data(), frame.width, frame.height,
-                     frame.aspect);
-  } else {
-    gpu.PresentClear({0.0f, 0.0f, 0.0f, 1.0f});
-  }
-}
-
 int RunGame(const RunSettings& settings, Game::GameplayTrace* trace) {
   ConfigureEffectPathTrace(settings, trace);
   Core::StepFrameCounterTicks(settings.frame_tick_step);
@@ -913,6 +892,7 @@ int RunGame(const RunSettings& settings, Game::GameplayTrace* trace) {
   Core::FrameClock clock;
   double last = app.NowSeconds();
   PresentedFrame frame;
+  u64 skipped_presentations = 0;
   std::vector<DebugZoneJump> zone_jumps = settings.zone_jumps;
 
   const auto handle_event = [&input, &audio](const SDL_Event& event) {
@@ -942,7 +922,10 @@ int RunGame(const RunSettings& settings, Game::GameplayTrace* trace) {
       shown = UpdatePresentedFrame(frame);
       enhancements.Mark(frame);
     }
-    PresentFrame(gpu, frame, shown);
+    if (frame.Present(gpu, shown) ==
+        Render::Presentation::kTemporarilyUnavailable) {
+      ++skipped_presentations;
+    }
     if (settings.max_ticks != 0 && game.Ticks() >= settings.max_ticks) {
       VS::Core::LogInfo("boot", "stopping after {} ticks (--frames)",
                         game.Ticks());
@@ -953,6 +936,7 @@ int RunGame(const RunSettings& settings, Game::GameplayTrace* trace) {
     const auto mode = game.CurrentMode();
     trace->Event("host.exit",
                  {{"ticks", game.Ticks()},
+                  {"skipped_presentations", skipped_presentations},
                   {"game_finished", game.Finished()},
                   {"mode", mode ? Boot::ModeName(*mode) : "none"}},
                  game.Ticks());

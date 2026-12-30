@@ -3,6 +3,7 @@
 
 #include <cstdint>
 
+#include "Content/OverlayFiles.hpp"
 #include "Effects/ScreenDistortion/RadialWarp.hpp"
 #include "Effects/ScreenDistortion/ScreenOverlays.hpp"
 
@@ -28,7 +29,7 @@ struct ScreenOverlayLifetime {
   // +0: nonzero while the SCREFF2 read is pending.
   std::uint8_t loading{};
   ScreenOverlayControls controls{};
-  // +0xC: the SCREFF2 read request; kept after it is released.
+  // +0xC: the borrowed SCREFF2 request, only while loading.
   VS::Content::DiscQueueSlot* read{};
 };
 
@@ -42,19 +43,22 @@ class ScreenOverlayLoader {
   ScreenOverlayLoader& operator=(ScreenOverlayLoader&&) = delete;
   virtual ~ScreenOverlayLoader() = default;
 
-  virtual void AcquireWorkspace(int owner_tag) = 0;
+  [[nodiscard]] virtual bool AcquireWorkspace(int owner_tag) = 0;
   virtual void ReleaseWorkspace(int owner_tag) = 0;
   // A request for SCREFF2.PRG, or null when the queue refused it.
   [[nodiscard]] virtual VS::Content::DiscQueueSlot* AllocateOverlayRead() = 0;
   // Queues the request into the owned image.
-  virtual void EnqueueOverlayRead(VS::Content::DiscQueueSlot* read) = 0;
+  [[nodiscard]] virtual bool EnqueueOverlayRead(
+      VS::Content::DiscQueueSlot* read) = 0;
   // Reads SCREFF2.PRG without a request after a refusal and returns the
   // completed record that polls and releases accept.
   [[nodiscard]] virtual VS::Content::DiscQueueSlot*
   CompleteRefusedOverlayRead() = 0;
-  [[nodiscard]] virtual bool OverlayReadLoaded(
+  [[nodiscard]] virtual Content::OverlayLoadResult OverlayReadStatus(
       const VS::Content::DiscQueueSlot* read) = 0;
-  virtual void ReleaseOverlayRead(VS::Content::DiscQueueSlot* read) = 0;
+  [[nodiscard]] virtual bool ReleaseOverlayRead(
+      VS::Content::DiscQueueSlot* read) = 0;
+  virtual void ReportLoadFailure() = 0;
   virtual void WaitForOverlayReady() = 0;
 };
 
@@ -79,10 +83,10 @@ void ResetScreenOverlay(ScreenOverlayLifetime& lifetime) noexcept;
 // _loadScreff2: a nonzero `begin_load` marks the controller loading and
 // queues the SCREFF2 read (reading it at once when the queue is full); zero
 // polls the read and, once it has landed, releases it, clears loading and
-// waits for the overlay. The original read through the controller without a
-// check; callers keep it attached.
-void LoadScreenOverlay(ScreenOverlayLifetime& lifetime, std::int32_t begin_load,
-                       ScreenOverlayLoader& loader);
+// waits for the overlay. Failure reports and detaches without drawing.
+Content::OverlayLoadResult LoadScreenOverlay(ScreenOverlayLifetime& lifetime,
+                                             std::int32_t begin_load,
+                                             ScreenOverlayLoader& loader);
 
 // func_800CB708: nothing while detached; polls the read while loading;
 // otherwise warps when the warp words are not (1.0, 0), then draws the

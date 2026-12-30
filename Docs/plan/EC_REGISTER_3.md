@@ -19,7 +19,8 @@ resets, so no Boot reset fan-out remains.
 
 **Overlay storage retired ([#488](https://github.com/JEschete/VS-NativePort/issues/488)).**
 Screen-effect and menu images own file-sized bytes and generation-checked reads; reset cancels writes before
-freeing storage. Main and submenu images are separate, with a bounded background view into the compound main
+freeing storage. Terminal read errors release the failed load and permit a same-target retry
+([#736](https://github.com/JEschete/VS-NativePort/issues/736)). Main and submenu images are separate, with a bounded background view into the compound main
 image. Module reads own their transport bytes for the loading call and unwind them on cancellation or failure;
 program selection no longer names original slots. Effect purge and plugin images also own file-sized bytes;
 their authoritative resource state and generation-owned requests retain cleanup ownership even when a blocking
@@ -125,6 +126,9 @@ parity. The converted title-movie path is verified, while broader movie-asset pa
 remain separate from #53.
 
 #### EC-09: Memory-card stubs versus native persistence
+
+Game Over enters battle from an intro checkpoint only after validation and inventory commit. A failed restart
+returns to title; interruption cancels the read before releasing its image ([#736](https://github.com/JEschete/VS-NativePort/issues/736)).
 
 **Evidence:** `Native/Engine/Legacy/Save/LibCard.cpp`, `Native/Engine/src/Save/SaveStore.cpp`,
 `Native/Game/src/Save/NativeSnapshot.cpp`, `RuntimeSnapshot.cpp`, `FileMenu.cpp`, `FileMenuLive.cpp` and

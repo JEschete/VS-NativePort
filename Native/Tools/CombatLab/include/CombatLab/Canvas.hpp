@@ -2,13 +2,29 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
 
 #include "Content/CompactFont.hpp"
+#include "Render/Device.hpp"
+#include "Render/NativeRenderer.hpp"
 
 namespace VS::combat_lab {
+
+enum class LabView { kLoading, kEditor, kHelp, kInspector, kNative, kClear };
+
+struct LabPresentation {
+  LabView view;
+  Render::NativeTargetHandle target = Render::NativeTargetHandle::kNone;
+
+  static LabPresentation Select(
+      bool encounter, bool help,
+      const std::optional<Render::NativePresentation>& native, bool inspecting);
+  [[nodiscard]] Render::Presentation Present(Render::Device& gpu,
+                                             const std::uint32_t* canvas) const;
+};
 
 struct CanvasImageRect {
   int x = 0;

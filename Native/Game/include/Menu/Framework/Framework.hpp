@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "Content/EquipmentDetail.hpp"
+#include "Content/OverlayFiles.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Items/ItemHandle.hpp"
 #include "Menu/Framework/Prompts.hpp"
@@ -533,9 +534,8 @@ class Host {
 
   // Menu 0 and the item shortcut request MAINMENU.PRG alone.
   virtual void BeginOverlayLoad(int sub_menu, bool main_menu_program) = 0;
-  [[nodiscard]] virtual bool IsOverlayLoaded() = 0;
-  virtual void FinishOverlayLoad() = 0;
-  // InitGameInterface clears the menu state with its disc request.
+  // Ready consumes the owned request; failure must be followed by Forget.
+  [[nodiscard]] virtual Content::OverlayLoadResult PollOverlayLoad() = 0;
   virtual void ForgetOverlayLoad() = 0;
   virtual void ResetMainMenuOverlay() = 0;
 
@@ -686,7 +686,9 @@ void UpdateItemDetailsSelection(Context& ctx, int row, const RowText& text,
                                 std::uint32_t row_type, int page);
 
 // The main menu and the menu overlays.
-[[nodiscard]] int LoadMenuOverlay(Context& ctx, int packed_menu_state);
+[[nodiscard]] Content::OverlayLoadResult LoadMenuOverlay(Context& ctx,
+                                                         int packed_menu_state);
+void CancelPendingMenuOverlay(Context& ctx);
 int UpdateMainMenuSelection(Context& ctx, int mode);
 void UpdateMenuOverlay(Context& ctx);
 void UpdateMainMenu(Context& ctx, int packed_menu_state);

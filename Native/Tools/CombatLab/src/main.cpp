@@ -427,14 +427,9 @@ bool ShowLoading(Platform::App& app, Render::Device& gpu, Canvas& canvas,
   constexpr int kLeft = 32, kHeadingTop = 48, kMessageTop = 92;
   canvas.Text(kLeft, kHeadingTop, "COMBAT LAB");
   canvas.Text(kLeft, kMessageTop, message);
-  if ((SDL_GetWindowFlags(app.Window()) &
-       (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)) != 0) {
-    return true;
-  }
-  if (!gpu.PresentImage(canvas.Pixels(), Canvas::kWidth, Canvas::kHeight)) {
-    throw std::runtime_error("cannot present the Combat Lab loading screen");
-  }
-  if (first) {
+  const auto shown =
+      LabPresentation{LabView::kLoading}.Present(gpu, canvas.Pixels());
+  if (first && shown == Render::Presentation::kPresented) {
     trace.Event("startup.first_present", {{"content", "readable_loading"}});
   }
   return true;
@@ -1349,36 +1344,24 @@ class LiveSession {
 
   void Present(Render::Device& gpu) {
     const auto presentation_start = SDL_GetTicksNS();
+    const auto frame = LabPresentation::Select(
+        fiber_ != nullptr, help_, gpu.Native().Presentation(), inspecting_);
     last_native_ = Render::NativeTargetHandle::kNone;
-    if (fiber_ && !help_) {
-      const auto native = gpu.Native().Presentation();
-      if (native && native->enabled && !inspecting_) {
-        const auto shown = gpu.PresentNative(
-            native->target, Render::Device::kDefaultDisplayAspect);
-        if (!shown) throw std::runtime_error(shown.error());
-        last_native_ = native->target;
-      } else if (native && native->enabled) {
-        ReadNative(gpu, native->target);
+    if (frame.view == LabView::kNative) {
+      last_native_ = frame.target;
+    } else if (frame.view == LabView::kClear) {
+      constexpr std::uint32_t kOpaqueBlack = 0xFF000000U;
+      constexpr int kBlackWidth = 320, kBlackHeight = 240;
+      width_ = kBlackWidth;
+      height_ = kBlackHeight;
+      pixels_.assign(static_cast<std::size_t>(width_) * height_, kOpaqueBlack);
+    } else {
+      if (frame.view == LabView::kInspector) {
+        ReadNative(gpu, frame.target);
         DrawCharacterInspector(canvas_, character_slot_, character_palette_,
                                ticks_, pixels_, width_, height_,
                                character_message_);
-        width_ = Canvas::kWidth;
-        height_ = Canvas::kHeight;
-        pixels_.assign(canvas_.Pixels(),
-                       canvas_.Pixels() +
-                           std::ptrdiff_t{Canvas::kWidth} * Canvas::kHeight);
-        gpu.PresentImage(pixels_.data(), width_, height_);
-      } else {
-        constexpr std::uint32_t kOpaqueBlack = 0xFF000000U;
-        constexpr int kBlackWidth = 320, kBlackHeight = 240;
-        width_ = kBlackWidth;
-        height_ = kBlackHeight;
-        pixels_.assign(static_cast<std::size_t>(width_) * height_,
-                       kOpaqueBlack);
-        gpu.PresentClear({0.0f, 0.0f, 0.0f, 1.0f});
-      }
-    } else {
-      if (help_) {
+      } else if (frame.view == LabView::kHelp) {
         DrawHelp();
       } else {
         editor_.Draw(canvas_);
@@ -1388,7 +1371,10 @@ class LiveSession {
       pixels_.assign(
           canvas_.Pixels(),
           canvas_.Pixels() + std::ptrdiff_t{Canvas::kWidth} * Canvas::kHeight);
-      gpu.PresentImage(pixels_.data(), width_, height_);
+    }
+    if (frame.Present(gpu, pixels_.data()) ==
+        Render::Presentation::kTemporarilyUnavailable) {
+      return;
     }
     if (presentation_timing_.count == 0) {
       trace_.Event("startup.interactive_present",

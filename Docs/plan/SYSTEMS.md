@@ -78,7 +78,9 @@ These are target designs, not an implemented-feature inventory. See §0.2 and §
     remain independent. No restart or game reload is required.
   - **Presentation:** `Device::PresentNative` blits the selected native target to the swapchain with letterboxing.
     Both hosts capture the selected target. CPU-image presentation remains for decoded movies and
-    Combat Lab's own tools. There is no compatibility fallback.
+    Combat Lab's own tools. A successful acquisition with no texture skips presentation only after successful
+    submission. Other presentation errors fail the host operation ([#736](https://github.com/JEschete/VS-NativePort/issues/736)).
+    There is no compatibility fallback.
 - **Adoption:** [#604](https://github.com/JEschete/VS-NativePort/issues/604) adopts the complete publisher/developer
   logo sequence through `TitleLogos`, including fades, skip timing, double buffering and cancellation cleanup.
   [#556](https://github.com/JEschete/VS-NativePort/issues/556) uses the same renderer for the title menu,

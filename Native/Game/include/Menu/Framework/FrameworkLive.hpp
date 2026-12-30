@@ -132,6 +132,7 @@ auto WithLiveContext(Body&& body) -> std::invoke_result_t<Body&, Context&> {
     const VS::Items::EquipmentPart& part);
 
 // BATTLE.PRG (5BF94.c).
+// 1 ready, 0 pending (including the post-load frame), -1 failed and closed.
 int LoadLiveMenuOverlay(int packed_menu_state);
 MenuRow* LiveMenuItem(int row);
 MenuRow* SetLiveMenuItem(int row, int x, int y, int w, int background_width,
@@ -157,11 +158,11 @@ void DrawLiveMenuItem(MenuRow* row);
 int UpdateLiveMainMenuSelection(int mode);
 void UpdateLiveMenuOverlay();
 void InitLiveGameInterface();
-// ResetBattleProgramState on the session State.
+// Retire overlay requests and reset the battle program's session state.
 void ResetLiveBattleProgramState();
 void ResumeLiveAfterActionSelection();
-// Ends the framework-owned screens (Screen.hpp) without a menu frame: a scene
-// change, the session reset.
+// Ends the framework-owned screens and overlay requests without a menu frame
+// on a scene change or session reset.
 void DestroyLiveMenuScreens();
 // Drains and destroys the framework-owned Map screen before a module or room
 // reset replaces its scene/resource storage; a refused drain aborts.

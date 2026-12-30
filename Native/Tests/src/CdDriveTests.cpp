@@ -3,10 +3,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <format>
 #include <functional>
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -33,6 +35,8 @@
 #include "Content/OverlayWorkspaceLive.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/EffectResourcesLive.hpp"
+#include "Effects/ScreenDistortion/ScreenOverlaysLive.hpp"
+#include "Effects/ScreenEffectState.hpp"
 #include "Event/ScriptActors.hpp"
 #include "Event/ScriptAudio.hpp"
 #include "Event/ScriptEffectCommandsLive.hpp"
@@ -46,11 +50,13 @@
 #include "Field/Gimmicks.hpp"
 #include "Field/Minimap.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Menu/MenuSessionRestore.hpp"
 #include "Menu/TextBox.hpp"
 #include "Platform/GameFiber.hpp"
 #include "Render/GameFontLive.hpp"
 #include "State/PlayTime.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
+#include "TestSupport/ScratchDataRoot.hpp"
 
 namespace {
 namespace Content = VS::Content;
@@ -1810,6 +1816,187 @@ TEST_CASE("Disc image refusal records retire without freeing full queue slots",
   CHECK(Content::LiveRefusedDiscRecordsInUse() == records);
   ReleaseImageForeignRequests(generations);
   Content::ClearLiveDiscReadError();
+}
+
+namespace {
+namespace menu = VS::Menu::Framework;
+namespace distortion = VS::Effects::ScreenDistortion;
+enum class OverlayTarget : std::uint8_t { kMain = 0, kSubmenu = 3, kScreen };
+
+struct LiveOverlayFixture {
+  LiveDiscQueueFixture queue;
+  menu_session_tests::SavedMenuState state;
+  menu_session_tests::SavedWorkspace workspace;
+  VS::Effects::LiveScreenEffectOverlay defaults =
+      VS::Effects::screenEffectDefaults;
+  VS::Effects::LiveScreenEffectOverlay* active =
+      VS::Effects::screenEffectOverlay;
+  char owner = Content::overlayWorkspaceOwner;
+  // No mounted data on the first attempt. Mount just the requested sectors
+  // on retry so both completions come from the actual deferred drive.
+  VS::test_support::ScratchDataRoot data{"test-overlay-retry"};
+  OverlayTarget target;
+
+  explicit LiveOverlayFixture(OverlayTarget requested) : target(requested) {
+    menu::SessionWorkspace() = {};
+    VS::Effects::screenEffectOverlay = nullptr;
+    menu::ResetLiveBattleProgramState();
+    menu::SessionState().loaded_sub_menu = -1;
+    Content::overlayWorkspaceOwner = 0;
+  }
+  LiveOverlayFixture(const LiveOverlayFixture&) = delete;
+  LiveOverlayFixture& operator=(const LiveOverlayFixture&) = delete;
+  LiveOverlayFixture(LiveOverlayFixture&&) = delete;
+  LiveOverlayFixture& operator=(LiveOverlayFixture&&) = delete;
+  ~LiveOverlayFixture() {
+    menu::ResetLiveBattleProgramState();
+    VS::Effects::screenEffectOverlay = active;
+    VS::Effects::screenEffectDefaults = defaults;
+    Content::overlayWorkspaceOwner = owner;
+  }
+
+  Content::DiscQueueSlot* Begin() const {
+    if (target == OverlayTarget::kScreen) {
+      distortion::AcquireLiveScreenOverlay();
+      return VS::Effects::screenEffectDefaults.slot;
+    }
+    auto& session = menu::SessionState();
+    session.control.current_menu = static_cast<std::uint8_t>(target);
+    session.opened_without_main_menu = 1;
+    session.action_selection.menu_status = 1;
+    REQUIRE(menu::LoadLiveMenuOverlay(static_cast<int>(target)) == 0);
+    return menu::MenuOverlayRequest();
+  }
+
+  void Poll(bool success) const {
+    if (target == OverlayTarget::kScreen) {
+      distortion::DrawLiveScreenOverlay();
+      CHECK((VS::Effects::screenEffectOverlay != nullptr) == success);
+      CHECK(VS::Effects::screenEffectDefaults.loading == 0);
+      CHECK(VS::Effects::screenEffectDefaults.slot == nullptr);
+    } else {
+      CHECK(menu::LoadLiveMenuOverlay(static_cast<int>(target)) ==
+            (success ? 1 : -1));
+      CHECK(menu::SessionState().control.loading == 0);
+      CHECK(menu::MenuOverlayRequest() == nullptr);
+    }
+  }
+
+  void MountImage() const {
+    const auto file = target == OverlayTarget::kScreen
+                          ? Content::disc::Locate("GIM/SCREFF2.PRG")
+                          : (target == OverlayTarget::kMain
+                                 ? Content::disc::Locate("MENU/MAINMENU.PRG")
+                                 : Content::disc::Locate("MENU/MENU2.PRG"));
+    data.Write(Content::DataStore::ManifestName,
+               std::format("lba\tsize\tform\tpath\n{}\t{}\traw\tTEST.BIN\n",
+                           file.lba, file.size));
+    data.Write("disc/TEST.BIN",
+               std::string(static_cast<std::size_t>(file.size), 'x'));
+    data.Open();
+  }
+
+  void Retry(const Content::DiscFile& file, std::uint64_t previous) const {
+    MountImage();
+    auto* request = Begin();
+    REQUIRE(request != nullptr);
+    CHECK(Content::LiveDiscRequestGeneration(request) > previous);
+    CHECK(request->file.lba == file.lba);
+    Content::UpdateLiveDiscQueue();
+    Content::UpdateLiveDiscQueue();
+    REQUIRE(request->state == DiscRequestState::kLoaded);
+    Poll(true);
+    CheckCancelledModuleImage(*request, true);
+  }
+
+  void FullQueueRead(bool success) const {
+    const auto records = Content::LiveRefusedDiscRecordsInUse();
+    if (target == OverlayTarget::kScreen) {
+      auto* fallback = Begin();
+      REQUIRE(fallback != nullptr);
+      REQUIRE(fallback->state ==
+              (success ? DiscRequestState::kLoaded : DiscRequestState::kError));
+      CHECK(Content::LiveRefusedDiscRecordsInUse() == records + 1);
+      Poll(success);
+      CHECK(Content::LiveDiscRequestGeneration(fallback) == 0);
+    } else {
+      // Menus poll the blocking fallback on the same frame it begins.
+      menu::SessionState().opened_without_main_menu = 1;
+      Poll(success);
+      CHECK(menu::SessionState().loaded_sub_menu ==
+            (success ? static_cast<int>(target) : -1));
+    }
+    CHECK(Content::LiveRefusedDiscRecordsInUse() == records);
+  }
+};
+}  // namespace
+
+TEST_CASE("Live overlays retire a deferred read error and retry the same file",
+          "[disc-failure][overlay-failure]") {
+  const auto target = GENERATE(OverlayTarget::kMain, OverlayTarget::kSubmenu,
+                               OverlayTarget::kScreen);
+  const LiveOverlayFixture fixture(target);
+  auto* request = fixture.Begin();
+  REQUIRE(request != nullptr);
+  const auto generation = Content::LiveDiscRequestGeneration(request);
+  const auto file = request->file;
+  REQUIRE(request->state == DiscRequestState::kEnqueued);
+  Content::UpdateLiveDiscQueue();
+  REQUIRE(request->state == DiscRequestState::kError);
+  fixture.Poll(false);
+  CHECK(Content::overlayWorkspaceOwner == 0);
+  CheckCancelledModuleImage(*request, true);
+  fixture.Retry(file, generation);
+}
+
+TEST_CASE("Failed full-queue overlays retire only their fallback record",
+          "[disc-failure][overlay-failure]") {
+  const auto target = GENERATE(OverlayTarget::kMain, OverlayTarget::kSubmenu,
+                               OverlayTarget::kScreen);
+  const LiveOverlayFixture fixture(target);
+  const auto generations = ReserveImageForeignRequests();
+  const auto refusals = Content::LiveDiscRequestRefusals();
+  fixture.FullQueueRead(false);
+  CHECK(Content::LiveDiscRequestRefusals() == refusals + 1);
+  CHECK(Content::LiveDiscState() == DiscDriveState::kIdle);
+  CHECK(Content::discDriveState.destination == nullptr);
+  fixture.MountImage();
+  fixture.FullQueueRead(true);
+  CHECK(Content::LiveDiscRequestRefusals() == refusals + 2);
+  CHECK(Content::discRequestCounts.waiting == 0);
+  CHECK(Content::discRequestCounts.reading == 0);
+  ReleaseImageForeignRequests(generations);
+}
+
+TEST_CASE("Overlay reset stops a deferred write even after slot reuse",
+          "[disc-cancel][overlay-failure]") {
+  const auto target = GENERATE(OverlayTarget::kMain, OverlayTarget::kSubmenu,
+                               OverlayTarget::kScreen);
+  const bool reuse = GENERATE(false, true);
+  const LiveOverlayFixture fixture(target);
+  auto* request = fixture.Begin();
+  REQUIRE(request != nullptr);
+  ArmImageWrite(*request);
+  std::array<std::byte, 8> bytes{};
+  if (reuse) {
+    Content::ReleaseLiveDiscRequest(request);
+    REQUIRE(QueueLiveRead({.lba = 0, .size = 8}, bytes) == request);
+  }
+  const auto generation = Content::LiveDiscRequestGeneration(request);
+  menu::ResetLiveBattleProgramState();
+  menu::ResetLiveBattleProgramState();
+  Content::UpdateLiveDiscCommands();
+  CHECK(menu::MenuOverlayRequest() == nullptr);
+  CHECK(menu::SessionState().control.loading == 0);
+  CHECK(VS::Effects::screenEffectOverlay == nullptr);
+  CHECK(Content::overlayWorkspaceOwner == 0);
+  if (reuse) {
+    CheckForeignImageRequest(*request, generation, bytes.data());
+    Content::CancelLiveDiscRequest(request);
+    Content::ReleaseLiveDiscRequest(request);
+  } else {
+    CheckCancelledModuleImage(*request, true);
+  }
 }
 
 TEST_CASE("Live cancellation leaves another deferred destination armed",

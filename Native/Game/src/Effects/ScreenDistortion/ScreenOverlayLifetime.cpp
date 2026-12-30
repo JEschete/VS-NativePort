@@ -4,6 +4,16 @@
 #include <cstdint>
 
 namespace VS::Effects::ScreenDistortion {
+using Content::OverlayLoadResult;
+
+namespace {
+OverlayLoadResult FailScreenOverlay(ScreenOverlayLifetime& lifetime,
+                                    ScreenOverlayLoader& loader) {
+  ReleaseScreenOverlay(lifetime, loader);
+  loader.ReportLoadFailure();
+  return OverlayLoadResult::kFailed;
+}
+}  // namespace
 
 // decomp: BATTLE.PRG func_800CA97C (src/BATTLE/BATTLE.PRG/5BF94.c:3043).
 void ResetScreenOverlay(ScreenOverlayLifetime& lifetime) noexcept {
@@ -13,23 +23,35 @@ void ResetScreenOverlay(ScreenOverlayLifetime& lifetime) noexcept {
 
 // decomp: BATTLE.PRG loadScreff2 (src/BATTLE/BATTLE.PRG/5BF94.c:3439; was
 // _loadScreff2).
-void LoadScreenOverlay(ScreenOverlayLifetime& lifetime, std::int32_t begin_load,
-                       ScreenOverlayLoader& loader) {
+OverlayLoadResult LoadScreenOverlay(ScreenOverlayLifetime& lifetime,
+                                    std::int32_t begin_load,
+                                    ScreenOverlayLoader& loader) {
+  if (!lifetime.attached) return FailScreenOverlay(lifetime, loader);
   if (begin_load != 0) {
     lifetime.loading = 1;
     lifetime.read = loader.AllocateOverlayRead();
     if (lifetime.read != nullptr) {
-      loader.EnqueueOverlayRead(lifetime.read);
+      if (!loader.EnqueueOverlayRead(lifetime.read)) {
+        return FailScreenOverlay(lifetime, loader);
+      }
     } else {
       lifetime.read = loader.CompleteRefusedOverlayRead();
+      if (lifetime.read == nullptr) return FailScreenOverlay(lifetime, loader);
     }
-    return;
+    return OverlayLoadResult::kPending;
   }
-  if (loader.OverlayReadLoaded(lifetime.read)) {
-    loader.ReleaseOverlayRead(lifetime.read);
-    lifetime.loading = 0;
-    loader.WaitForOverlayReady();
+  if (lifetime.loading == 0) return OverlayLoadResult::kReady;
+  if (lifetime.read == nullptr) return FailScreenOverlay(lifetime, loader);
+  const auto result = loader.OverlayReadStatus(lifetime.read);
+  if (result == OverlayLoadResult::kPending) return result;
+  if (!loader.ReleaseOverlayRead(lifetime.read) ||
+      result == OverlayLoadResult::kFailed) {
+    return FailScreenOverlay(lifetime, loader);
   }
+  lifetime.read = nullptr;
+  lifetime.loading = 0;
+  loader.WaitForOverlayReady();
+  return OverlayLoadResult::kReady;
 }
 
 // decomp: BATTLE.PRG func_800CB708 (src/BATTLE/BATTLE.PRG/5BF94.c:3462).
@@ -62,8 +84,11 @@ void AcquireScreenOverlay(ScreenOverlayLifetime& lifetime,
   if (lifetime.attached) {
     return;
   }
+  if (!loader.AcquireWorkspace(kScreenOverlayWorkspaceOwner)) {
+    loader.ReportLoadFailure();
+    return;
+  }
   lifetime.attached = true;
-  loader.AcquireWorkspace(kScreenOverlayWorkspaceOwner);
   LoadScreenOverlay(lifetime, 1, loader);
 }
 

@@ -17,18 +17,22 @@
 #include "Effects/ScreenDistortion/ScreenOverlays.hpp"
 #include "Effects/ScreenDistortion/ScreenOverlaysLive.hpp"
 #include "Effects/ScreenEffectState.hpp"
+#include "Event/ScriptEffectOpcodes.hpp"
 #include "Legacy/Psx.hpp"
+#include "TestSupport/ScriptOpcodes.hpp"
 
 using VS::Content::disc::Locate;
 
 namespace {
 namespace sd = VS::Effects::ScreenDistortion;
+using VS::Content::OverlayLoadResult;
 
 // Records every port call in order as text.
 class RecordingLoader final : public sd::ScreenOverlayLoader {
  public:
-  void AcquireWorkspace(int owner_tag) override {
+  bool AcquireWorkspace(int owner_tag) override {
     calls.push_back("acquire " + std::to_string(owner_tag));
+    return acquire;
   }
   void ReleaseWorkspace(int owner_tag) override {
     calls.push_back("release workspace " + std::to_string(owner_tag));
@@ -37,24 +41,32 @@ class RecordingLoader final : public sd::ScreenOverlayLoader {
     calls.emplace_back("allocate");
     return refuse ? nullptr : &queued;
   }
-  void EnqueueOverlayRead(VS::Content::DiscQueueSlot* read) override {
+  bool EnqueueOverlayRead(VS::Content::DiscQueueSlot* read) override {
     calls.emplace_back(read == &queued ? "enqueue queued" : "enqueue other");
+    return enqueue;
   }
   VS::Content::DiscQueueSlot* CompleteRefusedOverlayRead() override {
     calls.emplace_back("complete refused");
-    return &fallback;
+    return no_record ? nullptr : &fallback;
   }
-  bool OverlayReadLoaded(const VS::Content::DiscQueueSlot* read) override {
+  OverlayLoadResult OverlayReadStatus(
+      const VS::Content::DiscQueueSlot* read) override {
     calls.emplace_back(read == &queued ? "poll queued" : "poll other");
-    return loaded;
+    return status;
   }
-  void ReleaseOverlayRead(VS::Content::DiscQueueSlot* read) override {
+  bool ReleaseOverlayRead(VS::Content::DiscQueueSlot* read) override {
     calls.emplace_back(read == &queued ? "release queued" : "release other");
+    return release;
   }
+  void ReportLoadFailure() override { calls.emplace_back("failed"); }
   void WaitForOverlayReady() override { calls.emplace_back("wait"); }
 
+  bool acquire = true;
+  bool enqueue = true;
   bool refuse = false;
-  bool loaded = false;
+  bool no_record = false;
+  bool release = true;
+  OverlayLoadResult status = OverlayLoadResult::kPending;
   VS::Content::DiscQueueSlot queued{};
   VS::Content::DiscQueueSlot fallback{};
   std::vector<std::string> calls;
@@ -124,7 +136,7 @@ TEST_CASE("Screen overlay load completes a refused disc request at once",
   CHECK(lifetime.read == &loader.fallback);
   CHECK(loader.calls == Calls{"allocate", "complete refused"});
   loader.calls.clear();
-  loader.loaded = true;
+  loader.status = OverlayLoadResult::kReady;
   sd::LoadScreenOverlay(lifetime, 0, loader);
   CHECK(lifetime.loading == 0);
   CHECK(loader.calls == Calls{"poll other", "release other", "wait"});
@@ -140,11 +152,12 @@ TEST_CASE("Screen overlay load poll waits for the read to land",
   CHECK(lifetime.loading == 1);
   CHECK(loader.calls == Calls{"poll queued"});
   loader.calls.clear();
-  loader.loaded = true;
+  loader.status = OverlayLoadResult::kReady;
   sd::LoadScreenOverlay(lifetime, 0, loader);
   CHECK(lifetime.loading == 0);
-  // The released request stays recorded, as in the original.
-  CHECK(lifetime.read == &loader.queued);
+  CHECK(lifetime.read == nullptr);
+  CHECK(sd::LoadScreenOverlay(lifetime, 0, loader) ==
+        OverlayLoadResult::kReady);
   CHECK(loader.calls == Calls{"poll queued", "release queued", "wait"});
 }
 
@@ -161,7 +174,7 @@ TEST_CASE("Screen overlay draw polls while loading and draws nothing",
   sd::DrawScreenOverlay(lifetime, loader, painter);
   CHECK(loader.calls == Calls{"poll queued"});
   CHECK(painter.calls.empty());
-  loader.loaded = true;
+  loader.status = OverlayLoadResult::kReady;
   loader.calls.clear();
   sd::DrawScreenOverlay(lifetime, loader, painter);
   CHECK(lifetime.loading == 0);
@@ -256,6 +269,75 @@ TEST_CASE("Screen overlay release ignores a detached controller",
   CHECK(detached.controls.vignette_enabled == 7);
 }
 
+TEST_CASE("Failed screen reads detach once without drawing and can retry",
+          "[screen-overlay-lifetime][overlay-failure]") {
+  RecordingLoader loader;
+  loader.refuse = GENERATE(false, true);
+  RecordingPainter painter;
+  sd::ScreenOverlayLifetime lifetime;
+  sd::AcquireScreenOverlay(lifetime, loader);
+  lifetime.controls.vignette_enabled = 1;
+  loader.calls.clear();
+  loader.status = OverlayLoadResult::kFailed;
+  sd::DrawScreenOverlay(lifetime, loader, painter);
+  sd::DrawScreenOverlay(lifetime, loader, painter);
+  sd::ReleaseScreenOverlay(lifetime, loader);
+  CheckReleasedLifetime(lifetime);
+  CHECK(painter.calls.empty());
+  CHECK(loader.calls ==
+        Calls{loader.refuse ? "poll other" : "poll queued",
+              loader.refuse ? "release other" : "release queued",
+              "release workspace 6", "failed"});
+  loader.calls.clear();
+  loader.refuse = false;
+  loader.status = OverlayLoadResult::kReady;
+  sd::AcquireScreenOverlay(lifetime, loader);
+  sd::DrawScreenOverlay(lifetime, loader, painter);
+  sd::DrawScreenOverlay(lifetime, loader, painter);
+  CHECK(lifetime.attached);
+  CHECK(lifetime.loading == 0);
+  CHECK(lifetime.read == nullptr);
+  CHECK(painter.calls.empty());
+  CHECK(loader.calls == Calls{"acquire 6", "allocate", "enqueue queued",
+                              "poll queued", "release queued", "wait"});
+}
+
+TEST_CASE("Screen overlay acquisition and completion failures never wait",
+          "[screen-overlay-lifetime][overlay-failure]") {
+  RecordingLoader loader;
+  sd::ScreenOverlayLifetime lifetime;
+  sd::ResetScreenOverlay(lifetime);
+  SECTION("workspace busy") {
+    loader.acquire = false;
+    sd::AcquireScreenOverlay(lifetime, loader);
+    CHECK(loader.calls == Calls{"acquire 6", "failed"});
+  }
+  SECTION("enqueue refused") {
+    loader.enqueue = false;
+    sd::AcquireScreenOverlay(lifetime, loader);
+    CHECK(loader.calls == Calls{"acquire 6", "allocate", "enqueue queued",
+                                "release workspace 6", "failed"});
+  }
+  SECTION("no fallback record") {
+    loader.refuse = true;
+    loader.no_record = true;
+    sd::AcquireScreenOverlay(lifetime, loader);
+    CHECK(loader.calls == Calls{"acquire 6", "allocate", "complete refused",
+                                "release workspace 6", "failed"});
+  }
+  SECTION("completion lost ownership") {
+    sd::AcquireScreenOverlay(lifetime, loader);
+    loader.calls.clear();
+    loader.release = false;
+    loader.status = OverlayLoadResult::kReady;
+    CHECK(sd::LoadScreenOverlay(lifetime, 0, loader) ==
+          OverlayLoadResult::kFailed);
+    CHECK(loader.calls == Calls{"poll queued", "release queued",
+                                "release workspace 6", "failed"});
+  }
+  CheckReleasedLifetime(lifetime);
+}
+
 namespace {
 struct LiveLifetimeFixture {
   VS::Effects::LiveScreenEffectOverlay defaults =
@@ -305,7 +387,10 @@ void CheckScreenCleanupLeavesRequest(VS::Content::DiscQueueSlot& request,
   const auto generation = VS::Content::LiveDiscRequestGeneration(&request);
   const auto waiting = VS::Content::discRequestCounts.waiting;
   sd::LoadLiveScreenOverlay(0);
-  CHECK(VS::Effects::screenEffectDefaults.loading == 1);
+  CHECK(VS::Effects::screenEffectDefaults.loading == 0);
+  CHECK(VS::Effects::screenEffectDefaults.slot == nullptr);
+  CHECK(VS::Effects::screenEffectOverlay == nullptr);
+  CHECK(VS::Content::overlayWorkspaceOwner == 0);
   if (reset) {
     sd::ResetLiveScreenOverlay();
   } else {
@@ -344,6 +429,21 @@ TEST_CASE("Live screen overlay acquire is ignored while attached",
         VS::Content::DiscRequestState::kFree);
 }
 
+TEST_CASE("Screen acquisition cannot release another overlay's workspace",
+          "[screen-overlay-lifetime][overlay-failure]") {
+  const LiveLifetimeFixture fixture;
+  VS::Content::overlayWorkspaceOwner = sd::kScreenOverlayWorkspaceOwner;
+  sd::AcquireLiveScreenOverlay();
+  CHECK(VS::Effects::screenEffectOverlay == nullptr);
+  CHECK(VS::Content::discRequestCounts.waiting == 0);
+  sd::ResetLiveScreenOverlay();
+  CHECK(VS::Content::overlayWorkspaceOwner == sd::kScreenOverlayWorkspaceOwner);
+  VS::Content::overlayWorkspaceOwner = 0;
+  sd::AcquireLiveScreenOverlay();
+  CHECK(VS::Effects::screenEffectOverlay != nullptr);
+  CHECK(VS::Content::discRequestCounts.waiting == 1);
+}
+
 TEST_CASE("Live screen overlay draw polls the read until loaded",
           "[screen-overlay-lifetime]") {
   const LiveLifetimeFixture fixture;
@@ -356,7 +456,32 @@ TEST_CASE("Live screen overlay draw polls the read until loaded",
   request->state = VS::Content::DiscRequestState::kLoaded;
   sd::DrawLiveScreenOverlay();
   CHECK(VS::Effects::screenEffectDefaults.loading == 0);
+  CHECK(VS::Effects::screenEffectDefaults.slot == nullptr);
   CHECK(request->state != VS::Content::DiscRequestState::kLoaded);
+}
+
+TEST_CASE("SCREFF2 failure unblocks the script wait and permits reacquisition",
+          "[screen-overlay-lifetime][overlay-failure]") {
+  const LiveLifetimeFixture fixture;
+  using VS::test_support::RunLiveOpcode;
+  constexpr std::array<std::uint8_t, 1> kLoad{0xBC};
+  constexpr std::array<std::uint8_t, 1> kWait{0xB8};
+  REQUIRE(RunLiveOpcode(VS::Event::CommandLoadScreenEffectsOpcode, kLoad) == 0);
+  auto* request = VS::Effects::screenEffectDefaults.slot;
+  REQUIRE(request != nullptr);
+  const auto first = VS::Content::LiveDiscRequestGeneration(request);
+  CHECK(RunLiveOpcode(VS::Event::CommandWaitScreenEffectLoadOpcode, kWait) ==
+        1);
+  VS::Content::CancelLiveDiscRequest(request);
+  sd::DrawLiveScreenOverlay();
+  CHECK(RunLiveOpcode(VS::Event::CommandWaitScreenEffectLoadOpcode, kWait) ==
+        0);
+  CHECK(VS::Content::LiveDiscRequestGeneration(request) == 0);
+  REQUIRE(RunLiveOpcode(VS::Event::CommandLoadScreenEffectsOpcode, kLoad) == 0);
+  CHECK(VS::Content::LiveDiscRequestGeneration(
+            VS::Effects::screenEffectDefaults.slot) > first);
+  CHECK(RunLiveOpcode(VS::Event::CommandWaitScreenEffectLoadOpcode, kWait) ==
+        1);
 }
 
 TEST_CASE("Live screen overlay release restores the defaults",
@@ -385,6 +510,7 @@ TEST_CASE("Live screen overlay cleanup retires its pending read",
   REQUIRE(VS::Content::LiveDiscRequestGeneration(request) != 0);
   SECTION("release") { sd::ReleaseLiveScreenOverlay(); }
   SECTION("reset") { sd::ResetLiveScreenOverlay(); }
+  CHECK(VS::Content::overlayWorkspaceOwner == 0);
   CHECK(VS::Content::discRequestCounts.waiting == 0);
   CHECK(request->state == VS::Content::DiscRequestState::kFree);
   CHECK(VS::Content::LiveDiscRequestGeneration(request) == 0);
@@ -459,8 +585,12 @@ TEST_CASE("Live screen overlay load writes the attached controller",
   CHECK(other.slot == &VS::Content::discRequestSlots[0]);
   CHECK(other.vignette_enabled == 2);
   CHECK(VS::Effects::screenEffectDefaults.loading == 0);
-  // A missing request is reported and stays pending.
+  // A missing borrowed request still retires the image's owned lease.
   other.slot = nullptr;
   sd::LoadLiveScreenOverlay(0);
-  CHECK(other.loading == 1);
+  CHECK(other.loading == 0);
+  CHECK(VS::Effects::screenEffectOverlay == nullptr);
+  CHECK(VS::Content::discRequestCounts.waiting == 0);
+  CHECK(VS::Content::discRequestSlots[0].state ==
+        VS::Content::DiscRequestState::kFree);
 }

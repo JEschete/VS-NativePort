@@ -764,17 +764,18 @@ std::expected<void, SaveImageError> PackageSave(SaveStateHost& state,
 
 IntroSnapshotResult ApplyIntroSnapshot(IntroSnapshotHost& intro,
                                        SaveStateHost& state) {
-  if (!intro.LoadQueued()) {
+  const auto status = intro.Poll();
+  if (status == IntroReadStatus::kFailed) {
+    intro.Reset();
     return IntroSnapshotResult::kRejected;
   }
-  if (!intro.LoadComplete()) {
+  if (status == IntroReadStatus::kPending) {
     return IntroSnapshotResult::kPending;
   }
-  const SaveImage image = intro.TakeImage();
   const std::uint32_t play_time = state.PlayTime();
-  const auto applied = ValidateAndApplyLoadedSave(state, image, true);
+  const auto applied = ValidateAndApplyLoadedSave(state, intro.Image(), true);
   state.SetPlayTime(play_time);
-  intro.FreeImage();
+  intro.Reset();
   return applied.has_value() ? IntroSnapshotResult::kApplied
                              : IntroSnapshotResult::kRejected;
 }
@@ -1299,11 +1300,10 @@ IntroSnapshotResult LoadIntroSnapshotStep(IntroSnapshotHost& intro,
     case 0:
       return ApplyIntroSnapshot(intro, state);
     case static_cast<std::int32_t>(IntroSnapshot::kCourtyard):
-      intro.BeginLoad(IntroSnapshot::kCourtyard);
-      break;
     case static_cast<std::int32_t>(IntroSnapshot::kDtok):
-      intro.BeginLoad(IntroSnapshot::kDtok);
-      break;
+      return intro.BeginLoad(static_cast<IntroSnapshot>(action))
+                 ? IntroSnapshotResult::kPending
+                 : IntroSnapshotResult::kRejected;
     default:
       break;
   }

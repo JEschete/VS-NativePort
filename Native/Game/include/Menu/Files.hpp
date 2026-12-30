@@ -18,6 +18,7 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Sounds.hpp"
 #include "Render/DrawPolygon.hpp"
+#include "Save/MemoryCard/GameFiles.hpp"
 
 // MENU7.PRG's file screens (260.c): the save and load lists, their prompts,
 // the frame and the element boxes, the game-over screen, the container
@@ -407,7 +408,8 @@ class Host : public TextTarget, public CardHost {
   virtual void FreeMusicSlot(int slot) = 0;
   virtual void FadeMusicSlotVolume(int slot, int volume, int frames) = 0;
   virtual void SetSoundOutput(VS::Input::SoundOutput output) = 0;
-  virtual int LoadIntroSnapshotStep(int action) = 0;
+  virtual VS::Save::MemoryCard::IntroSnapshotResult LoadIntroSnapshotStep(
+      int action) = 0;
   virtual void SetCurrentMenu(int menu) = 0;
 
   [[nodiscard]] virtual std::expected<Content::NativeImage, std::string>

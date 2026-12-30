@@ -32,6 +32,8 @@
 #include "Render/UiLayout.hpp"
 
 namespace VS::Menu::Framework {
+using Content::OverlayLoadResult;
+
 struct NativeRowLabel {
   std::string id;
   Content::NativeText tokens;
@@ -1253,14 +1255,29 @@ void SelectFromMainMenu(Context& ctx) {
 }
 }  // namespace
 
+void CancelPendingMenuOverlay(Context& ctx) {
+  if (ctx.state.control.loading == 0) return;
+  ctx.host.ForgetOverlayLoad();
+  ctx.state.loaded_sub_menu = -1;
+  ctx.state.control = {.current_menu = kMenuClosed};
+  ctx.state.submenu_states = {};
+  ctx.state.shortcut_invoked = 0;
+  ctx.state.opened_without_main_menu = 0;
+  ctx.state.action_restrictions = 0;
+  // Action, chest and event callers all leave the menu on status 2. A
+  // cleared choice takes the cancellation path, never an old action.
+  ctx.state.action_selection = {};
+  ctx.state.action_selection.menu_status = kMenuDone;
+}
+
 // decomp: BATTLE.PRG vs_battle_loadMenuPrg (src/BATTLE/BATTLE.PRG/5BF94.c:2127)
-int LoadMenuOverlay(Context& ctx, int packed_menu_state) {
+OverlayLoadResult LoadMenuOverlay(Context& ctx, int packed_menu_state) {
   const int sub_menu = packed_menu_state & kSubMenuMask;
   if (sub_menu == kQuitMenu) {
-    return 1;
+    return OverlayLoadResult::kReady;
   }
   if (sub_menu == 0 && ctx.state.loaded_sub_menu > 0) {
-    return 1;
+    return OverlayLoadResult::kReady;
   }
   if (ctx.state.loaded_sub_menu != sub_menu) {
     ctx.state.loaded_sub_menu = static_cast<std::int8_t>(sub_menu);
@@ -1272,12 +1289,15 @@ int LoadMenuOverlay(Context& ctx, int packed_menu_state) {
     if (ctx.host.ReleaseBackgroundBuffer()) {
       ctx.host.StoreEquippedStats();
     }
-    return 1;
+    return OverlayLoadResult::kReady;
   }
-  if (!ctx.host.IsOverlayLoaded()) {
-    return 0;
+  const auto result = ctx.host.PollOverlayLoad();
+  if (result == OverlayLoadResult::kFailed) {
+    ctx.host.Refuse(std::format("menu overlay {} load failed", sub_menu));
+    CancelPendingMenuOverlay(ctx);
+    return result;
   }
-  ctx.host.FinishOverlayLoad();
+  if (result == OverlayLoadResult::kPending) return result;
   if (sub_menu == 0) {
     ctx.state.main_menu = MainMenuStatics{};
     ctx.host.ResetMainMenuOverlay();
@@ -1286,14 +1306,14 @@ int LoadMenuOverlay(Context& ctx, int packed_menu_state) {
   if (ctx.state.opened_without_main_menu != 0) {
     if (ctx.state.shortcut_invoked == kItemShortcut) {
       ctx.host.UpdateMiscItemShortcut(1);
-      return 0;
+      return OverlayLoadResult::kPending;
     }
-    return 1;
+    return OverlayLoadResult::kReady;
   }
   if (sub_menu == 0) {
     LoadBackgroundTexture(ctx);
   }
-  return 0;
+  return OverlayLoadResult::kPending;
 }
 
 // decomp: BATTLE.PRG func_800C930C (src/BATTLE/BATTLE.PRG/5BF94.c:2380)
@@ -1322,7 +1342,9 @@ void UpdateMenuOverlay(Context& ctx) {
   if (selected == kMenuClosed) {
     return;
   }
-  if (LoadMenuOverlay(ctx, 0) != 0) {
+  const auto overlay = LoadMenuOverlay(ctx, 0);
+  if (overlay == OverlayLoadResult::kFailed) return;
+  if (overlay == OverlayLoadResult::kReady) {
     if (ctx.state.shortcut_invoked == kItemShortcut) {
       ctx.host.UpdateMiscItemShortcut(0);
       return;
@@ -1415,7 +1437,9 @@ int ApplyScreenExit(Context& ctx, int state_index, const ScreenExit& exit) {
 void UpdateMainMenu(Context& ctx, int packed_menu_state) {
   ctx.host.BindInventoryViews();
   const int state_index = packed_menu_state & kStateIndexMask;
-  const bool loaded = LoadMenuOverlay(ctx, packed_menu_state) != 0;
+  const auto overlay = LoadMenuOverlay(ctx, packed_menu_state);
+  if (overlay == OverlayLoadResult::kFailed) return;
+  const bool loaded = overlay == OverlayLoadResult::kReady;
   const int selected = packed_menu_state & kMenuMask;
   int submenu_return = 0;
   if (selected == 0) {
@@ -1541,7 +1565,7 @@ void PrepareWorkspace(Context& ctx) {
 // func_800CA9C0)
 void InitGameInterface(Context& ctx) {
   ctx.host.ResetBattleInterface();
-  ctx.state.loaded_sub_menu = 0;
+  ctx.state.loaded_sub_menu = -1;
   ctx.state.unused_interface_flag = 0;
   ctx.host.ForgetWorkspace();
   ctx.state.row_text = {};
@@ -1681,6 +1705,7 @@ int OpenShortcutMenu(Context& ctx, int shortcut) {
 // decomp: BATTLE.PRG freeMenuItems (src/BATTLE/BATTLE.PRG/5BF94.c:3280; was
 // func_800CB114)
 void ReleaseMenuRows(Context& ctx) {
+  CancelPendingMenuOverlay(ctx);
   if (!ctx.host.Rows().empty()) {
     ctx.host.ReleaseWorkspace();
   }

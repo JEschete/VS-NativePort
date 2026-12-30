@@ -543,7 +543,8 @@ class LiveHost : public LiveCardHost {
   void SetSoundOutput(Input::SoundOutput output) override {
     Audio::LiveSetSoundOutput(output);
   }
-  int LoadIntroSnapshotStep(int action) override {
+  VS::Save::MemoryCard::IntroSnapshotResult LoadIntroSnapshotStep(
+      int action) override {
     return VS::Save::MemoryCard::LoadLiveIntroSnapshotStep(action);
   }
   void SetCurrentMenu(int menu) override {

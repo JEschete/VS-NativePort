@@ -21,6 +21,10 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Boot/SessionLive.hpp"
+#include "Content/CdDriveLive.hpp"
+#include "Content/DiscQueue.hpp"
+#include "Content/DiscReaderLive.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Log.hpp"
 #include "Field/Mpd.hpp"
@@ -34,7 +38,11 @@
 #include "Save/Snapshot.hpp"
 #include "Save/SnapshotLive.hpp"
 #include "State/Ashley.hpp"
+#include "State/Location.hpp"
+#include "State/PlayTime.hpp"
 #include "State/Progress.hpp"
+#include "State/RoomMemory.hpp"
+#include "State/StateFlags.hpp"
 #include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/Inventory.hpp"
 #include "Title/SaveFiles.hpp"
@@ -288,7 +296,7 @@ template <typename T>
 class Restore {
  public:
   explicit Restore(T& target) : target_(target), saved_(target) {}
-  ~Restore() { target_ = saved_; }
+  ~Restore() { target_ = std::move(saved_); }
   Restore(const Restore&) = delete;
   Restore& operator=(const Restore&) = delete;
 
@@ -609,17 +617,21 @@ class FakeIntro final : public Files::IntroSnapshotHost {
   bool complete = false;
   int frees = 0;
 
-  void BeginLoad(Files::IntroSnapshot snapshot) override {
+  bool BeginLoad(Files::IntroSnapshot snapshot) override {
     loads.push_back(snapshot);
     queued = true;
+    return true;
   }
-  bool LoadQueued() override { return queued; }
-  bool LoadComplete() override { return complete; }
-  Files::SaveImage TakeImage() override {
+  Files::IntroReadStatus Poll() override {
+    if (!queued) return Files::IntroReadStatus::kFailed;
+    return complete ? Files::IntroReadStatus::kReady
+                    : Files::IntroReadStatus::kPending;
+  }
+  Files::SaveImage Image() override { return ImageOf(image); }
+  void Reset() override {
+    if (queued) ++frees;
     queued = false;
-    return ImageOf(image);
   }
-  void FreeImage() override { ++frees; }
 };
 
 class FakeProbe final : public Files::TitleCardProbeHost {
@@ -1612,6 +1624,7 @@ TEST_CASE("An intro snapshot applies once loaded and keeps the play time",
   intro.complete = true;
   CHECK(Files::LoadIntroSnapshotStep(intro, state, 0) == Result::kApplied);
   CHECK(intro.loads == std::vector{Files::IntroSnapshot::kCourtyard});
+  CHECK(Files::LoadIntroSnapshotStep(intro, state, 0) == Result::kRejected);
   CHECK(state.play_time_sets ==
         std::vector{PlayTimeOf({.minutes = 3}), PlayTimeOf({.hours = 1})});
   CHECK(intro.frees == 1);
@@ -1631,6 +1644,153 @@ TEST_CASE("Intro snapshot steps without a valid load are rejected",
   CHECK(intro.loads == std::vector{Files::IntroSnapshot::kDtok});
   CHECK(state.play_time_sets == std::vector<std::uint32_t>{0});
   CHECK(intro.frees == 1);
+}
+
+namespace {
+namespace disc = VS::Content;
+using IntroResult = Files::IntroSnapshotResult;
+
+struct IntroQueue {
+  IntroQueue() {
+    disc::InitializeLiveDiscQueue();
+    disc::ResetLiveDiscDrive();
+  }
+  ~IntroQueue() { Files::CancelLiveIntroSnapshot(); }
+
+  disc::DiscQueueSlot& Start(int action) const {
+    REQUIRE(Files::LoadLiveIntroSnapshotStep(action) == IntroResult::kPending);
+    auto& slot = disc::discRequestSlots.front();
+    REQUIRE(slot.state == disc::DiscRequestState::kEnqueued);
+    REQUIRE(Files::LoadLiveIntroSnapshotStep(0) == IntroResult::kPending);
+    return slot;
+  }
+};
+
+void CheckIntroRetired(const disc::DiscQueueSlot& slot) {
+  CHECK(disc::LiveDiscRequestGeneration(&slot) == 0);
+  CHECK(disc::discRequestCounts.waiting == 0);
+  CHECK(disc::discRequestCounts.reading == 0);
+  CHECK(disc::discDriveState.destination == nullptr);
+  CHECK(Files::LoadLiveIntroSnapshotStep(0) == IntroResult::kRejected);
+}
+
+void PublishIntroCatalogs(const VS::test_support::ScratchDataRoot& root) {
+  namespace support = VS::test_support;
+  root.Write(disc::DataStore::ManifestName, "lba\tsize\tform\tpath\n");
+  disc::ConversionManifest manifest;
+  support::AddItemCatalog(root.Root(), support::AllItemRows(), manifest);
+  support::AddActionCategoryCatalog(
+      root.Root(), support::OriginalActionCategories(), manifest);
+  support::AddActionCatalog(root.Root(),
+                            support::SyntheticActions().definitions, manifest);
+  const auto written =
+      VS::Extract::WriteConversionManifest(root.Root(), manifest);
+  if (!written) FAIL(written.error());
+  root.Open();
+}
+
+IntroResult CompleteIntro(const IntroQueue& queue, bool invalid_inventory) {
+  auto& slot = queue.Start(2);
+  auto plain = PlainImage({});
+  std::ranges::fill(SectionOf(plain, SectionId::kLearnedActions), std::byte{});
+  if (!invalid_inventory) {
+    std::ranges::fill(SectionOf(plain, SectionId::kInventory), std::byte{});
+    std::ranges::fill(SectionOf(plain, SectionId::kInventoryIndices),
+                      std::byte{});
+  }
+  const auto image = Sealed(std::move(plain), Files::kAppliedBlockCount);
+  REQUIRE(slot.file.size == Files::kAppliedBlockCount * Files::kBlockBytes);
+  std::memcpy(slot.destination, image.data(),
+              static_cast<std::size_t>(slot.file.size));
+  slot.state = disc::DiscRequestState::kLoaded;
+  --disc::discRequestCounts.waiting;
+  const auto result = Files::LoadLiveIntroSnapshotStep(0);
+  CheckIntroRetired(slot);
+  return result;
+}
+}  // namespace
+
+TEST_CASE("Live intro reset cancels deferred writes before destination reuse",
+          "[save-memory-card][intro-restart]") {
+  const IntroQueue queue;
+  auto& slot = queue.Start(1);
+  REQUIRE(disc::BeginLiveDiscRead(slot.file.lba,
+                                  static_cast<std::uint32_t>(slot.file.size),
+                                  slot.destination));
+  slot.state = disc::DiscRequestState::kReading;
+  --disc::discRequestCounts.waiting;
+  ++disc::discRequestCounts.reading;
+  SECTION("Heap reset") { VS::Boot::ResetLiveSessionHeap(); }
+  SECTION("Session reset") { VS::Boot::ResetLiveSessionState(); }
+  SECTION("Repeated begin") {
+    CHECK(Files::LoadLiveIntroSnapshotStep(2) == IntroResult::kRejected);
+  }
+  CheckIntroRetired(slot);
+  queue.Start(2);
+  Files::CancelLiveIntroSnapshot();
+  Files::CancelLiveIntroSnapshot();
+  CheckIntroRetired(slot);
+}
+
+TEST_CASE("A live intro poll cannot consume a reused loaded slot",
+          "[save-memory-card][intro-restart]") {
+  const IntroQueue queue;
+  auto& slot = queue.Start(2);
+  disc::CancelLiveDiscRequest(&slot);
+  disc::ReleaseLiveDiscRequest(&slot);
+  REQUIRE(disc::AllocateLiveDiscRequest({.bytes = 1}) == &slot);
+  const auto generation = disc::LiveDiscRequestGeneration(&slot);
+  slot.state = disc::DiscRequestState::kLoaded;
+  CHECK(Files::LoadLiveIntroSnapshotStep(0) == IntroResult::kRejected);
+  Files::CancelLiveIntroSnapshot();
+  CHECK(disc::LiveDiscRequestGeneration(&slot) == generation);
+  CHECK(slot.state == disc::DiscRequestState::kLoaded);
+  disc::ReleaseLiveDiscRequest(&slot);
+}
+
+TEST_CASE("Session exit retires an unpolled intro checkpoint",
+          "[save-memory-card][intro-restart]") {
+  const IntroQueue queue;
+  const auto leave = [] {
+    REQUIRE(Files::LoadLiveIntroSnapshotStep(1) == IntroResult::kPending);
+    REQUIRE(disc::discRequestCounts.waiting == 1);
+    return 3;
+  };
+  CHECK(VS::Boot::RunLiveSessionLoop(leave, leave) == 3);
+  CheckIntroRetired(disc::discRequestSlots.front());
+}
+
+TEST_CASE(
+    "Live intro rejects a bad inventory without partial campaign changes and "
+    "retries",
+    "[save-memory-card][intro-restart]") {
+  const IntroQueue queue;
+  const VS::test_support::ScratchDataRoot root("test-intro");
+  PublishIntroCatalogs(root);
+  const VS::test_support::LiveInventoryScope inventory;
+  Restore settings{VS::Input::LiveSettings()};
+  Restore flags{VS::State::stateFlags};
+  Restore snapshot{VS::State::ashleySnapshot};
+  Restore actions{VS::State::unlockedActionIds};
+  Restore visits{VS::State::roomVisitProgress};
+  Restore door{VS::State::savedEntryDoor};
+  Restore score{VS::State::scoreData};
+  Restore arts{VS::State::artsStatus};
+  Restore room{VS::State::currentRoomStateSlot};
+  Restore time{VS::State::playTime};
+  const auto rooms = std::to_array(VS::State::recentRoomEnemyStates);
+  VS::State::currentRoomStateSlot = 1;
+  const auto before = VS::Input::LiveSettings();
+  const auto items = VS::Items::LiveInventory().State();
+  const auto play_time = VS::State::PackPlayTime(VS::State::playTime);
+  CHECK(CompleteIntro(queue, true) == IntroResult::kRejected);
+  CHECK(VS::State::currentRoomStateSlot == 1);
+  CHECK(VS::Input::LiveSettings() == before);
+  CHECK(VS::Items::LiveInventory().State() == items);
+  CHECK(CompleteIntro(queue, false) == IntroResult::kApplied);
+  CHECK(VS::State::currentRoomStateSlot == 2);
+  CHECK(VS::State::PackPlayTime(VS::State::playTime) == play_time);
+  std::ranges::copy(rooms, VS::State::recentRoomEnemyStates);
 }
 
 TEST_CASE("The title keystream returns the seed's top bits and advances it",

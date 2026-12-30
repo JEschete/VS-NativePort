@@ -25,8 +25,8 @@ void DrawLiveVignette();
 // and overlay workspace. Attaching points D_800EB9B4 at the
 // defaults; detaching resets the defaults. func_800CA97C.
 void ResetLiveScreenOverlay();
-// _loadScreff2. Refuses and reports a missing controller; a missing read
-// request is reported and stays pending.
+// _loadScreff2. Refuses a missing controller. A failed read is reported
+// and detached so script waits end and a later acquisition can retry.
 void LoadLiveScreenOverlay(int begin_load);
 // func_800CB708.
 void DrawLiveScreenOverlay();

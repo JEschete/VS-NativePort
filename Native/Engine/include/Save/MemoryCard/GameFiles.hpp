@@ -367,21 +367,20 @@ class SaveStateHost {
 // _loadIntroSaveFile's disc requests for the prologue snapshots.
 enum class IntroSnapshot : std::uint8_t { kCourtyard = 1, kDtok = 2 };
 
-// kRejected: there was no load to apply, or its image failed validation and
-// nothing was applied. Both end the step, as the original's 1 does.
+// Only kApplied permits a restart. Read, validation and commit errors reject
+// it.
 enum class IntroSnapshotResult : std::uint8_t { kPending, kApplied, kRejected };
+enum class IntroReadStatus : std::uint8_t { kPending, kReady, kFailed };
 
 class IntroSnapshotHost {
  public:
   virtual ~IntroSnapshotHost() = default;
   // Allocates a zero-filled image and queues the snapshot's disc read.
-  virtual void BeginLoad(IntroSnapshot snapshot) = 0;
-  // Whether BeginLoad queued a read that has not been taken.
-  virtual bool LoadQueued() = 0;
-  virtual bool LoadComplete() = 0;
-  // The image of a complete load; releases the disc request.
-  virtual SaveImage TakeImage() = 0;
-  virtual void FreeImage() = 0;
+  virtual bool BeginLoad(IntroSnapshot snapshot) = 0;
+  virtual IntroReadStatus Poll() = 0;
+  virtual SaveImage Image() = 0;
+  // Stop any pending writes before releasing the image. Safe when idle.
+  virtual void Reset() = 0;
 };
 
 // The title screen's card probe.

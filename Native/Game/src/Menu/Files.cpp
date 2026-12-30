@@ -848,6 +848,7 @@ enum GameOverStep : std::uint8_t {
   kGameOverSelectFile,
   kGameOverRestartIntro,
   kGameOverToTitle,
+  kGameOverFinished,
 };
 
 // vs_menu7_dataMenu's steps: 0 is closed and the menu opens at 3.
@@ -1525,6 +1526,29 @@ void DrawChoices(Host& host, const GameOverScreen& screen) {
   host.GameOverOverlay(draws);
 }
 
+void RestartIntro(Host& host, GameOverScreen& screen, int action) {
+  using Result = VS::Save::MemoryCard::IntroSnapshotResult;
+  switch (host.LoadIntroSnapshotStep(action)) {
+    case Result::kPending:
+      screen.step = kGameOverRestartIntro;
+      return;
+    case Result::kRejected:
+      host.Refuse("Intro checkpoint failed; returning to title");
+      screen.delay = 0;
+      screen.step = kGameOverToTitle;
+      return;
+    case Result::kApplied:
+      screen.step = kGameOverFinished;
+      RestoreSettings(host, screen.settings);
+      host.SetDifficulty(static_cast<std::uint8_t>(screen.difficulty));
+      host.FreeMusicSlot(kGameOverMusicSlot);
+      host.SetSoundOutput(host.CurrentSoundOutput());
+      host.SetGameOver(false);
+      host.EnterBattle();
+      return;
+  }
+}
+
 // The option once the screen is black: the title, the intro again while it
 // has not been cleared, or the file menu.
 void GameOverChosen(Context& ctx, GameOverScreen& screen) {
@@ -1540,8 +1564,7 @@ void GameOverChosen(Context& ctx, GameOverScreen& screen) {
   }
   const GameFlags flags = ctx.host.Flags();
   if (Word(flags.intro_state - 1) < 2 && flags.clear_count == 0) {
-    ctx.host.LoadIntroSnapshotStep(flags.intro_state);
-    screen.step = kGameOverRestartIntro;
+    RestartIntro(ctx.host, screen, flags.intro_state);
   } else {
     screen.step = kGameOverOpenFiles;
   }
@@ -2583,19 +2606,13 @@ int UpdateGameOver(Context& context, GameOverScreen& screen) {
       GameOverFileMenu(context, screen);
       break;
     case kGameOverRestartIntro:
-      if (host.LoadIntroSnapshotStep(0) != 0) {
-        RestoreSettings(host, screen.settings);
-        host.SetDifficulty(static_cast<std::uint8_t>(screen.difficulty));
-        host.FreeMusicSlot(kGameOverMusicSlot);
-        host.SetSoundOutput(host.CurrentSoundOutput());
-        host.SetGameOver(false);
-        host.EnterBattle();
-      }
+      RestartIntro(host, screen, 0);
       break;
     case kGameOverToTitle:
       if (screen.delay != 0) {
         --screen.delay;
       } else {
+        screen.step = kGameOverFinished;
         host.FreeMusicSlot(kGameOverMusicSlot);
         host.ResetToTitle();
       }
@@ -2603,7 +2620,7 @@ int UpdateGameOver(Context& context, GameOverScreen& screen) {
     default:
       break;
   }
-  host.SetGameOver(true);
+  if (screen.step != kGameOverFinished) host.SetGameOver(true);
   return 0;
 }
 
