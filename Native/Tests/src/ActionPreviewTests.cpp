@@ -1229,7 +1229,9 @@ void CheckPhysicalActor(const b::CombatActorState& actual,
 }
 
 struct NativeCombatFixture {
-  PhysicalFixture base;
+  std::unique_ptr<PhysicalFixture> storage =
+      std::make_unique<PhysicalFixture>();
+  PhysicalFixture& base = *storage;
   decltype(VS::Actors::actorRecords) saved_models = VS::Actors::actorRecords;
   decltype(VS::Field::gimmickInstances) saved_gimmicks =
       VS::Field::gimmickInstances;
@@ -1568,6 +1570,18 @@ TEST_CASE("Combat action ids are not reused across session resets",
           .has_value());
 }
 
+static void CheckNativeStrikeRequest() {
+  ActionRequestRecord request{}, result{};
+  request.primary_target.target.target_actor = 1;
+  request.target_count = 1;
+  request.targets.front().target.target_actor = 0;
+  const auto resolved =
+      b::TryResolveLiveCombatRequest(256, result, request, false);
+  if (!resolved) FAIL(resolved.error());
+  REQUIRE(resolved->has_value());
+  CHECK(result.action_id == 256);
+}
+
 TEST_CASE("Live physical preview accepts only published native actions",
           "[combat-live][action-catalog][extract]") {
   NativeCombatFixture f;
@@ -1584,15 +1598,7 @@ TEST_CASE("Live physical preview accepts only published native actions",
   if (!preview) FAIL(preview.error());
   CHECK(preview->result.intent.action == 256);
   CHECK(preview->result.hits.size() == 1);
-  ActionRequestRecord request{}, result{};
-  request.primary_target.target.target_actor = 1;
-  request.target_count = 1;
-  request.targets.front().target.target_actor = 0;
-  const auto resolved =
-      b::TryResolveLiveCombatRequest(256, result, request, false);
-  if (!resolved) FAIL(resolved.error());
-  REQUIRE(resolved->has_value());
-  CHECK(result.action_id == 256);
+  CheckNativeStrikeRequest();
   CHECK(f.base.legacy.stats.front().risk == 0);
   f.base.intent.action = 257;
   const auto missing = b::ResolveLiveCombatAction(f.base.intent, 1, false);
