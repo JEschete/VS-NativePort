@@ -2,21 +2,27 @@
 
 ## Current state
 
-`feature/launcher-card-transfer` through `69ad17d9b893548d6d0a3d20927cbc8afa67c4cf`,
+`feature/launcher-card-transfer` through `669b3ba86800cec2fb88d7656bdcf0c49f20cd39`,
 based on `main` at `f57bbaa50`. The [launcher transfer](TESTER_RELEASE.md#transfer-saves)
-is implemented on this branch only. See [#113](https://github.com/JEschete/VS-NativePort/issues/113#issuecomment-8212266481)
-for verification and limits. The three Phase 1 blockers remain closed.
+and preparation changes are on this branch only. See [#741 transfer verification](https://github.com/JEschete/VS-NativePort/issues/741#issuecomment-8212443351),
+[#741 overwrite consent](https://github.com/JEschete/VS-NativePort/issues/741#issuecomment-8212807799)
+and [#740 Debug Play and console progress](https://github.com/JEschete/VS-NativePort/issues/740#issuecomment-8213322659).
+The three Phase 1 blockers remain closed.
 
 ## Next step
 
-Review the launcher workflow before integration. The separate in-game
-`card-import-export` enhancement remains planned; no gameplay switch or other
-Phase 2 behavior was enabled.
+Review the Windows picker and Play experience before integration. Use copies
+of cards and a private state directory. The separate in-game `card-import-export`
+enhancement remains planned; no gameplay switch or other Phase 2 behavior was enabled.
 
 ## Open limits
 
 The transfer tool supports raw USA `.srm` and `.mcd` cards, not save states
 or every regional or modded edition. Imported saves use natural door spawn.
+Use Release for large transfer catalogs. Debug Play builds and runs the optimized
+converter, but offline transfers still open the catalogs in the launcher process.
+The Windows dialogs were not manually exercised.
+
 The [roadmap](https://github.com/JEschete/VS-NativePort/issues/217#issuecomment-8207524626)
 waivers still apply: an independent clean Windows package trial and uninterrupted progression
 through the ending, credits and clear save for roadmap closure. Neither was demonstrated.
