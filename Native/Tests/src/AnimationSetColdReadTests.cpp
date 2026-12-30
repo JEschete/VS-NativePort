@@ -235,6 +235,15 @@ TEST_CASE(
   }
 }
 
+TEST_CASE("The picnic vision seeks the replacement actor's only shared clip",
+          "[content-models][esq][picnic-animation][extract]") {
+  const auto models = VS::test_support::ExtractedModels();
+  if (!models) SKIP("Extracted Native/data is unavailable");
+  content::DataStore::ScopedOverride restore;
+  const auto& store = VS::test_support::ExtractedSharedStore(*models);
+  CheckPlaybackAlias(store, "animation-set.scene-picnic-vision-2", 173, 1, 1);
+}
+
 TEST_CASE("Headquarters playback respects authored maps and replacement models",
           "[content-models][esq][attract-animation][extract]") {
   const auto models = VS::test_support::ExtractedModels();

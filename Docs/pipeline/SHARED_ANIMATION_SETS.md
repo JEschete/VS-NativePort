@@ -108,7 +108,7 @@ outputs, changed dependencies, provenance mismatches, duplicate selectors and
 invalid bank references fail explicitly. Earlier owners survive edits and
 store teardown. `ValidateAnimationSetDefinition` never invokes an encoder.
 
-Gameplay and previews use `LoadPlayableAnimationSet`. Three single-model,
+Gameplay and previews use `LoadPlayableAnimationSet`. Four single-model,
 single-clip bindings have additional script requests for clip 0:
 
 | Set | Model | Declared map | Playback request |
@@ -116,6 +116,7 @@ single-clip bindings have additional script requests for clip 0:
 | `animation-set.scene-secondary-residence-one-week-later` | `model.character.secondary-residence-epilogue-actor` | `[0]` | 1 ([#725](https://github.com/JEschete/VS-NativePort/issues/725)) |
 | `animation-set.scene-headquarters-night-2` | `model.character.headquarters-night-shared-actor` | `[null, 0]` | 3, leaving 2 unbound ([#748](https://github.com/JEschete/VS-NativePort/issues/748)) |
 | `animation-set.scene-demo-standoff` | `model.character.dinas-walk-demo-actor` | `[0]` | 1 ([#748](https://github.com/JEschete/VS-NativePort/issues/748)) |
+| `animation-set.scene-picnic-vision-2` | `model.character.picnic-vision-actor` | `[0]` | 1 ([#750](https://github.com/JEschete/VS-NativePort/issues/750)) |
 
 Aliases require the matching set and model identities (including their
 previous names) and the exact declared map. Authored mappings, including
@@ -127,7 +128,9 @@ actor must have the declared bone count and exact normalized
 joint-parent layout from its owned native model, including actors initialized
 after publication. Different lengths are allowed; different hierarchies are not.
 Aliasing immutable bank owners retain the set;
-pose/event cursors stay actor-local. This layout check is not a semantic
+pose/event cursors stay actor-local. A pose loop restarts the selected clip
+even when another actor has switched the scene's shared bank.
+This layout check is not a semantic
 skeleton identity or retargeting contract. Paired requests retain native texture
 definitions and resolve every explicit region before publication. Exact-model
 texture binding checks the recipient's indexed depth; missing/ambiguous regions,

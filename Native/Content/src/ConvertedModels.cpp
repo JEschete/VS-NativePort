@@ -818,7 +818,7 @@ std::expected<AnimationSetDocument, std::string> ReadAnimationSet(
 }
 
 // These script requests selected the sole declared clip in the original
-// bindings (#725, #748). Never read motion bytes as extra map entries.
+// bindings (#725, #748, #750). Never read motion bytes as extra map entries.
 struct SharedClipAlias {
   std::string_view set;
   std::string_view previous_set;
@@ -840,6 +840,9 @@ constexpr SharedClipAlias kSharedClipAliases[]{
     {"animation-set.scene-demo-standoff", "animation-set.untitled-019",
      "model.character.dinas-walk-demo-actor", "model.character.untitled-130",
      130, 0, 1},
+    {"animation-set.scene-picnic-vision-2", "animation-set.untitled-039",
+     "model.character.picnic-vision-actor", "model.character.untitled-173", 173,
+     0, 1},
 };
 
 void BindSharedClipAlias(std::string_view id, AnimationSetDocument& set) {

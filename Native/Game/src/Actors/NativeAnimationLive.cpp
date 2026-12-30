@@ -112,7 +112,15 @@ std::optional<NativeEventCursor> NativePoseEvents(
 }
 
 bool InitializeLiveNativePose(ActorRecord& actor, AnimationPose& pose) {
-  const auto lookup = LookupLiveActorAnimation(actor, actor.animation_id);
+  // PlayActorAnimation binds the primary clip. A loop in its event script can
+  // restart after the scene has selected a different bank for other actors.
+  const auto* native = LiveNativeAnimation(actor);
+  const auto lookup = &pose == &actor.pose && native && native->selected &&
+                              actor.animation_set != kNoSelectedAnimation
+                          ? AnimationLookup{.has_entry = true,
+                                            .resolved_set = actor.animation_set,
+                                            .native_bank = native->selected}
+                          : LookupLiveActorAnimation(actor, actor.animation_id);
   if (!lookup.native_bank) return false;
   auto* playback = LiveNativePose(actor, pose);
   if (playback == nullptr || !lookup.has_entry) {

@@ -939,6 +939,26 @@ TEST_CASE("Live native loops restart at their last frame with root travel",
   }
 }
 
+TEST_CASE("A looping shared pose keeps its own bank after a scene switch",
+          "[native-sequence-live][shared-set-lifecycle][seq-timing]") {
+  TimingWorld timing;
+  auto& world = timing.world;
+  const auto bank = std::make_shared<const VS::Content::SeqBank>(TimingBank());
+  world.State().shared_banks[1] = bank;
+  VS::Actors::sharedSequenceBankIndex = 1;
+  REQUIRE(VS::Actors::PlayLiveActorAnimation(LiveNativeWorld::kSlot, 220, 0,
+                                             0) == 0);
+  VS::Actors::sharedSequenceBankIndex = 2;
+  for (int tick = 0; tick < 6; ++tick) {
+    VS::Actors::UpdateLiveActorAnimationBlend(&world.actor);
+  }
+  CHECK(world.State().pose.bank == bank);
+  CHECK(world.State().pose.events.has_value());
+  CHECK(world.actor.pose.next_event_frame == 4);
+  CHECK(world.actor.pose.frame == 2);
+  CHECK(world.actor.pose.bone_keys[0].vx == 116);
+}
+
 TEST_CASE("Live native transitions blend an interrupted pose into a based clip",
           "[sequence][native-sequence][native-sequence-live][seq-timing]") {
   TimingWorld timing;
