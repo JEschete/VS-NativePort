@@ -20,6 +20,7 @@
 
 #include "Content/Disc.hpp"
 #include "Content/MovieEncoder.hpp"
+#include "Extract/AssetPipeline.hpp"
 #include "Launcher/Setup.hpp"
 #include "Platform/App.hpp"
 #include "Platform/Paths.hpp"
@@ -418,6 +419,52 @@ TEST_CASE("The approved BIN passes without a CUE",
   REQUIRE(result.has_value());
   CHECK(result->sha256 == VS::Launcher::kSupportedDiscSha256);
   CHECK(result->image == fs::absolute(bin).lexically_normal());
+}
+
+TEST_CASE(
+    "Disc staging refuses missing, unsupported and truncated sources before "
+    "publication",
+    "[asset-pipeline][disc-identity]") {
+  const DiscFixture fixture;
+  const auto cue = fixture.root / "source.cue";
+  const auto stage = fixture.root / "stage";
+  Write(fixture.root / "nearby.bin", SyntheticImage());
+  std::ofstream(cue) << "FILE \"missing.bin\" BINARY\n"
+                        " TRACK 01 MODE2/2352\n INDEX 01 00:00:00\n";
+  const auto missing = VS::Extract::StageDisc(cue, stage);
+  REQUIRE_FALSE(missing);
+  CHECK(missing.error().contains("missing.bin"));
+  std::ofstream(cue) << "FILE \"nearby.bin\" BINARY\n"
+                        " TRACK 01 MODE1/2048\n INDEX 01 00:00:00\n";
+  CHECK_FALSE(VS::Extract::StageDisc(cue, stage));
+  std::ofstream(cue) << "FILE \"nearby.bin\" BINARY\n"
+                        " TRACK 01 MODE2/2352\n INDEX 01 00:00:00\n";
+  const auto truncated = VS::Extract::StageDisc(cue, stage);
+  REQUIRE_FALSE(truncated);
+  CHECK(truncated.error().contains("Wrong BIN size"));
+  CHECK_FALSE(fs::exists(stage));
+}
+
+TEST_CASE("Incomplete and nested trees cannot start a staged conversion",
+          "[asset-pipeline]") {
+  const DiscFixture fixture;
+  const auto stage = fixture.root / "source";
+  const auto out = fixture.root / "output";
+  fs::create_directory(stage);
+  std::ofstream(stage / "files.tsv") << "incomplete";
+  bool called = false;
+  const VS::Extract::StagedConverter convert = [&](const auto&, auto,
+                                                   const auto&) {
+    called = true;
+    return 0;
+  };
+  CHECK_FALSE(VS::Extract::ConvertStage(stage, out, convert));
+  const auto nested = VS::Extract::ConvertStage(stage, stage / "data", convert);
+  REQUIRE_FALSE(nested);
+  CHECK(nested.error().contains("separate"));
+  CHECK_FALSE(VS::Extract::ValidateOutput(stage, true));
+  CHECK_FALSE(called);
+  CHECK_FALSE(fs::exists(out));
 }
 
 TEST_CASE("The extractor stops when a movie cannot be converted",

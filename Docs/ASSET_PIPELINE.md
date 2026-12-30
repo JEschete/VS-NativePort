@@ -13,7 +13,9 @@ Status: **design v1, accepted by the owner**. The owner's decisions are:
 - Music is **sequenced**.
 - Formats are chosen for ease of modding, without losing exactness (D25, §1.1).
 
-**Implementation boundary:** this is a target contract, not a claim that every converter or loader exists. The character/event-animation packages in §6.2.3 are planned work, scheduled through ordered tracker [#4](https://github.com/JEschete/VS-NativePort/issues/4). They do not move asset migration ahead of maintained-code quality or the queued gameplay work. Legacy formats remain import sources, not the long-term authoring interface.
+**Implementation boundary:** the [staged converter](pipeline/STAGED_CONVERSION.md) separates original files,
+runtime assets and full-readiness reporting ([#217](https://github.com/JEschete/VS-NativePort/issues/217)).
+Legacy formats are import sources, not the long-term authoring interface.
 
 **Runtime adoption is not byte reconstruction (owner clarification,
 2026-11-23).** Rebuilding ZND/ZUD/SHP/SEQ/ESQ/WEP/ETM bytes in memory, or keeping

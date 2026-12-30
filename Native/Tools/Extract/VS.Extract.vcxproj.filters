@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
+    <Filter Include="..">
+      <UniqueIdentifier>{C4AB0D25-C895-513F-82A5-2C34B63CD7C2}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="..\Launcher">
+      <UniqueIdentifier>{3D9CA434-D528-58C3-AEFA-6C503A08E5C3}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="..\Launcher\src">
+      <UniqueIdentifier>{DBD3E0E5-24E3-587A-8A7C-3885A58B7411}</UniqueIdentifier>
+    </Filter>
     <Filter Include="include">
       <UniqueIdentifier>{5871F96D-15A5-5C9E-BCB7-30DBCE6CD591}</UniqueIdentifier>
     </Filter>
@@ -28,6 +37,9 @@
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="src\AssetLabels.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\AssetPipeline.cpp">
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="src\AudioBankConversion.cpp">
@@ -246,6 +258,9 @@
     <ClInclude Include="include\Extract\AssetLabels.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>
+    <ClInclude Include="include\Extract\AssetPipeline.hpp">
+      <Filter>include\Extract</Filter>
+    </ClInclude>
     <ClInclude Include="include\Extract\AudioBankConversion.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>
@@ -441,5 +456,11 @@
     <ClInclude Include="include\Extract\ZudConversion.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>
+    <ClCompile Include="..\Launcher\src\DiscValidation.cpp">
+      <Filter>..\Launcher\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\Launcher\src\Setup.cpp">
+      <Filter>..\Launcher\src</Filter>
+    </ClCompile>
   </ItemGroup>
 </Project>

@@ -532,6 +532,8 @@ struct StaleCueFixture : LauncherFixture {
 TEST_CASE("A stale CUE falls back to the only BIN in its folder",
           "[launcher][content]") {
   const StaleCueFixture fixture;
+  CHECK_FALSE(Launcher::ValidateCue(fixture.cue,
+                                    Launcher::CuePolicy::kRequireDeclared));
   const auto image = Launcher::ValidateCue(fixture.cue);
   REQUIRE(image.has_value());
   CHECK(*image == fs::absolute(fixture.image));

@@ -140,9 +140,7 @@ std::optional<fs::path> FindUp(const fs::path& relative) {
   return std::nullopt;
 }
 
-// --disc <path>, else the first of: VS_DISC env var, disks\SLUS-01040.cue or
-// SLUS-01040\ found walking up from the executable (so a dev build finds the
-// repo copy).
+// Disc inspection is opt-in. A runtime data tree never needs the source image.
 std::optional<fs::path> LocateDisc(int argc, char** argv) {
   if (auto opt = Option(argc, argv, "--disc")) {
     return Platform::Utf8Path(*opt);
@@ -150,10 +148,7 @@ std::optional<fs::path> LocateDisc(int argc, char** argv) {
   if (const char* env = SDL_getenv("VS_DISC")) {
     return Platform::Utf8Path(env);
   }
-  if (auto p = FindUp(fs::path("disks") / "SLUS-01040.cue")) {
-    return p;
-  }
-  return FindUp("SLUS-01040");
+  return std::nullopt;
 }
 
 // --data <dir>, else Native\data found walking up from the executable.
@@ -1013,7 +1008,7 @@ int RunDesktop(int argc, char** argv, Game::GameplayTrace* trace) {
   }
   if (trace != nullptr) {
     trace->Event("content.data",
-                 {{"data_root", fs::absolute(*data_root).string()}});
+                 {{"data_root", Platform::PathText(fs::absolute(*data_root))}});
   }
   return RunGame(ParseRunSettings(argc, argv), trace);
 }

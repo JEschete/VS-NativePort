@@ -53,8 +53,10 @@ struct ProgressUpdate {
 };
 using Progress = std::function<void(const ProgressUpdate&)>;
 
+enum class CuePolicy { kAllowRenamed, kRequireDeclared };
 std::expected<std::filesystem::path, std::string> ValidateCue(
-    const std::filesystem::path& cue);
+    const std::filesystem::path& cue,
+    CuePolicy policy = CuePolicy::kAllowRenamed);
 std::expected<std::string, std::string> Sha256File(
     const std::filesystem::path& file, const HashProgress& progress = {});
 std::expected<VerifiedDisc, std::string> VerifyDisc(

@@ -167,7 +167,7 @@ attached to issues.
      - video with **SVT-AV1** (`libsvtav1`), or **libaom** (`libaom-av1`) in FFmpeg builds without it, at the source resolution and frame rate (no upscaling in Phase 1);
      - audio as **FLAC**.
 
-     The settings are `-c:v libsvtav1 -preset 6 -svtav1-params lp=2 -crf 18` or `-c:v libaom-av1 -cpu-used 6 -row-mt 1 -threads 2 -crf 18 -b:v 0`, each with `-pix_fmt yuv420p -color_range pc -colorspace bt470bg -c:a flac` (`Content/MovieEncoder`). The encoder writes a random container ID, so two conversions differ as files while decoding to identical frames.
+     Use `-c:v libsvtav1 -preset 6 -svtav1-params lp=2 -crf 18` or `-c:v libaom-av1 -cpu-used 6 -row-mt 1 -threads 2 -crf 18 -b:v 0`, with `-pix_fmt yuv420p -color_range pc -colorspace bt470bg -c:a flac`. `-fflags +bitexact -max_interleave_delta 0` avoids random mux IDs and arrival-dependent packet ordering.
   3. The result is muxed into Matroska: `disc\MOV\TITLE.STR.mkv` (`files.tsv` lists the movie with form `mkv`). WebM cannot carry FLAC, so the container is MKV. The manifest records it as output `movie.<name>` of converter `str-mkv`, with the hash of the movie's raw sectors (§8); an unchanged source keeps its MKV, so a second extraction does not re-encode it.
 - **Encoder dependency:** ffmpeg is an **extract-time tool only**. It is never linked or shipped. `VS.Extract` finds it on `PATH` or through `--ffmpeg <path>`. The launcher and `VS.Extract` both stop with an error naming the FFmpeg if it has neither encoder, and `VS.Extract` stops if a conversion fails. Some builds (Gyan's "essentials") have `libaom-av1` but no `libsvtav1` (#254); both encoders' output plays through the game's dav1d path.
 - **Runtime (`Engine\Movie`):**

@@ -35,7 +35,7 @@
   <Import Project="$(VCInstallDir)vcpkg\scripts\buildsystems\msbuild\vcpkg.props" Condition="Exists('$(VCInstallDir)vcpkg\scripts\buildsystems\msbuild\vcpkg.props')" />
   <ItemDefinitionGroup>
     <ClCompile>
-      <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory)include;$(MSBuildThisFileDirectory)src;$(MSBuildThisFileDirectory)..\..\Engine\include;$(MSBuildThisFileDirectory)..\..\Content\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MSBuildThisFileDirectory)include;$(MSBuildThisFileDirectory)src;$(MSBuildThisFileDirectory)..\..\Engine\include;$(MSBuildThisFileDirectory)..\..\Content\include;$(MSBuildThisFileDirectory)..\Launcher\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Console</SubSystem>
@@ -53,6 +53,7 @@
     <ClCompile Include="src\AnimationSetNaming.cpp" />
     <ClCompile Include="src\AreaMapConversion.cpp" />
     <ClCompile Include="src\AssetLabels.cpp" />
+    <ClCompile Include="src\AssetPipeline.cpp" />
     <ClCompile Include="src\AudioBankConversion.cpp" />
     <ClCompile Include="src\AudioSequenceConversion.cpp" />
     <ClCompile Include="src\AudioStreamAuthoring.cpp" />
@@ -119,6 +120,8 @@
     <ClCompile Include="src\ZndConversion.cpp" />
     <ClCompile Include="src\ZoneAuthoring.cpp" />
     <ClCompile Include="src\ZudConversion.cpp" />
+    <ClCompile Include="..\Launcher\src\DiscValidation.cpp" />
+    <ClCompile Include="..\Launcher\src\Setup.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="include\Extract\ActionCategoryConversion.hpp" />
@@ -127,6 +130,7 @@
     <ClInclude Include="include\Extract\AnimationSetNaming.hpp" />
     <ClInclude Include="include\Extract\AreaMapConversion.hpp" />
     <ClInclude Include="include\Extract\AssetLabels.hpp" />
+    <ClInclude Include="include\Extract\AssetPipeline.hpp" />
     <ClInclude Include="include\Extract\AudioBankConversion.hpp" />
     <ClInclude Include="include\Extract\AudioSequenceConversion.hpp" />
     <ClInclude Include="include\Extract\AudioStreamAuthoring.hpp" />

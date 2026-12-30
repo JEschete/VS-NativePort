@@ -46,6 +46,7 @@
 #include "Content/ZndFile.hpp"
 #include "Content/ZoneTables.hpp"
 #include "Core/Log.hpp"
+#include "Extract/AssetPipeline.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/RoomConversion.hpp"
@@ -468,6 +469,33 @@ TEST_CASE("A converted room names its id and shows the zone's page",
         "../../textures/zone/ZONE001/bound/00-3830.png");
   CHECK(DecodeIndexed(ReadModel(root.Root() / fs::path(kBound))).width ==
         kPageWords * 4U);
+}
+
+TEST_CASE("Room previews localize only the registered shared PNGs",
+          "[asset-pipeline][room]") {
+  const ModelRoot root(Sources(SampleZone()));
+  ConvertAll(root);
+  const VS::test_support::ScratchDataRoot destination("portable-room");
+  const auto target = destination.Root() / "scene";
+  const auto gltf = std::string(kRoomDirectory) + "/geometry.gltf";
+  const auto original = ReadJson(root, gltf);
+  SECTION("unregistered image") {
+    auto invalid = original;
+    invalid.at("images").at(0).at("uri") =
+        "../../textures/zone/ZONE001/bound/missing.png";
+    VS::test_support::WriteTestFile(root.Root(), gltf, invalid.dump());
+    CHECK_FALSE(extract::ExportRoomPreview(root.Root(), kRoomId, target));
+    CHECK_FALSE(fs::exists(target));
+    return;
+  }
+  REQUIRE(extract::ExportRoomPreview(root.Root(), kRoomId, target));
+  const auto preview = Required(
+      content::ParseJsonText(ReadModel(target / "geometry.gltf"), "preview"));
+  CHECK(preview.at("images").at(0).at("uri") == "image-0.png");
+  CHECK(preview.at("materials") == original.at("materials"));
+  CHECK(ReadModel(target / "image-0.png") == ReadModel(root.Root() / kBound));
+  CHECK(ReadJson(root, gltf) == original);
+  CHECK_FALSE(extract::ExportRoomPreview(root.Root(), kRoomId, target));
 }
 
 TEST_CASE("Converting rooms again keeps edits until forced",

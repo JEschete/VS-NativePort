@@ -580,6 +580,7 @@
     <ClCompile Include="..\Tools\Extract\src\AreaMapConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\BackgroundAuthoring.cpp" />
     <ClCompile Include="..\Tools\Extract\src\AudioBankConversion.cpp" />
+    <ClCompile Include="..\Tools\Extract\src\AssetPipeline.cpp" />
     <ClCompile Include="..\Tools\Extract\src\AudioSequenceConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\AudioStreamAuthoring.cpp" />
     <ClCompile Include="..\Tools\Extract\src\BattleNoticeConversion.cpp" />

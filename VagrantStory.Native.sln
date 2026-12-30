@@ -139,6 +139,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "pipeline", "pipeline", "{87
 		Docs\pipeline\SHARED_ANIMATION_SETS.md = Docs\pipeline\SHARED_ANIMATION_SETS.md
 		Docs\pipeline\SHP_COLD_READ.md = Docs\pipeline\SHP_COLD_READ.md
 		Docs\pipeline\SHP_FIELDS.md = Docs\pipeline\SHP_FIELDS.md
+		Docs\pipeline\STAGED_CONVERSION.md = Docs\pipeline\STAGED_CONVERSION.md
 		Docs\pipeline\TEXT.md = Docs\pipeline\TEXT.md
 		Docs\pipeline\TITLE_ART.md = Docs\pipeline\TITLE_ART.md
 		Docs\pipeline\VALIDATION.md = Docs\pipeline\VALIDATION.md

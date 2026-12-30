@@ -189,6 +189,7 @@ Result WritableSaves(const fs::path& path) {
 }
 
 struct CueSheet {
+  CuePolicy policy;
   fs::path image;
   int tracks = 0;
   int indices = 0;
@@ -209,6 +210,10 @@ struct CueSheet {
       return std::unexpected("The CUE must reference a .bin file.");
     }
     if (auto result = RegularFile(image); !result) {
+      if (policy == CuePolicy::kRequireDeclared) {
+        return std::unexpected("Missing BIN referenced by the CUE: " +
+                               PathText(image));
+      }
       const auto beside = BinBesideCue(cue);
       if (!beside) {
         return std::unexpected(
@@ -405,7 +410,8 @@ Result ActivateAssets(const fs::path& staging, const fs::path& data,
   return std::unexpected("Cannot activate prepared assets: " + error.message());
 }
 
-std::expected<fs::path, std::string> ValidateCue(const fs::path& cue) {
+std::expected<fs::path, std::string> ValidateCue(const fs::path& cue,
+                                                 CuePolicy policy) {
   if (Upper(PathText(cue.extension())) != ".CUE") {
     return std::unexpected("Select a .cue, .chd or .bin file.");
   }
@@ -419,7 +425,7 @@ std::expected<fs::path, std::string> ValidateCue(const fs::path& cue) {
   }
   std::ifstream input(cue, std::ios::binary);
   std::string line;
-  CueSheet sheet;
+  CueSheet sheet{.policy = policy, .image = {}};
   while (std::getline(input, line)) {
     if (auto result = sheet.Read(cue, line); !result) {
       return std::unexpected(result.error());

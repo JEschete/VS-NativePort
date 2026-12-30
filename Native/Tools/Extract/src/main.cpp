@@ -32,6 +32,7 @@
 #include "Extract/AnimationSetNaming.hpp"
 #include "Extract/AreaMapConversion.hpp"
 #include "Extract/AssetLabels.hpp"
+#include "Extract/AssetPipeline.hpp"
 #include "Extract/AudioBankConversion.hpp"
 #include "Extract/AudioSequenceConversion.hpp"
 #include "Extract/AudioStreamAuthoring.hpp"
@@ -100,6 +101,13 @@ constexpr int kForcedImageArguments = 4;
 int Usage() {
   std::puts(
       "usage:\n"
+      "  VS.Extract pipeline <disc.cue> <stage> <outdir> [--ffmpeg "
+      "<ffmpeg.exe>]\n"
+      "  VS.Extract stage <disc.cue> <stage>\n"
+      "  VS.Extract verify-stage <stage>\n"
+      "  VS.Extract convert <stage> <outdir> [--ffmpeg <ffmpeg.exe>]\n"
+      "  VS.Extract validate <outdir> [--runtime-only]\n"
+      "  VS.Extract room-preview <datadir> <room-id> <new-folder>\n"
       "  VS.Extract list    <disc.cue|disc.chd|folder>\n"
       "  VS.Extract streams <disc.cue|disc.chd|folder> <outdir> [--ffmpeg "
       "<ffmpeg.exe>]\n"
@@ -515,7 +523,17 @@ std::optional<std::vector<u8>> ReadRawFile(const Content::Disc& disc,
   const u64 sectors =
       (static_cast<u64>(file.size) + Content::Disc::SectorData - 1) /
       Content::Disc::SectorData;
-  std::vector<u8> raw(static_cast<usize>(sectors) * Content::Disc::SectorRaw);
+  const auto size = static_cast<usize>(sectors) * Content::Disc::SectorRaw;
+  if (!disc.IsImage()) {
+    auto staged = disc.ReadFile(file.path);
+    if (!staged || staged->size() != size) {
+      VS::Core::LogError("extract", "{}: missing or invalid raw sector extent",
+                         file.path);
+      return std::nullopt;
+    }
+    return *std::move(staged);
+  }
+  std::vector<u8> raw(size);
   if (auto result =
           disc.ReadRawSectors(file.lba, static_cast<u32>(sectors), raw);
       !result) {
@@ -591,8 +609,10 @@ bool ConvertMovie(const fs::path& ffmpeg, const Content::Av1Encoder& encoder,
                                      encoder.name};
   arguments.insert(arguments.end(), encoder.options.begin(),
                    encoder.options.end());
-  for (const auto* setting : {"-pix_fmt", "yuv420p", "-color_range", "pc",
-                              "-colorspace", "bt470bg", "-c:a", "flac"}) {
+  // A delayed video packet must not race the muxer's time-based audio flush.
+  for (const auto* setting :
+       {"-pix_fmt", "yuv420p", "-color_range", "pc", "-colorspace", "bt470bg",
+        "-c:a", "flac", "-fflags", "+bitexact", "-max_interleave_delta", "0"}) {
     arguments.emplace_back(setting);
   }
   arguments.push_back(Platform::PathText(mkv));
@@ -653,7 +673,7 @@ bool ConvertXa(const fs::path& ffmpeg, const Content::DiscEntry& file,
   const auto arguments = std::to_array<std::string>(
       {Platform::PathText(ffmpeg), "-hide_banner", "-loglevel", "error", "-y",
        "-f", "psxstr", "-i", Platform::PathText(tmp), "-map", "0:a:0", "-c:a",
-       "flac", Platform::PathText(flac)});
+       "flac", "-fflags", "+bitexact", Platform::PathText(flac)});
   const auto result = Platform::RunProcess(arguments);
   std::error_code error;
   fs::remove(tmp, error);
@@ -714,7 +734,8 @@ bool ConvertOrKeepXa(const Content::Disc& disc, const fs::path& out,
 }
 
 int ConvertStreams(const Content::Disc& disc, const fs::path& out,
-                   const std::optional<fs::path>& ffmpeg) {
+                   const std::optional<fs::path>& ffmpeg,
+                   std::span<const Content::DiscEntry> files) {
   const auto loaded = Content::LoadConversionManifest(out);
   if (!loaded) {
     VS::Core::LogError("extract", "{}", loaded.error());
@@ -727,7 +748,7 @@ int ConvertStreams(const Content::Disc& disc, const fs::path& out,
                           Content::kXaFlacConverterVersion, false);
   nlohmann::json entries = nlohmann::json::array();
   nlohmann::json xa = nlohmann::json::array();
-  for (const auto& file : disc.Files()) {
+  for (const auto& file : files) {
     if (!file.directory && file.path.ends_with(Content::kXaExtension)) {
       if (!ConvertOrKeepXa(disc, out, ffmpeg, previous, file, tracks)) {
         return 1;
@@ -1060,7 +1081,7 @@ int ConvertModels(const fs::path& root, bool force) {
 // The AV1 encoder movies use; none without FFmpeg or a disc image to read
 // the movie's raw sectors from.
 std::expected<std::optional<Content::Av1Encoder>, std::string> MovieEncoder(
-    const Content::Disc& disc, const fs::path& out,
+    bool raw_sectors, const fs::path& out,
     const std::optional<fs::path>& ffmpeg) {
   if (!ffmpeg) {
     VS::Core::LogWarn(
@@ -1069,7 +1090,7 @@ std::expected<std::optional<Content::Av1Encoder>, std::string> MovieEncoder(
         "converted");
     return std::nullopt;
   }
-  if (!disc.IsImage()) return std::nullopt;
+  if (!raw_sectors) return std::nullopt;
   auto found = Content::FindAv1Encoder(*ffmpeg, out / "ffmpeg-encoders.txt");
   if (!found) return std::unexpected(std::move(found.error()));
   VS::Core::LogInfo("extract", "movies use the FFmpeg encoder {}", found->name);
@@ -1090,7 +1111,8 @@ bool CopyDiscFile(const Content::Disc& disc, const fs::path& out,
 // The conversions that read the extracted files rather than the disc, then
 // the interleaved streams.
 int ConvertExtracted(const Content::Disc& disc, const fs::path& out,
-                     const std::optional<fs::path>& ffmpeg) {
+                     const std::optional<fs::path>& ffmpeg,
+                     std::span<const Content::DiscEntry> files) {
   if (WriteCatalogs(out) != 0) return 1;
   if (ConvertImages(out, false) != 0) return 1;
   if (auto compact = Extract::ConvertCompactFont(out, false); !compact) {
@@ -1131,14 +1153,15 @@ int ConvertExtracted(const Content::Disc& disc, const fs::path& out,
     VS::Core::LogError("extract", "{}", screen.error());
     return 1;
   }
-  return WithLabels(ConvertStreams(disc, out, ffmpeg), out);
+  return WithLabels(ConvertStreams(disc, out, ffmpeg, files), out);
 }
 
-int ExtractDisc(const Content::Disc& disc, int argc, char** argv) {
+int ExtractDisc(const Content::Disc& disc, const fs::path& out,
+                const std::optional<fs::path>& ffmpeg,
+                std::span<const Content::DiscEntry> staged = {}) {
   // <outdir>\disc\<path> for each file, and the manifest Content::DataStore
   // reads (sector, size, form, path). Interleaved files (movies, XA audio)
   // are listed with form "stream" until their converters write them.
-  const fs::path out = Platform::Utf8Path(argv[kOutputArgument]);
   fs::create_directories(out);
   std::ofstream manifest(out / Content::DataStore::ManifestName,
                          std::ios::binary);
@@ -1148,8 +1171,8 @@ int ExtractDisc(const Content::Disc& disc, int argc, char** argv) {
     return 1;
   }
   manifest << "lba\tsize\tform\tpath\n";
-  const auto ffmpeg = FindFfmpeg(argc, argv);
-  const auto encoder = MovieEncoder(disc, out, ffmpeg);
+  const bool raw_sectors = disc.IsImage() || !staged.empty();
+  const auto encoder = MovieEncoder(raw_sectors, out, ffmpeg);
   if (!encoder) {
     VS::Core::LogError("extract", "{}", encoder.error());
     return 1;
@@ -1166,13 +1189,14 @@ int ExtractDisc(const Content::Disc& disc, int argc, char** argv) {
                           Content::kStrMkvConverterVersion, false);
   int written = 0;
   int skipped = 0;
-  for (const auto& f : disc.Files()) {
+  const auto files = staged.empty() ? std::span(disc.Files()) : staged;
+  for (const auto& f : files) {
     if (f.directory) {
       continue;
     }
     if (f.interleaved) {
       bool converted = false;
-      if (f.path.ends_with(Content::kMovieExtension) && disc.IsImage()) {
+      if (f.path.ends_with(Content::kMovieExtension) && raw_sectors) {
         const auto movie = ConvertOrKeepMovie(disc, out, ffmpeg, *encoder,
                                               previous, f, movies);
         if (!movie) return 1;
@@ -1203,7 +1227,75 @@ int ExtractDisc(const Content::Disc& disc, int argc, char** argv) {
   VS::Core::LogInfo(
       "extract", "wrote {} files to {} ({} interleaved listed, not converted)",
       written, Platform::PathText(out), skipped);
-  return ConvertExtracted(disc, out, ffmpeg);
+  return ConvertExtracted(disc, out, ffmpeg, files);
+}
+
+int ReportStage(std::string_view command,
+                const std::expected<void, std::string>& result) {
+  if (!result) {
+    VS::Core::LogError("extract", "{}: {}", command, result.error());
+    return 1;
+  }
+  VS::Core::LogInfo("extract", "{}: complete", command);
+  return 0;
+}
+
+std::optional<int> PipelineCommand(std::string_view cmd, int argc,
+                                   char** argv) {
+  const auto path = [&](int index) { return Platform::Utf8Path(argv[index]); };
+  if (cmd == "room-preview") {
+    if (argc != kExtractArguments + 1) return Usage();
+    return ReportStage(
+        cmd, Extract::ExportRoomPreview(path(2), argv[kOutputArgument],
+                                        path(kExtractArguments)));
+  }
+  if (cmd == "verify-stage") {
+    if (argc != kMinimumArguments) return Usage();
+    return ReportStage(cmd, Extract::VerifyStage(path(2)));
+  }
+  if (cmd == "stage") {
+    if (argc != kExtractArguments) return Usage();
+    return ReportStage(cmd, Extract::StageDisc(path(2), path(kOutputArgument)));
+  }
+  if (cmd == "validate") {
+    const bool runtime = argc == kExtractArguments &&
+                         std::string_view(argv[3]) == "--runtime-only";
+    if (!runtime && argc != kMinimumArguments) return Usage();
+    return ReportStage(cmd, Extract::ValidateOutput(path(2), runtime));
+  }
+  if (cmd != "convert" && cmd != "pipeline") return std::nullopt;
+  const int args =
+      cmd == "pipeline" ? kExtractArguments + 1 : kExtractArguments;
+  if (argc != args &&
+      (argc != args + 2 || std::string_view(argv[args]) != "--ffmpeg")) {
+    return Usage();
+  }
+  const auto stage = path(args - 2);
+  const auto out = path(args - 1);
+  if (cmd == "pipeline") {
+    if (ReportStage("stage", Extract::StageDisc(path(2), stage)) != 0) return 1;
+  }
+  const auto convert = [&](const Content::Disc& disc,
+                           std::span<const Content::DiscEntry> files,
+                           const fs::path& pending) {
+    const auto ffmpeg = FindFfmpeg(argc, argv);
+    if (!ffmpeg) {
+      VS::Core::LogError("extract",
+                         "Conversion requires FFmpeg on PATH or --ffmpeg");
+      return 1;
+    }
+    const auto probe = Platform::RunProcess(
+        std::vector<std::string>{Platform::PathText(*ffmpeg), "-version"});
+    if (!probe || *probe != 0) {
+      VS::Core::LogError("extract", "Cannot run FFmpeg: {}",
+                         Platform::PathText(*ffmpeg));
+      return 1;
+    }
+    return ExtractDisc(disc, pending, ffmpeg, files);
+  };
+  return ReportStage(
+      "runtime conversion (see coverage.tsv for partial sources)",
+      Extract::ConvertStage(stage, out, convert));
 }
 
 bool ValidStreamArguments(int argc, char** argv) {
@@ -1371,6 +1463,7 @@ int Run(int argc, char** argv) {
     return Usage();
   }
   const std::string cmd = argv[1];
+  if (const auto result = PipelineCommand(cmd, argc, argv)) return *result;
   if (cmd == "model-sounds") {
     if (argc != kCatalogArguments) return Usage();
     const auto root = Platform::Utf8Path(argv[2]);
@@ -1487,11 +1580,13 @@ int Run(int argc, char** argv) {
   }
   if (cmd == "streams" && ValidStreamArguments(argc, argv)) {
     const fs::path root = Platform::Utf8Path(argv[kOutputArgument]);
-    return WithLabels(ConvertStreams(**disc, root, FindFfmpeg(argc, argv)),
-                      root);
+    return WithLabels(
+        ConvertStreams(**disc, root, FindFfmpeg(argc, argv), (*disc)->Files()),
+        root);
   }
   if (cmd == "extract" && argc >= kExtractArguments) {
-    return ExtractDisc(**disc, argc, argv);
+    return ExtractDisc(**disc, Platform::Utf8Path(argv[kOutputArgument]),
+                       FindFfmpeg(argc, argv));
   }
   return Usage();
 }

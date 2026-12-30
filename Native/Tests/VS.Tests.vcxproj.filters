@@ -2049,6 +2049,9 @@
     <ClCompile Include="..\Tools\Extract\src\AudioBankConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\AssetPipeline.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\AudioSequenceConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>

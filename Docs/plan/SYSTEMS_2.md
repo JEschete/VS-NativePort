@@ -5,11 +5,12 @@
 ### 6.6 Content (`VS.Content`)
 - **Responsibility:** the disc (for VS.Extract only), every format on it, and loading the converted content in `Native\data\` (D18).
 - **Model:**
-  - `Disc` opens `.bin/.cue` (mode 2 raw sectors) and parses ISO9660 itself. **Only VS.Extract uses it**; the game never reads the disc.
+  - [Staged conversion](../pipeline/STAGED_CONVERSION.md) retains raw stream sectors. Desktop never
+    auto-opens a disc.
   - `AssetId` registry: every file the game references by LBA or index becomes a named ID (`asset.movie.title`),
     mapped to its converted file(s) in `Native\data\`. **Status (#47):** `Content::AssetCatalog`
-    (`catalogs\assets.json`, schema `vs.assets` v1) names every `raw` extracted file
-    `asset.<lowercase disc path, '/' → '.'>`, with size and original path/sector as provenance only; `catalogs\audio.json`
+    (`catalogs\assets.json`, `vs.assets` v2) names raw files with source aliases for audio and backgrounds;
+    path, size and sector are provenance. `catalogs\audio.json`
     (`vs.audio` v1) maps the music, SFX-bank, wave-bank and menu sound tables. `AssetHandle` is
     `{record, generation}`; reopening the data issues a new generation, so an old handle is refused rather than reread.
     `DataStore::ReadAsset` and the disc queue's asset requests read by handle at the whole-sector load size. VS.Extract

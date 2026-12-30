@@ -313,19 +313,12 @@ map every entry to its old path, so moving an entry back restores it.
 
 ## 5. Convert the game data (asset extraction)
 
-**Planned ⏭ (Docs\ASSET_PIPELINE.md):**
+For a fresh checkout or converter ZIP use the [staged pipeline](pipeline/STAGED_CONVERSION.md).
+`pipeline` combines `stage` and `convert`; `validate --runtime-only` checks the generated
+tree. Strict `validate` also reports every incomplete whole-file conversion and fails until
+none remain. Both game configurations use the same `Native\data`.
 
-```cmd
-extract-native-assets.cmd
-extract-native-assets.cmd --disc D:\path\to\SLUS-01040.cue --ffmpeg C:\path\to\ffmpeg.exe
-```
-
-- This converts **every** file on the disc into modern formats under `Native\data\` (git-ignored): JSON, glTF,
-  PNG, WAV, FLAC and AV1 MKV. It writes `Native\data\manifest.json`.
-- Run it once after cloning, and again whenever the extractor changes. The game tells you when that is needed.
-- Runs are incremental. `--force` rebuilds everything.
-
-**Today (required before running):**
+**Existing developer commands:**
 
 ```cmd
 build\Debug\VS.Extract.exe extract disks\SLUS-01040.cue Native\data
@@ -418,8 +411,8 @@ build\Debug\VS.Extract.exe bestiary Native\data
   FLAC, form `mkv`). Effect and ending audio are imported separately under `audio\streams`;
   the ending's legacy sector-data row remains `stream`, not a raw readable disc file.
 - `extract` finishes by writing `Native\data\catalogs\assets.json` and `audio.json` (#47). `assets.json`
-  names every `raw` file with a stable asset id (`asset.` + the lowercase disc path, `/` → `.`,
-  e.g. `asset.music.music000.dat`), its size and its original path/sector as provenance. `audio.json`
+  names each `raw` file, size and original path/sector. Audio and background roles have
+  source-path aliases; other source IDs retain the lowercase path spelling. `audio.json`
   maps the executable's music, sound-effect and wave-bank tables and the menu sound files to those ids.
   The importer reads the tables from `SLUS_010.40` and refuses an entry whose sector, directory or
   whole-sector size does not match an extracted file. A failed import leaves the previous catalogs.
@@ -568,7 +561,7 @@ build\Release\VS.Desktop.exe
 
 | Option | Meaning |
 |---|---|
-| `--disc <path>` | Use this disc (`.cue`, `.chd` or extracted folder). By default the exe looks for the `VS_DISC` environment variable, then for `disks\SLUS-01040.cue` (or `SLUS-01040\`) in its own folder or any parent folder, which finds the repo copy in a dev build. |
+| `--disc <path>` | Optional diagnostic disc inspection, also selected by `VS_DISC`. Normal startup opens the prepared data, not a nearby image. |
 | `--data <dir>` | The extracted data (§5). By default `Native\data` in the exe's folder or any parent folder. |
 | `--verify-all` | Desktop and Combat Lab: hash every required original source/dependency, ignoring cached size/time stamps. Use after tools that preserve file timestamps, or when checking source integrity. |
 | `--save-dir <dir>` | Override the native save directory. Use a dedicated ignored directory for tests; the default is `saves` beside the executable. |
@@ -784,7 +777,6 @@ earlier, abandoned emulator-style port (VS 2022/CMake, `vagrant-native.exe`). Th
 | `MSB4019`, `Microsoft.Cpp.Default.props` not found | The selected VS/Build Tools instance lacks C++ targets, or an environment override points to the wrong targets. Add the C++ workload, ClangCL components and Windows SDK to that instance through Visual Studio Installer; check `VCTargetsPath` if explicitly set. With multiple instances, invoke MSBuild from a fully provisioned instance directly. Do not hand-edit generated project imports. Restore warnings such as `NU1503` may accompany this prerequisite failure; they do not establish a source-code compile defect. |
 | `The build tools for ClangCL cannot be found` | Add the two Clang components from §1.1 in the Visual Studio Installer. |
 | `SDL3/SDL.h` not found, or vcpkg errors | Add the **vcpkg package manager** component, check the internet connection, delete `vcpkg_installed\`, and build again. |
-| `no disc found` in `vs-native.log` | Put the files at `disks\SLUS-01040.cue/.bin`, or pass `--disc`. |
 | `no extracted data` in `vs-native.log` | Run the extractor (§5) into `Native\data`, or pass `--data`. |
 | The intro is black, `no converted movie` in the log | FFmpeg was not found during extraction; install it (§1.1) and extract again. |
 | `Asset conversion did not complete: MOV/TITLE.STR` (launcher up to 0.0.10) | That FFmpeg has no `libsvtav1`, usually Gyan's "essentials" build. The disc is fine. Use a full or BtbN build (#254). |

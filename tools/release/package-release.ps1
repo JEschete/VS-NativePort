@@ -1,7 +1,8 @@
 param(
     [string]$Version = 'local-test',
     [string]$OutputDirectory = '',
-    [string]$VcRedistDirectory = ''
+    [string]$VcRedistDirectory = '',
+    [switch]$ConverterOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -16,6 +17,9 @@ if (-not $OutputDirectory) {
 }
 $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
 $name = "VS-NativePort-$Version-win-x64"
+if ($ConverterOnly) {
+    $name = "VS-Extract-$Version-win-x64"
+}
 $stage = Join-Path $OutputDirectory $name
 $archive = "$stage.zip"
 if ((Test-Path -LiteralPath $stage) -or (Test-Path -LiteralPath $archive)) {
@@ -24,6 +28,9 @@ if ((Test-Path -LiteralPath $stage) -or (Test-Path -LiteralPath $archive)) {
 $files = @('VS.Launcher.exe', 'VS.Desktop.exe', 'VS.Extract.exe',
     'SDL3.dll', 'SDL3_shadercross.dll', 'dxcompiler.dll',
     'dav1d.dll', 'sfizz.dll', 'webm.dll', 'chdr.dll', 'sqlite3.dll')
+if ($ConverterOnly) {
+    $files = @('VS.Extract.exe', 'SDL3.dll', 'chdr.dll', 'sqlite3.dll')
+}
 foreach ($file in $files) {
     if (-not (Test-Path -LiteralPath (Join-Path $binaries $file) -PathType Leaf)) {
         throw "Missing Release build file: $file. Build the Release solution first."
@@ -58,16 +65,25 @@ foreach ($file in $files) {
 }
 Get-ChildItem -LiteralPath $VcRedistDirectory -Filter '*.dll' -File |
     Copy-Item -Destination $stage
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Check-Dependencies.ps1') -Destination $stage
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Start-Game.cmd') -Destination $stage
-Copy-Item -LiteralPath (Join-Path $repo 'Docs\TESTER_RELEASE.md') -Destination (Join-Path $stage 'README.md')
+if ($ConverterOnly) {
+    Copy-Item -LiteralPath (Join-Path $repo 'Docs\pipeline\STAGED_CONVERSION.md') -Destination (Join-Path $stage 'README.md')
+    Copy-Item -LiteralPath (Join-Path $repo 'Native\Content\schemas') -Destination $stage -Recurse
+} else {
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Check-Dependencies.ps1') -Destination $stage
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Start-Game.cmd') -Destination $stage
+    Copy-Item -LiteralPath (Join-Path $repo 'Docs\TESTER_RELEASE.md') -Destination (Join-Path $stage 'README.md')
+}
 $notices = Join-Path $stage 'licenses'
 New-Item -ItemType Directory -Path $notices | Out-Null
 Copy-Item -LiteralPath (Join-Path $repo 'LICENSE') -Destination (Join-Path $notices 'VS-NativePort.txt')
 'Microsoft Visual C++ app-local runtime redistribution terms: https://visualstudio.microsoft.com/license-terms/vs2022-cruntime/' |
     Set-Content -LiteralPath (Join-Path $notices 'Microsoft-VC-Runtime.txt') -Encoding UTF8
-foreach ($dependency in @('sdl3', 'sdl3-shadercross', 'directx-dxc', 'spirv-cross', 'spirv-headers',
-        'dav1d', 'libwebm', 'sfizz', 'drlibs', 'nlohmann-json', 'libchdr', 'sqlite3')) {
+$dependencies = @('sdl3', 'nlohmann-json', 'libchdr', 'sqlite3', 'lodepng', 'drlibs')
+if (-not $ConverterOnly) {
+    $dependencies += @('sdl3-shadercross', 'directx-dxc', 'spirv-cross', 'spirv-headers',
+        'dav1d', 'libwebm', 'sfizz')
+}
+foreach ($dependency in $dependencies) {
     $notice = Join-Path $repo "vcpkg_installed\x64-windows\share\$dependency\copyright"
     if (-not (Test-Path -LiteralPath $notice -PathType Leaf)) {
         throw "Missing redistribution notice for $dependency."
