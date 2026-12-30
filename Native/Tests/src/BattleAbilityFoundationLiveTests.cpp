@@ -35,6 +35,7 @@
 #include "Menu/OverlayLoadFixture.hpp"
 #include "Menu/TextBoxTextLive.hpp"
 #include "Menu/UnlockNotificationsLiveFixture.hpp"
+#include "Render/FrameDrawListProbe.hpp"
 #include "Render/NativeTextLayout.hpp"
 #include "State/Progress.hpp"
 #include "TestSupport/BattleCatalogRoot.hpp"
@@ -322,6 +323,27 @@ TEST_CASE("Owned ability rows publish their text and unsigned Risk",
   // The highlighted ability's Risk is drawn on the first assignment frame.
   CHECK(fixture.FirstAssignmentHeaders() ==
         std::array<std::string, 2>{"#255", "RISK"});
+}
+
+TEST_CASE(
+    "Chain and Defense draw the assignment pointer beside the selected row",
+    "[battle-ability-terminal-live][ability-pointer]") {
+  LiveTerminalFixture fixture;
+  const bool defense = GENERATE(false, true);
+  static_cast<void>(fixture.RequireList(defense));
+  static_cast<void>(fixture.FirstAssignmentHeaders());
+  fixture.ResetFrame();
+  fixture.IdleRows();
+  REQUIRE(LiveTerminalFixture::RunAbilities() == 0);
+  const auto draws = render_tests::ListedItems();
+  const auto cursor = std::ranges::find_if(draws, [](const auto& draw) {
+    const auto& origin = draw.polygon.corners.front();
+    return origin.u == 32 && origin.v == 48;
+  });
+  REQUIRE(cursor != draws.end());
+  const auto& tip = cursor->polygon.corners.front();
+  CHECK(tip.x == 180);
+  CHECK(tip.y == 42);
 }
 
 TEST_CASE("Completed MENU2 loads end the ability screen before reentry",
