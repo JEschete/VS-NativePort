@@ -439,7 +439,8 @@ Result<std::array<bool, kTransferSlots>> NativeSlots(const fs::path& saves) {
   return slots;
 }
 
-Result<void> TransferSave(const CardTransfer& request) {
+namespace {
+Result<void> CheckSelection(const CardTransfer& request) {
   if (request.native_slot < 1 || request.native_slot > kTransferSlots ||
       request.card_file < 1 ||
       request.card_file > static_cast<int>(card::kSlotCount)) {
@@ -458,6 +459,49 @@ Result<void> TransferSave(const CardTransfer& request) {
   if (_wcsicmp(extension.c_str(), L".srm") != 0 &&
       _wcsicmp(extension.c_str(), L".mcd") != 0) {
     return std::unexpected("Select a raw .srm or .mcd memory card.");
+  }
+  return {};
+}
+}  // namespace
+
+Result<bool> ConfirmCardDestination(
+    CardTransfer& request, const std::function<bool(const std::string&)>& ask) {
+  request.overwrite = false;
+  if (auto valid = CheckSelection(request); !valid) {
+    return std::unexpected(valid.error());
+  }
+  const bool importing = request.direction == TransferDirection::kImport;
+  const auto& path = importing ? request.saves : request.card;
+  std::error_code error;
+  if (!fs::exists(path, error)) {
+    if (error) {
+      return std::unexpected("Cannot inspect destination: " + error.message());
+    }
+    return true;
+  }
+  if (importing) {
+    const auto slots = NativeSlots(path);
+    if (!slots) return std::unexpected(slots.error());
+    if (!slots->at(request.native_slot - 1)) return true;
+    request.overwrite = ask(std::format(
+        "Overwrite native slot {} with card file {}?\n\n"
+        "The current native save will replace this slot's .bak backup.",
+        request.native_slot, request.card_file));
+  } else {
+    const auto slots = CardSlots(path);
+    if (!slots) return std::unexpected(slots.error());
+    if (!slots->at(request.card_file - 1)) return true;
+    request.overwrite = ask(std::format(
+        "Overwrite card file {} with native slot {}?\n\n"
+        "The current memory card will be backed up beside the card file.",
+        request.card_file, request.native_slot));
+  }
+  return request.overwrite;
+}
+
+Result<void> TransferSave(const CardTransfer& request) {
+  if (auto valid = CheckSelection(request); !valid) {
+    return valid;
   }
   std::error_code error;
   const bool exists = fs::exists(request.card, error);

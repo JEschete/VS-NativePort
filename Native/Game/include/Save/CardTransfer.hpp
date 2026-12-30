@@ -3,6 +3,7 @@
 #include <array>
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <string>
 
 namespace VS::Game::Save {
@@ -26,6 +27,10 @@ inline constexpr int kTransferCardFiles = 5;
 CardSlots(const std::filesystem::path& card);
 [[nodiscard]] std::expected<std::array<bool, kTransferSlots>, std::string>
 NativeSlots(const std::filesystem::path& saves);
+// Recheck the destination after slot selection. A declined overwrite cancels
+// the transfer, and an empty destination never grants replacement consent.
+[[nodiscard]] std::expected<bool, std::string> ConfirmCardDestination(
+    CardTransfer& request, const std::function<bool(const std::string&)>& ask);
 // Offline only: opens the selected catalogs for the duration of the copy.
 [[nodiscard]] std::expected<void, std::string> TransferSave(
     const CardTransfer& request);

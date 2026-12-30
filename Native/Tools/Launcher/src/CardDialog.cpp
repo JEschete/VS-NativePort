@@ -246,29 +246,30 @@ struct CardDialog {
     if (!Ready()) return;
     const auto card = L"card file " + std::to_wstring(request.card_file);
     const auto native = L"native slot " + std::to_wstring(request.native_slot);
-    const bool occupied = Importing() ? native_slots.at(request.native_slot - 1)
-                                      : card_files.at(request.card_file - 1);
     std::wstring prompt = Importing() ? L"Import " + card + L" to " + native
                                       : L"Export " + native + L" to " + card;
-    prompt += L"?\n\nCard: " + request.card.wstring() + L"\nNative saves: " +
-              request.saves.wstring() +
+    const auto paths = L"\n\nCard: " + request.card.wstring() +
+                       L"\nNative saves: " + request.saves.wstring();
+    prompt += L"?" + paths +
               L"\n\nClose the game and emulator. Keep a separate backup.";
-    if (Importing() && occupied) {
-      prompt += L"\nThe current save will replace this slot's .bak backup.";
-    } else if (new_card) {
+    if (new_card) {
       prompt += L"\nA new memory card will be created.";
     } else if (!Importing()) {
       prompt += L"\nA new .bak copy will be kept beside the card.";
     }
-    if (occupied) {
-      prompt += L"\n\nReplace the existing save in " +
-                (Importing() ? native : card) + L"?";
-    }
     if (MessageBoxW(window, prompt.c_str(), kTitle,
-                    MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES) {
-      request.overwrite = occupied;
-      EndDialog(window, IDOK);
+                    MB_YESNO | MB_ICONINFORMATION | MB_DEFBUTTON2) != IDYES) {
+      return;
     }
+    const auto proceed = Game::Save::ConfirmCardDestination(
+        request, [&](const std::string& warning) {
+          const auto message = Platform::Utf8Path(warning).wstring() + paths;
+          return MessageBoxW(
+                     window, message.c_str(), L"Overwrite existing save?",
+                     MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES;
+        });
+    if (!proceed) throw std::runtime_error(proceed.error());
+    if (*proceed) EndDialog(window, IDOK);
   }
 
   void Command(int id, int notification) {

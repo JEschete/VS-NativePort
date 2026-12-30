@@ -2613,6 +2613,24 @@ void CheckCardExport(const native::CardTransfer& request) {
   CHECK_FALSE(native::TransferSave(request));
   CHECK(CardBytes(request.card) == original);
 }
+
+void ConfirmReplacement(native::CardTransfer& request) {
+  REQUIRE(native::ConfirmCardDestination(
+              request, [](const std::string&) { return true; }) == true);
+  REQUIRE(request.overwrite);
+  const auto replaced = native::TransferSave(request);
+  if (!replaced) FAIL(replaced.error());
+}
+
+void CheckNativeReplacement(const fs::path& saves, const std::string& original,
+                            const native::Document& source) {
+  CHECK(VS::test_support::ReadTestFile(saves / "slot98.vssave.bak") ==
+        original);
+  const auto imported =
+      native::Decode(VS::test_support::ReadTestFile(saves / "slot98.vssave"));
+  if (!imported) FAIL(imported.error());
+  CHECK(imported->state.play_ticks == source.state.play_ticks);
+}
 }  // namespace
 
 TEST_CASE("Transfers reject invalid displayed slots before opening any files",
@@ -2631,12 +2649,66 @@ TEST_CASE("Transfers reject invalid displayed slots before opening any files",
   CHECK(fs::is_empty(fixture.scratch.Root()));
 }
 
+TEST_CASE("Card transfer asks again for the actual occupied destination",
+          "[save][card-transfer][card-confirmation]") {
+  const CardFixture fixture;
+  const auto direction =
+      GENERATE(TransferDirection::kImport, TransferDirection::kExport);
+  const bool approve = GENERATE(false, true);
+  native::CardTransfer request{direction,
+                               fixture.path,
+                               fixture.scratch.Root() / "saves",
+                               fixture.scratch.Root(),
+                               99,
+                               1,
+                               true};
+  const auto ask = [&](const std::string& warning) {
+    CHECK(warning.starts_with(
+        direction == TransferDirection::kImport
+            ? "Overwrite native slot 99 with card file 1?"
+            : "Overwrite card file 1 with native slot 99?"));
+    return approve;
+  };
+  REQUIRE(native::ConfirmCardDestination(request, ask) == true);
+  CHECK_FALSE(request.overwrite);
+  // The destination can become occupied after the picker was populated.
+  fixture.Write(CardWithOneFile());
+  fixture.scratch.Write("saves/slot98.vssave", "prior native save");
+  const auto before = CardBytes(fixture.path);
+  CHECK(native::ConfirmCardDestination(request, ask) == approve);
+  CHECK(request.overwrite == approve);
+  CHECK(CardBytes(fixture.path) == before);
+  CHECK(VS::test_support::ReadTestFile(request.saves / "slot98.vssave") ==
+        "prior native save");
+}
+
+TEST_CASE("A backup-only native destination also needs explicit consent",
+          "[save][card-transfer][card-confirmation]") {
+  const CardFixture fixture;
+  fixture.scratch.Write("saves/slot00.vssave.bak", "recovery");
+  native::CardTransfer request{TransferDirection::kImport,
+                               fixture.path,
+                               fixture.scratch.Root() / "saves",
+                               fixture.scratch.Root(),
+                               1,
+                               5,
+                               true};
+  int prompts = 0;
+  CHECK(native::ConfirmCardDestination(request, [&](const std::string&) {
+          ++prompts;
+          return false;
+        }) == false);
+  CHECK(prompts == 1);
+  CHECK_FALSE(request.overwrite);
+  CHECK_FALSE(fs::exists(request.saves / "slot00.vssave"));
+}
+
 TEST_CASE("Offline card decode checks storage beyond the gameplay header",
           "[save][card-transfer]") {
   auto plain = PlainImage({});
-  constexpr std::array magic{std::byte{0x53}, std::byte{0x43}, std::byte{0x11},
-                             std::byte{0x03}};
-  std::ranges::copy(magic, plain.begin());
+  constexpr std::array kMagic{std::byte{0x53}, std::byte{0x43}, std::byte{0x11},
+                              std::byte{0x03}};
+  std::ranges::copy(kMagic, plain.begin());
   auto bytes = Sealed(plain);
   auto valid = bytes;
   REQUIRE(Files::DecodeCardFile(ImageOf(valid)));
@@ -2678,4 +2750,35 @@ TEST_CASE(
   CHECK_FALSE(native::TransferSave(request));
   CHECK(VS::test_support::ReadTestFile(request.saves / "slot98.vssave") ==
         *encoded);
+}
+
+TEST_CASE("Confirmed replacement keeps the prior native save and whole card",
+          "[extract][card-transfer][card-confirmation]") {
+  const CardFixture fixture;
+  native::CardTransfer request{TransferDirection::kExport,
+                               fixture.path,
+                               fixture.scratch.Root() / "saves",
+                               fs::path("Native") / "data",
+                               99,
+                               1};
+  if (!fs::is_regular_file(request.data / "files.tsv")) {
+    SKIP("Prepared game data required for native transfer");
+  }
+  auto source = TransferCheckpoint();
+  const auto original = native::Encode(source);
+  if (!original) FAIL(original.error());
+  fixture.scratch.Write("saves/slot98.vssave", *original);
+  REQUIRE(native::TransferSave(request));
+  const auto before = CardBytes(request.card);
+  ++source.state.play_ticks;
+  const auto changed = native::Encode(source);
+  if (!changed) FAIL(changed.error());
+  fixture.scratch.Write("saves/slot98.vssave", *changed);
+  ConfirmReplacement(request);
+  CheckCardBackup(fixture, before);
+  CHECK(CardBytes(fixture.path) != before);
+  request.direction = TransferDirection::kImport;
+  fixture.scratch.Write("saves/slot98.vssave", *original);
+  ConfirmReplacement(request);
+  CheckNativeReplacement(request.saves, *original, source);
 }

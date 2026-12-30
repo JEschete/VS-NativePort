@@ -625,7 +625,7 @@ struct App {
 
   void Begin(Job requested) {
     if (Busy()) return;
-    const auto settings = CurrentSettings();
+    auto settings = CurrentSettings();
     if (settings.cue.empty()) {
       Error(window, "Choose the .cue, .chd or .bin for your game disc first.");
       return;
@@ -640,7 +640,8 @@ struct App {
         return;
       }
     }
-    StartJob(requested, [this, settings, requested](Completion& completion) {
+    StartJob(requested, [this, settings = std::move(settings),
+                         requested](Completion& completion) {
       if (requested == Job::kVerify) {
         VerifyJob(settings, completion);
       } else {
@@ -904,7 +905,7 @@ struct App {
 
   void BeginUpdate(const LatestRelease& release) {
     if (Busy()) return;
-    StartJob(Job::kUpdate, [this, release](Completion& completion) {
+    StartJob(Job::kUpdate, [this, release = release](Completion& completion) {
       const auto result = InstallRelease(
           release, installation, [this](const std::string& text, int percent) {
             Post(kUpdate, UiUpdate{SetupStage::kDisc, text, percent});

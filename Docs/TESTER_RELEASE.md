@@ -131,7 +131,9 @@ re-extract your game or change the game's save format in place.
   three free blocks. Card file numbers are not emulator controller ports.
 
 The tool supports raw 128 KiB PS1 cards and USA SLUS-01040 saves, not emulator
-save states. It asks before replacing a save. A changed card keeps a unique
+save states. After you confirm the transfer, an occupied destination requires
+a separate **Overwrite existing save?** confirmation. **No** is the default
+and returns to slot selection without writing. A changed card keeps a unique
 `.bak` sibling; the previous native slot becomes its `.vssave.bak`. Unrelated
 card files are retained. Close any app holding the card open before retrying.
 Damaged, linked, deleted-block or remapped cards are refused; recover or
