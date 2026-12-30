@@ -2,18 +2,21 @@
 
 ## Current state
 
-`feature/launcher-card-transfer` through `669b3ba86800cec2fb88d7656bdcf0c49f20cd39`,
-based on `main` at `f57bbaa50`. The [launcher transfer](TESTER_RELEASE.md#transfer-saves)
-and preparation changes are on this branch only. See [#741 transfer verification](https://github.com/JEschete/VS-NativePort/issues/741#issuecomment-8212443351),
-[#741 overwrite consent](https://github.com/JEschete/VS-NativePort/issues/741#issuecomment-8212807799)
+`feature/launcher-card-transfer` through `ce7d99a540bfa64169d9fbf10f3ab3a0df8a9870`,
+based on `main` at `f57bbaa50`. The [Debug build](BUILDING.md#42-visual-studio)
+now orders Desktop and Launcher without a prior Release build. See
+[#742 cold IDE rebuild](https://github.com/JEschete/VS-NativePort/issues/742#issuecomment-8214545350)
 and [#740 Debug Play and console progress](https://github.com/JEschete/VS-NativePort/issues/740#issuecomment-8213322659).
+The [launcher transfer](TESTER_RELEASE.md#transfer-saves) is also branch-only:
+[#741 transfer verification](https://github.com/JEschete/VS-NativePort/issues/741#issuecomment-8212443351)
+and [overwrite consent](https://github.com/JEschete/VS-NativePort/issues/741#issuecomment-8212807799).
 The three Phase 1 blockers remain closed.
 
 ## Next step
 
-Review the Windows picker and Play experience before integration. Use copies
+Review the Windows picker and Play experience before integration, using copies
 of cards and a private state directory. The separate in-game `card-import-export`
-enhancement remains planned; no gameplay switch or other Phase 2 behavior was enabled.
+enhancement remains planned; no Phase 2 behavior was enabled.
 
 ## Open limits
 
