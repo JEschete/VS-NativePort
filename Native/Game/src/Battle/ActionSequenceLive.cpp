@@ -1,11 +1,13 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Battle/ActionSequenceLive.hpp"
 
+#include <algorithm>
 #include <cstdlib>
 #include <iterator>
 #include <memory>
 #include <vector>
 
+#include "Actors/ActorSpawningLive.hpp"
 #include "Actors/ActorStateLive.hpp"
 #include "Actors/AnimationControlLive.hpp"
 #include "Battle/Action.hpp"
@@ -60,15 +62,21 @@ ActionTargetHit Hit(const VS::Battle::HitResult& hit) {
 }
 class LiveAction final : public SequenceAction {
  public:
-  explicit LiveAction(ActionRequestRecord& action) : action_(action) {
+  LiveAction(ActionRequestRecord& action,
+             const std::vector<Actors::SpawnedActor>& removed)
+      : action_(action), removed_(removed) {
     if (const auto* result =
             FindLiveCombatAction(LiveCombatActionForRequest(action))) {
       native_ = *result;
     }
   }
   ActionTargetHit Primary() const override {
-    if (native_) return LiveCombatTarget(native_->source);
-    return Hit(action_.primary_target);
+    if (!native_) return Hit(action_.primary_target);
+    // Reflect Damage can retire this exact attacker in the earlier target pass.
+    if (std::ranges::contains(removed_, native_->intent.source)) {
+      return {.targets_position = true, .target_actor = kActionActorSlots};
+    }
+    return LiveCombatTarget(native_->source);
   }
   ActionTargetHit Target(std::size_t index) const override {
     if (native_) return LiveCombatTarget(native_->hits.at(index));
@@ -87,6 +95,7 @@ class LiveAction final : public SequenceAction {
 
  private:
   ActionRequestRecord& action_;
+  const std::vector<Actors::SpawnedActor>& removed_;
   std::optional<CombatActionResult> native_;
 };
 class LiveWorld final : public ActionSequenceWorld {
@@ -180,7 +189,12 @@ class LiveWorld final : public ActionSequenceWorld {
     Actors::RestoreLiveActorIdlePose(actor);
   }
   void ResolveDefeat(int source, int target) override {
+    const auto identity = Actors::LiveActorIdentityAt(target);
     ResolveLiveActorDefeat(source, target, 1);
+    if (identity != Actors::SpawnedActor::kNone &&
+        Actors::LiveActorIdentityAt(target) != identity) {
+      removed_.push_back(identity);
+    }
   }
   std::uint32_t ControlMode() override { return VS::Field::controlMode; }
   std::int32_t EvaluateRoomEvents() override {
@@ -193,9 +207,10 @@ class LiveWorld final : public ActionSequenceWorld {
 
  private:
   SequenceAction& Bind(ActionRequestRecord& action) {
-    actions_.push_back(std::make_unique<LiveAction>(action));
+    actions_.push_back(std::make_unique<LiveAction>(action, removed_));
     return *actions_.back();
   }
+  std::vector<Actors::SpawnedActor> removed_;
   std::vector<std::unique_ptr<LiveAction>> actions_;
   std::vector<CombatActionId> pending_;
   bool finished_{};
