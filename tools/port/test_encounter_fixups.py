@@ -3895,14 +3895,17 @@ int func_800F9800(void) {
             (root / r"Native\Game\src\Effects\ScreenDistortion\ScreenOverlayLifetime.cpp")
             .read_text(encoding="utf-8").split()
         )
-        self.assertIn("}else{lifetime.read=loader.CompleteRefusedOverlayRead();}", overlay)
+        self.assertIn(
+            "}else{lifetime.read=loader.CompleteRefusedOverlayRead();"
+            "if(lifetime.read==nullptr)returnFailScreenOverlay(lifetime,loader);}",
+            overlay,
+        )
         overlay_live = "".join(
             (root / r"Native\Game\src\Effects\ScreenDistortion\ScreenOverlaysLive.cpp")
             .read_text(encoding="utf-8").split()
         )
-        self.assertIn(
-            "returnScreenOverlayImage().CompleteRefused();", overlay_live
-        )
+        self.assertIn("Content::DiscImageimage_;", overlay_live)
+        self.assertIn("CompleteRefusedOverlayRead()override{returnimage_.CompleteRefused();}", overlay_live)
         runtime = "".join((root / r"Native\Game\src\Effects\EffectRuntime.cpp").read_text(encoding="utf-8").split())
         self.assertIn("if(slot!=nullptr){runtime.EnqueueMenuReload(*slot);}", runtime)
         runtime_tests = (root / r"Native\Tests\src\EffectRuntimeTests.cpp").read_text(encoding="utf-8")
@@ -4101,7 +4104,11 @@ int func_800F9800(void) {
         self.assertIn("overlayRequest=next->Allocate(file);"
                       "if(overlayRequest!=nullptr){if(!next->Enqueue(overlayRequest)){", menu)
         self.assertIn("}else{overlayRequest=next->CompleteRefused();}", menu)
-        self.assertIn("images.failed=overlayRequest==nullptr;", menu)
+        self.assertIn(
+            "if(images.loading==nullptr||overlayRequest==nullptr){returnContent::OverlayLoadResult::kFailed;}",
+            menu,
+        )
+        self.assertIn("Content::OverlayReadStatus(images.loading->Status(overlayRequest))", menu)
         self.assertNotIn("game_over_resources_", files)
         self.assertNotIn("gameOverRequest", files)
         framework = "".join((root / r"Native\Game\src\Menu\Framework\FrameworkLive.cpp").read_text(encoding="utf-8").split())
@@ -4181,6 +4188,7 @@ int func_800F9800(void) {
         self.assertIn("std::optional<Content::NativeImage>pending_image", files_header)
         self.assertIn(
             "voidReleaseGameOverScreen(GameOverScreenInstance&screen){"
+            "VS::Save::MemoryCard::CancelLiveIntroSnapshot();"
             "VS::Game::Save::ResetFileMenuSession(screen.picker);}",
             framework,
         )
