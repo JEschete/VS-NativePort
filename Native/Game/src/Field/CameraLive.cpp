@@ -40,6 +40,7 @@
 #include "Field/PlatformPlacementLive.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
 #include "Field/RoomRenderingLive.hpp"
+#include "Field/TransitionsLiveState.hpp"
 #include "Field/Zone.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
@@ -101,6 +102,15 @@ static_assert(offsetof(VS::Field::CameraTransitionRecord, transition_frames) ==
 
 namespace VS::Field {
 namespace {
+CameraControls playerCamera;
+std::optional<int> playerZoom;
+
+bool ModernOrbitActive() {
+  return playerCamera.modern &&
+         controlMode == static_cast<unsigned>(FieldControlMode::kExploration) &&
+         screenTransitionStep == 0 && cameraTransition == nullptr;
+}
+
 namespace Math = VS::Core::Math;
 
 constexpr std::string_view kChannel = "field.camera";
@@ -377,7 +387,8 @@ std::uint32_t LiveCameraHost::HeldButtons() {
 }
 
 std::uint32_t LiveCameraHost::PressedButtons() {
-  return VS::Input::LiveButtons().pressed;
+  const auto pressed = VS::Input::LiveButtons().pressed;
+  return playerCamera.modern ? pressed & ~kPadRightStickButton : pressed;
 }
 
 std::optional<StickPosition> LiveCameraHost::AnalogRightStick() {
@@ -385,7 +396,10 @@ std::optional<StickPosition> LiveCameraHost::AnalogRightStick() {
   if (port.kind != VS::Input::ControllerKind::kAnalogPad) {
     return std::nullopt;
   }
-  // This existing camera route consumes the physical left stick.
+  if (playerCamera.modern) {
+    return StickPosition{port.right_stick.x, port.right_stick.y};
+  }
+  // The original camera route consumes the physical left stick.
   return StickPosition{.x = port.left_stick.x, .y = port.left_stick.y};
 }
 
@@ -499,8 +513,44 @@ void LiveTrackCameraLookAtWithinDeadZone(const VECTOR* target_position) {
   });
 }
 
+CameraControls& LiveCameraControls() { return playerCamera; }
+void ResetModernZoom() { playerZoom.reset(); }
+
+std::optional<CameraVector> LiveOrbitEye() {
+  if (!ModernOrbitActive() || !playerZoom) return std::nullopt;
+  // Keep intermediate zoom distances out of the game's two-preset save and
+  // scripted camera contracts. Only the rendered field view uses this eye.
+  auto angles = sphericalCamera.values;
+  angles.distance = *playerZoom;
+  return ComputeSphericalCameraPosition(
+      Math::VectorOf(Scratch().camera.look_at), angles);
+}
+
+OrbitInput LiveOrbitInput() {
+  const auto stick = Input::LiveSticks().right;
+  const auto buttons = Input::LivePadButtons();
+  constexpr int kFullTurn = 64;
+  const int shoulders = static_cast<int>((buttons & Input::R1) != 0) -
+                        static_cast<int>((buttons & Input::L1) != 0);
+  const int zoom = static_cast<int>((buttons & Input::R3) != 0) -
+                   static_cast<int>((buttons & Input::L3) != 0);
+  return {Input::MapStickDeadZone(stick.x) + shoulders * kFullTurn,
+          Input::MapStickDeadZone(stick.y), zoom};
+}
+
 void LiveUpdateCameraOrbitInput() {
   RunLive([](CameraHost& host, FieldCameraState& state) {
+    if (ModernOrbitActive() && !host.TargetPagesUseShoulders()) {
+      UpdateModernOrbit(state.spherical, playerZoom, playerCamera,
+                        LiveOrbitInput());
+      if ((host.PressedButtons() & kPadSelect) == 0 &&
+          state.spherical.motion.turn == kNoTurn &&
+          (state.spherical.motion.zoom_mode == kNearZoom ||
+           state.spherical.motion.zoom_mode == kFarZoom)) {
+        return;
+      }
+      if ((host.PressedButtons() & kPadSelect) != 0) ResetModernZoom();
+    }
     UpdateCameraOrbitInput(host, state);
   });
 }
@@ -520,7 +570,7 @@ int LiveUpdateAshleyFollowCamera() {
 
 void LiveUpdateFirstPersonCamera() {
   RunLive([](CameraHost& host, FieldCameraState& state) {
-    UpdateFirstPersonCamera(host, state);
+    UpdateFirstPersonCamera(host, state, playerCamera);
   });
 }
 

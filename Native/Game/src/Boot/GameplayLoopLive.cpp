@@ -146,7 +146,10 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
     VS::Field::isMenuRequestQueued = queued ? 1 : 0;
   }
   [[nodiscard]] std::uint32_t ButtonsPressed() const override {
-    return VS::Input::LiveButtons().pressed;
+    const auto buttons = VS::Input::LiveButtons().pressed;
+    return Field::LiveCameraControls().modern
+               ? buttons & ~Field::kPadRightStickButton
+               : buttons;
   }
   [[nodiscard]] std::uint32_t PreviousButtons() const override {
     return VS::Input::LiveButtons().previous;
@@ -336,7 +339,7 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
   }
   void BuildCameraView() override {
     VS::Field::LiveUpdateCameraFacingState();
-    VS::Render::BuildLiveCameraViewMatrix();
+    VS::Render::BuildLiveCameraViewMatrix(Field::LiveOrbitEye());
   }
   void BeginFirstPersonView() override {
     VS::Field::LiveBeginFirstPersonView();

@@ -93,6 +93,24 @@ struct SphericalCamera {
                          const SphericalCamera&) = default;
 };
 
+enum class CameraSpeed { kSlow, kNormal, kFast, kVeryFast };
+
+struct CameraControls {
+  bool modern = false;
+  CameraSpeed speed = CameraSpeed::kNormal;
+  bool invert_x = false;
+  bool invert_y = false;
+};
+
+struct OrbitInput {
+  int horizontal = 0;
+  int vertical = 0;
+  int zoom = 0;
+};
+
+void UpdateModernOrbit(SphericalCamera& orbit, std::optional<int>& zoom,
+                       const CameraControls& controls, OrbitInput input);
+
 // The frame scratch camera (vs_scratch_t::camera): Q12 world position and
 // look-at, angles (x pitch, y yaw, z roll) and far clip.
 struct ViewCamera {
@@ -293,7 +311,8 @@ void TrackActionCameraTarget(CameraHost& host, FieldCameraState& state,
 // decomp: BATTLE.PRG func_8006EBF8 (src/BATTLE/BATTLE.PRG/146C.c:2668)
 void UpdateAshleyFollowCamera(CameraHost& host, FieldCameraState& state);
 // decomp: BATTLE.PRG func_8006EC7C (src/BATTLE/BATTLE.PRG/146C.c:2687)
-void UpdateFirstPersonCamera(CameraHost& host, FieldCameraState& state);
+void UpdateFirstPersonCamera(CameraHost& host, FieldCameraState& state,
+                             const CameraControls& controls = {});
 // decomp: BATTLE.PRG func_8006EF10 (src/BATTLE/BATTLE.PRG/146C.c:2747)
 void StorePreferredActionCameraDistance(CameraHost& host,
                                         const FieldCameraState& state);

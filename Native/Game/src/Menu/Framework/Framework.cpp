@@ -1193,11 +1193,14 @@ constexpr std::array<std::string_view, 11> kConfigFeatures{{
     "window-mode",
     "frame-interpolation",
 }};
-constexpr std::array<std::string_view, 4> kModFeatures{{
+constexpr std::array<std::string_view, 7> kModFeatures{{
     "control-remapping",
     "edit-controls",
     "background-input",
     "stick-dead-zone",
+    "free-look",
+    "camera-speed",
+    "camera-invert",
 }};
 
 std::span<const std::string_view> Features(CommandPage page) {
@@ -1221,6 +1224,20 @@ std::string ConfigLabel(const Platform::EnhancementSettings& settings,
     return mode == "on" ? "Pad notices: On" : "Pad notices: Off";
   }
   if (id == "edit-controls") return "Edit controls";
+  if (id == "free-look") {
+    return mode == "on" ? "Camera: Modern" : "Camera: Default";
+  }
+  if (id == "camera-speed") {
+    if (mode == "slow") return "Camera speed: Slow";
+    if (mode == "fast") return "Camera speed: Fast";
+    if (mode == "very-fast") return "Camera speed: Very fast";
+    return "Camera speed: Normal";
+  }
+  if (id == "camera-invert") {
+    if (mode == "x") return "Invert: Horizontal";
+    if (mode == "y") return "Invert: Vertical";
+    return mode == "both" ? "Invert: Both" : "Invert: Off";
+  }
   if (id == "stick-dead-zone") {
     return mode == "off" ? "Dead zone: Original"
                          : std::format("Dead zone: {}%", mode);

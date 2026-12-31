@@ -1,6 +1,8 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Field/Camera.hpp"  // NOLINT(build/include): typed API
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -519,6 +521,46 @@ void TrackCameraLookAtWithinDeadZone(CameraHost& host, FieldCameraState& state,
   }
 }
 
+namespace {
+int CameraStep(int axis, CameraSpeed setting, bool invert) {
+  constexpr int kStickRange = 64;
+  constexpr std::array<int, 4> kSpeeds{20, 36, 52, 72};
+  const int speed = kSpeeds.at(static_cast<std::size_t>(setting));
+  const int scaled = std::clamp(axis, -kStickRange, kStickRange) * speed;
+  return (invert ? -scaled : scaled) / kStickRange;
+}
+}  // namespace
+
+void UpdateModernOrbit(SphericalCamera& orbit, std::optional<int>& zoom,
+                       const CameraControls& controls, OrbitInput input) {
+  if (!controls.modern) return;
+  constexpr int kPitchFloor = -896, kPitchCeiling = -64;
+  constexpr int kZoomStep = 24;
+  if (input.horizontal != 0) {
+    orbit.values.yaw =
+        Math::WrappingSubtract(
+            orbit.values.yaw,
+            CameraStep(input.horizontal, controls.speed, controls.invert_x)) &
+        kAngleMask;
+    orbit.motion.turn = kNoTurn;
+    orbit.motion.turn_speed = 0;
+    orbit.motion.target_yaw = orbit.values.yaw;
+  }
+  if (input.vertical != 0) {
+    orbit.values.pitch = std::clamp(
+        Math::WrappingAdd(
+            orbit.values.pitch,
+            CameraStep(input.vertical, controls.speed, controls.invert_y)),
+        kPitchFloor, kPitchCeiling);
+  }
+  if (input.zoom != 0) {
+    const auto start = std::clamp(zoom.value_or(orbit.values.distance),
+                                  kNearCameraDistance, kFarCameraDistance);
+    zoom = std::clamp(start + std::clamp(input.zoom, -1, 1) * kZoomStep,
+                      kNearCameraDistance, kFarCameraDistance);
+  }
+}
+
 // decomp: BATTLE.PRG func_8006E158 (src/BATTLE/BATTLE.PRG/146C.c:2343)
 void UpdateCameraOrbitInput(CameraHost& host, FieldCameraState& state) {
   SphericalCamera& orbit = state.spherical;
@@ -630,7 +672,8 @@ void UpdateAshleyFollowCamera(CameraHost& host, FieldCameraState& state) {
 }
 
 // decomp: BATTLE.PRG func_8006EC7C (src/BATTLE/BATTLE.PRG/146C.c:2687)
-void UpdateFirstPersonCamera(CameraHost& host, FieldCameraState& state) {
+void UpdateFirstPersonCamera(CameraHost& host, FieldCameraState& state,
+                             const CameraControls& controls) {
   OrbitAngles& values = state.spherical.values;
   const std::uint32_t held = host.HeldButtons();
   if ((held & kPadUp) != 0) {
@@ -646,13 +689,18 @@ void UpdateFirstPersonCamera(CameraHost& host, FieldCameraState& state) {
     values.yaw = ReduceAngle(Math::WrappingAdd(values.yaw, kLookStep));
   }
   if (const std::optional<StickPosition> stick = host.AnalogRightStick()) {
+    const auto step = [&controls](std::uint8_t value, bool invert) {
+      const int axis = StickOffset(value);
+      return controls.modern ? CameraStep(axis, controls.speed, invert)
+                             : axis / kStickDivisor;
+    };
     if (IsStickDeflected(stick->x)) {
       values.yaw = ReduceAngle(
-          Math::WrappingAdd(values.yaw, StickOffset(stick->x) / kStickDivisor));
+          Math::WrappingAdd(values.yaw, step(stick->x, controls.invert_x)));
     }
     if (IsStickDeflected(stick->y)) {
-      values.pitch = ReduceAngle(Math::WrappingAdd(
-          values.pitch, StickOffset(stick->y) / kStickDivisor));
+      values.pitch = ReduceAngle(
+          Math::WrappingAdd(values.pitch, step(stick->y, controls.invert_y)));
     }
   }
   if (values.pitch > kMaxFirstPersonPitch) {

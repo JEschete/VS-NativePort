@@ -299,6 +299,10 @@ void SubmitLivePad(ControllerPort port, const PadState& pad, bool connected) {
   };
 }
 
+std::uint32_t LivePadButtons() noexcept {
+  return LinkFor(ControllerPort::kFirst).sample.buttons;
+}
+
 void ResetLivePadLinks() { padLinks = {}; }
 
 // The levels the libpad shim derived from the registered command bytes: the

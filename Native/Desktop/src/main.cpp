@@ -29,6 +29,7 @@
 #include "Core/Log.hpp"
 #include "Diagnostics/GameplayTrace.hpp"
 #include "Event/EventSceneTransitionLive.hpp"
+#include "Field/CameraLive.hpp"
 #include "Field/DoorRecord.hpp"
 #include "Field/RoomLoadingLive.hpp"
 #include "Input/Bindings.hpp"
@@ -53,6 +54,7 @@ namespace Audio = VS::Audio;
 namespace Boot = VS::Boot;
 namespace Content = VS::Content;
 namespace Core = VS::Core;
+namespace Field = VS::Field;
 namespace Game = VS::Game;
 namespace Input = VS::Input;
 namespace Platform = VS::Platform;
@@ -713,6 +715,7 @@ class HostEnhancements {
     }
     if (!run.enhanced) return;
     AttachInput();
+    AttachCamera();
     const auto guide = settings_.Attach(
         "control-help", {"off", "on"}, [](std::string_view, std::string_view) {
           return std::expected<void, std::string>{};
@@ -766,6 +769,8 @@ class HostEnhancements {
   HostEnhancements(const HostEnhancements&) = delete;
   HostEnhancements& operator=(const HostEnhancements&) = delete;
   ~HostEnhancements() {
+    VS::Field::LiveCameraControls() = {};
+    VS::Field::ResetModernZoom();
     VS::Field::SetLiveRoomPrefetch(false);
     Game::Save::EnableCardTransfers(false);
   }
@@ -892,6 +897,37 @@ class HostEnhancements {
     Core::LogInfo("enhancement", "VRR cap {} FPS for {} Hz", *rate,
                   mode->refresh_rate);
     return {};
+  }
+
+  void AttachCamera() {
+    const auto mode = settings_.Attach(
+        "free-look", {"off", "on"}, [](std::string_view, std::string_view to) {
+          Field::LiveCameraControls().modern = to == "on";
+          Field::ResetModernZoom();
+          return std::expected<void, std::string>{};
+        });
+    if (!mode) throw std::logic_error(mode.error());
+    const auto speed = settings_.Attach(
+        "camera-speed", {"normal", "fast", "very-fast", "slow"},
+        [](std::string_view, std::string_view to) {
+          using Speed = Field::CameraSpeed;
+          Field::LiveCameraControls().speed = to == "slow"   ? Speed::kSlow
+                                              : to == "fast" ? Speed::kFast
+                                              : to == "very-fast"
+                                                  ? Speed::kVeryFast
+                                                  : Speed::kNormal;
+          return std::expected<void, std::string>{};
+        });
+    if (!speed) throw std::logic_error(speed.error());
+    const auto invert =
+        settings_.Attach("camera-invert", {"off", "y", "x", "both"},
+                         [](std::string_view, std::string_view to) {
+                           auto& camera = Field::LiveCameraControls();
+                           camera.invert_x = to == "x" || to == "both";
+                           camera.invert_y = to == "y" || to == "both";
+                           return std::expected<void, std::string>{};
+                         });
+    if (!invert) throw std::logic_error(invert.error());
   }
 
   void AttachInput() {

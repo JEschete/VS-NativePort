@@ -31,6 +31,8 @@ void ResetLivePadLinks();
 // Both players' buttons from the last controller update, in the pad word's
 // layout: held, previous, pressed, released, auto-repeat and held ticks.
 [[nodiscard]] ButtonState LiveButtons() noexcept;
+// The mapped buttons before the original analog poll adds synthetic R3.
+[[nodiscard]] std::uint32_t LivePadButtons() noexcept;
 // Includes short physical taps since the previous controller poll without
 // extending the held state or injecting presses into other game modes.
 [[nodiscard]] std::uint32_t LiveAbilityPresses() noexcept;

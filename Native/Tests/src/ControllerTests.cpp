@@ -16,6 +16,7 @@
 #include "Boot/SessionLive.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Log.hpp"
+#include "Field/CameraLive.hpp"
 #include "Input/Actions.hpp"
 #include "Input/Controller.hpp"
 #include "Input/ControllerLive.hpp"
@@ -1155,6 +1156,26 @@ TEST_CASE("Live actions report the last update's held and new buttons",
   FeedLivePad(0);
   CHECK(Input::UpdateLiveControllers() == 1);
   CHECK(Input::LiveActions() == VS::Input::ActionState{});
+}
+
+TEST_CASE("Only an actual stick click zooms while the right stick orbits",
+          "[modern-camera][input-controller]") {
+  const LiveControllerGlobals saved;
+  PrepareLiveControllers();
+  Input::PadState pad;
+  pad.analog = true;
+  pad.sticks = {.lx = 0, .ly = 255, .rx = 255, .ry = 0};
+  Input::SubmitLivePad(ControllerPort::kFirst, pad, true);
+  REQUIRE(Input::UpdateLiveControllers() == 1);
+  CHECK((Input::LiveButtons().held & Input::R3) != 0);
+  const auto orbit = VS::Field::LiveOrbitInput();
+  CHECK(orbit.horizontal == 63);
+  CHECK(orbit.vertical == -64);
+  CHECK(orbit.zoom == 0);
+  pad.held = Input::R3;
+  Input::SubmitLivePad(ControllerPort::kFirst, pad, true);
+  REQUIRE(Input::UpdateLiveControllers() == 1);
+  CHECK(VS::Field::LiveOrbitInput().zoom == 1);
 }
 
 TEST_CASE("Live controller updates publish the legacy stick and port state",

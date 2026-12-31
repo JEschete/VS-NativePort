@@ -109,6 +109,10 @@ int LiveStepCameraLookAtTowardTarget(
 void LiveTrackCameraLookAtWithinDeadZone(
     const VS::Core::Math::VECTOR* target_position);
 // func_8006E158 (146C.c:2641).
+[[nodiscard]] CameraControls& LiveCameraControls();
+[[nodiscard]] OrbitInput LiveOrbitInput();
+void ResetModernZoom();
+[[nodiscard]] std::optional<CameraVector> LiveOrbitEye();
 void LiveUpdateCameraOrbitInput();
 // func_8006E640 (146C.c:2794).
 void LiveTrackActionCameraTarget(int tracked_actor_index);

@@ -352,6 +352,52 @@ TEST_CASE("First-person disable and the action distance follow the flags",
                             "SetPreferredActionCameraDistance 0x900"});
 }
 
+TEST_CASE("Modern orbit wraps yaw, limits pitch and preserves the save zoom",
+          "[field-camera-core][modern-camera]") {
+  fx::SphericalCamera orbit{
+      .values = {.yaw = 1, .pitch = -384, .distance = 1536},
+      .motion = {},
+      .preferred_distance = 1536};
+  std::optional<int> zoom;
+  const auto before = orbit;
+  fx::UpdateModernOrbit(orbit, zoom, {}, {64, 64, 1});
+  CHECK(orbit == before);
+  const fx::CameraControls controls{.modern = true};
+  fx::UpdateModernOrbit(orbit, zoom, controls, {64, 64, 1});
+  CHECK(orbit.values.yaw == 4061);
+  CHECK(orbit.values.pitch == -348);
+  CHECK(zoom == 1560);
+  for (int i = 0; i < 50; ++i) {
+    fx::UpdateModernOrbit(orbit, zoom, controls, {0, -64, 1});
+  }
+  CHECK(zoom == fx::kFarCameraDistance);
+  CHECK(orbit.values.pitch > -1024);
+  CHECK(orbit.values.distance == before.values.distance);
+}
+
+TEST_CASE(
+    "Speed and axis inversion change Modern rotation without a turn latch",
+    "[field-camera-core][modern-camera]") {
+  fx::SphericalCamera camera{
+      .values = {.yaw = 1024, .pitch = -384, .distance = 2304}, .motion = {}};
+  std::optional<int> zoom;
+  fx::UpdateModernOrbit(camera, zoom,
+                        {.modern = true, .speed = fx::CameraSpeed::kSlow},
+                        {32, -32, -1});
+  CHECK(camera.values.yaw == 1014);
+  CHECK(camera.values.pitch == -394);
+  CHECK(zoom == 2280);
+  fx::UpdateModernOrbit(camera, zoom,
+                        {.modern = true,
+                         .speed = fx::CameraSpeed::kFast,
+                         .invert_x = true,
+                         .invert_y = true},
+                        {32, -32, 0});
+  CHECK(camera.values.yaw == 1040);
+  CHECK(camera.values.pitch == -368);
+  CHECK(camera.motion.turn == fx::kNoTurn);
+}
+
 TEST_CASE("Camera orbit positions round trip through the synced angles",
           "[field-camera][field-camera-core]") {
   fx::FieldCameraState state;

@@ -45,6 +45,21 @@ from 10% to 30%. Choose the smallest value that keeps a resting stick still.
 Center both sticks after changing this. The setting changes the response,
 not Ashley's walk or run speed.
 
+## Modern camera (Enhanced)
+
+Choose **Mods > Camera > Modern** to freely rotate and pitch the field
+camera with the right stick. L1/R1 also turn continuously. Hold L3 to
+zoom in or R3 to zoom out; release at any intermediate distance. Select
+returns to the original zoom presets. Start still enters first-person view
+when available. Use the right stick to look, then Start or Cross to exit.
+**Camera speed** and **Invert** adjust the response and both axes separately.
+Choose **Default** to return to the original controls.
+
+Target selection and event cameras keep their original controls. Intermediate
+zoom is a view adjustment, not a new zoom value in your save file. The
+camera preferences are kept between launches; the temporary zoom resets
+when changing modes or starting another session.
+
 ## Shortcuts while exploring
 
 When Ashley is ready and a menu is not already pending, **hold L2 first**.

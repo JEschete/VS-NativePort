@@ -45,6 +45,7 @@
 #include "Event/ScriptVmLive.hpp"
 #include "Event/ScriptVmLiveState.hpp"
 #include "Field/BackgroundLive.hpp"
+#include "Field/CameraLive.hpp"
 #include "Field/DoorMatchList.hpp"
 #include "Field/EnvironmentLive.hpp"
 #include "Field/GimmickResourcesLive.hpp"
@@ -484,6 +485,7 @@ class EntryModules final : public ModeModules {
 // reset only because nothing cleared it; the title overlay overwrote it anyway,
 // so a new session matches the first boot instead of inheriting its values.
 void ResetLiveSessionState() {
+  Field::ResetModernZoom();
   VS::Save::MemoryCard::CancelLiveIntroSnapshot();
   Field::LiveReleaseTiledBackground();
   VS::Game::Save::ResetSession();
