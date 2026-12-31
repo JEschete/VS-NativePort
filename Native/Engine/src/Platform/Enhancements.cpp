@@ -54,6 +54,7 @@ constexpr EnhancementFeature Mod(std::string_view id, std::uint16_t issue) {
 // #95 (timing) and #106 (chain input) are baseline correctness with no switch.
 // Each #97 effect treatment gets its own row once that ticket names it.
 constexpr std::array kPhaseTwo{
+    Improvement("window-mode", 757, EnhancementAvailability::kApproved),
     Improvement("frame-interpolation", 89, EnhancementAvailability::kApproved),
     Improvement("widescreen", 90),
     Improvement("resolution-scale", 91, EnhancementAvailability::kApproved),

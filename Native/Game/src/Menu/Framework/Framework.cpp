@@ -1178,7 +1178,7 @@ void SlidePanelRow(Context& ctx, int line, int x, std::string_view label,
   row.selected = selected;
 }
 
-constexpr std::array<std::string_view, 8> kConfigFeatures{{
+constexpr std::array<std::string_view, 9> kConfigFeatures{{
     "vsync",
     "frame-pacing",
     "loading-prefetch",
@@ -1186,6 +1186,7 @@ constexpr std::array<std::string_view, 8> kConfigFeatures{{
     "resolution-scale",
     "image-filtering",
     "interface-scale",
+    "window-mode",
     "frame-interpolation",
 }};
 constexpr int kConfigBack = static_cast<int>(kConfigFeatures.size());
@@ -1198,7 +1199,12 @@ std::string ConfigLabel(const Platform::EnhancementSettings& settings,
   const auto mode = settings.Mode(id);
   if (id == "vsync") return mode == "on" ? "VSync: On" : "VSync: Off";
   if (id == "frame-interpolation") {
-    return mode == "on" ? "Interpolation: On" : "Interpolation: Off";
+    return mode == "on" ? "Frame rate: Smooth" : "Frame rate: Original";
+  }
+  if (id == "window-mode") {
+    return mode == "fullscreen"   ? "Window: Fullscreen"
+           : mode == "borderless" ? "Window: Borderless"
+                                  : "Window: Windowed";
   }
   if (id == "loading-prefetch") {
     return mode == "on" ? "Room prefetch: On" : "Room prefetch: Off";

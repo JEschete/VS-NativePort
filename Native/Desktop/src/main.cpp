@@ -698,11 +698,11 @@ class PresentationProbe {
 class HostEnhancements {
  public:
   HostEnhancements(const RunSettings& run, Game::GameplayTrace* trace,
-                   Render::Device& gpu, SDL_Window* window,
+                   Render::Device& gpu, Platform::App& app,
                    Render::FieldText& field)
       : settings_(kDevelopmentEnhancements, std::span(&kProbeFeature, 1)),
         field_(field),
-        window_(window),
+        window_(app.Window()),
         preferences_(run.enhancement_config),
         switches_(run.development_switches),
         trace_(trace) {
@@ -712,6 +712,15 @@ class HostEnhancements {
       if (!attached) throw std::logic_error(attached.error());
     }
     if (!run.enhanced) return;
+    const auto window_mode = settings_.Attach(
+        "window-mode", {"windowed", "fullscreen", "borderless"},
+        [&app](std::string_view, std::string_view to) {
+          using Mode = Platform::WindowMode;
+          return app.SetWindowMode(to == "fullscreen"   ? Mode::kFullscreen
+                                   : to == "borderless" ? Mode::kBorderless
+                                                        : Mode::kWindowed);
+        });
+    if (!window_mode) throw std::logic_error(window_mode.error());
     AttachDisplay(gpu);
     const auto interpolation =
         settings_.Attach("frame-interpolation", {"off", "on"},
@@ -1244,7 +1253,7 @@ int RunDesktop(int argc, char** argv, Game::GameplayTrace* trace,
   if (!OpenDisplay(app, gpu, settings, trace)) return 1;
   const Render::ScopedNativeRenderer native_scope(gpu.Native());
   Render::FieldText field_text(gpu.Native());
-  HostEnhancements enhancements(settings, trace, gpu, app.Window(), field_text);
+  HostEnhancements enhancements(settings, trace, gpu, app, field_text);
   enhancements.ApplyAt(0);
   if (trace != nullptr) {
     RecordSessionStart(*trace, options, settings, enhancements);

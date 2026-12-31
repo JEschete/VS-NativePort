@@ -1463,6 +1463,8 @@ void OpenDisplayConfig(CommandFixture& f,
   }
   REQUIRE(controls.settings.Attach("image-filtering", {"off", "auto", "linear"},
                                    accept));
+  REQUIRE(controls.settings.Attach(
+      "window-mode", {"windowed", "fullscreen", "borderless"}, accept));
   REQUIRE(
       controls.settings.Attach("frame-pacing", {"off", "60", "120"}, accept));
   f.state.controls = &controls;
@@ -1488,6 +1490,33 @@ TEST_CASE("Enhanced Config queues individual display changes",
   CHECK(settings.Mode("frame-pacing") == "120");
 }
 
+TEST_CASE("Original cadence and window mode restore independently of the cap",
+          "[menu-framework][preset][pacing]") {
+  VS::Platform::EnhancementSettings settings(false);
+  VS::Platform::EnhancementControls controls{settings};
+  CommandFixture f(true);
+  OpenDisplayConfig(f, controls);
+  f.Press(Button::Up);
+  f.Press(Button::Up);
+  f.Press(Button::Right);
+  REQUIRE(settings.ApplyPending().size() == 1);
+  CHECK(settings.Mode("frame-interpolation") == "on");
+  f.Press(Button::Left);
+  REQUIRE(settings.ApplyPending().size() == 1);
+  f.Press(Button::Up);
+  f.Press(Button::Left);
+  REQUIRE(settings.ApplyPending().size() == 1);
+  VS::Platform::EnhancementSettings restored(false);
+  VS::Platform::EnhancementControls next{restored};
+  CommandFixture restart(true);
+  OpenDisplayConfig(restart, next);
+  REQUIRE(restored.RequestPreferences(settings.FormatPreferences()).empty());
+  REQUIRE(restored.ApplyPending().size() == 1);
+  CHECK(restored.Mode("window-mode") == "borderless");
+  CHECK(restored.IsBase("frame-interpolation"));
+  CHECK(restored.IsBase("frame-pacing"));
+}
+
 TEST_CASE("Room prefetch is independent of display modes and wraps to Back",
           "[menu-framework][preset][prefetch]") {
   VS::Platform::EnhancementSettings settings(false);
@@ -1501,7 +1530,7 @@ TEST_CASE("Room prefetch is independent of display modes and wraps to Back",
   CHECK(settings.Mode("loading-prefetch") == "on");
   CHECK(settings.IsBase("vsync"));
   CHECK(settings.IsBase("frame-pacing"));
-  for (int i = 0; i < 7; ++i) f.Press(Button::Down);
+  for (int i = 0; i < 8; ++i) f.Press(Button::Down);
   CHECK(f.state.main_menu.panel.choice == 0);
   f.Press(Button::Up);
   f.Press(Button::Circle);

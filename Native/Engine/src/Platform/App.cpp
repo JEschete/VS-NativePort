@@ -16,6 +16,57 @@ namespace VS::Platform {
 
 App::~App() { Shutdown(); }
 
+namespace {
+std::expected<void, std::string> ApplyMode(SDL_Window* window, bool fullscreen,
+                                           const SDL_DisplayMode* exclusive) {
+  if ((!fullscreen && !SDL_SetWindowFullscreen(window, false)) ||
+      !SDL_SetWindowFullscreenMode(window, exclusive) ||
+      (fullscreen && !SDL_SetWindowFullscreen(window, true))) {
+    return std::unexpected(std::string("Window mode: ") + SDL_GetError());
+  }
+  if (!SDL_SyncWindow(window)) {
+    return std::unexpected("Window mode change timed out");
+  }
+  if (((SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0) !=
+          fullscreen ||
+      (SDL_GetWindowFullscreenMode(window) != nullptr) !=
+          (exclusive != nullptr)) {
+    return std::unexpected("Window mode refused by display");
+  }
+  return {};
+}
+}  // namespace
+
+std::expected<void, std::string> App::SetWindowMode(WindowMode mode) {
+  if (!window_) return std::unexpected("Window has not been created");
+  const bool fullscreen =
+      (SDL_GetWindowFlags(window_) & SDL_WINDOW_FULLSCREEN) != 0;
+  const auto* current = SDL_GetWindowFullscreenMode(window_);
+  const SDL_DisplayMode previous = current ? *current : SDL_DisplayMode{};
+  SDL_DisplayMode exclusive{};
+  if (mode == WindowMode::kFullscreen) {
+    const auto display = SDL_GetDisplayForWindow(window_);
+    const auto* desktop = SDL_GetDesktopDisplayMode(display);
+    if (!desktop || !SDL_GetClosestFullscreenDisplayMode(
+                        display, desktop->w, desktop->h, desktop->refresh_rate,
+                        true, &exclusive)) {
+      return std::unexpected(std::string("Fullscreen mode: ") + SDL_GetError());
+    }
+  }
+  const auto changed =
+      ApplyMode(window_, mode != WindowMode::kWindowed,
+                mode == WindowMode::kFullscreen ? &exclusive : nullptr);
+  if (!changed) {
+    if (const auto restored =
+            ApplyMode(window_, fullscreen, current ? &previous : nullptr);
+        !restored) {
+      return std::unexpected(changed.error() +
+                             "; rollback: " + restored.error());
+    }
+  }
+  return changed;
+}
+
 std::expected<void, std::string> App::Init(const WindowDesc& desc) {
   const SDL_InitFlags devices =
       desc.initialize_devices ? SDL_INIT_AUDIO | SDL_INIT_GAMEPAD : 0;

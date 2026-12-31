@@ -14,6 +14,8 @@ union SDL_Event;
 
 namespace VS::Platform {
 
+enum class WindowMode { kWindowed, kFullscreen, kBorderless };
+
 struct WindowDesc {
   static constexpr i32 kDefaultWidth = 1280;
   static constexpr i32 kDefaultHeight = 960;
@@ -44,6 +46,7 @@ class App {
   bool PumpEvents(const std::function<void(const SDL_Event&)>& handler);
 
   SDL_Window* Window() const { return window_; }
+  [[nodiscard]] std::expected<void, std::string> SetWindowMode(WindowMode mode);
   bool HasInputFocus() const;
 
  private:
