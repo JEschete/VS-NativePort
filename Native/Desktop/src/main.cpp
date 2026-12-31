@@ -712,6 +712,11 @@ class HostEnhancements {
       if (!attached) throw std::logic_error(attached.error());
     }
     if (!run.enhanced) return;
+    const auto guide = settings_.Attach(
+        "control-help", {"off", "on"}, [](std::string_view, std::string_view) {
+          return std::expected<void, std::string>{};
+        });
+    if (!guide) throw std::logic_error(guide.error());
     const auto window_mode = settings_.Attach(
         "window-mode", {"windowed", "fullscreen", "borderless"},
         [&app](std::string_view, std::string_view to) {

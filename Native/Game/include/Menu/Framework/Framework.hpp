@@ -313,6 +313,7 @@ struct ListTextIds {
 enum class CommandPage : std::uint8_t {
   kRoot,
   kConfig,
+  kGuide,
   kMods,
   kExit,
   kConfirmTitle,

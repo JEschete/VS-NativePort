@@ -1,0 +1,70 @@
+# Original controls and combinations
+
+These are logical pad buttons. The [bindings file](BUILDING.md) maps physical
+inputs to them. In Enhanced, enable **Config > Button guide** and press
+**Square** in Config for the short reference. Left/Right changes pages;
+Cross returns. This does not replace Quick Manual.
+
+| Pad | Default keyboard | Field use |
+|---|---|---|
+| D-pad | Arrows | Move; adjacent directions give diagonals. |
+| Square | Z | Jump in place, or jump in the direction of travel. |
+| R2 | 3 | Hold with direction to walk. Add Square to jump at walking speed rather than running speed. Action poses can restrict jumping. |
+| Cross | X | Interact with what you face. Open a door, then walk through. Also puts a drawn weapon away. |
+| Circle | C | Draw a weapon or start targeting when ready. Confirm in menus. |
+| Triangle | S | Open commands. Cross or Triangle backs out of most menus. |
+| L1 / R1 | Q / E | Orbit left or right. Holding both does not start another turn. Target pages can take these buttons instead. |
+| Select | Backspace | Switch between the original zoom distances. |
+| Start or R3 | Enter or stick click | While standing and free, enter first-person view. Look with directions; Cross, Start or R3 leaves it. Not a two-button chord. |
+| L2 | 1 | Hold to display the shortcuts below. |
+
+R3 and L3 have no default keyboard key. In original analog mode a large
+right-stick deflection can also signal R3. The left stick moves Ashley.
+
+## Shortcuts while exploring
+
+When Ashley is ready and a menu is not already pending, **hold L2 first**.
+Press one other button while the shortcuts are up. Release L2 to cancel.
+Unavailable schools, abilities and actions stay locked. Simultaneous choices
+are checked in the order shown, not combined into a new action.
+
+| L2 plus | Shortcut |
+|---|---|
+| Circle | Warlock |
+| Triangle | Shaman |
+| Square | Sorcerer |
+| Cross | Enchanter |
+| Up | Items |
+| Down | Break Arts |
+| Right | Chain Abilities |
+| Left | Defense Abilities |
+
+## Combat and screens
+
+- **Area targeting:** move across the ground with directions. Hold Square
+  and use Up/Down to adjust height where allowed. During pitch selection
+  Up/Down already changes height. L2 cycles groups in the target list.
+- **Chains and defense:** press an assigned Square, Triangle or Circle at
+  the cue. Alternate slots; holding a button or repeating the previous
+  slot is not a follow-up. Simultaneous presses resolve Square, Triangle,
+  then Circle, not multiple abilities.
+- **Map and Bestiary viewer:** right stick rotates. Otherwise hold L2 and
+  move the left stick or D-pad to rotate, or hold R2 with Up/Down or the
+  left stick vertically to zoom. L2 wins over R2. On the map, directions
+  alone pan and Start restores the room view.
+- **Status:** hold L2 with directions in limb selection, or Square with
+  directions in the status-effect list, to rotate the preview.
+- **Quick Manual:** Square + Up/Down turns whole pages instead of scrolling
+  lines. A fresh press at either end wraps.
+- **Inventory and container categories:** L1 or Left goes back, R1 or Right
+  goes forward. Combining a direction with its matching shoulder does not
+  double-step. Opposing groups cancel. Both shoulders together suppress
+  ordinary paging in equipment details, container details, status, map
+  and bestiary, and suppress cursor movement while renaming.
+
+## Soft reset
+
+**L1 + L2 + R1 + R2 + Start + Select** (Q + 1 + E + 3 + Enter + Backspace
+by default) resets when the game permits it. Complete the chord with a
+fresh press. Holding an already complete chord does not retrigger it.
+**Unsaved progress can be lost.** This is not a save or a desktop exit.

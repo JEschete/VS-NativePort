@@ -67,6 +67,7 @@ constexpr std::uint32_t kPadLLeft = 0x8000;
 constexpr std::uint32_t kPadRUp = 0x10;
 constexpr std::uint32_t kPadRRight = 0x20;
 constexpr std::uint32_t kPadRDown = 0x40;
+constexpr std::uint32_t kPadRLeft = 0x80;
 
 using Render::InterfacePalette;
 constexpr Layer kOverlayFront{.base = LayerBase::kOverlay, .slot = 0};
@@ -1178,7 +1179,7 @@ void SlidePanelRow(Context& ctx, int line, int x, std::string_view label,
   row.selected = selected;
 }
 
-constexpr std::array<std::string_view, 9> kConfigFeatures{{
+constexpr std::array<std::string_view, 10> kConfigFeatures{{
     "vsync",
     "frame-pacing",
     "loading-prefetch",
@@ -1186,6 +1187,7 @@ constexpr std::array<std::string_view, 9> kConfigFeatures{{
     "resolution-scale",
     "image-filtering",
     "interface-scale",
+    "control-help",
     "window-mode",
     "frame-interpolation",
 }};
@@ -1198,6 +1200,9 @@ std::string ConfigLabel(const Platform::EnhancementSettings& settings,
   const auto id = kConfigFeatures.at(index);
   const auto mode = settings.Mode(id);
   if (id == "vsync") return mode == "on" ? "VSync: On" : "VSync: Off";
+  if (id == "control-help") {
+    return mode == "on" ? "Button guide: On" : "Button guide: Off";
+  }
   if (id == "frame-interpolation") {
     return mode == "on" ? "Frame rate: Smooth" : "Frame rate: Original";
   }
@@ -1238,7 +1243,8 @@ void ConfigRows(Context& ctx, const Platform::EnhancementControls& controls,
   const auto line = [&](int index, int width, std::string_view label) {
     const int x = kScreenWidth - width;
     if (opening) {
-      SlidePanelRow(ctx, index, x, label, index == kConfigFirst);
+      SlidePanelRow(ctx, index, x, label,
+                    index == kConfigFirst + ctx.state.main_menu.panel.choice);
       return;
     }
     const auto& current = ctx.state.row_text.at(index).label;
@@ -1251,8 +1257,11 @@ void ConfigRows(Context& ctx, const Platform::EnhancementControls& controls,
                          label);
     }
   };
+  const auto help = controls.settings.IsBase("control-help")
+                        ? "Left / Right to change."
+                        : "Square: Button guide";
   line(kPanelMessageRow, kScreenWidth - kPanelX,
-       controls.notice.empty() ? "Left / Right to change." : controls.notice);
+       controls.notice.empty() ? help : controls.notice);
   for (int i = 0; i < kConfigBack; ++i) {
     line(kConfigFirst + i, kConfigWidth, ConfigLabel(controls.settings, i));
   }
@@ -1289,10 +1298,42 @@ void ChangeConfig(Context& ctx, Platform::EnhancementControls& controls,
   ctx.host.PlaySound(MenuSound::kChange);
 }
 
+constexpr std::array<std::array<std::string_view, 10>, 3> kGuidePages{{
+    {{"FIELD   1 / 3", "Direction: Run", "R2 + direction: Walk", "Square: Jump",
+      "Move + Square: Running jump", "Hold R2 for a walking jump",
+      "L1 / R1: Turn    Select: Zoom", "Start or R3: First person",
+      "Reset: L1 + L2 + R1 + R2", "+ Start + Select. Unsaved data lost!"}},
+    {{"SHORTCUTS   2 / 3", "Hold L2, then press one button", "Circle: Warlock",
+      "Triangle: Shaman", "Square: Sorcerer", "Cross: Enchanter", "Up: Items",
+      "Down: Break Arts", "Right: Chain Abilities", "Left: Defense Abilities"}},
+    {{"CONTEXT   3 / 3", "Area aim: Square + Up / Down",
+      "Chain or defend: time a fresh", "Square, Triangle or Circle press",
+      "Map and Bestiary: L2 + direction", "to rotate, R2 + Up / Down to zoom",
+      "Status limbs: L2 + direction", "Status effects: Square + direction",
+      "Manual: Square + Up / Down", "turns a whole page"}},
+}};
+
+void ShowGuide(Context& ctx, int page) {
+  constexpr int kGuideX = 80;
+  ctx.state.main_menu.panel = {.page = CommandPage::kGuide, .choice = page};
+  std::ranges::fill(ctx.host.Rows(), MenuRow{});
+  const auto& lines = kGuidePages.at(page);
+  int row = 0;
+  for (const auto text : lines) {
+    SlidePanelRow(ctx, row++, kGuideX, text);
+  }
+  SlidePanelRow(ctx, row, kGuideX, "Left / Right: Page    Cross: Back", true);
+}
+
 void UpdateConfig(Context& ctx, const Settings& settings,
                   Platform::EnhancementControls& controls) {
   auto& choice = ctx.state.main_menu.panel.choice;
   const auto pressed = ctx.host.Input().pressed;
+  if ((pressed & kPadRLeft) != 0 && !controls.settings.IsBase("control-help")) {
+    ctx.host.PlaySound(MenuSound::kSelect);
+    ShowGuide(ctx, 0);
+    return;
+  }
   const bool select = (pressed & kPadRRight) != 0;
   if ((pressed & (kPadRUp | kPadRDown)) != 0 ||
       (select && choice == kConfigBack)) {
@@ -1349,6 +1390,21 @@ void UpdateCommandPanel(Context& ctx, const Settings& settings) {
   const auto buttons = ctx.host.Input();
   SetCommandLabel(ctx, MenuCommand::kMenu);
   if (!AreMenuRowsIdle(ctx)) return;
+  if (page == CommandPage::kGuide && ctx.state.controls) {
+    if ((buttons.pressed & (kPadRDown | kPadRUp | kPadRLeft | kPadRRight)) !=
+        0) {
+      ctx.host.PlaySound(MenuSound::kLeave);
+      const auto guide = std::ranges::find(kConfigFeatures, "control-help");
+      OpenCommandPanel(ctx, CommandPage::kConfig,
+                       static_cast<int>(guide - kConfigFeatures.begin()));
+    } else if ((buttons.pressed & (kPadLLeft | kPadLRight)) != 0) {
+      ctx.host.PlaySound(MenuSound::kChange);
+      ShowGuide(ctx, StepChoice(panel.choice,
+                                static_cast<int>(kGuidePages.size()) - 1,
+                                (buttons.pressed & kPadLLeft) != 0));
+    }
+    return;
+  }
   if (page == CommandPage::kConfig && ctx.state.controls) {
     UpdateConfig(ctx, settings, *ctx.state.controls);
     return;

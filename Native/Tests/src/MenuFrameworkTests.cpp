@@ -1457,8 +1457,8 @@ void OpenDisplayConfig(CommandFixture& f,
   REQUIRE(controls.settings.Attach("resolution-scale", {"off", "2x"}, accept));
   REQUIRE(controls.settings.Attach("interface-scale",
                                    {"off", "safe", "compact"}, accept));
-  for (const auto* feature :
-       {"frame-interpolation", "loading-prefetch", "card-import-export"}) {
+  for (const auto* feature : {"frame-interpolation", "loading-prefetch",
+                              "card-import-export", "control-help"}) {
     REQUIRE(controls.settings.Attach(feature, {"off", "on"}, accept));
   }
   REQUIRE(controls.settings.Attach("image-filtering", {"off", "auto", "linear"},
@@ -1490,6 +1490,40 @@ TEST_CASE("Enhanced Config queues individual display changes",
   CHECK(settings.Mode("frame-pacing") == "120");
 }
 
+namespace {
+void ChangeSetting(CommandFixture& f,
+                   VS::Platform::EnhancementSettings& settings,
+                   Button direction) {
+  f.Press(direction);
+  const auto changes = settings.ApplyPending();
+  REQUIRE(changes.size() == 1);
+  REQUIRE_FALSE(changes.front().error);
+}
+}  // namespace
+
+TEST_CASE("The optional button guide wraps and returns without a submenu load",
+          "[menu-framework][preset][control-help]") {
+  VS::Platform::EnhancementSettings settings(false);
+  VS::Platform::EnhancementControls controls{settings};
+  CommandFixture f(true);
+  OpenDisplayConfig(f, controls);
+  f.Press(Button::Square);
+  CHECK(f.state.main_menu.panel.page == CommandPage::kConfig);
+  for (int i = 0; i < 4; ++i) f.Press(Button::Up);
+  ChangeSetting(f, settings, Button::Right);
+  f.Press(Button::Square);
+  REQUIRE(f.state.main_menu.panel.page == CommandPage::kGuide);
+  CHECK(f.host.rows.front().w != 0);
+  f.Press(Button::Left);
+  CHECK(f.state.main_menu.panel.choice == 2);
+  f.Press(Button::Right);
+  CHECK(f.state.main_menu.panel.choice == 0);
+  f.Press(Button::Cross);
+  CHECK(f.state.main_menu.panel.page == CommandPage::kConfig);
+  ChangeSetting(f, settings, Button::Left);
+  CHECK(settings.IsBase("control-help"));
+}
+
 TEST_CASE("Original cadence and window mode restore independently of the cap",
           "[menu-framework][preset][pacing]") {
   VS::Platform::EnhancementSettings settings(false);
@@ -1498,14 +1532,11 @@ TEST_CASE("Original cadence and window mode restore independently of the cap",
   OpenDisplayConfig(f, controls);
   f.Press(Button::Up);
   f.Press(Button::Up);
-  f.Press(Button::Right);
-  REQUIRE(settings.ApplyPending().size() == 1);
+  ChangeSetting(f, settings, Button::Right);
   CHECK(settings.Mode("frame-interpolation") == "on");
-  f.Press(Button::Left);
-  REQUIRE(settings.ApplyPending().size() == 1);
+  ChangeSetting(f, settings, Button::Left);
   f.Press(Button::Up);
-  f.Press(Button::Left);
-  REQUIRE(settings.ApplyPending().size() == 1);
+  ChangeSetting(f, settings, Button::Left);
   VS::Platform::EnhancementSettings restored(false);
   VS::Platform::EnhancementControls next{restored};
   CommandFixture restart(true);
@@ -1530,7 +1561,7 @@ TEST_CASE("Room prefetch is independent of display modes and wraps to Back",
   CHECK(settings.Mode("loading-prefetch") == "on");
   CHECK(settings.IsBase("vsync"));
   CHECK(settings.IsBase("frame-pacing"));
-  for (int i = 0; i < 8; ++i) f.Press(Button::Down);
+  for (int i = 0; i < 9; ++i) f.Press(Button::Down);
   CHECK(f.state.main_menu.panel.choice == 0);
   f.Press(Button::Up);
   f.Press(Button::Circle);

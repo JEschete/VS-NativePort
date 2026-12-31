@@ -104,6 +104,8 @@ them. **Mods** is empty.
   extra space at the edges. **Compact** leaves a larger margin. Use 2x
   resolution or higher for finer text at reduced sizes. Neither mode zooms
   or crops the room or changes the script.
+- **Button guide** adds an optional reference in Config. Press Square to
+  read the [original combinations](CONTROLS.md) and Left/Right to turn pages.
 - **Window** starts **Windowed**. **Fullscreen** requests an exclusive mode
   at desktop resolution. **Borderless** fills the desktop without an exclusive
   mode. Both preserve the game's aspect ratio.

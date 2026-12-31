@@ -64,7 +64,7 @@ constexpr std::array kPhaseTwo{
     Improvement("frame-pacing", 94, EnhancementAvailability::kApproved),
     Improvement("loading-prefetch", 96, EnhancementAvailability::kApproved),
     Mod("control-remapping", 98),
-    Improvement("control-help", 99),
+    Improvement("control-help", 99, EnhancementAvailability::kApproved),
     Improvement("device-prompts", 100),
     Mod("stick-dead-zone", 101),
     Mod("free-look", 102),
