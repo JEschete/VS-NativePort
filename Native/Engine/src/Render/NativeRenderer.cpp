@@ -14,6 +14,7 @@
 #include <format>
 #include <limits>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -471,15 +472,18 @@ void AlignSpriteTexels(Draw& draw, const NativeRect& view,
       std::trunc(tl.u) != tl.u || std::trunc(tl.v) != tl.v) {
     return;
   }
-  // A 1:1 sprite names texel centres at logical pixels. Centre each group
-  // of physical samples on that texel rather than spilling into the next cell.
   const float u = tr.u - tl.u;
   const float v = bl.v - tl.v;
   if (std::abs(u) != tr.x - tl.x || std::abs(v) != bl.y - tl.y) return;
-  const float dx = 0.5f * (1.0f - static_cast<float>(logical.width) /
-                                      static_cast<float>(view.width));
-  const float dy = 0.5f * (1.0f - static_cast<float>(logical.height) /
-                                      static_cast<float>(view.height));
+  // At a reduced scale of n/d, samples visit n phases per texel, not n/d.
+  // Centre those phases inside the half-open atlas cell, including flips.
+  const auto bias = [](std::uint32_t pixels, std::uint32_t units) {
+    return static_cast<float>(kHalfPixel) *
+           (1.0f - static_cast<float>(std::gcd(pixels, units)) /
+                       static_cast<float>(pixels));
+  };
+  const float dx = bias(view.width, logical.width);
+  const float dy = bias(view.height, logical.height);
   for (auto& vertex : draw.vertices) {
     vertex.u -= std::copysign(dx, u);
     vertex.v -= std::copysign(dy, v);
@@ -547,8 +551,8 @@ std::expected<std::array<NativeVertex, kQuadCorners>, std::string> GlyphQuad(
 std::array<NativeVertex, kQuadCorners> LineBounds(const Draw& draw) {
   const auto& a = draw.vertices[0];
   const auto& b = draw.vertices[1];
-  const auto x = std::min(a.x, b.x);
-  const auto y = std::min(a.y, b.y);
+  const auto x = std::min(a.x, b.x) - 0.5f;
+  const auto y = std::min(a.y, b.y) - 0.5f;
   const auto right = std::max(a.x, b.x) + 1;
   const auto bottom = std::max(a.y, b.y) + 1;
   return {{{x, y}, {right, y}, {x, bottom}, {right, bottom}}};
@@ -1173,7 +1177,7 @@ std::expected<void, std::string> NativeRenderer::Submit(
     const auto& [tl, tr, bl, br] = draw.vertices;
     draw.rectangle = tl.x < tr.x && tl.y < bl.y && tl.y == tr.y &&
                      bl.y == br.y && tl.x == bl.x && tr.x == br.x;
-    if (ResolutionScale() != 1 && texture != NativeTextureHandle::kNone) {
+    if (texture != NativeTextureHandle::kNone) {
       const auto& frame = *impl_->frame;
       AlignSpriteTexels(draw, frame.viewport,
                         impl_->targets.at(frame.target).description.logical);

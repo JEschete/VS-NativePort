@@ -46,6 +46,7 @@
 #include "Render/ImmediateDisplay.hpp"
 #include "Render/InterfaceArt.hpp"
 #include "Render/NativeRenderer.hpp"
+#include "Render/NativeScene.hpp"
 #include "Render/NativeTextDraw.hpp"
 #include "Render/NativeTextLayout.hpp"
 #include "Render/PageSpace.hpp"
@@ -540,6 +541,58 @@ TEST_CASE("Internal resolution never samples the adjacent cell of a sprite",
     CHECK(std::ranges::all_of(
         image.rgba, [&](auto pixel) { return pixel == atlas.front(); }));
   }
+}
+
+TEST_CASE("Fractional UI viewports never expose the row below a glyph",
+          "[native-renderer][gpu][dialogue-sampling]") {
+  GpuFixture fixture;
+  auto& gpu = fixture.renderer;
+  constexpr std::uint32_t kInk = 0xFF0000FFU, kNeighbor = 0xFFFF0000U;
+  constexpr std::size_t kPitch = 14;
+  std::array<std::uint32_t, kPitch * kPitch> atlas;
+  atlas.fill(kNeighbor);
+  for (std::ptrdiff_t y = 1; y <= 12; ++y) {
+    std::fill_n(atlas.begin() + 14 * y + 1, 12, kInk);
+  }
+  const auto texture = Required(gpu.CreateTexture({{14, 14}, atlas, {}}));
+  const auto material =
+      Required(gpu.CreateMaterial({.texture = texture, .raw_texture = true}));
+  const auto target = Required(gpu.CreateTarget({{64, 64}, {64, 64}}));
+  const auto scale = GENERATE(1U, 2U, 3U, 4U, 6U);
+  const auto inset = GENERATE(2U, 4U);
+  RequireSuccess(gpu.SetResolutionScale(scale));
+  const auto size = 64U - 2 * inset;
+  const auto view = gpu.PhysicalRect({inset, inset, size, size});
+  RequireSuccess(gpu.BeginFrame(target, {.viewport = view, .clip = view}));
+  const auto cell = render::SpriteVertices({1, 1, 12, 12}, 3, 43, 128);
+  RequireSuccess(gpu.Submit(material, cell));
+  auto flipped = render::SpriteVertices({1, 1, 12, 12}, 27, 18, 128);
+  for (auto& vertex : flipped) {
+    vertex.u = 13 - vertex.u;
+    vertex.v = 13 - vertex.v;
+  }
+  RequireSuccess(gpu.Submit(material, flipped));
+  REQUIRE(gpu.EndFrame());
+  const auto image = Required(gpu.Readback(target));
+  const std::size_t factor = scale;
+  CHECK(Pixel(image, 11 * factor, 48 * factor) == kInk);
+  CHECK(Pixel(image, 32 * factor, 24 * factor) == kInk);
+  CHECK_FALSE(std::ranges::contains(image.rgba, kNeighbor));
+}
+
+TEST_CASE("A scaled diagonal follows the sloping face between logical pixels",
+          "[native-renderer][gpu][dialogue-sampling][field-lines]") {
+  GpuFixture fixture;
+  auto& gpu = fixture.renderer;
+  RequireSuccess(gpu.SetResolutionScale(6));
+  const auto target = Required(gpu.CreateTarget({{12, 8}, {12, 8}}));
+  const auto material = Required(gpu.CreateMaterial({}));
+  const std::array<render::NativeVertex, 2> edge{
+      {{1, 1, 0, 0, {255, 0, 0}}, {9, 5, 0, 0, {255, 0, 0}}}};
+  Paint(gpu, target, material, edge);
+  const auto image = Required(gpu.Readback(target));
+  CHECK(Pixel(image, 12, 11) == 0xFF0000FFU);
+  CHECK(Pixel(image, 12, 16) == 0xFF000000U);
 }
 
 void CheckOrderedPalette(const render::NativePixels& pixels) {
