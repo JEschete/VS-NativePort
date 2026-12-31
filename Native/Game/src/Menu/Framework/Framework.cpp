@@ -1224,6 +1224,12 @@ void ConfigRows(Context& ctx, const Platform::EnhancementControls& controls,
   line(kConfigFirst + kConfigBack, kBackWidth, "BACK");
 }
 
+template <typename Index>
+Index StepChoice(Index current, Index last, bool backwards) {
+  if (backwards) return current == 0 ? last : current - 1;
+  return current == last ? 0 : current + 1;
+}
+
 void ChangeConfig(Context& ctx, Platform::EnhancementControls& controls,
                   int choice, bool backwards) {
   auto& settings = controls.settings;
@@ -1236,8 +1242,7 @@ void ChangeConfig(Context& ctx, Platform::EnhancementControls& controls,
     return;
   }
   const auto offset = static_cast<std::size_t>(current - modes.begin());
-  const auto next =
-      (offset + (backwards ? modes.size() - 1 : 1)) % modes.size();
+  const auto next = StepChoice(offset, modes.size() - 1, backwards);
   const auto queued = settings.Request(feature, modes[next],
                                        Platform::EnhancementSource::kPlayer);
   if (!queued) {
@@ -1261,8 +1266,7 @@ void UpdateConfig(Context& ctx, const Settings& settings,
     return;
   }
   if ((pressed & (kPadLUp | kPadLDown)) != 0) {
-    choice =
-        (choice + ((pressed & kPadLUp) ? kConfigBack : 1)) % (kConfigBack + 1);
+    choice = StepChoice(choice, kConfigBack, (pressed & kPadLUp) != 0);
     ctx.host.PlaySound(MenuSound::kChange);
   } else if (choice != kConfigBack &&
              (select || (pressed & (kPadLLeft | kPadLRight)))) {
