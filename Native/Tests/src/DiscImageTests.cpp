@@ -652,10 +652,21 @@ TEST_CASE("Setup names a missing encoder before it starts extracting",
   const auto cue = dir / "disks" / "SLUS-01040.cue";
   if (!fs::exists(cue)) SKIP("Owner-provided supported disc is unavailable");
   const DiscFixture fixture;
-  for (const auto* name : {"VS.Desktop.exe", "VS.Extract.exe", "SDL3.dll",
-                           "dav1d.dll", "sfizz.dll", "webm.dll", "chdr.dll"}) {
-    std::ofstream(fixture.root / name) << "synthetic installation";
+#ifdef _DEBUG
+  const auto desktop = fixture.root / "Desktop";
+  const auto tools = fixture.root.parent_path() / "Release";
+  fs::create_directories(desktop);
+  fs::create_directories(tools);
+#else
+  const auto& desktop = fixture.root;
+  const auto& tools = fixture.root;
+#endif
+  std::ofstream(tools / "VS.Extract.exe") << "synthetic converter";
+  for (const auto* name : {"VS.Desktop.exe", "SDL3.dll", "dav1d.dll",
+                           "sfizz.dll", "webm.dll", "chdr.dll"}) {
+    std::ofstream(desktop / name) << "synthetic installation";
   }
+  REQUIRE(VS::Launcher::CheckInstallation(fixture.root));
   const auto ffmpeg = WriteFakeFfmpeg(fixture, " V....D libx264 H.264", false);
   const auto state = fixture.root / "state";
   const auto result =
