@@ -104,6 +104,10 @@ them. **Mods** is empty.
   extra space at the edges. **Compact** leaves a larger margin. Use 2x
   resolution or higher for finer text at reduced sizes. Neither mode zooms
   or crops the room or changes the script.
+- **Interpolation** starts Off. On smooths movement between field pictures
+  for matching room geometry, actors, weapons and shadows. Menus, text,
+  movies and effects retain their original timing. Scene changes can still
+  step. It does not change game speed or widen chain input windows.
 
 **Exit** lets you choose
 **Title Screen** or **Desktop**, then asks for confirmation with **No**

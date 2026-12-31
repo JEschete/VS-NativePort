@@ -35,6 +35,7 @@
 #include "Legacy/Render/LibGpu.hpp"
 #include "Platform/Enhancements.hpp"
 #include "Platform/GameFiber.hpp"
+#include "Platform/LogicalTicks.hpp"
 #include "Render/Device.hpp"
 #include "Render/DrawList.hpp"
 #include "Render/DrawPolygon.hpp"
@@ -717,6 +718,32 @@ struct FieldFixture {
 }  // namespace
 
 namespace {
+void QueuePose(render::FieldText& field, int index, std::int16_t x,
+               int fields = 2, int room = 1) {
+  field.Begin();
+  field.TrackScene(1, room, 1, fields);
+  render::ComposeFieldText(index, [&] {
+    auto actor = render::SolidRectangle({x, 20, 4, 4}, 0xFF);
+    actor.motion = {1, 2, 3, 4};
+    auto marker = render::SolidRectangle({x, 32, 4, 4}, 0xFF00);
+    if (index) render::VisitFieldPolygon(marker);
+    render::VisitFieldPolygon(actor);
+    if (!index) render::VisitFieldPolygon(marker);
+  });
+}
+
+render::NativeTargetHandle MotionPair(render::FieldText& field,
+                                      render::NativeRenderer& gpu,
+                                      int fields = 2, int x = 32,
+                                      int room = 1) {
+  RequireSuccess(field.SetInterpolation(true));
+  QueuePose(field, 0, 8, fields);
+  QueuePose(field, 1, static_cast<std::int16_t>(x), fields, room);
+  const auto shown = gpu.Presentation();
+  if (!shown) FAIL("missing motion source");
+  return shown->target;
+}
+
 void DrawClippedMenu(render::FieldText& field) {
   auto& list = render::GameFrameDrawList();
   field.Begin();
@@ -733,6 +760,75 @@ void DrawClippedMenu(render::FieldText& field) {
   render::ComposeFieldText(1, [] {});
 }
 }  // namespace
+
+TEST_CASE(
+    "Intermediate pictures move matched vertices but not the UI or field "
+    "history",
+    "[native-renderer][gpu][interpolation]") {
+  FieldFixture fixture;
+  auto& gpu = fixture.gpu.renderer;
+  render::FieldText field(gpu);
+  const auto fields = GENERATE(2, 3);
+  const auto base = MotionPair(field, gpu, fields);
+  const auto original = fixture.Displayed();
+  CHECK(field.Sample(base, 0) == base);
+  const auto early = Required(gpu.Readback(field.Sample(base, 0.5f)));
+  CHECK(Pixel(early, fields == 2 ? 14 : 12, 28) == 0xFF0000FFU);
+  for (int step = 1; step < fields; ++step) {
+    VS::Platform::WaitTicks(1);
+    const auto image = Required(gpu.Readback(field.Sample(base, 0)));
+    const std::size_t x =
+        8 + (fields == 2 ? 12U : 8U) * static_cast<std::size_t>(step);
+    CHECK(Pixel(image, x, 28) == 0xFF0000FFU);
+    CHECK(Pixel(image, 8, 28) == 0xFF000000U);
+    CHECK(Pixel(image, 8, 40) == 0xFF00FF00U);
+  }
+  CHECK(fixture.Displayed().rgba == original.rgba);
+}
+
+TEST_CASE(
+    "Projection history is invalid across cuts, teleports, resets and resizes",
+    "[native-renderer][gpu][interpolation]") {
+  FieldFixture fixture;
+  auto& gpu = fixture.gpu.renderer;
+  render::FieldText field(gpu);
+  SECTION("room cut") {
+    const auto base = MotionPair(field, gpu, 2, 32, 2);
+    CHECK(field.Sample(base, 0.5f) == base);
+  }
+  SECTION("teleport") {
+    const auto base = MotionPair(field, gpu, 2, 160);
+    CHECK(field.Sample(base, 0.5f) == base);
+  }
+  SECTION("target epoch") {
+    const auto base = MotionPair(field, gpu);
+    RequireSuccess(gpu.SetResolutionScale(2));
+    CHECK(field.Sample(base, 0.5f) == base);
+  }
+  SECTION("held input or session discontinuity") {
+    const auto base = MotionPair(field, gpu);
+    field.DiscardMotion();
+    CHECK(field.Sample(base, 0.5f) == base);
+  }
+}
+
+TEST_CASE("Failed interpolation changes preserve the valid mode and pose",
+          "[native-renderer][gpu][interpolation]") {
+  FieldFixture fixture;
+  auto& gpu = fixture.gpu.renderer;
+  render::FieldText field(gpu);
+  const auto base = MotionPair(field, gpu);
+  const auto sample = field.Sample(base, 0.5f);
+  REQUIRE(sample != base);
+  RequireSuccess(gpu.BeginFrame(base));
+  CHECK_FALSE(field.SetInterpolation(false));
+  gpu.AbortFrame();
+  CHECK(field.Sample(base, 0.5f) == sample);
+  RequireSuccess(field.SetInterpolation(false));
+  CHECK(field.Sample(base, 0.5f) == base);
+  RequireSuccess(field.SetInterpolation(true));
+  CHECK(field.Sample(base, 0.5f) == base);
+}
 
 TEST_CASE("Interface safe areas move overlay clips without cropping the world",
           "[native-renderer][gpu][interface-scale]") {

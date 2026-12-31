@@ -27,6 +27,8 @@ struct ActorGeometryInstance {
   std::vector<std::int32_t> screens;
   std::vector<std::int32_t> depths;
   bool projected = false;
+  std::uint32_t motion_id = Render::NewModelMotionId();
+  std::uint32_t shadow_motion_id = Render::NewModelMotionId();
 
   explicit ActorGeometryInstance(
       std::shared_ptr<const ActorGeometryResource> definition);

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -16,12 +17,14 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
 
 #include "Content/NativeImage.hpp"
 #include "Core/Log.hpp"
+#include "Platform/LogicalTicks.hpp"
 #include "Render/DrawList.hpp"
 #include "Render/FieldDraws.hpp"
 #include "Render/FieldGeometry.hpp"
@@ -199,6 +202,31 @@ struct LoadingPicture {
   }
 };
 
+struct MotionScene {
+  int zone, room, mode, fields;
+  Camera camera;
+
+  bool Continues(const MotionScene& before) const {
+    constexpr int kCutDistance = 512;
+    constexpr int kCameraUnit = 4096;
+    constexpr int kCutRoll = 512;
+    const auto near = [](const auto& a, const auto& b) {
+      constexpr int kLimit = kCutDistance * kCameraUnit;
+      return std::abs(std::int64_t{a.vx} - b.vx) < kLimit &&
+             std::abs(std::int64_t{a.vy} - b.vy) < kLimit &&
+             std::abs(std::int64_t{a.vz} - b.vz) < kLimit;
+    };
+    return zone == before.zone && room == before.room && mode == before.mode &&
+           fields == before.fields &&
+           near(camera.position, before.camera.position) &&
+           near(camera.look_at, before.camera.look_at) &&
+           std::abs(std::int64_t{camera.angles.vz} - before.camera.angles.vz) <
+               kCutRoll &&
+           std::abs(std::int64_t{camera.far_clip} - before.camera.far_clip) <
+               kCutDistance;
+  }
+};
+
 struct Geometry {
   NativeMaterialHandle material;
   NativeQuad vertices;
@@ -322,6 +350,53 @@ bool WithinProjectionRange(std::span<const NativeVertex> vertices) {
 
 class Layers {
  public:
+  struct Point {
+    std::uint64_t key;
+    std::size_t draw, corner;
+  };
+
+  struct Step {
+    Point point;
+    float x, y, next_x, next_y;
+  };
+
+  bool PairWith(const Layers& next) {
+    // Visibility and ordering can change. Only join the same projected
+    // vertex of the same room group or model generation across both plans.
+    std::unordered_map<std::uint64_t, std::pair<float, float>> positions;
+    positions.reserve(next.points_.size());
+    for (const auto& point : next.points_) {
+      const auto& v = std::get<Geometry>(next.draws_.at(point.draw))
+                          .vertices.at(point.corner);
+      const auto [it, inserted] = positions.try_emplace(point.key, v.x, v.y);
+      if (!inserted && it->second != std::pair{v.x, v.y}) return false;
+    }
+    constexpr float kTeleportPixels = 32;
+    for (const auto& point : points_) {
+      const auto match = positions.find(point.key);
+      if (match == positions.end()) continue;
+      const auto& v =
+          std::get<Geometry>(draws_.at(point.draw)).vertices.at(point.corner);
+      const auto [x, y] = match->second;
+      if (std::abs(x - v.x) > kTeleportPixels ||
+          std::abs(y - v.y) > kTeleportPixels) {
+        return false;
+      }
+      if (x != v.x || y != v.y) steps_.push_back({point, v.x, v.y, x, y});
+    }
+    return !steps_.empty();
+  }
+
+  void Pose(float progress) {
+    for (const auto& step : steps_) {
+      const auto& point = step.point;
+      auto& v =
+          std::get<Geometry>(draws_.at(point.draw)).vertices.at(point.corner);
+      v.x = std::lerp(step.x, step.next_x, progress);
+      v.y = std::lerp(step.y, step.next_y, progress);
+    }
+  }
+
   explicit Layers(bool isolated = false) : isolated_(isolated) {}
 
   void Add(Run run) {
@@ -478,6 +553,12 @@ class Layers {
       std::shift_left(draw.vertices.begin(), draw.vertices.end(), 1);
     }
     draw.count = first && second ? kDrawQuadCorners : kDrawTriangleCorners;
+    if (assets.Tracking() && space == OverlaySpace::kScene && !source.picture) {
+      for (std::size_t i = 0; i < draw.count; ++i) {
+        const auto key = polygon.motion.at(first ? i : i + 1);
+        if (key != 0) points_.push_back({key, draws_.size(), i});
+      }
+    }
     draws_.emplace_back(draw);
   }
 
@@ -631,6 +712,8 @@ class Layers {
   }
 
  private:
+  std::vector<Point> points_;
+  std::vector<Step> steps_;
   std::vector<std::variant<Run, Geometry, Feedback, FadingText>> draws_;
   std::vector<std::unique_ptr<NativeScene>> captures_;
   bool isolated_ = false;
@@ -646,6 +729,7 @@ struct FieldText::Impl {
     std::size_t index;
     std::unique_ptr<Layers> layers;
     std::shared_ptr<Font> font;
+    std::optional<MotionScene> scene{};
   };
   using Operation = std::variant<Run, Feedback, CaptureBoundary>;
   FieldText& field;
@@ -660,6 +744,12 @@ struct FieldText::Impl {
   FieldGeometry geometry{gpu};
   std::vector<DrawPolygon> overlay;
   std::optional<WaitingBuffer> waiting;
+  std::optional<WaitingBuffer> displayed;
+  std::optional<MotionScene> scene;
+  NativeTargetHandle intermediate = NativeTargetHandle::kNone;
+  std::uint32_t swap_tick = 0;
+  std::uint64_t epoch = 0;
+  NativeRect interface_view{};
   InterfaceArt art;
   NativeExtent pixels = kTarget;
   bool visible = true;
@@ -722,6 +812,7 @@ struct FieldText::Impl {
   }
 
   void ClearFrame() {
+    scene.reset();
     pending.clear();
     overlay.clear();
     composing.reset();
@@ -733,6 +824,7 @@ struct FieldText::Impl {
   }
 
   void ReleaseTargets() {
+    displayed.reset();
     standalone = false;
     painted = {};
     if (waiting) {
@@ -754,6 +846,7 @@ struct FieldText::Impl {
 
   // The next update may paint immediate UI on the waiting picture until swap.
   void SealDisplayed(std::size_t drawing) {
+    displayed.reset();
     if (!waiting) return;
     auto buffer = std::move(*waiting);
     waiting.reset();
@@ -766,6 +859,9 @@ struct FieldText::Impl {
                         buffer.font.get(),
                         standalone ? nullptr : loading.get());
     painted.at(buffer.index) = true;
+    if (visible && scene && buffer.scene && scene->Continues(*buffer.scene)) {
+      displayed.emplace(std::move(buffer));
+    }
   }
 
   void Finish(std::size_t index) {
@@ -777,7 +873,16 @@ struct FieldText::Impl {
     if (painted.at(1 - index)) {
       Checked(gpu.SelectPresentation(targets.at(1 - index), visible));
     }
-    if (layers) waiting.emplace(index, std::move(layers), font);
+    if (displayed) {
+      if (layers && displayed->layers->PairWith(*layers)) {
+        swap_tick = Platform::ElapsedTicks();
+        epoch = Checked(gpu.HistoryEpoch(intermediate));
+        interface_view = gpu.InterfaceViewport(kView);
+      } else {
+        displayed.reset();
+      }
+    }
+    if (layers) waiting.emplace(index, std::move(layers), font, scene);
   }
 };
 
@@ -788,6 +893,9 @@ FieldText::FieldText(NativeRenderer& renderer)
 }
 FieldText::~FieldText() {
   session = nullptr;
+  if (impl_->intermediate != NativeTargetHandle::kNone) {
+    ReportRelease(impl_->gpu.DestroyTarget(impl_->intermediate));
+  }
   try {
     Reset();
   } catch (const std::bad_alloc& error) {
@@ -823,7 +931,65 @@ void BindLoadingPicture(ScreenRect area,
   art->scene.Present(art->target, session->visible);
   session->loading = std::move(art);
 }
+std::expected<void, std::string> FieldText::SetInterpolation(bool enabled) {
+  auto& output = impl_->intermediate;
+  if (enabled == (output != NativeTargetHandle::kNone)) return {};
+  if (enabled) {
+    auto target = impl_->gpu.CreateTarget({kTarget, kLogical});
+    if (!target) return std::unexpected(target.error());
+    output = *target;
+  } else {
+    if (auto removed = impl_->gpu.DestroyTarget(output); !removed) {
+      return removed;
+    }
+    output = NativeTargetHandle::kNone;
+  }
+  DiscardMotion();
+  return {};
+}
+
+void FieldText::DiscardMotion() {
+  impl_->scene.reset();
+  impl_->displayed.reset();
+  if (impl_->waiting) impl_->waiting->scene.reset();
+}
+
+void FieldText::TrackScene(int zone, int room, int mode, int fields) {
+  constexpr int kMaxFields = 4;
+  if (impl_->intermediate != NativeTargetHandle::kNone && impl_->building &&
+      fields > 0 && fields <= kMaxFields && impl_->pixels == kTarget) {
+    impl_->scene.emplace(zone, room, mode, fields, FrameScratchpad().camera);
+  }
+}
+
+NativeTargetHandle FieldText::Sample(NativeTargetHandle displayed,
+                                     float fraction) {
+  auto& state = *impl_;
+  if (!state.displayed) return displayed;
+  const auto& buffer = *state.displayed;
+  if (!buffer.scene) return displayed;
+  const auto elapsed = Platform::ElapsedTicks() - state.swap_tick;
+  if (state.targets.at(buffer.index) != displayed ||
+      elapsed >= static_cast<unsigned>(buffer.scene->fields) ||
+      state.epoch != Checked(state.gpu.HistoryEpoch(state.intermediate)) ||
+      state.interface_view != state.gpu.InterfaceViewport(kView)) {
+    DiscardMotion();
+    return displayed;
+  }
+  const float progress = (static_cast<float>(elapsed) + fraction) /
+                         static_cast<float>(buffer.scene->fields);
+  if (progress <= 0) return displayed;
+  // Re-render only the displayed plan. Neither native buffer, its feedback
+  // history, nor the game's choice of presentation target is changed.
+  buffer.layers->Pose(progress);
+  buffer.layers->Draw(state.gpu, state.intermediate,
+                      state.targets.at(1 - buffer.index), buffer.font.get(),
+                      state.loading.get());
+  return state.intermediate;
+}
+
 void FieldText::SetVisible(bool enabled) {
+  if (!enabled) DiscardMotion();
   impl_->visible = enabled;
   const auto selected = impl_->gpu.Presentation();
   if (selected &&
@@ -923,6 +1089,7 @@ std::expected<void, std::string> FieldText::Reconfigure(NativeExtent pixels) {
   }
   const auto old = std::exchange(targets.at(1 - index), *next);
   impl_->painted.at(1 - index) = false;
+  DiscardMotion();
   if (old != NativeTargetHandle::kNone) ReportRelease(gpu.DestroyTarget(old));
   impl_->pixels = pixels;
   return {};
@@ -1115,7 +1282,7 @@ void ComposeFieldText(int drawing, const std::function<void()>& emit,
   if (session->painted.at(1 - index)) {
     session->displayed_target = session->targets.at(1 - index);
   }
-  session->geometry.Begin();
+  session->geometry.Begin(session->scene.has_value());
   session->composing = dither;
   if (!session->pending.empty()) {
     session->layers = std::make_unique<Layers>();

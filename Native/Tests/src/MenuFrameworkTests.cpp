@@ -1457,11 +1457,12 @@ void OpenDisplayConfig(CommandFixture& f,
   REQUIRE(controls.settings.Attach("resolution-scale", {"off", "2x"}, accept));
   REQUIRE(controls.settings.Attach("interface-scale",
                                    {"off", "safe", "compact"}, accept));
+  for (const auto* feature :
+       {"frame-interpolation", "loading-prefetch", "card-import-export"}) {
+    REQUIRE(controls.settings.Attach(feature, {"off", "on"}, accept));
+  }
   REQUIRE(controls.settings.Attach("image-filtering", {"off", "auto", "linear"},
                                    accept));
-  REQUIRE(controls.settings.Attach("loading-prefetch", {"off", "on"}, accept));
-  REQUIRE(
-      controls.settings.Attach("card-import-export", {"off", "on"}, accept));
   REQUIRE(
       controls.settings.Attach("frame-pacing", {"off", "60", "120"}, accept));
   f.state.controls = &controls;
@@ -1500,7 +1501,7 @@ TEST_CASE("Room prefetch is independent of display modes and wraps to Back",
   CHECK(settings.Mode("loading-prefetch") == "on");
   CHECK(settings.IsBase("vsync"));
   CHECK(settings.IsBase("frame-pacing"));
-  for (int i = 0; i < 6; ++i) f.Press(Button::Down);
+  for (int i = 0; i < 7; ++i) f.Press(Button::Down);
   CHECK(f.state.main_menu.panel.choice == 0);
   f.Press(Button::Up);
   f.Press(Button::Circle);

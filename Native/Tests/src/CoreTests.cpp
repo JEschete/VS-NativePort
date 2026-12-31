@@ -241,6 +241,18 @@ TEST_CASE("Display cadence cannot change the exact field count",
   }
 }
 
+TEST_CASE(
+    "Presentation phase advances within a field and drops a stalled backlog",
+    "[core][clock][interpolation]") {
+  Core::FrameClock clock;
+  CHECK(clock.AdvanceTo(25'025'000) == 1);
+  CHECK(clock.FieldFraction() == 0.5f);
+  CHECK(clock.AdvanceTo(33'366'667) == 1);
+  CHECK(clock.FieldFraction() < 0.001f);
+  CHECK(clock.AdvanceTo(1'000'000'000) == 4);
+  CHECK(clock.FieldFraction() == 0);
+}
+
 TEST_CASE("Focus suspension preserves the unfinished field, not wall time",
           "[core][clock][cadence]") {
   Core::FrameClock clock;

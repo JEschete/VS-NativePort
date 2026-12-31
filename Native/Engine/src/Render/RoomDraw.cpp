@@ -282,8 +282,8 @@ bool Accumulate(RoomPolygonResult& total, const RoomPolygonResult& part) {
 class RoomPolygonEmitter {
  public:
   RoomPolygonEmitter(const RoomClipState& clip, RoomTransformer& transformer,
-                     RoomDrawQueue& queue)
-      : clip_(clip), transformer_(transformer), queue_(queue) {}
+                     RoomDrawQueue& queue, std::uint16_t group = 0)
+      : clip_(clip), transformer_(transformer), queue_(queue), group_(group) {}
 
   RoomPolygonResult Queue(const Content::RoomPolygon& record,
                           std::size_t corners, const GroupDraw& group);
@@ -302,6 +302,7 @@ class RoomPolygonEmitter {
   const RoomClipState& clip_;
   RoomTransformer& transformer_;
   RoomDrawQueue& queue_;
+  std::uint16_t group_;
 };
 
 // The polygon write and link shared by whole and subdivided polygons
@@ -323,6 +324,15 @@ RoomPolygonResult RoomPolygonEmitter::Write(const ProjectedPolygon& polygon,
                    .corner_count = static_cast<std::uint8_t>(polygon.corners)};
   for (std::size_t index = 0; index < polygon.corners; ++index) {
     const RoomVertex& vertex = polygon.vertices[index];
+    if (group_ != 0) {
+      const auto& p = vertex.position;
+      // Subdivision can change the number and order of faces between views.
+      std::uint64_t key = group_;
+      for (const auto component : {p.x, p.y, p.z}) {
+        key = (key << kHalfwordBits) | static_cast<std::uint16_t>(component);
+      }
+      draw.motion.at(index) = key;
+    }
     const std::uint32_t uv =
         low_detail ? (std::uint32_t{vertex.uv} >> 1) & kLowDetailUvMask
                    : std::uint32_t{vertex.uv};
@@ -720,9 +730,9 @@ RoomPolygonResult SubdivideRoomQuad(
 RoomPolygonResult DrawRoomGeometryPolygons(
     const Content::RoomGeometryGroup& group, const RoomGroupState& state,
     std::int32_t mode, const RoomClipState& clip, RoomTransformer& transformer,
-    RoomDrawQueue& queue) {
+    RoomDrawQueue& queue, std::uint16_t motion_group) {
   const GroupDraw draw = GroupDrawOf(group, state, mode);
-  RoomPolygonEmitter emitter(clip, transformer, queue);
+  RoomPolygonEmitter emitter(clip, transformer, queue, motion_group);
   RoomPolygonResult total;
   for (const Content::RoomPolygon& triangle : group.triangles) {
     if (!Accumulate(total,
@@ -749,7 +759,7 @@ RoomDrawStatus DrawRoomGroup(const Content::RoomGeometryGroup& group,
   }
   transformer.LoadView(view);
   return DrawRoomGeometryPolygons(group, state, pass.mode, clip, transformer,
-                                  queue)
+                                  queue, pass.motion_group)
       .status;
 }
 
@@ -767,9 +777,13 @@ RoomDrawStatus DrawRoomGeometry(
     if (IsGroupSkipped(state, pass)) {
       continue;
     }
+    auto group_pass = pass;
+    if (index < INT16_MAX) {
+      group_pass.motion_group = static_cast<std::uint16_t>(index + 1);
+    }
     const RoomDrawStatus status =
-        DrawRoomGroup(groups[index], state, RoomGroupView(state, camera), pass,
-                      clip, transformer, queue);
+        DrawRoomGroup(groups[index], state, RoomGroupView(state, camera),
+                      group_pass, clip, transformer, queue);
     if (status != RoomDrawStatus::kDrawn) {
       return status;
     }

@@ -17,6 +17,7 @@
 #include "Actors/AnimationControlLive.hpp"
 #include "Actors/Movement.hpp"
 #include "Core/Diagnostics.hpp"
+#include "Render/FieldText.hpp"
 
 using VS::Core::Math::SVECTOR;
 
@@ -141,6 +142,7 @@ class LiveMotionActor final : public MotionActor {
     return actor_.instance.reaction_state != 0;
   }
   void StartTeleport(const MotionVector& route) override {
+    if (auto* field = Render::LiveFieldText()) field->DiscardMotion();
     actor_.instance.turn_frames = 0;
     actor_.route_target = Native(route);
     actor_.instance.reaction_state = 1;

@@ -35,6 +35,7 @@ struct WeaponGeometryInstance {
   std::vector<std::int32_t> screens;
   std::vector<std::int32_t> depths;
   bool projected = false;
+  std::uint32_t motion_id = Render::NewModelMotionId();
 
   explicit WeaponGeometryInstance(
       std::shared_ptr<const WeaponGeometryResource> definition);

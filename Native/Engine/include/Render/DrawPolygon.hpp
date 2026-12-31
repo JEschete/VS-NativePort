@@ -110,6 +110,9 @@ struct DrawPolygon {
   // Optional local scissor. It belongs to this draw, not the next layer.
   std::optional<ScreenRect> clip = std::nullopt;
   std::optional<UnderlayShade> underlay = std::nullopt;
+  // Stable projected vertices, independent of visibility and depth sorting.
+  // Zero leaves a corner at its authored position on intermediate pictures.
+  std::array<std::uint64_t, kDrawQuadCorners> motion{};
 
   [[nodiscard]] constexpr bool HasValidCornerCount() const noexcept {
     return corner_count == kDrawTriangleCorners ||

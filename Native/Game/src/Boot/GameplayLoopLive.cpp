@@ -89,6 +89,7 @@
 #include "Render/CameraViewLive.hpp"
 #include "Render/DisplayControlLive.hpp"
 #include "Render/DrawList.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/GimImagesLive.hpp"
 #include "Render/PaletteAnimationLive.hpp"
@@ -508,6 +509,18 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
     VS::Battle::Ai::UpdateLiveActorNavigationOverrides();
   }
   void PresentFrame() override {
+    namespace menu = VS::Menu::Framework;
+    if (auto* field = Render::LiveFieldText()) {
+      if (TransitionStep() == ScreenTransitionStep::kIdle &&
+          menu::SessionState().control.current_menu == menu::kMenuClosed &&
+          IsFieldRenderingEnabled()) {
+        field->TrackScene(Field::zoneContext.zone_id,
+                          Field::zoneContext.room_id,
+                          static_cast<int>(ControlMode()), TickSpeed());
+      } else {
+        field->DiscardMotion();
+      }
+    }
     static_cast<void>(VS::Core::ElapsedFrameCounterTicks());
     VS::Render::PresentLiveFieldFrame();
     static_cast<void>(VS::Render::GameFrameDrawList().Close());

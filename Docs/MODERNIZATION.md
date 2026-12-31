@@ -142,11 +142,14 @@ held state, create a menu click or affect scripted pad durations.
 
 Apply live switches before the next logical input sample, never inside a draw. Desktop retains only the last completed
 movie pixels, selected native handle or clear for repeat presentations. Replace it after a tick; never present a handle
-after session teardown. A failed target change must preserve the old output and history epoch. For
-[#89](https://github.com/JEschete/VS-NativePort/issues/89), interpolate only between compatible completed snapshots;
-invalidate that pair on a successful mode change, target/epoch discontinuity, focus break, dropped backlog, scene cut,
-movie, clear or session reset. Show the current frame until another compatible sample exists. Never write interpolated
-values back to game state, captures of logical ticks or framebuffer feedback.
+after session teardown. A failed target change must preserve the old output and history epoch.
+
+[Enhanced interpolation](https://github.com/JEschete/VS-NativePort/issues/89) uses the displayed and waiting
+field plans, joining projected vertices by room group and local position or model generation and vertex index.
+Only the displayed plan's geometry moves on a separate presentation target. The original draw order, materials,
+text and effects remain current. Do not feed that target to the simulation, logical captures or framebuffer history.
+Invalidate the pair on a successful mode change, target/epoch discontinuity, focus break, dropped backlog, scene
+cut, teleport, movie, clear or session reset. Show the native picture until another compatible pair exists.
 
 [Internal resolution](https://github.com/JEschete/VS-NativePort/issues/91) multiplies
 the requested target pixel extent, not the logical coordinates. A closed-frame

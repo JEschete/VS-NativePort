@@ -17,12 +17,18 @@ bool ValidFieldBlend(const DrawMaterial& material) {
           !material.raw_texture && !FieldDither(material, true));
 }
 
-void FieldGeometry::Begin() {
+void FieldGeometry::Begin(bool retain_displayed) {
+  displayed_.clear();
+  retain_ = retain_displayed;
   std::erase_if(images_, [](const auto& pair) { return !pair.second.used; });
   for (auto& [key, image] : images_) image.used = false;
 }
 
-void FieldGeometry::Reset() { images_.clear(); }
+void FieldGeometry::Reset() {
+  displayed_.clear();
+  images_.clear();
+  retain_ = false;
+}
 
 NativeMaterialHandle FieldGeometry::Bind(const DrawMaterial& source,
                                          bool dither) {
@@ -47,6 +53,9 @@ NativeMaterialHandle FieldGeometry::Bind(const DrawMaterial& source,
         const auto texture = resources->Texture(image, material.palette_row);
         entry.indices = image.indices;
         entry.colors = colors;
+        if (retain_ && entry.resources) {
+          displayed_.push_back(std::move(entry.resources));
+        }
         entry.resources = std::move(resources);
         entry.texture = texture;
         entry.materials.clear();

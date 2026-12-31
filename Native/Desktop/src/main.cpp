@@ -238,14 +238,16 @@ struct Capture {
     Write(tick, black, width, height);
   }
 
-  void WriteNative(u64 tick, Render::NativeTargetHandle target) const {
+  void WriteNative(u64 tick, Render::NativeTargetHandle target,
+                   bool intermediate = false) const {
     if (dir.empty() || !Selects(tick)) return;
     const auto pixels = ReadNativeFrame(target);
     Write(tick, pixels.rgba, static_cast<i32>(pixels.size.width),
-          static_cast<i32>(pixels.size.height));
+          static_cast<i32>(pixels.size.height), intermediate);
   }
 
-  void Write(u64 tick, const std::vector<u32>& rgba, i32 w, i32 h) const {
+  void Write(u64 tick, const std::vector<u32>& rgba, i32 w, i32 h,
+             bool intermediate = false) const {
     if (dir.empty() || !Selects(tick)) {
       return;
     }
@@ -255,7 +257,8 @@ struct Capture {
                               const_cast<u32*>(rgba.data()),
                               w * static_cast<i32>(sizeof(u32))),
         SDL_DestroySurface);
-    const fs::path file = dir / ("frame_" + std::to_string(tick) + ".bmp");
+    const fs::path file = dir / ((intermediate ? "presented_" : "frame_") +
+                                 std::to_string(tick) + ".bmp");
     if (!surface || !SDL_SaveBMP(surface.get(), file.string().c_str())) {
       VS::Core::LogError("capture", "{}: {}", file.string(), SDL_GetError());
     } else {
@@ -695,8 +698,10 @@ class PresentationProbe {
 class HostEnhancements {
  public:
   HostEnhancements(const RunSettings& run, Game::GameplayTrace* trace,
-                   Render::Device& gpu, SDL_Window* window)
+                   Render::Device& gpu, SDL_Window* window,
+                   Render::FieldText& field)
       : settings_(kDevelopmentEnhancements, std::span(&kProbeFeature, 1)),
+        field_(field),
         window_(window),
         preferences_(run.enhancement_config),
         switches_(run.development_switches),
@@ -708,6 +713,12 @@ class HostEnhancements {
     }
     if (!run.enhanced) return;
     AttachDisplay(gpu);
+    const auto interpolation =
+        settings_.Attach("frame-interpolation", {"off", "on"},
+                         [&field](std::string_view, std::string_view to) {
+                           return field.SetInterpolation(to == "on");
+                         });
+    if (!interpolation) throw std::logic_error(interpolation.error());
     const auto loading = settings_.Attach(
         "loading-prefetch", {"off", "on"},
         [](std::string_view,
@@ -756,8 +767,9 @@ class HostEnhancements {
         if (change.source == Platform::EnhancementSource::kPreferences) {
           protect_preferences_ = true;
         }
-      } else if (change.source == Platform::EnhancementSource::kPlayer) {
-        Save();
+      } else {
+        if (change.from != change.to) field_.DiscardMotion();
+        if (change.source == Platform::EnhancementSource::kPlayer) Save();
       }
     }
   }
@@ -782,7 +794,30 @@ class HostEnhancements {
     }
   }
 
-  void Presented(u64 tick) {
+  Render::Presentation Present(Render::Device& gpu, const PresentedFrame& base,
+                               bool shown, u64 tick, float fraction,
+                               const Capture& capture) {
+    PresentedFrame intermediate;
+    if (shown && base.native) {
+      intermediate.native = field_.Sample(*base.native, fraction);
+      intermediate.aspect = base.aspect;
+    } else {
+      field_.DiscardMotion();
+    }
+    const bool sampled =
+        intermediate.native && intermediate.native != base.native;
+    const auto result = (sampled ? intermediate : base).Present(gpu, shown);
+    if (result != Render::Presentation::kTemporarilyUnavailable) {
+      Presented(tick, sampled);
+      if (sampled && intermediate.native && sampled_tick_ != tick) {
+        capture.WriteNative(tick, *intermediate.native, true);
+        sampled_tick_ = tick;
+      }
+    }
+    return result;
+  }
+
+  void Presented(u64 tick, bool intermediate) {
     if (!trace_) return;
     const auto now = SDL_GetTicksNS();
     if (start_ns_ == 0) {
@@ -792,16 +827,18 @@ class HostEnhancements {
     longest_ns_ = std::max(longest_ns_, now - previous_ns_);
     previous_ns_ = now;
     ++intervals_;
+    if (intermediate) ++intermediates_;
     constexpr u64 kSecond = 1'000'000'000;
     if (now - start_ns_ < kSecond) return;
     trace_->Event("host.presentation",
                   {{"intervals", intervals_},
+                   {"interpolated", intermediates_},
                    {"elapsed_ns", now - start_ns_},
                    {"longest_ns", longest_ns_},
                    {"enhancements", ActiveModes()}},
                   tick);
     start_ns_ = now;
-    intervals_ = longest_ns_ = 0;
+    intervals_ = longest_ns_ = intermediates_ = 0;
   }
 
   void Mark(PresentedFrame& frame) const { probe_.Mark(frame); }
@@ -936,6 +973,7 @@ class HostEnhancements {
   }
 
   Platform::EnhancementSettings settings_;
+  Render::FieldText& field_;
   SDL_Window* window_;
   Platform::EnhancementControls controls_{settings_};
   std::optional<fs::path> preferences_;
@@ -945,6 +983,8 @@ class HostEnhancements {
   u64 previous_ns_ = 0;
   u64 longest_ns_ = 0;
   u64 intervals_ = 0;
+  u64 intermediates_ = 0;
+  u64 sampled_tick_ = 0;
   PresentationProbe probe_;
   std::span<const DevelopmentSwitch> switches_;
   Game::GameplayTrace* trace_ = nullptr;
@@ -1077,11 +1117,9 @@ bool OpenDisplay(Platform::App& app, Render::Device& gpu,
 }
 
 int RunGame(const RunSettings& settings, HostEnhancements& enhancements,
-            Game::GameplayTrace* trace, Platform::App& app,
-            Render::Device& gpu) {
+            Game::GameplayTrace* trace, Platform::App& app, Render::Device& gpu,
+            Render::FieldText& field_text) {
   ConfigureGameRun(settings, trace);
-  const Render::ScopedNativeRenderer native_scope(gpu.Native());
-  Render::FieldText field_text(gpu.Native());
   Audio::AudioDevice audio(settings.speed == 1);
   if (auto r = audio.Open(); !r) {
     VS::Core::LogWarn("boot", "{} (continuing without audio)", r.error());
@@ -1121,11 +1159,16 @@ int RunGame(const RunSettings& settings, HostEnhancements& enhancements,
     enhancements.WaitForFrame();
     if (!pump()) break;
     if (clock.Paused()) {
+      field_text.DiscardMotion();
       watchdog.Pulse(game.Ticks());
       SDL_Delay(Platform::App::kInactivePollMs);
       continue;
     }
-    const u32 ticks = clock.AdvanceTo(SDL_GetTicksNS()) * settings.speed;
+    const u32 fields = clock.AdvanceTo(SDL_GetTicksNS());
+    if (fields == Core::FrameClock::kDefaultCatchUpTicks) {
+      field_text.DiscardMotion();
+    }
+    const u32 ticks = fields * settings.speed;
     for (u32 index = 0; index < ticks && (settings.max_ticks == 0 ||
                                           game.Ticks() < settings.max_ticks);
          ++index) {
@@ -1144,12 +1187,11 @@ int RunGame(const RunSettings& settings, HostEnhancements& enhancements,
     }
     if (!running || game.Finished()) break;
     if (clock.Paused()) continue;
-    if (frame.Present(gpu, shown) ==
+    if (enhancements.Present(gpu, frame, shown, game.Ticks(),
+                             clock.FieldFraction(), settings.capture) ==
         Render::Presentation::kTemporarilyUnavailable) {
       ++skipped_presentations;
       SDL_Delay(Platform::App::kInactivePollMs);
-    } else {
-      enhancements.Presented(game.Ticks());
     }
     if (settings.max_ticks != 0 && game.Ticks() >= settings.max_ticks) {
       VS::Core::LogInfo("boot", "stopping after {} ticks (--frames)",
@@ -1200,7 +1242,9 @@ int RunDesktop(int argc, char** argv, Game::GameplayTrace* trace,
   Platform::App app;
   Render::Device gpu;
   if (!OpenDisplay(app, gpu, settings, trace)) return 1;
-  HostEnhancements enhancements(settings, trace, gpu, app.Window());
+  const Render::ScopedNativeRenderer native_scope(gpu.Native());
+  Render::FieldText field_text(gpu.Native());
+  HostEnhancements enhancements(settings, trace, gpu, app.Window(), field_text);
   enhancements.ApplyAt(0);
   if (trace != nullptr) {
     RecordSessionStart(*trace, options, settings, enhancements);
@@ -1253,7 +1297,7 @@ int RunDesktop(int argc, char** argv, Game::GameplayTrace* trace,
     trace->Event("content.data",
                  {{"data_root", Platform::PathText(fs::absolute(*data_root))}});
   }
-  return RunGame(settings, enhancements, trace, app, gpu);
+  return RunGame(settings, enhancements, trace, app, gpu, field_text);
 }
 
 }  // namespace

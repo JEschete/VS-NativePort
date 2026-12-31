@@ -15,6 +15,7 @@ namespace VS::Render {
 class NativeRenderer;
 class InterfaceArt;
 struct NativeExtent;
+enum class NativeTargetHandle : std::uint64_t;
 struct TextLayout;
 struct DrawPolygon;
 
@@ -46,6 +47,11 @@ class FieldText {
   [[nodiscard]] std::expected<void, std::string> Reconfigure(
       NativeExtent pixels);
   void SetVisible(bool enabled);
+  [[nodiscard]] std::expected<void, std::string> SetInterpolation(bool enabled);
+  void DiscardMotion();
+  void TrackScene(int zone, int room, int mode, int fields);
+  [[nodiscard]] NativeTargetHandle Sample(NativeTargetHandle displayed,
+                                          float fraction);
   void Reset();
   void Row(const TextLayout& text, int x, int y, RowFade fade);
 

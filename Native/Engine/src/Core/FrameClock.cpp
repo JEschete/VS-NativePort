@@ -22,6 +22,10 @@ u32 FrameClock::AdvanceTo(u64 now_ns) {
   return count;
 }
 
+float FrameClock::FieldFraction() const {
+  return static_cast<float>(static_cast<double>(m_remainder_) / kField);
+}
+
 u64 FrameClock::FieldBoundary(u32 remaining) const {
   const auto earlier = (m_remainder_ + remaining * kField) / kTickRateNumerator;
   return m_last_ns_ - earlier;

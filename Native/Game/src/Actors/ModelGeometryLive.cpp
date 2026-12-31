@@ -366,7 +366,7 @@ void DrawLiveActorPolygons(const VS::Actors::ActorRecord& geometry,
     return;
   }
   if (!native->projected) return;
-  const auto surface = Actors::BindActorTextureSurface(
+  auto surface = Actors::BindActorTextureSurface(
       Actors::LiveActorTexture(geometry), overrides.pulse_mask != 0,
       BlendMode::kAverage);
   if (!surface) {
@@ -376,6 +376,7 @@ void DrawLiveActorPolygons(const VS::Actors::ActorRecord& geometry,
     return;
   }
   FieldModelQueue queue(depth_bias);
+  surface->motion_id = native->motion_id;
   ReportDraw(DrawNativeModelMesh(
       {native->resource->mesh, {native->screens, native->depths}}, TintOf(tint),
       *surface, overrides, queue));
@@ -389,6 +390,7 @@ void DrawLiveActorGroundShadow(VS::Actors::ActorRecord& actor,
     std::abort();
   }
   const VS::Actors::ModelInstance& instance = actor.instance;
+  const auto* geometry = Actors::LiveActorGeometry(actor);
   const ActorShadowSource source{
       .height = instance.position.vy,
       .radius = actor.shadow_radius,
@@ -402,7 +404,8 @@ void DrawLiveActorGroundShadow(VS::Actors::ActorRecord& actor,
       .radius_shrink_rate = actor.shadow_blend.radius_shrink_rate,
       .radius_expand_rate = actor.shadow_blend.radius_expand_rate,
       .blend_color = static_cast<std::uint32_t>(actor.shadow_blend.color),
-      .fade_red = static_cast<std::int8_t>(actor.fade_red)};
+      .fade_red = static_cast<std::int8_t>(actor.fade_red),
+      .motion_id = geometry ? geometry->shadow_motion_id : 0};
   LiveShadowGround ground(actor.instance.position);
   LiveModelTransformer transformer;
   FieldModelQueue queue(depth_bias);
@@ -486,7 +489,8 @@ void DrawLiveWeaponFlatPolygons(const VS::Actors::WeaponModel& weapon,
     style.pulse_mask = 0;
   }
   const NativeModelSurface surface{.texture = {.texture = native->texture},
-                                   .pulsed_palette_row = 1};
+                                   .pulsed_palette_row = 1,
+                                   .motion_id = native->motion_id};
   ReportDraw(DrawNativeModelMesh({mesh, {native->screens, native->depths}},
                                  TintOf(tint), surface, style, queue));
 }

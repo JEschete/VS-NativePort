@@ -233,9 +233,12 @@ ModelDrawStatus DrawModelMesh(const ModelMeshSource& source, std::uint32_t tint,
                               const ModelOverrides& overrides,
                               ModelFaceSink& output);
 
+[[nodiscard]] std::uint32_t NewModelMotionId();
+
 struct NativeModelSurface {
   NativeTextureMaterial texture{};
   std::uint32_t pulsed_palette_row = 0;
+  std::uint32_t motion_id = 0;
 };
 
 class ModelPolygonQueue {
@@ -287,6 +290,7 @@ struct ActorShadowSource {
   // The blend colour word: red, green, then the blue upper halfword.
   std::uint32_t blend_color = 0;
   std::int8_t fade_red = 0;
+  std::uint32_t motion_id = 0;
 };
 
 // The battle shadow mesh: packed X/Z vertices and faces of three byte

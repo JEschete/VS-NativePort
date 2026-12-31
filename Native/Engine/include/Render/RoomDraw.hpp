@@ -303,7 +303,7 @@ RoomPolygonResult SubdivideRoomQuad(
 RoomPolygonResult DrawRoomGeometryPolygons(
     const Content::RoomGeometryGroup& group, const RoomGroupState& state,
     std::int32_t mode, const RoomClipState& clip, RoomTransformer& transformer,
-    RoomDrawQueue& queue);
+    RoomDrawQueue& queue, std::uint16_t motion_group = 0);
 
 struct RoomDrawPass {
   // Bit 0 enables subdivision and skips third-person-only groups.
@@ -311,6 +311,7 @@ struct RoomDrawPass {
   // The first-person facing mask
   // (VS::Render::FrameScratch.firstPersonViewFacing).
   std::uint32_t view_facing = 0;
+  std::uint16_t motion_group = 0;
 };
 
 // One group through `view`, unless it is hidden or disabled, third-person

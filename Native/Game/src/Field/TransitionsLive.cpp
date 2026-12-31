@@ -20,6 +20,7 @@
 #include "Field/RoomLoadingLiveState.hpp"
 #include "Field/RoomState.hpp"
 #include "Field/TransitionsLiveState.hpp"
+#include "Render/FieldText.hpp"
 
 // decomp: vs_battle_screenTransitionStep
 // (vs_battle_screenTransitionStep@BATTLE/BATTLE.PRG)
@@ -213,6 +214,9 @@ int LiveTeleportToLocation(int location_id, int tile_x, int tile_z, int effect,
                                    .speed = speed,
                                });
   });
+  if (moved) {
+    if (auto* field = Render::LiveFieldText()) field->DiscardMotion();
+  }
   return moved ? 1 : 0;
 }
 

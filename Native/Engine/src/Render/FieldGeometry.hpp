@@ -17,7 +17,8 @@ namespace VS::Render {
 class FieldGeometry {
  public:
   explicit FieldGeometry(NativeRenderer& renderer) : renderer_(renderer) {}
-  void Begin();
+  void Begin(bool retain_displayed = false);
+  [[nodiscard]] bool Tracking() const { return retain_; }
   void Reset();
   [[nodiscard]] NativeMaterialHandle Bind(const DrawMaterial& source,
                                           bool dither);
@@ -35,5 +36,7 @@ class FieldGeometry {
   };
   NativeRenderer& renderer_;
   std::map<Key, Image> images_;
+  std::vector<std::unique_ptr<NativeScene>> displayed_;
+  bool retain_ = false;
 };
 }  // namespace VS::Render

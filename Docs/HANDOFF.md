@@ -3,11 +3,11 @@
 ## Current state
 
 `main` includes the [preset and exit controls](https://github.com/JEschete/VS-NativePort/issues/753#issuecomment-8239609322)
-and the [scaled dialogue correction](https://github.com/JEschete/VS-NativePort/issues/755) at `29cc3532f`. The published
+and the [scaled dialogue correction](https://github.com/JEschete/VS-NativePort/issues/755#issuecomment-8245852809). The published
 [0.1.0 Public Playtest](https://github.com/JEschete/VS-NativePort/releases/tag/0.1.0) is unchanged.
 Vanilla remains the default. Enhanced exposes Config, Mods and confirmed Exit.
 
-Enhanced adds [interface safe areas](https://github.com/JEschete/VS-NativePort/issues/114)
+`786aa3745` adds [interface safe areas](https://github.com/JEschete/VS-NativePort/issues/114#issuecomment-8246218772)
 to [timing isolation](https://github.com/JEschete/VS-NativePort/issues/95#issuecomment-8240427590),
 [frame delivery](https://github.com/JEschete/VS-NativePort/issues/94#issuecomment-8241412535),
 [room prefetch](https://github.com/JEschete/VS-NativePort/issues/96#issuecomment-8242362667),
@@ -17,13 +17,14 @@ to [timing isolation](https://github.com/JEschete/VS-NativePort/issues/95#issuec
 and [display filtering](https://github.com/JEschete/VS-NativePort/issues/93#issuecomment-8244376395).
 Enhanced Config includes UI size, filtering, resolution, card transfers, prefetch,
 VSync and frame limits. The VRR cap does not detect physical VRR.
-Higher presentation rates repeat completed images until interpolation is available.
+[Interpolation](https://github.com/JEschete/VS-NativePort/issues/89) is a separate, default-Off Config setting.
+It moves matching room and model vertices between compatible snapshots, not movies, text or effects.
+Logical captures and framebuffer feedback still use the original field.
 
 ## Next step
 
-Follow the [owner's order](https://github.com/JEschete/VS-NativePort/issues/95#issuecomment-8239586938),
-one item at a time. [Interpolation](https://github.com/JEschete/VS-NativePort/issues/89)
-follows UI sizing. Keep presentation controls
+The [owner's ordered batch](https://github.com/JEschete/VS-NativePort/issues/95#issuecomment-8239586938)
+ends with interpolation. Await the next playthrough report or authorized scope. Keep presentation controls
 under Config and preserve the [availability gate](https://github.com/JEschete/VS-NativePort/issues/605).
 Do not enable widescreen or increase gameplay speed.
 

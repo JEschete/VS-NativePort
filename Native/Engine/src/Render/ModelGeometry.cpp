@@ -2,6 +2,7 @@
 #include "Render/ModelGeometry.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <climits>
 #include <cstring>
 #include <optional>
@@ -10,6 +11,13 @@
 #include "Core/Diagnostics.hpp"
 
 namespace VS::Render {
+std::uint32_t NewModelMotionId() {
+  // The high bit separates model generations from room groups.
+  constexpr std::uint32_t kModelDomain = 1U << 31;
+  static std::atomic<std::uint32_t> next{kModelDomain};
+  return next.fetch_add(1, std::memory_order_relaxed);
+}
+
 namespace {
 namespace Math = VS::Core::Math;
 
@@ -23,6 +31,7 @@ constexpr std::uint32_t kSectionAlignmentMask = sizeof(std::uint32_t) - 1;
 constexpr int kTriangleCorners = kModelTriangleCorners;
 constexpr int kQuadCorners = 4;
 constexpr int kCoordinateBits = sizeof(std::int16_t) * CHAR_BIT;
+constexpr int kVertexBits = sizeof(std::uint32_t) * CHAR_BIT;
 constexpr std::uint32_t kDepthLimit = UINT16_MAX;
 
 constexpr std::uint32_t kFlatTriangleCommand = 0x24;
@@ -240,6 +249,11 @@ class NativePolygonOutput final : public ModelFaceSink {
                              ? polygon.colors.at(corner)
                              : polygon.tint;
       const auto uv = polygon.uvs.at(corner);
+      if (surface_.motion_id != 0) {
+        draw.motion.at(corner) =
+            (std::uint64_t{surface_.motion_id} << kVertexBits) |
+            polygon.vertices.at(corner);
+      }
       draw.corners.at(corner) = {
           .x = static_cast<std::int16_t>(ScreenX(screen.at(corner))),
           .y = static_cast<std::int16_t>(ScreenY(screen.at(corner))),
@@ -709,7 +723,7 @@ struct ShadowProjection {
 
 [[nodiscard]] ActorShadowStatus QueueShadowFaces(
     const ShadowProjection& projected, std::span<const std::uint32_t> faces,
-    std::uint32_t light, ModelPolygonQueue& queue) {
+    std::uint32_t light, ModelPolygonQueue& queue, std::uint32_t motion_id) {
   auto center = static_cast<std::uint8_t>(light);
   auto edge = static_cast<std::uint8_t>(light >> 1);
   for (std::size_t face = 0; face < kShadowFaceCount; ++face) {
@@ -722,11 +736,18 @@ struct ShadowProjection {
     }
     std::uint32_t nearest = kDepthLimit;
     std::array<std::int32_t, kTriangleCorners> screen{};
+    DrawPolygon draw{.material = {.gouraud = true,
+                                  .semi_transparent = true,
+                                  .solid_blend = BlendMode::kSubtract}};
     for (std::size_t corner = 0; corner < kTriangleCorners; ++corner) {
       const std::size_t vertex =
           ((faces[face] >> (corner * CHAR_BIT)) & UINT8_MAX) /
           sizeof(std::int32_t);
       screen.at(corner) = projected.screen.at(vertex);
+      if (motion_id != 0) {
+        draw.motion.at(corner) =
+            (std::uint64_t{motion_id} << kVertexBits) | vertex;
+      }
       nearest = std::min(nearest, projected.depth.at(vertex));
     }
     const std::uint32_t bucket =
@@ -735,9 +756,6 @@ struct ShadowProjection {
         bucket >= kModelOrderingLimit) {
       continue;
     }
-    DrawPolygon draw{.material = {.gouraud = true,
-                                  .semi_transparent = true,
-                                  .solid_blend = BlendMode::kSubtract}};
     for (std::size_t corner = 0; corner < kTriangleCorners; ++corner) {
       const auto color = corner == 0 ? center : edge;
       const auto position = screen.at(corner);
@@ -1051,8 +1069,9 @@ ActorShadowResult DrawActorGroundShadow(const ActorShadowSource& actor,
                                   2) +
                      kShadowNeutralLight - actor.fade_red * kShadowFadeStep,
                  0, static_cast<int>(UINT8_MAX));
-  result.status = QueueShadowFaces(projected, mesh.faces,
-                                   static_cast<std::uint32_t>(light), queue);
+  result.status =
+      QueueShadowFaces(projected, mesh.faces, static_cast<std::uint32_t>(light),
+                       queue, actor.motion_id);
   return result;
 }
 }  // namespace VS::Render

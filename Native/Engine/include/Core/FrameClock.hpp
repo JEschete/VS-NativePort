@@ -20,6 +20,7 @@ class FrameClock {
   u32 AdvanceTo(u64 now_ns);
   // End of one due field, with `remaining` more due in this same batch.
   [[nodiscard]] u64 FieldBoundary(u32 remaining) const;
+  [[nodiscard]] float FieldFraction() const;
   void SetPaused(bool paused, u64 now_ns);
   bool Paused() const { return m_paused_; }
 
