@@ -242,7 +242,7 @@ class LiveAbilityHost final : public battle::AbilityHost {
     battle::LiveQueueAbilityTimingResult(result);
   }
   [[nodiscard]] std::uint32_t PressedButtons() const override {
-    return VS::Input::LiveButtons().pressed;
+    return VS::Input::LiveAbilityPresses();
   }
   [[nodiscard]] bool EffectsBusy() const override {
     return (static_cast<std::uint32_t>(VS::Effects::effectBusyFlags) &

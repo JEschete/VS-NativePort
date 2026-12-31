@@ -18,6 +18,8 @@ class FrameClock {
   explicit FrameClock(u64 now_ns = 0) : m_last_ns_(now_ns) {}
   // Absolute monotonic host samples, never a display frame count.
   u32 AdvanceTo(u64 now_ns);
+  // End of one due field, with `remaining` more due in this same batch.
+  [[nodiscard]] u64 FieldBoundary(u32 remaining) const;
   void SetPaused(bool paused, u64 now_ns);
   bool Paused() const { return m_paused_; }
 

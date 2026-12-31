@@ -132,6 +132,14 @@ Recording a new baseline is a deliberate, reviewable act, because its diff is th
 | Music and video | The sequencer derives rational timer events from completed fields. Realtime mixing and movie audio follow device demand; video follows consumed samples, or logical movie ticks without realtime playback. Device loss rebases to realtime fallback. |
 | Interactive focus | Suspend the fiber, motors and audio output on focus loss or minimization. Continue pumping events. Resume at the retained fractional field without charging inactive time to the simulation, movie stall detector or fallback clock. Ignore newly held background buttons until release. Scripted runs ignore window focus. |
 
+[Chain and defense input](https://github.com/JEschete/VS-NativePort/issues/106)
+also captures physical Square, Triangle and Circle edges after binding resolution.
+SDL event timestamps determine the first due field, including during catch-up.
+A short tap survives until the next native controller poll, not until a later
+timing window. Multiple edges in one poll form one button mask, subject to
+the original priority, timing and previous-button checks. They do not extend
+held state, create a menu click or affect scripted pad durations.
+
 Apply live switches before the next logical input sample, never inside a draw. Desktop retains only the last completed
 movie pixels, selected native handle or clear for repeat presentations. Replace it after a tick; never present a handle
 after session teardown. A failed target change must preserve the old output and history epoch. For

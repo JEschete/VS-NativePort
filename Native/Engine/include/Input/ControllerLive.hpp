@@ -31,6 +31,9 @@ void ResetLivePadLinks();
 // Both players' buttons from the last controller update, in the pad word's
 // layout: held, previous, pressed, released, auto-repeat and held ticks.
 [[nodiscard]] ButtonState LiveButtons() noexcept;
+// Includes short physical taps since the previous controller poll without
+// extending the held state or injecting presses into other game modes.
+[[nodiscard]] std::uint32_t LiveAbilityPresses() noexcept;
 // Both sticks from the last controller update, named by physical side.
 [[nodiscard]] StickPositions LiveSticks() noexcept;
 // Includes the actuator-handshake latch; physical absence centers the sticks

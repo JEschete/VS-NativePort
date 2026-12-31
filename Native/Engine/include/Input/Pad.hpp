@@ -2,6 +2,7 @@
 
 #include <array>
 #include <limits>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -29,6 +30,8 @@ struct PadState {
                      // ticks every 4
   Sticks sticks;
   bool analog = false;
+  u32 ability_presses = 0;
+  bool reset_presses = false;
 };
 
 // Gamepad motor levels: the large (low-frequency) and small (high-frequency)
@@ -49,17 +52,18 @@ u32 ParseButtons(std::string_view names);
 // state. Adopts another connected gamepad when the active one disconnects.
 class InputSystem {
  public:
-  InputSystem() = default;
+  InputSystem();
   ~InputSystem();
   InputSystem(const InputSystem&) = delete;
   InputSystem& operator=(const InputSystem&) = delete;
 
-  void HandleEvent(const SDL_Event& ev);  // hot-plug
+  void HandleEvent(const SDL_Event& ev);
   void Suspend();
   void Resume();
   // Samples devices and advances one game tick. `tickSpeed` mirrors
   // vs_gametime_tickspeed.
   const PadState& Update(u32 tick_speed = 1);
+  const PadState& UpdateThrough(u64 field_end_ns, u32 tick_speed = 1);
   const PadState& State() const { return m_state_; }
   bool HasGamepad() const { return m_pad_ != nullptr; }
   std::string GamepadName() const;
@@ -72,16 +76,18 @@ class InputSystem {
   void Inject(u32 mask) { m_injected_ = mask; }
   // Ignore keyboard and gamepad (scripted runs that must not be disturbed by a
   // person at the machine).
-  void SetDevicesEnabled(bool enabled) { m_devices_ = enabled; }
+  void SetDevicesEnabled(bool enabled);
   // The motor levels the next Update drives the gamepad at; ignored while the
   // devices are disabled.
   void RequestRumble(Rumble rumble) { m_rumble_request_ = rumble; }
   // The keys and gamepad controls the devices are read through from the next
   // Update on (DefaultBindings until a host sets others).
-  void SetBindings(Bindings bindings) { m_bindings_ = std::move(bindings); }
+  void SetBindings(Bindings bindings);
   const Bindings& CurrentBindings() const { return m_bindings_; }
 
  private:
+  struct PhysicalEdges;
+  void ResetEdges();
   bool OpenGamepad(u32 instance_id);
   void UpdateActuators();
   void CloseGamepad();
@@ -90,6 +96,8 @@ class InputSystem {
   u32 SampleDevices(Sticks& sticks) const;
 
   SDL_Gamepad* m_pad_ = nullptr;
+  std::unique_ptr<PhysicalEdges> m_edges_;
+  bool m_suspended_ = false;
   Bindings m_bindings_ = DefaultBindings();
   PadState m_state_;
   std::array<u32, std::numeric_limits<u32>::digits> m_held_ticks_{};

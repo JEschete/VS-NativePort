@@ -1,3 +1,5 @@
+#include <SDL3/SDL.h>
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -56,6 +58,7 @@
 #include "Battle/TargetingState.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/MaterialCatalog.hpp"
+#include "Core/FrameClock.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/Random.hpp"
 #include "Core/RandomLive.hpp"
@@ -2665,6 +2668,110 @@ TEST_CASE("Ability timing honors exact difficulty and chain-depth boundaries",
     CHECK(VS::State::scoreData.chain_streak ==
           (success ? kStreak + (defense ? 1 : 0) : 0));
   }
+}
+
+namespace {
+struct ChainInputFixture {
+  VS::Input::ControllerState saved = VS::Input::LiveControllerState();
+  VS::Input::InputSystem input;
+  AbilityFixture ability;
+
+  ChainInputFixture() {
+    VS::Input::ResetLivePadLinks();
+    VS::Input::LiveControllerState() = {};
+  }
+
+  ~ChainInputFixture() {
+    VS::Input::ResetLivePadLinks();
+    VS::Input::LiveControllerState() = saved;
+  }
+
+  void Key(bool down, bool repeat = false, std::uint64_t when = 0) {
+    SDL_Event event{};
+    event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+    event.key.scancode = SDL_SCANCODE_S;
+    event.key.down = down;
+    event.key.repeat = repeat;
+    event.key.timestamp = when;
+    input.HandleEvent(event);
+  }
+
+  void Submit() {
+    VS::Input::SubmitLivePad(VS::Input::ControllerPort::kFirst, input.Update(),
+                             true);
+  }
+
+  void Judge(int timer) {
+    VS::Input::UpdateLiveControllers();
+    ability.action.ability_timer = timer;
+    VS::Battle::LiveUpdateBattleAbilityTiming();
+  }
+};
+}  // namespace
+
+TEST_CASE(
+    "A physical tap between pad polls is graded once in its original window",
+    "[combat][abilities][timing][chain-input]") {
+  const auto timer = GENERATE(100, 101, 110, 111);
+  ChainInputFixture f;
+  f.Key(true);
+  f.Key(false);
+  f.Submit();
+  f.Submit();
+  f.Judge(timer);
+  CHECK(f.ability.action.ability_input_attempted == 1);
+  const bool hit = timer > 100 && timer <= 110;
+  f.ability.CheckInputResult(hit ? 1 : 0, hit ? 2 : 0);
+  CHECK(VS::Input::LiveButtons().held == 0);
+  f.ability.Prepare();
+  f.Key(true, true);
+  f.Submit();
+  f.Judge(102);
+  CHECK(f.ability.action.ability_input_attempted == 0);
+}
+
+TEST_CASE("Late physical events cannot move into an earlier catch-up field",
+          "[combat][abilities][timing][chain-input]") {
+  ChainInputFixture f;
+  VS::Core::FrameClock clock;
+  REQUIRE(clock.AdvanceTo(34'000'000) == 2);
+  f.Key(true, false, 17'000'000);
+  f.Key(false, false, 20'000'000);
+  for (const unsigned remaining : {1U, 0U}) {
+    const auto& pad = f.input.UpdateThrough(clock.FieldBoundary(remaining));
+    VS::Input::SubmitLivePad(VS::Input::ControllerPort::kFirst, pad, true);
+    f.Judge(remaining == 1 ? 110 : 112);
+    CHECK(f.ability.action.ability_input_attempted == (remaining == 0));
+  }
+  REQUIRE(VS::Battle::floatingLabelCount == 1);
+  CHECK(f.ability.labels[0].value == 3);
+  CHECK(f.ability.action.ability_input_succeeded == 0);
+}
+
+TEST_CASE("A physical press expires at an ordinary poll or focus break",
+          "[combat][abilities][timing][chain-input]") {
+  ChainInputFixture f;
+  f.Key(true);
+  f.Key(false);
+  f.Submit();
+  SECTION("an earlier poll outside the ability flow") {
+    VS::Input::UpdateLiveControllers();
+  }
+  SECTION("a focus pause before the game reads the host sample") {
+    f.input.Suspend();
+    f.Key(true);
+    f.Key(false);
+    f.input.Resume();
+  }
+  SECTION("scripted input or a lab pause disables device events") {
+    f.input.SetDevicesEnabled(false);
+    f.Key(true);
+    f.Key(false);
+    f.input.SetDevicesEnabled(true);
+  }
+  f.Submit();
+  f.Judge(102);
+  CHECK(f.ability.action.ability_input_attempted == 0);
 }
 
 TEST_CASE("Unarmed windows and repeated buttons cannot start an ability",

@@ -51,6 +51,8 @@ VibrationState liveVibration;
 // alignment (PadSetActAlign).
 struct PadLink {
   PadSample sample;
+  std::uint32_t pending_presses = 0;
+  std::uint32_t ability_presses = 0;
   bool motors_registered = false;
   bool motors_aligned = false;
 };
@@ -242,6 +244,8 @@ ControllerFrame PollLiveControllers() {
   };
   LivePadHost host;
   const ControllerFrame frame = UpdateControllers(state, device, host, options);
+  auto& first = LinkFor(ControllerPort::kFirst);
+  first.ability_presses = std::exchange(first.pending_presses, 0U);
   StoreControllerState(state);
   if (frame == ControllerFrame::kSoftReset) {
     SetLiveDeviceSettings(device);
@@ -256,6 +260,11 @@ ActionState LiveActions() noexcept {
 }
 
 ButtonState LiveButtons() noexcept { return liveController.buttons; }
+
+std::uint32_t LiveAbilityPresses() noexcept {
+  return liveController.buttons.pressed |
+         LinkFor(ControllerPort::kFirst).ability_presses;
+}
 
 StickPositions LiveSticks() noexcept { return liveController.sticks; }
 
@@ -274,7 +283,14 @@ void SetLiveDeviceSettings(DeviceSettings device) {
 }
 
 void SubmitLivePad(ControllerPort port, const PadState& pad, bool connected) {
-  LinkFor(port).sample = {
+  auto& link = LinkFor(port);
+  if (!connected || pad.reset_presses) {
+    link.ability_presses = link.pending_presses = 0;
+  }
+  if (connected && port == ControllerPort::kFirst) {
+    link.pending_presses |= pad.ability_presses;
+  }
+  link.sample = {
       .connected = connected,
       .analog = connected && pad.analog,
       .buttons = static_cast<std::uint16_t>(connected ? pad.held : 0U),
@@ -315,6 +331,8 @@ std::uint64_t RefusedLiveControllerRequestCount() noexcept {
 }
 
 void InvalidateLiveControllerConnections() {
+  auto& first = LinkFor(ControllerPort::kFirst);
+  first.ability_presses = first.pending_presses = 0;
   ControllerPorts ports = LoadPorts();
   InvalidateControllerConnections(ports);
   StorePorts(ports);

@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -691,6 +692,7 @@ class LiveSession {
     Core::FrameClock clock(SDL_GetTicksNS());
     const auto handle_event = [this](const SDL_Event& event) { Handle(event); };
     while (app.PumpEvents(handle_event)) {
+      input_.SetDevicesEnabled(options_.devices && (!paused_ || step_));
       if (options_.devices) {
         Game::SetHostPaused(clock, audio, input_, !app.HasInputFocus(),
                             SDL_GetTicksNS());
@@ -707,7 +709,7 @@ class LiveSession {
           watchdog_.Pulse(ticks_);
           break;
         }
-        Tick();
+        Tick(clock.FieldBoundary((count - index - 1) / options_.speed));
       }
       Present(gpu);
       if (Finished()) break;
@@ -1245,7 +1247,8 @@ class LiveSession {
     if (!scripts_.empty()) FinishScript();
   }
 
-  void Tick() {
+  void Tick(
+      std::uint64_t field_end_ns = std::numeric_limits<std::uint64_t>::max()) {
     if (Finished()) return;
     step_ = false;
     ++ticks_;
@@ -1273,7 +1276,7 @@ class LiveSession {
     input_.RequestRumble(fiber_
                              ? Input::LiveRumble(Input::ControllerPort::kFirst)
                              : Input::Rumble{});
-    const auto& pad = input_.Update();
+    const auto& pad = input_.UpdateThrough(field_end_ns);
     if (!fiber_) {
       UpdateEditor(pad);
     }

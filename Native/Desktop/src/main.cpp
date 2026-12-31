@@ -946,7 +946,7 @@ bool RunLogicalTick(Game::GameApp& game, Input::InputSystem& input,
                     const RunSettings& settings,
                     std::vector<DebugZoneJump>& zone_jumps,
                     HostEnhancements& enhancements, Game::GameplayTrace* trace,
-                    PresentedFrame& frame) {
+                    PresentedFrame& frame, u64 field_end_ns) {
   watchdog.Pulse(game.Ticks() + 1);
   const bool trace_frames = trace != nullptr && trace->FramesEnabled();
   BeginLogicalTick(game.Ticks() + 1, trace_frames);
@@ -956,7 +956,7 @@ bool RunLogicalTick(Game::GameApp& game, Input::InputSystem& input,
     zone_jumps[index].Poll(game.Ticks() + 1, settings.capture.dir, index);
   }
   input.RequestRumble(game.Rumble());
-  const auto& pad = input.Update();
+  const auto& pad = input.UpdateThrough(field_end_ns);
   if (pad.pressed) {
     VS::Core::LogInfo("input", "pressed {}",
                       Input::DescribeButtons(pad.pressed));
@@ -1092,8 +1092,10 @@ int RunGame(const RunSettings& settings, HostEnhancements& enhancements,
         running = pump();
         if (!running || clock.Paused()) break;
       }
+      const u32 remaining = (ticks - index - 1) / settings.speed;
       shown = RunLogicalTick(game, input, watchdog, settings, zone_jumps,
-                             enhancements, trace, frame);
+                             enhancements, trace, frame,
+                             clock.FieldBoundary(remaining));
       if (game.Finished()) break;
     }
     if (!running || game.Finished()) break;

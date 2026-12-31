@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -297,6 +298,26 @@ TEST_CASE("Suspended interactive gameplay ignores a background gamepad hold",
   HoldCrossAndRight(joystick.get());
   PumpInputEvents(fixture.input);
   CHECK(Tick(fixture.input).pressed == VS::Input::Cross);
+}
+
+TEST_CASE("A short virtual pad tap is sampled once through its binding",
+          "[input][gamepad-handover][chain-input]") {
+  RumbleFixture fixture;
+  const std::unique_ptr<SDL_Joystick, decltype(&SDL_CloseJoystick)> joystick(
+      SDL_OpenJoystick(fixture.device.id), SDL_CloseJoystick);
+  REQUIRE(joystick != nullptr);
+  VS::Input::Bindings bindings;
+  bindings.gamepad.at(static_cast<std::size_t>(VS::Input::Action::kSquare)) = {
+      VS::Input::GamepadControl::kSouth};
+  fixture.input.SetBindings(std::move(bindings));
+  for (bool down : {true, false}) {
+    REQUIRE(SDL_SetJoystickVirtualButton(joystick.get(),
+                                         SDL_GAMEPAD_BUTTON_SOUTH, down));
+    PumpInputEvents(fixture.input);
+  }
+  CHECK(Tick(fixture.input).ability_presses == VS::Input::Square);
+  CHECK(fixture.input.State().held == 0);
+  CHECK(Tick(fixture.input).ability_presses == 0);
 }
 
 TEST_CASE("Vibration Off and scripted input stop an active SDL effect",

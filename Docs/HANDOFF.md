@@ -7,16 +7,18 @@ The [preset and exit experiment](https://github.com/JEschete/VS-NativePort/issue
 through `4a012617b` is separate. Phase 2 work builds on that branch, not a new package.
 Vanilla is the default. Enhanced exposes Config, Mods and confirmed Exit.
 
-`phase2/96-loading` builds on [timing isolation](https://github.com/JEschete/VS-NativePort/issues/95#issuecomment-8240427590)
-and [frame delivery](https://github.com/JEschete/VS-NativePort/issues/94#issuecomment-8241412535)
-through `54ed37ebe`. Enhanced Config includes [room prefetch](https://github.com/JEschete/VS-NativePort/issues/96),
+`phase2/106-chain-input` covers [physical chain input](https://github.com/JEschete/VS-NativePort/issues/106)
+on top of [timing isolation](https://github.com/JEschete/VS-NativePort/issues/95#issuecomment-8240427590),
+[frame delivery](https://github.com/JEschete/VS-NativePort/issues/94#issuecomment-8241412535)
+and [room prefetch](https://github.com/JEschete/VS-NativePort/issues/96#issuecomment-8242362667)
+through `0d8850540`. Enhanced Config includes prefetch,
 VSync and frame limits. The VRR cap does not detect physical VRR.
 Higher presentation rates repeat completed images until interpolation is available.
 
 ## Next step
 
 Follow the [owner's order](https://github.com/JEschete/VS-NativePort/issues/95#issuecomment-8239586938),
-one item at a time. Check chain input after room loading. Keep presentation controls
+one item at a time. Set card format scope before in-game transfer work. Keep presentation controls
 under Config and preserve the [availability gate](https://github.com/JEschete/VS-NativePort/issues/605).
 Do not enable widescreen or increase gameplay speed.
 

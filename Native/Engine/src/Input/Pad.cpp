@@ -2,11 +2,14 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <array>
+#include <deque>
 #include <limits>
 #include <memory>
 #include <span>
 #include <string>
+#include <utility>
 
 #include "Core/Log.hpp"
 #include "Input/Actions.hpp"
@@ -47,7 +50,93 @@ bool Deflected(u8 x, u8 y) {
   return MapStickDeadZone(x) != 0 || MapStickDeadZone(y) != 0;
 }
 
+GamepadSnapshot ReadGamepad(SDL_Gamepad* pad) {
+  GamepadSnapshot snapshot;
+  if (!pad) return snapshot;
+  for (usize index = 0; index < kGamepadButtons.size(); ++index) {
+    snapshot.buttons.at(index) =
+        SDL_GetGamepadButton(pad, kGamepadButtons.at(index));
+  }
+  snapshot.left_trigger =
+      SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER);
+  snapshot.right_trigger =
+      SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
+  return snapshot;
+}
+
 }  // namespace
+
+// The SDL snapshot at the end of a pump cannot describe a tap that has
+// already ended. Keep the mapped changes only until their logical field.
+struct InputSystem::PhysicalEdges {
+  static constexpr u32 kAbilityMask = Square | Triangle | Circle;
+  struct Change {
+    u64 timestamp;
+    u32 before;
+    u32 after;
+  };
+  std::deque<Change> changes;
+  std::array<bool, SDL_SCANCODE_COUNT> keys{};
+  GamepadSnapshot pad;
+  u32 held = 0;
+  bool reset = false;
+
+  u32 Mapped(const Bindings& bindings) const {
+    return (ResolveKeyboard(bindings, keys).PadWord() |
+            ResolveGamepad(bindings, pad).PadWord()) &
+           kAbilityMask;
+  }
+
+  bool Apply(const SDL_Event& ev, SDL_Gamepad* device) {
+    switch (ev.type) {
+      case SDL_EVENT_KEY_DOWN:
+      case SDL_EVENT_KEY_UP:
+        if (ev.key.repeat || ev.key.scancode <= SDL_SCANCODE_UNKNOWN ||
+            ev.key.scancode >= SDL_SCANCODE_COUNT) {
+          return false;
+        }
+        keys.at(ev.key.scancode) = ev.type == SDL_EVENT_KEY_DOWN;
+        return true;
+      case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+      case SDL_EVENT_GAMEPAD_BUTTON_UP: {
+        if (!device || ev.gbutton.which != SDL_GetGamepadID(device)) {
+          return false;
+        }
+        const auto button =
+            std::ranges::find(kGamepadButtons, ev.gbutton.button);
+        if (button == kGamepadButtons.end()) return false;
+        pad.buttons.at(static_cast<usize>(button - kGamepadButtons.begin())) =
+            ev.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+        return true;
+      }
+      case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+        if (!device || ev.gaxis.which != SDL_GetGamepadID(device)) return false;
+        if (ev.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER) {
+          pad.left_trigger = ev.gaxis.value;
+        } else if (ev.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) {
+          pad.right_trigger = ev.gaxis.value;
+        } else {
+          return false;
+        }
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  u32 TakeThrough(u64 field_end_ns, u32& raw) {
+    u32 presses = 0;
+    while (!changes.empty() && changes.front().timestamp <= field_end_ns) {
+      const auto& edge = changes.front();
+      presses |= edge.after & ~edge.before;
+      changes.pop_front();
+    }
+    if (!changes.empty()) {
+      raw = (raw & ~kAbilityMask) | changes.front().before;
+    }
+    return presses;
+  }
+};
 
 std::string DescribeButtons(u32 mask) {
   std::string out;
@@ -75,7 +164,34 @@ u32 ParseButtons(std::string_view names) {
   return mask;
 }
 
+InputSystem::InputSystem() : m_edges_(std::make_unique<PhysicalEdges>()) {}
 InputSystem::~InputSystem() { CloseGamepad(); }
+
+void InputSystem::ResetEdges() {
+  m_edges_->reset = true;
+  m_edges_->changes.clear();
+  m_edges_->keys.fill(false);
+  int count = 0;
+  const auto* keys = SDL_GetKeyboardState(&count);
+  if (keys && count > 0) {
+    std::copy_n(keys,
+                std::min(static_cast<usize>(count), m_edges_->keys.size()),
+                m_edges_->keys.begin());
+  }
+  m_edges_->pad = ReadGamepad(m_pad_);
+  m_edges_->held = m_edges_->Mapped(m_bindings_);
+}
+
+void InputSystem::SetBindings(Bindings bindings) {
+  m_bindings_ = std::move(bindings);
+  ResetEdges();
+}
+
+void InputSystem::SetDevicesEnabled(bool enabled) {
+  if (m_devices_ == enabled) return;
+  m_devices_ = enabled;
+  ResetEdges();
+}
 
 bool InputSystem::OpenGamepad(u32 instance_id) {
   m_pad_ = SDL_OpenGamepad(instance_id);
@@ -85,6 +201,7 @@ bool InputSystem::OpenGamepad(u32 instance_id) {
     return false;
   }
   VS::Core::LogInfo("input", "gamepad connected: {}", GamepadName());
+  ResetEdges();
   return true;
 }
 
@@ -109,6 +226,7 @@ void InputSystem::HandleEvent(const SDL_Event& ev) {
              SDL_GetGamepadID(m_pad_) == ev.gdevice.which) {
     VS::Core::LogInfo("input", "gamepad disconnected: {}", GamepadName());
     CloseGamepad();
+    ResetEdges();
     int count = 0;
     const std::unique_ptr<SDL_JoystickID, decltype(&SDL_free)> devices(
         SDL_GetGamepads(&count), SDL_free);
@@ -118,6 +236,12 @@ void InputSystem::HandleEvent(const SDL_Event& ev) {
     }
     for (int index = 0; index < count; ++index) {
       if (OpenGamepad(devices.get()[index])) break;
+    }
+  } else if (m_devices_ && !m_suspended_ && m_edges_->Apply(ev, m_pad_)) {
+    const u32 held = m_edges_->Mapped(m_bindings_);
+    if (held != m_edges_->held) {
+      m_edges_->changes.push_back({ev.common.timestamp, m_edges_->held, held});
+      m_edges_->held = held;
     }
   }
 }
@@ -166,15 +290,7 @@ u32 InputSystem::SampleGamepad(Sticks& sticks) const {
   if (!m_pad_) {
     return 0;
   }
-  GamepadSnapshot snapshot;
-  for (usize index = 0; index < kGamepadButtons.size(); ++index) {
-    snapshot.buttons.at(index) =
-        SDL_GetGamepadButton(m_pad_, kGamepadButtons.at(index));
-  }
-  snapshot.left_trigger =
-      SDL_GetGamepadAxis(m_pad_, SDL_GAMEPAD_AXIS_LEFT_TRIGGER);
-  snapshot.right_trigger =
-      SDL_GetGamepadAxis(m_pad_, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
+  const auto snapshot = ReadGamepad(m_pad_);
   sticks.lx = AxisToByte(SDL_GetGamepadAxis(m_pad_, SDL_GAMEPAD_AXIS_LEFTX));
   sticks.ly = AxisToByte(SDL_GetGamepadAxis(m_pad_, SDL_GAMEPAD_AXIS_LEFTY));
   sticks.rx = AxisToByte(SDL_GetGamepadAxis(m_pad_, SDL_GAMEPAD_AXIS_RIGHTX));
@@ -183,6 +299,8 @@ u32 InputSystem::SampleGamepad(Sticks& sticks) const {
 }
 
 void InputSystem::Suspend() {
+  m_suspended_ = true;
+  ResetEdges();
   m_rumble_request_ = {};
   UpdateActuators();
 }
@@ -201,6 +319,8 @@ u32 InputSystem::SampleDevices(Sticks& sticks) const {
 }
 
 void InputSystem::Resume() {
+  m_suspended_ = false;
+  ResetEdges();
   // Suppress only the background hold, not a new press before the next tick.
   Sticks sticks;
   m_suppressed_ = SampleDevices(sticks) & ~m_state_.held;
@@ -211,9 +331,14 @@ void InputSystem::Resume() {
 }
 
 const PadState& InputSystem::Update(u32 tick_speed) {
+  return UpdateThrough(std::numeric_limits<u64>::max(), tick_speed);
+}
+
+const PadState& InputSystem::UpdateThrough(u64 field_end_ns, u32 tick_speed) {
   UpdateActuators();
   Sticks sticks;
-  const u32 raw = SampleDevices(sticks);
+  u32 raw = SampleDevices(sticks);
+  const auto presses = m_edges_->TakeThrough(field_end_ns, raw);
   m_state_.analog = m_pad_ != nullptr && m_devices_;
   m_block_left_ = m_block_left_ && Deflected(sticks.lx, sticks.ly);
   m_block_right_ = m_block_right_ && Deflected(sticks.rx, sticks.ry);
@@ -222,12 +347,16 @@ const PadState& InputSystem::Update(u32 tick_speed) {
   m_state_.sticks = sticks;
   m_suppressed_ &= raw;
   Step((raw & ~m_suppressed_) | m_injected_, tick_speed);
+  m_state_.ability_presses = presses & ~m_suppressed_;
+  m_state_.reset_presses = std::exchange(m_edges_->reset, false);
   return m_state_;
 }
 
 // Public input API: a held-button mask and logical tick increment.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 void InputSystem::Step(u32 raw, u32 tick_speed) {
+  m_state_.ability_presses = 0;
+  m_state_.reset_presses = false;
   const u32 previous = m_state_.held;
   m_state_.held = raw;
   m_state_.pressed = ~previous & raw;
