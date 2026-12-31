@@ -22,6 +22,7 @@
 #include "Battle/Ai/RoomState.hpp"
 #include "Battle/CombatActionLive.hpp"
 #include "Battle/EncounterHooks.hpp"
+#include "Battle/HudLayout.hpp"
 #include "Battle/SphereGeometryLive.hpp"
 #include "Battle/TargetingState.hpp"
 #include "Content/ActorAssetsLive.hpp"
@@ -485,6 +486,7 @@ class EntryModules final : public ModeModules {
 // reset only because nothing cleared it; the title overlay overwrote it anyway,
 // so a new session matches the first boot instead of inheriting its values.
 void ResetLiveSessionState() {
+  Battle::LiveHudEditor().Cancel();
   Field::ResetModernZoom();
   VS::Save::MemoryCard::CancelLiveIntroSnapshot();
   Field::LiveReleaseTiledBackground();

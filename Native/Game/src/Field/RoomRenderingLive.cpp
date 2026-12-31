@@ -10,6 +10,7 @@
 #include "Battle/AbilityState.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/ActorMarkersLive.hpp"
+#include "Battle/HudLayout.hpp"
 #include "Content/RoomNavigation.hpp"
 #include "Core/Log.hpp"
 #include "Field/CameraLiveState.hpp"
@@ -192,7 +193,9 @@ class LiveSceneHost final : public RoomSceneHost {
     minimapSlideFrame = frame;
   }
   void DrawMinimap(const MinimapLayout& layout) override {
+    const auto first = Render::FieldDrawCount();
     DrawLiveMinimap(layout);
+    Battle::LiveHudEditor().Place(Battle::HudItem::kMap, first);
   }
   bool WeaponDrawn() override {
     return VS::Battle::characterState != nullptr &&
@@ -203,7 +206,9 @@ class LiveSceneHost final : public RoomSceneHost {
     minimapBorderPulsePhase = phase;
   }
   void DrawMinimapFrame(const MinimapFrameColors& colors) override {
+    const auto first = Render::FieldDrawCount();
     DrawLiveMinimapFrame(colors);
+    Battle::LiveHudEditor().Place(Battle::HudItem::kMap, first);
   }
 };
 

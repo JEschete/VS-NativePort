@@ -1,0 +1,96 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <string_view>
+
+#include "Render/DisplayControl.hpp"
+
+namespace VS::Render {
+struct DrawPolygon;
+}
+
+namespace VS::Battle {
+enum class HudItem : std::size_t {
+  kHealth,
+  kMagic,
+  kRisk,
+  kBody,
+  kBuffs,
+  kBattle,
+  kMap,
+  kTimer,
+  kCount
+};
+
+inline constexpr int kHudBaseScale = 100;
+inline constexpr int kHudDefaultGrid = 8;
+inline constexpr auto kHudItems = static_cast<std::size_t>(HudItem::kCount);
+
+struct HudPlacement {
+  int x = 0;
+  int y = 0;
+  int scale = kHudBaseScale;
+  bool operator==(const HudPlacement&) const = default;
+};
+
+struct HudLayout {
+  HudLayout();
+  std::array<HudPlacement, kHudItems> items{};
+  int grid = kHudDefaultGrid;
+  bool snap = false;
+  bool labels = true;
+  bool operator==(const HudLayout&) const = default;
+};
+
+class HudEditor {
+ public:
+  void Load(std::filesystem::path file);
+  [[nodiscard]] std::expected<void, std::string> Enable(bool enabled);
+  [[nodiscard]] std::expected<void, std::string> Save();
+  [[nodiscard]] bool Begin();
+  void Cancel();
+  void SetMenuOpen(bool open) {
+    menu_open_ = open;
+    drawn_.fill(false);
+  }
+  void Process(std::uint32_t pressed, std::uint32_t repeat);
+  void Grab(int x, int y);
+  void Drag(int x, int y);
+  void Release();
+  void Resize(bool grow);
+  [[nodiscard]] bool Editing() const { return editing_; }
+  [[nodiscard]] bool ResetPending() const { return reset_pending_; }
+  [[nodiscard]] const HudLayout& Layout() const {
+    return editing_ ? draft_ : saved_;
+  }
+  [[nodiscard]] HudItem Selection() const { return selected_; }
+  [[nodiscard]] Render::ScreenRect Bounds(HudItem item) const;
+  [[nodiscard]] std::string Heading() const;
+  void DrawGuides() const;
+  void Transform(HudItem item, Render::DrawPolygon& draw) const;
+  void Place(HudItem item, std::size_t first);
+  [[nodiscard]] bool ShowLabels() const;
+
+ private:
+  bool Active() const;
+  void Move(int x, int y);
+  std::filesystem::path file_;
+  std::string error_;
+  HudLayout saved_, draft_;
+  std::array<bool, kHudItems> drawn_{};
+  bool enabled_ = false;
+  bool menu_open_ = false;
+  bool editing_ = false;
+  bool reset_pending_ = false;
+  HudItem selected_ = HudItem::kHealth;
+  std::optional<Render::ScreenVertex> grab_;
+};
+
+HudEditor& LiveHudEditor();
+}  // namespace VS::Battle

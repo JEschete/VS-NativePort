@@ -7,9 +7,12 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Battle/HudLayout.hpp"
 #include "Battle/HudOrchestrationLive.hpp"
 #include "Battle/HudOrchestrationLiveFixture.hpp"
+#include "Input/Actions.hpp"
 #include "Render/FrameDrawListProbe.hpp"
+#include "Render/InterfaceArt.hpp"
 #include "State/StateFlags.hpp"
 
 namespace {
@@ -40,6 +43,77 @@ int CheckTimerGlyph(const render_tests::ListedItem& item, char character,
   return cell.advance;
 }
 }  // namespace
+
+TEST_CASE(
+    "HUD dragging preserves the grab point, supports free and snapped "
+    "positions and cancels",
+    "[hud-layout]") {
+  b::HudEditor editor;
+  REQUIRE(editor.Begin());
+  const auto original = editor.Layout();
+  editor.Grab(11, 10);
+  editor.Drag(78, 69);
+  CHECK(editor.Bounds(b::HudItem::kHealth).x == 75);
+  CHECK(editor.Bounds(b::HudItem::kHealth).y == 67);
+  editor.Process(VS::Input::Select, 0);
+  editor.Drag(78, 69);
+  editor.Release();
+  editor.Drag(0, 0);
+  CHECK(editor.Bounds(b::HudItem::kHealth).x == 72);
+  CHECK(editor.Bounds(b::HudItem::kHealth).y == 64);
+  editor.Cancel();
+  CHECK(editor.Layout() == original);
+}
+
+TEST_CASE(
+    "A resized minimap keeps its local scissor and never moves the other "
+    "gauges",
+    "[hud-layout]") {
+  b::HudEditor editor;
+  REQUIRE(editor.Begin());
+  const auto hp = editor.Bounds(b::HudItem::kHealth);
+  editor.Grab(220, 160);
+  editor.Drag(500, 500);
+  for (int i = 0; i < 6; ++i) editor.Resize(true);
+  auto draw = VS::Render::SolidRectangle({216, 156, 96, 64}, 0);
+  draw.clip = VS::Render::ScreenRect{216, 156, 96, 64};
+  editor.Transform(b::HudItem::kMap, draw);
+  CHECK(editor.Bounds(b::HudItem::kMap) ==
+        VS::Render::ScreenRect{122, 92, 198, 132});
+  CHECK(draw.clip == VS::Render::ScreenRect{124, 94, 192, 128});
+  CHECK(draw.corners.back().x == 316);
+  CHECK(editor.Bounds(b::HudItem::kHealth) == hp);
+}
+
+TEST_CASE("Buff icons and counts move as a group", "[hud-layout]") {
+  b::HudEditor editor;
+  REQUIRE(editor.Begin());
+  editor.Grab(160, 8);
+  editor.Drag(220, 80);
+  auto icon = VS::Render::SolidRectangle({160, 8, 16, 16}, 0);
+  auto counter = VS::Render::SolidRectangle({148, 8, 4, 4}, 0);
+  editor.Transform(b::HudItem::kBuffs, icon);
+  editor.Transform(b::HudItem::kBuffs, counter);
+  CHECK(icon.corners.front().x == 220);
+  CHECK(counter.corners.front().x == 208);
+}
+
+TEST_CASE("Menus ignore field labels and layout reset requires confirmation",
+          "[hud-layout]") {
+  b::HudEditor editor;
+  REQUIRE(editor.Begin());
+  editor.Process(VS::Input::Triangle, 0);
+  REQUIRE(editor.Save());
+  REQUIRE(editor.Enable(true));
+  CHECK_FALSE(editor.ShowLabels());
+  editor.SetMenuOpen(true);
+  CHECK(editor.ShowLabels());
+  REQUIRE(editor.Begin());
+  editor.Process(VS::Input::Start, 0);
+  CHECK(editor.ResetPending());
+  editor.Process(VS::Input::Start, 0);
+  CHECK(editor.Layout() == b::HudLayout{});
+}
 
 TEST_CASE("F00729 Live retains the signed command without changing cue frames",
           "[hud-orchestration-live][F00729]") {

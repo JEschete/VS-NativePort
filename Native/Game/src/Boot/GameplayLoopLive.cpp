@@ -34,6 +34,7 @@
 #include "Battle/Feedback.hpp"
 #include "Battle/FloatingLabelPlacementLive.hpp"
 #include "Battle/Hud.hpp"
+#include "Battle/HudLayout.hpp"
 #include "Battle/HudOrchestrationLive.hpp"
 #include "Battle/HudStateLive.hpp"
 #include "Battle/RewardFlowLive.hpp"
@@ -338,6 +339,9 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
     static_cast<void>(VS::Field::LiveUpdateAshleyFollowCamera());
   }
   void BuildCameraView() override {
+    Battle::LiveHudEditor().SetMenuOpen(
+        Menu::Framework::SessionState().control.current_menu !=
+        Menu::Framework::kMenuClosed);
     VS::Field::LiveUpdateCameraFacingState();
     VS::Render::BuildLiveCameraViewMatrix(Field::LiveOrbitEye());
   }

@@ -527,12 +527,15 @@ class Layers {
                   .average_picture = source.semi_transparent};
     if (source.picture) draw.picture = source.picture->source;
     const int origin = source.picture ? source.picture->origin_x : 0;
+    // A resized atlas cell names exclusive right/bottom edges, as in GlyphQuad.
+    constexpr float kHalfTexel = 0.5f;
+    const float bias = polygon.fitted_sprite ? kHalfTexel : 0.0f;
     for (std::size_t i = 0; i < draw.count; ++i) {
       const auto& v = polygon.corners.at(i);
       draw.vertices.at(i) = {static_cast<float>(ScreenCoordinate(v.x)),
                              static_cast<float>(ScreenCoordinate(v.y)),
-                             static_cast<float>(v.u + origin),
-                             static_cast<float>(v.v),
+                             static_cast<float>(v.u + origin) - bias,
+                             static_cast<float>(v.v) - bias,
                              {v.red, v.green, v.blue}};
     }
     const auto vertices = std::span(draw.vertices);

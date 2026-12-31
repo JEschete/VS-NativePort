@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "Battle/HudLayout.hpp"
 #include "Content/BattleNotices.hpp"
 #include "Content/MenuImages.hpp"
 #include "Content/NativeText.hpp"
@@ -1017,6 +1018,7 @@ void MarkRestrictedEntries(Context& ctx) {
 // UpdateMainMenuSelection(1 or 2): the menu table cleared and the enabled
 // entries' slide steps set.
 void PrepareMainMenu(Context& ctx, int mode, const Settings& settings) {
+  Battle::LiveHudEditor().Cancel();
   ctx.state.main_menu.panel = {};
   std::uint32_t selected = ctx.state.submenu_states[0];
   if (mode == kOpenMainMenu && settings.cursor_memory == 0) {
@@ -1180,7 +1182,7 @@ void SlidePanelRow(Context& ctx, int line, int x, std::string_view label,
   row.selected = selected;
 }
 
-constexpr std::array<std::string_view, 11> kConfigFeatures{{
+constexpr std::array<std::string_view, 13> kConfigFeatures{{
     "vsync",
     "frame-pacing",
     "loading-prefetch",
@@ -1188,6 +1190,8 @@ constexpr std::array<std::string_view, 11> kConfigFeatures{{
     "resolution-scale",
     "image-filtering",
     "interface-scale",
+    "hud-layout",
+    "edit-hud",
     "controller-notices",
     "control-help",
     "window-mode",
@@ -1224,6 +1228,10 @@ std::string ConfigLabel(const Platform::EnhancementSettings& settings,
     return mode == "on" ? "Pad notices: On" : "Pad notices: Off";
   }
   if (id == "edit-controls") return "Edit controls";
+  if (id == "edit-hud") return "Edit HUD";
+  if (id == "hud-layout") {
+    return mode == "on" ? "HUD layout: Custom" : "HUD layout: Original";
+  }
   if (id == "free-look") {
     return mode == "on" ? "Camera: Modern" : "Camera: Default";
   }
@@ -1510,6 +1518,71 @@ void UpdateBindings(Context& ctx, Platform::EnhancementControls& controls) {
   SelectSetting(ctx, kBindingsBack);
 }
 
+void HudLegend(Context& ctx, const Battle::HudEditor& editor,
+               std::string_view error) {
+  const auto& layout = editor.Layout();
+  const auto box = editor.Bounds(editor.Selection());
+  constexpr int kLegendWidth = 240, kTop = 38, kBottom = 143;
+  const int y = box.y + box.height / 2 < 112 ? kBottom : kTop;
+  int row = 0;
+  const auto line = [&](std::string_view text) {
+    const int index = row++;
+    PlaceNativeCommand(ctx,
+                       {.row = index,
+                        .x = (kScreenWidth - kLegendWidth) / 2,
+                        .y = y + index * kEnhancedRowSpacing,
+                        .w = kLegendWidth},
+                       text);
+  };
+  line(editor.Heading());
+  line("L1/R1: Item   D-pad or drag to move");
+  line(std::format("L2/R2: Scale   Triangle: Labels {}",
+                   layout.labels ? "On" : "Off"));
+  line(std::format("Square: Grid {}   Select: {}",
+                   layout.grid ? std::to_string(layout.grid) : "Off",
+                   layout.snap && layout.grid ? "Snap" : "Free"));
+  if (!error.empty()) {
+    line(error);
+  } else {
+    line(editor.ResetPending() ? "Start again: Reset layout"
+                               : "Circle Save  Cross Undo  Start Reset");
+  }
+  editor.DrawGuides();
+}
+
+void UpdateHudEditor(Context& ctx, Platform::EnhancementControls& controls) {
+  auto& editor = Battle::LiveHudEditor();
+  const auto buttons = ctx.host.Input();
+  const bool save = (buttons.pressed & kPadRRight) != 0;
+  if ((buttons.pressed & kPadRDown) != 0 || !editor.Editing()) {
+    editor.Cancel();
+    controls.notice = {};
+  } else if (save) {
+    const auto result = editor.Save();
+    if (!result) {
+      Core::LogWarn("hud", "Cannot save HUD: {}", result.error());
+      controls.notice = "Not saved. Cross to cancel.";
+      HudLegend(ctx, editor, controls.notice);
+      return;
+    }
+    controls.notice = {};
+    if (auto queued = controls.settings.Request(
+            "hud-layout", "on", Platform::EnhancementSource::kPlayer);
+        !queued) {
+      Core::LogWarn("hud", "HUD activation: {}", queued.error());
+      controls.notice = "Saved but not active.";
+    }
+  } else {
+    editor.Process(buttons.pressed, buttons.repeat);
+    HudLegend(ctx, editor, controls.notice);
+    return;
+  }
+  ctx.host.PlaySound(MenuSound::kLeave);
+  const auto edit = std::ranges::find(kConfigFeatures, "edit-hud");
+  OpenCommandPanel(ctx, CommandPage::kConfig,
+                   static_cast<int>(edit - kConfigFeatures.begin()));
+}
+
 void UpdateConfig(Context& ctx, const Settings& settings,
                   Platform::EnhancementControls& controls) {
   auto& choice = ctx.state.main_menu.panel.choice;
@@ -1535,6 +1608,18 @@ void UpdateConfig(Context& ctx, const Settings& settings,
   } else if (choice != back &&
              (select || (pressed & (kPadLLeft | kPadLRight)))) {
     const auto id = features[choice];
+    if (id == "edit-hud") {
+      if (!Battle::LiveHudEditor().Begin()) {
+        controls.notice = "Check hud-layout.json.";
+        ctx.host.PlaySound(MenuSound::kInvalid);
+        return;
+      }
+      ctx.state.main_menu.panel = {.page = CommandPage::kHudLayout};
+      std::ranges::fill(ctx.host.Rows(), MenuRow{});
+      controls.notice = {};
+      ctx.host.PlaySound(MenuSound::kSelect);
+      return;
+    }
     if (id == "edit-controls" && controls.bindings) {
       controls.notice = {};
       ctx.state.main_menu.panel = {.page = CommandPage::kBindings};
@@ -1588,6 +1673,10 @@ void UpdateCommandPanel(Context& ctx, const Settings& settings) {
   const auto buttons = ctx.host.Input();
   SetCommandLabel(ctx, MenuCommand::kMenu);
   if (!AreMenuRowsIdle(ctx)) return;
+  if (page == CommandPage::kHudLayout && ctx.state.controls) {
+    UpdateHudEditor(ctx, *ctx.state.controls);
+    return;
+  }
   if (page == CommandPage::kGuide && ctx.state.controls) {
     if ((buttons.pressed & (kPadRDown | kPadRUp | kPadRLeft | kPadRRight)) !=
         0) {
@@ -2316,6 +2405,7 @@ int OpenShortcutMenu(Context& ctx, int shortcut) {
 // decomp: BATTLE.PRG freeMenuItems (src/BATTLE/BATTLE.PRG/5BF94.c:3280; was
 // func_800CB114)
 void ReleaseMenuRows(Context& ctx) {
+  Battle::LiveHudEditor().Cancel();
   CancelPendingMenuOverlay(ctx);
   ctx.state.main_menu.panel = {};
   if (!ctx.host.Rows().empty()) {
@@ -3252,6 +3342,7 @@ void SetCommandLabel(Context& ctx, MenuCommand action) {
 // _renderMenuCommand)
 void DrawCommandLabel(Context& ctx) {
   MainMenuStatics& menu = ctx.state.main_menu;
+  if (menu.panel.page == CommandPage::kHudLayout) return;
   const int action = menu.menu_action_current;
   int y = menu.command_label_y;
   if (action != menu.menu_action_next) {

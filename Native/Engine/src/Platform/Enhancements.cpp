@@ -83,6 +83,7 @@ constexpr std::array kPhaseTwo{
     Improvement("equipment-compare", 112),
     Improvement("card-import-export", 113, EnhancementAvailability::kApproved),
     Improvement("interface-scale", 114, EnhancementAvailability::kApproved),
+    Improvement("hud-layout", 756, EnhancementAvailability::kApproved),
 };
 
 constexpr bool Approved(std::string_view id) {

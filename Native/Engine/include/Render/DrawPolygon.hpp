@@ -113,6 +113,7 @@ struct DrawPolygon {
   // Stable projected vertices, independent of visibility and depth sorting.
   // Zero leaves a corner at its authored position on intermediate pictures.
   std::array<std::uint64_t, kDrawQuadCorners> motion{};
+  bool fitted_sprite = false;
 
   [[nodiscard]] constexpr bool HasValidCornerCount() const noexcept {
     return corner_count == kDrawTriangleCorners ||

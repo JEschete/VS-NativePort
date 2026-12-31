@@ -14,6 +14,7 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Feedback.hpp"
 #include "Battle/Hud.hpp"
+#include "Battle/HudLayout.hpp"
 #include "Battle/HudOrchestration.hpp"
 #include "Battle/HudRenderingLive.hpp"
 #include "Battle/HudStateLive.hpp"
@@ -69,9 +70,11 @@ bool DrawText(std::string_view text, std::int32_t position,
 
 class LiveHudSpriteConsumer final : public HudSpriteConsumer {
  public:
-  void Bind(OverlayLayer layer, const Render::InterfaceSprite& sprite) {
+  void Bind(OverlayLayer layer, const Render::InterfaceSprite& sprite,
+            std::optional<HudItem> item) {
     layer_ = layer;
     sprite_ = sprite;
+    item_ = item;
   }
   void SetColor(std::uint32_t color) override { tint_ = color; }
   void SetTexture(Render::InterfaceSample texture) override {
@@ -81,6 +84,7 @@ class LiveHudSpriteConsumer final : public HudSpriteConsumer {
     if (!Render::SubmitFieldOverlay(layer_, std::array{draw})) {
       Refuse("HUD sprite refused by the field scene");
     }
+    if (item_) LiveHudEditor().Place(*item_, *index_);
   }
   void ModulateColor(std::int32_t delta) override {
     const auto modulate = [delta](Render::DrawPolygon& draw) {
@@ -97,6 +101,7 @@ class LiveHudSpriteConsumer final : public HudSpriteConsumer {
 
  private:
   OverlayLayer layer_ = OverlayLayer::kHudStatus;
+  std::optional<HudItem> item_;
   Render::InterfaceSprite sprite_{};
   std::optional<std::uint32_t> tint_;
   std::optional<std::size_t> index_;
@@ -217,25 +222,29 @@ class LiveHudOrchestrationWorld final : public HudOrchestrationWorld {
       HudPresentationLayer layer,
       const Render::InterfaceSprite& sprite) override {
     OverlayLayer destination;
+    std::optional<HudItem> item;
     switch (layer) {
       case HudPresentationLayer::kShortcut:
         destination = OverlayLayer::kShortcut;
         break;
       case HudPresentationLayer::kIndicator:
         destination = OverlayLayer::kHudGauge;
+        item = HudItem::kBattle;
         break;
       case HudPresentationLayer::kLimbs:
         destination = OverlayLayer::kHudStatus;
+        item = HudItem::kBody;
         break;
       case HudPresentationLayer::kStatusCount:
         destination = OverlayLayer::kHudCounter;
+        item = HudItem::kBuffs;
         break;
       default:
         Refuse("unknown HUD presentation layer");
     }
     if (used_sprites_ >= sprites_.size()) Refuse("HUD sprite limit exceeded");
     auto& consumer = sprites_.at(used_sprites_++);
-    consumer.Bind(destination, sprite);
+    consumer.Bind(destination, sprite, item);
     return &consumer;
   }
   void DrawShortcutPanel() override { DrawLiveShortcutHud(); }
@@ -285,6 +294,7 @@ class LiveHudOrchestrationWorld final : public HudOrchestrationWorld {
   }
   bool DrawActorGauge(HudGaugeKind kind) override {
     if (stats_ == nullptr) return false;
+    const auto start = Render::FieldDrawCount();
     if (kind == HudGaugeKind::kHp) {
       DrawLiveHudStatGauge(static_cast<int>(kind), stats_->current_hp,
                            stats_->max_hp);
@@ -292,6 +302,8 @@ class LiveHudOrchestrationWorld final : public HudOrchestrationWorld {
       DrawLiveHudStatGauge(static_cast<int>(kind), stats_->current_mp,
                            stats_->max_mp);
     }
+    LiveHudEditor().Place(
+        kind == HudGaugeKind::kHp ? HudItem::kHealth : HudItem::kMagic, start);
     return true;
   }
   std::uint16_t ActorRisk() override {
@@ -299,19 +311,27 @@ class LiveHudOrchestrationWorld final : public HudOrchestrationWorld {
     return stats_->risk;
   }
   bool DrawRiskGauge(std::uint16_t risk) override {
+    const auto start = Render::FieldDrawCount();
     DrawLiveHudStatGauge(static_cast<int>(HudGaugeKind::kRisk), risk,
                          kRiskMaximum);
+    LiveHudEditor().Place(HudItem::kRisk, start);
     return true;
   }
   bool DrawZeroRisk(std::int32_t position) override {
-    return DrawText("RISK  ZERO", position, OverlayLayer::kHudGauge);
+    const auto start = Render::FieldDrawCount();
+    const auto ok = DrawText(LiveHudEditor().ShowLabels() ? "RISK  ZERO" : "0",
+                             position, OverlayLayer::kHudGauge);
+    LiveHudEditor().Place(HudItem::kRisk, start);
+    return ok;
   }
   std::optional<std::uint32_t> ActorStatusFlags() override {
     if (stats_ == nullptr) return std::nullopt;
     return static_cast<std::uint32_t>(LiveStatusIconFlags(stats_));
   }
   bool DrawStatusIcon(const SlidingHudStatusIcon& icon) override {
+    const auto start = Render::FieldDrawCount();
     DrawLiveSlidingStatusIcon(icon.icon, icon.slide, icon.slot);
+    LiveHudEditor().Place(HudItem::kBuffs, start);
     return true;
   }
 
@@ -373,8 +393,10 @@ void DrawLivePuzzleTimer(const State::SceneTimer* timer) {
                    "text=%s seconds=%d minutes=%d hours=%d frames=%d",
                    VS::Battle::puzzleTimerText.data(), time.seconds,
                    time.minutes, time.hours, time.frames);
+  const auto start = Render::FieldDrawCount();
   DrawText(
       std::string_view(VS::Battle::puzzleTimerText.data(), kTimerCharacters),
       kTimerPosition, OverlayLayer::kHudStatus);
+  LiveHudEditor().Place(HudItem::kTimer, start);
 }
 }  // namespace VS::Battle

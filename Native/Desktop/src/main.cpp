@@ -21,6 +21,7 @@
 
 #include "Audio/AudioDevice.hpp"
 #include "Battle/Encounter.hpp"
+#include "Battle/HudLayout.hpp"
 #include "Boot/GameApp.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/Disc.hpp"
@@ -716,6 +717,14 @@ class HostEnhancements {
     if (!run.enhanced) return;
     AttachInput();
     AttachCamera();
+    VS::Battle::LiveHudEditor().Load(
+        preferences_ ? preferences_->parent_path() / "hud-layout.json"
+                     : fs::path{});
+    const auto layout = settings_.Attach(
+        "hud-layout", {"off", "on"}, [](std::string_view, std::string_view to) {
+          return VS::Battle::LiveHudEditor().Enable(to == "on");
+        });
+    if (!layout) throw std::logic_error(layout.error());
     const auto guide = settings_.Attach(
         "control-help", {"off", "on"}, [](std::string_view, std::string_view) {
           return std::expected<void, std::string>{};
@@ -769,6 +778,7 @@ class HostEnhancements {
   HostEnhancements(const HostEnhancements&) = delete;
   HostEnhancements& operator=(const HostEnhancements&) = delete;
   ~HostEnhancements() {
+    VS::Battle::LiveHudEditor() = {};
     VS::Field::LiveCameraControls() = {};
     VS::Field::ResetModernZoom();
     VS::Field::SetLiveRoomPrefetch(false);
@@ -800,7 +810,10 @@ class HostEnhancements {
 
   Platform::EnhancementControls& Controls() { return controls_; }
 
-  void HandleEvent(const SDL_Event& event) {
+  void HandleEvent(const SDL_Event& event, Render::Device& gpu, bool devices) {
+    if (devices && VS::Battle::LiveHudEditor().Editing()) {
+      HudPointer(event, gpu);
+    }
     if (event.type != SDL_EVENT_WINDOW_DISPLAY_CHANGED &&
         event.type != SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED) {
       return;
@@ -928,6 +941,55 @@ class HostEnhancements {
                            return std::expected<void, std::string>{};
                          });
     if (!invert) throw std::logic_error(invert.error());
+  }
+
+  void HudPointer(const SDL_Event& event, Render::Device& gpu) {
+    auto& editor = VS::Battle::LiveHudEditor();
+    if (event.type == SDL_EVENT_WINDOW_FOCUS_LOST ||
+        event.type == SDL_EVENT_WINDOW_RESIZED ||
+        event.type == SDL_EVENT_MOUSE_BUTTON_UP) {
+      editor.Release();
+      return;
+    }
+    if (!(SDL_GetWindowFlags(window_) & SDL_WINDOW_INPUT_FOCUS)) return;
+    if (event.type == SDL_EVENT_MOUSE_WHEEL) {
+      const auto y = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED
+                         ? -event.wheel.y
+                         : event.wheel.y;
+      if (y != 0) editor.Resize(y > 0);
+      return;
+    }
+    const bool down = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN &&
+                      event.button.button == SDL_BUTTON_LEFT;
+    if (!down && event.type != SDL_EVENT_MOUSE_MOTION) return;
+    int width = 0, height = 0;
+    if (!SDL_GetWindowSize(window_, &width, &height) || width <= 0 ||
+        height <= 0) {
+      editor.Release();
+      return;
+    }
+    constexpr Render::NativeExtent kPicture{320, 240};
+    constexpr Render::NativeRect kField{0, 8, 320, 224};
+    const auto view = gpu.Native().InterfaceViewport(kField);
+    const auto area =
+        gpu.LayoutFor(kPicture,
+                      {static_cast<u32>(width), static_cast<u32>(height)},
+                      Render::Device::kDefaultDisplayAspect)
+            .destination;
+    if (!area.width || !area.height) return;
+    const double x = down ? event.button.x : event.motion.x;
+    const double y = down ? event.button.y : event.motion.y;
+    const auto px =
+        static_cast<int>(((x - area.x) * kPicture.width / area.width - view.x) *
+                         kField.width / view.width);
+    const auto py = static_cast<int>(
+        ((y - area.y) * kPicture.height / area.height - view.y) *
+        kField.height / view.height);
+    if (down) {
+      editor.Grab(px, py);
+    } else {
+      editor.Drag(px, py);
+    }
   }
 
   void AttachInput() {
@@ -1247,11 +1309,11 @@ int RunGame(const RunSettings& settings, HostEnhancements& enhancements,
   u64 skipped_presentations = 0;
   std::vector<DebugZoneJump> zone_jumps = settings.zone_jumps;
 
-  const auto handle_event = [&input, &audio,
+  const auto handle_event = [&input, &audio, &gpu, &settings,
                              &enhancements](const SDL_Event& event) {
     audio.HandleEvent(event);
     input.HandleEvent(event);
-    enhancements.HandleEvent(event);
+    enhancements.HandleEvent(event, gpu, settings.devices);
   };
   const auto pump = [&] {
     if (!app.PumpEvents(handle_event)) return false;

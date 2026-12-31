@@ -316,6 +316,7 @@ enum class CommandPage : std::uint8_t {
   kGuide,
   kMods,
   kBindings,
+  kHudLayout,
   kExit,
   kConfirmTitle,
   kConfirmDesktop,

@@ -394,6 +394,7 @@
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="src\Battle\Hud.cpp" />
+    <ClCompile Include="src\Battle\HudLayout.cpp" />
     <ClCompile Include="src\Battle\HudOrchestration.cpp" />
     <ClCompile Include="src\Battle\HudOrchestrationLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -1935,6 +1936,7 @@
     <ClInclude Include="include\Battle\HitCalculationsLive.hpp" />
     <ClInclude Include="include\Battle\HitModifiers.hpp" />
     <ClInclude Include="include\Battle\HitModifiersLive.hpp" />
+    <ClInclude Include="include\Battle\HudLayout.hpp" />
     <ClInclude Include="include\Battle\HudOrchestration.hpp" />
     <ClInclude Include="include\Battle\HudOrchestrationLive.hpp" />
     <ClInclude Include="include\Battle\HudRendering.hpp" />

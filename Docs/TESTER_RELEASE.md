@@ -113,6 +113,8 @@ default is Off. Unplugging the last pad while unfocused pauses the game.
 - **Pad notices** briefly shows changes to the active controller. Reconnect
   and automatic handover keep your bindings even with notices Off. Scroll
   through Config with Up/Down to reach the last settings and Back.
+- **Edit HUD** previews a [custom field layout](CONTROLS.md#hud-editor-enhanced).
+  **HUD layout** switches between Original and Custom without deleting edits.
 - **Window** starts **Windowed**. **Fullscreen** requests an exclusive mode
   at desktop resolution. **Borderless** fills the desktop without an exclusive
   mode. Both preserve the game's aspect ratio.

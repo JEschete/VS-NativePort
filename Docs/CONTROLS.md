@@ -60,6 +60,29 @@ zoom is a view adjustment, not a new zoom value in your save file. The
 camera preferences are kept between launches; the temporary zoom resets
 when changing modes or starting another session.
 
+## HUD editor (Enhanced)
+
+Open **Config > Edit HUD**. The gold outline marks the selected widget;
+faint outlines reserve space for inactive widgets. Health, magic, risk,
+body condition, buffs, battle mode, minimap and timer have independent
+positions and sizes. Status icons and their count move together.
+
+| Input | In the editor |
+|---|---|
+| L1 / R1 | Select previous / next, including hidden or overlapping items. |
+| D-pad or left mouse drag | Move within the active UI area. Free movement is one pixel per step. |
+| L2 / R2 or wheel | Shrink / enlarge the selection (75% to 200%). |
+| Square | Cycle the grid through 4, 8, 16 pixels and Off. |
+| Select | Switch between snapping and free placement. Turning off the grid disables snapping. |
+| Triangle | Show or hide gauge text labels. Numeric values stay visible. |
+| Start twice | Restore the entire draft to defaults. |
+| Circle / Cross | Save and use this layout / discard the draft. |
+
+**HUD layout > Original** suspends customization without deleting
+`hud-layout.json`. Main-menu rows, prompts, dialogue and targeting are never
+repositioned. A damaged layout is not overwritten: move it aside and restart
+to edit from defaults.
+
 ## Shortcuts while exploring
 
 When Ashley is ready and a menu is not already pending, **hold L2 first**.

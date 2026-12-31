@@ -17,6 +17,7 @@
 #include "Battle/ActionMenu.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Hud.hpp"
+#include "Battle/HudLayout.hpp"
 #include "Battle/HudRendering.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
@@ -127,6 +128,7 @@ class LiveHudGaugeWorld final : public HudGaugeWorld {
 
   bool DrawLabel(HudGaugeKind kind,
                  const Render::InterfaceSprite& sprite) override {
+    if (!LiveHudEditor().ShowLabels()) return true;
     const auto u = static_cast<std::uint8_t>(
         std::span(VS::Battle::hudGaugeLabelTexU)[GaugeIndex(kind)]);
     return DrawSpriteAt(
