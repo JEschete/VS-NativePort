@@ -905,7 +905,7 @@ constexpr int kOpenMainMenu = 2;
 constexpr int kFirstSlideStep = 9;
 constexpr int kMainMenuX = 194;
 constexpr int kMainMenuWidth = 126;
-constexpr int kRowSpacingShift = 4;
+constexpr int kEnhancedRowSpacing = 15;
 constexpr int kEntryTitleX = 180;
 constexpr int kEntryTitleWidth = 140;
 constexpr int kEntryTitleBackground = 8;
@@ -1063,6 +1063,8 @@ MenuRow& PlaceCommand(Context& ctx, const RowPlacement& placement) {
 
 void SlideInMainMenu(Context& ctx, std::uint32_t enabled) {
   ++ctx.state.main_menu_cursor_animation;
+  const int spacing =
+      EnhancedCommands(ctx.state) ? kEnhancedRowSpacing : kRowSpacing;
   int shown = 0;
   for (int entry = 0; entry < CommandCount(ctx.state); ++entry) {
     if (!IsEntryEnabled(enabled, Word(entry))) {
@@ -1076,7 +1078,7 @@ void SlideInMainMenu(Context& ctx, std::uint32_t enabled) {
     }
     PlaceCommand(ctx, {.row = entry,
                        .x = AnimationStep(ctx, step) + kMainMenuX,
-                       .y = (shown * kRowSpacing) + kFirstRowY,
+                       .y = kFirstRowY + shown * spacing,
                        .w = kMainMenuWidth});
     ++shown;
     MarkRestrictedEntries(ctx);
@@ -1099,9 +1101,31 @@ void ExplainRestriction(Context& ctx, std::uint32_t entry, std::uint32_t held) {
   ctx.host.ShowCommandRestriction(static_cast<std::size_t>(reason));
 }
 
-constexpr int kPanelChoiceRow = 4;
-constexpr int kPanelMessageRow = 2;
-constexpr int kPanelMessageX = 96;
+int DrawCommandCursor(Context& ctx, int step, int x, int y) {
+  EmitSprite(ctx, kOverlayFront,
+             {.brightness = CursorBrightness(ctx, step),
+              .position = PackXy(x, y),
+              .size = PackXy(kIconSize, kIconSize),
+              .texture = {.palette = InterfacePalette::kStatus,
+                          .uv = PackUv(kCursorUvU, kCursorUvV)}});
+  return (step + 1) & static_cast<int>(kStepMask);
+}
+
+void PointAtCommand(Context& ctx, const MenuRow& row) {
+  // In a panel, the longer message above the choices overhangs the blade.
+  const int rise = ctx.state.main_menu.panel.page == CommandPage::kRoot
+                       ? kFirstRowY - kMainCursorY
+                       : kEnhancedRowSpacing - kRowHeight;
+  auto& step = ctx.state.main_menu_cursor_animation;
+  step = DrawCommandCursor(ctx, step, row.x - (kMainMenuX - kMainCursorX),
+                           row.y - rise);
+}
+
+constexpr int kPanelMessageRow = 1;
+constexpr int kPanelX = 112;
+constexpr int kDestinationWidth = 96;
+constexpr int kBackWidth = 56;
+constexpr int kAnswerWidth = 48;
 
 struct PanelText {
   std::string_view title;
@@ -1133,7 +1157,7 @@ bool ConfirmingExit(CommandPage page) {
 }
 
 int FirstChoiceRow(CommandPage page) {
-  return ConfirmingExit(page) ? kPanelChoiceRow + 1 : kPanelChoiceRow;
+  return kPanelMessageRow + (ConfirmingExit(page) ? 2 : 1);
 }
 
 void SlidePanelRow(Context& ctx, int line, int x, std::string_view label,
@@ -1142,7 +1166,7 @@ void SlidePanelRow(Context& ctx, int line, int x, std::string_view label,
       ctx,
       {.row = line,
        .x = kScreenWidth,
-       .y = kFirstRowY + line * kRowSpacing,
+       .y = kFirstRowY + line * kEnhancedRowSpacing,
        .w = kScreenWidth - x,
        .background_width = line == 0 ? kEntryTitleBackground : 0},
       label);
@@ -1157,15 +1181,19 @@ void OpenCommandPanel(Context& ctx, CommandPage page, int selected = 0) {
   std::ranges::fill(ctx.host.Rows(), MenuRow{});
   SetCommandLabel(ctx, MenuCommand::kMenu);
   SlidePanelRow(ctx, 0, kEntryTitleX, text.title, true);
-  SlidePanelRow(ctx, kPanelMessageRow, kPanelMessageX, text.message);
+  SlidePanelRow(ctx, kPanelMessageRow, kPanelX, text.message);
   if (ConfirmingExit(page)) {
-    SlidePanelRow(ctx, kPanelMessageRow + 1, kPanelMessageX,
+    SlidePanelRow(ctx, kPanelMessageRow + 1, kPanelX,
                   "Unsaved progress will be lost.");
   }
   const int first = FirstChoiceRow(page);
-  SlidePanelRow(ctx, first, kMainMenuX, text.first, selected == 0);
+  const int width = ConfirmingExit(page)  ? kAnswerWidth
+                    : text.second.empty() ? kBackWidth
+                                          : kDestinationWidth;
+  const int x = kScreenWidth - width;
+  SlidePanelRow(ctx, first, x, text.first, selected == 0);
   if (!text.second.empty()) {
-    SlidePanelRow(ctx, first + 1, kMainMenuX, text.second, selected == 1);
+    SlidePanelRow(ctx, first + 1, x, text.second, selected == 1);
   }
 }
 
@@ -1209,9 +1237,9 @@ void UpdateCommandPanel(Context& ctx, const Settings& settings) {
     panel.choice = 1 - panel.choice;
   }
   if (!back_only) MenuItem(ctx, first + 1 - panel.choice).selected = 0;
-  MenuItem(ctx, first + panel.choice).selected = 1;
-  auto& step = ctx.state.main_menu_cursor_animation;
-  step = DrawMainMenuCursor(ctx, step, first + panel.choice);
+  auto& row = MenuItem(ctx, first + panel.choice);
+  row.selected = 1;
+  PointAtCommand(ctx, row);
 }
 
 int SelectMainMenuEntry(Context& ctx, std::uint32_t enabled) {
@@ -1264,9 +1292,7 @@ int SelectMainMenuEntry(Context& ctx, std::uint32_t enabled) {
   }
   MenuRow& row = MenuItem(ctx, static_cast<int>(selected));
   row.selected = 1;
-  ctx.state.main_menu_cursor_animation =
-      DrawMainMenuCursor(ctx, ctx.state.main_menu_cursor_animation,
-                         (row.y >> kRowSpacingShift) - 1);
+  PointAtCommand(ctx, row);
   if (row.unselectable != 0) {
     ExplainRestriction(ctx, selected, buttons.held);
   } else {
@@ -1553,15 +1579,8 @@ void UpdateMenuOverlay(Context& ctx) {
 
 // decomp: BATTLE.PRG vs_battle_drawCursor (src/BATTLE/BATTLE.PRG/5BF94.c:4089)
 int DrawMainMenuCursor(Context& ctx, int step, int position) {
-  EmitSprite(ctx, kOverlayFront,
-             {.brightness = CursorBrightness(ctx, step),
-              .position = (Word((position * kRowSpacing) + kMainCursorY)
-                           << kHalfwordShift) |
-                          Word(kMainCursorX),
-              .size = PackXy(kIconSize, kIconSize),
-              .texture = {.palette = InterfacePalette::kStatus,
-                          .uv = PackUv(kCursorUvU, kCursorUvV)}});
-  return (step + 1) & static_cast<int>(kStepMask);
+  return DrawCommandCursor(ctx, step, kMainCursorX,
+                           position * kRowSpacing + kMainCursorY);
 }
 
 // decomp: MAINMENU.PRG quitDelay (src/MENU/MAINMENU.PRG/C48.c:297; was

@@ -1366,18 +1366,65 @@ TEST_CASE("Command wrapping follows the visible rows and their pixel positions",
   const bool enhanced = GENERATE(false, true);
   CommandFixture f(enhanced);
   const int last = enhanced ? 12 : 9;
-  CHECK(f.host.rows.at(last).y == (enhanced ? 210 : 162));
+  CHECK(f.host.rows.at(last).y == (enhanced ? 198 : 162));
   CHECK(f.host.rows.at(last + 1).state == fw::RowState::kInactive);
   f.host.buttons.repeat = Button::Up;
   fw::UpdateMainMenuSelection(f.ctx, 0);
   CHECK(f.state.submenu_states[0] == last);
   REQUIRE_FALSE(f.host.sprites.empty());
   CHECK(f.host.sprites.back().geometry.packed_position ==
-        fw::PackXy(180, enhanced ? 202 : 154));
+        fw::PackXy(180, enhanced ? 190 : 154));
   f.Press(Button::Down);
   CHECK(f.state.submenu_states[0] == 0);
   CHECK(f.host.refusals.empty());
 }
+
+TEST_CASE("Enhanced cursor follows visible commands even with locked entries",
+          "[menu-framework][preset]") {
+  CommandFixture f(true);
+  f.host.settings.menu_flags = GENERATE(0x3FFU, 0x3F8U, 0x88U);
+  fw::UpdateMainMenuSelection(f.ctx, 2);
+  while (f.state.main_menu_cursor_animation < 0) {
+    fw::UpdateMainMenuSelection(f.ctx, 0);
+  }
+  int y = 18;
+  for (int entry = 0; entry < 13; ++entry) {
+    if (entry < 10 && !(f.host.settings.menu_flags & (1U << entry))) continue;
+    CAPTURE(entry, y);
+    f.host.sprites.clear();
+    fw::UpdateMainMenuSelection(f.ctx, 0);
+    CHECK(f.state.submenu_states[0] == entry);
+    CHECK(f.host.rows.at(entry).y == y);
+    REQUIRE_FALSE(f.host.sprites.empty());
+    CHECK(f.host.sprites.back().geometry.packed_position ==
+          fw::PackXy(180, y - 8));
+    y += 15;
+    f.host.buttons.repeat = Button::Down;
+  }
+}
+
+namespace {
+void CheckCompactPanel(CommandFixture& f, int lines) {
+  for (int i = 0; i < lines; ++i) {
+    const auto& row = f.host.rows.at(i);
+    CAPTURE(i);
+    CHECK(row.state != fw::RowState::kInactive);
+    CHECK(row.y == 18 + 15 * i);
+    CHECK(row.native_text_slot != 0);
+  }
+  CHECK(f.host.rows.at(lines).state == fw::RowState::kInactive);
+  f.host.sprites.clear();
+  f.host.buttons = {};
+  fw::UpdateMainMenuSelection(f.ctx, 0);
+  REQUIRE_FALSE(f.host.sprites.empty());
+  const int first_choice = lines == 5 ? 3 : 2;
+  const auto& choice = f.host.rows.at(first_choice);
+  CHECK(choice.w < f.host.rows[1].w);
+  CHECK(choice.x + choice.w == 320);
+  CHECK(f.host.sprites.back().geometry.packed_position ==
+        fw::PackXy(choice.x - 14, choice.y - 3));
+}
+}  // namespace
 
 TEST_CASE("Enhanced commands never load event overlays or change unlocks",
           "[menu-framework][preset]") {
@@ -1389,7 +1436,7 @@ TEST_CASE("Enhanced commands never load event overlays or change unlocks",
   const auto entry = f.state.submenu_states[0];
   f.Press(Button::Circle);
   CHECK(f.state.main_menu.panel.page == page);
-  CHECK(f.host.rows[2].native_text_slot != 0);
+  CheckCompactPanel(f, 3);
   f.Press(Button::Cross);
   CHECK(f.state.main_menu.panel.page == CommandPage::kRoot);
   CHECK(f.state.submenu_states[0] == entry);
@@ -1405,8 +1452,10 @@ TEST_CASE("Both exits require a fresh direction and confirmation after No",
   f.Press(Button::Up);
   f.Press(Button::Circle);
   REQUIRE(f.state.main_menu.panel.page == CommandPage::kExit);
+  CheckCompactPanel(f, 4);
   if (desktop) f.Press(Button::Down);
   f.Press(Button::Circle);
+  CheckCompactPanel(f, 5);
   const auto& panel = f.state.main_menu.panel;
   CHECK(panel.page ==
         (desktop ? CommandPage::kConfirmDesktop : CommandPage::kConfirmTitle));
