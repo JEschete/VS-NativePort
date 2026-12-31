@@ -2,36 +2,32 @@
 
 ## Current state
 
-`main` at `5c6699952` includes [active prompts](https://github.com/JEschete/VS-NativePort/issues/100#issuecomment-8263556297)
-and the [camera, loading and HUD playtest fixes](https://github.com/JEschete/VS-NativePort/issues/758#issuecomment-8264467655).
-The [launcher and help update](https://github.com/JEschete/VS-NativePort/issues/759#issuecomment-8264869992)
-shares display preferences with Config, explains Enhanced commands and keeps
-the main thread pumping events during asset checks.
-Vanilla remains the direct-launch default. Enhanced preferences stay dormant
-in Vanilla. The published [0.1.0 playtest](https://github.com/JEschete/VS-NativePort/releases/tag/0.1.0)
+`main` through `cbb0d5791` completes the requested widescreen and #754–#763
+batch. The [Debug preflight fixture](https://github.com/JEschete/VS-NativePort/issues/754#issuecomment-8266059242)
+uses the split installation layout. Vanilla remains the default; `--enhanced`
+opts in on direct launch. Enhanced preferences stay dormant in Vanilla.
+The published [0.1.0 playtest](https://github.com/JEschete/VS-NativePort/releases/tag/0.1.0)
 is unchanged.
 
-See [tester settings](TESTER_RELEASE.md#game-mode) and [controls](CONTROLS.md).
-Config owns [window and cadence](https://github.com/JEschete/VS-NativePort/issues/757#issuecomment-8257152023),
-the [button guide](https://github.com/JEschete/VS-NativePort/issues/99#issuecomment-8257521270),
-[pad notices](https://github.com/JEschete/VS-NativePort/issues/104#issuecomment-8258773701),
-prompts and the [field-only HUD editor](https://github.com/JEschete/VS-NativePort/issues/756#issuecomment-8261214694).
-Mods owns [remapping](https://github.com/JEschete/VS-NativePort/issues/98#issuecomment-8257988031),
-[background input](https://github.com/JEschete/VS-NativePort/issues/105#issuecomment-8259228961),
-[stick response](https://github.com/JEschete/VS-NativePort/issues/101#issuecomment-8259693795),
-[Modern camera](https://github.com/JEschete/VS-NativePort/issues/102#issuecomment-8260278870)
-and [WASD + mouse](https://github.com/JEschete/VS-NativePort/issues/103#issuecomment-8262389863).
-An edited custom keyboard takes priority over WASD. Zoom between presets
-is a view adjustment, not a new save value.
+- [Launcher Display settings and Config](TESTER_RELEASE.md#game-mode) share
+  [Aspect ratio](https://github.com/JEschete/VS-NativePort/issues/92#issuecomment-8265893542)
+  and [Room detail](https://github.com/JEschete/VS-NativePort/issues/761#issuecomment-8266573908).
+  The [wider field](https://github.com/JEschete/VS-NativePort/issues/90#issuecomment-8265893247)
+  extends the scene and HUD bounds, not the projection. High keeps the full
+  room textures without changing clipping or Texture Scaling.
+- [Mods > Edit controls](https://github.com/JEschete/VS-NativePort/issues/762#issuecomment-8267034828)
+  lists active assignments. Edits target Custom; the first keyboard edit
+  starts from the effective layout. See [controls](CONTROLS.md).
+- [Transfers](https://github.com/JEschete/VS-NativePort/issues/763#issuecomment-8267488869)
+  are [launcher only](TESTER_RELEASE.md#transfer-saves). Old on/off preferences
+  retire on the next settings save. Data and Continue use native slots.
 
 ## Next step
 
-The [wider field](https://github.com/JEschete/VS-NativePort/issues/90) and
-[aspect control](https://github.com/JEschete/VS-NativePort/issues/92) share
-one Config and launcher preference. Continue through open tickets in the
-owner's #754–#763 batch in order. #760 was closed as not planned.
-Keep [individual gates](https://github.com/JEschete/VS-NativePort/issues/605).
-No simulation speed change or new public release is authorized.
+No implementation remains in this batch. Await the next owner priority;
+[#760](https://github.com/JEschete/VS-NativePort/issues/760) was closed as
+not planned. Keep [individual gates](https://github.com/JEschete/VS-NativePort/issues/605).
+No simulation speed change or new release is authorized.
 
 ## Open limits
 
@@ -41,13 +37,11 @@ VRR. [Smooth](https://github.com/JEschete/VS-NativePort/issues/89#issuecomment-8
 interpolates compatible room and actor geometry, not movies, text or effects.
 Logical captures and framebuffer feedback use the original field.
 
-The independent [Debug installation fixture](https://github.com/JEschete/VS-NativePort/issues/754)
-is not a preset change. Dullahan and reflected-kill checks used assisted room entry.
-
-The transfer tool supports raw USA `.srm` and `.mcd` cards, not save states
-or every regional or modded edition. Imported saves use natural door spawn.
-The [in-game picker](TESTER_RELEASE.md#in-the-game) cannot overwrite existing
-saves; use the launcher for explicit replacement.
+Widescreen and High detail have selected-scene coverage, not a whole-game
+playthrough. Authored scenes retain original framing. Fine patterns can
+shimmer at low scales. Dullahan and reflected-kill checks used assisted room
+entry. Transfers support raw USA `.srm` and `.mcd` cards, not save states
+or every regional or modded edition. Imports use natural door spawn.
 
 The [roadmap](https://github.com/JEschete/VS-NativePort/issues/217#issuecomment-8207524626)
 waivers still apply: an independent clean Windows package trial and uninterrupted progression
