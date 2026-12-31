@@ -72,7 +72,7 @@ constexpr std::array kPhaseTwo{
     Mod("free-look", 102),
     Mod("mouse-controls", 103),
     Improvement("controller-notices", 104, EnhancementAvailability::kApproved),
-    Mod("background-input", 105),
+    Mod("background-input", 105, EnhancementAvailability::kApproved),
     Improvement("combat-meters", 107),
     Improvement("limb-feedback", 108),
     Mod("menu-responsiveness", 109),

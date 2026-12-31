@@ -29,6 +29,13 @@ constexpr u8 kDpadHighThreshold = 241;
 constexpr u32 kRumbleDurationMs = 250;
 constexpr u64 kRumbleRefreshMs = 100;
 constexpr Rumble kStillMotors{};
+constexpr auto* kBackgroundHint = SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS;
+
+bool RestoreBackgroundHint(
+    const std::optional<std::string>& previous) noexcept {
+  return previous ? SDL_SetHint(kBackgroundHint, previous->c_str())
+                  : SDL_ResetHint(kBackgroundHint);
+}
 
 // SDL's button for each digital GamepadControl, kSouth..kBack.
 constexpr std::array<SDL_GamepadButton, kGamepadButtonCount> kGamepadButtons{
@@ -165,7 +172,12 @@ u32 ParseButtons(std::string_view names) {
 }
 
 InputSystem::InputSystem() : m_edges_(std::make_unique<PhysicalEdges>()) {}
-InputSystem::~InputSystem() { CloseGamepad(); }
+InputSystem::~InputSystem() {
+  CloseGamepad();
+  if (m_background_pad_ && !RestoreBackgroundHint(m_previous_hint_)) {
+    SDL_LogWarn(SDL_LOG_CATEGORY_INPUT, "SDL background hint restore failed");
+  }
+}
 
 void InputSystem::ResetEdges() {
   m_edges_->reset = true;
@@ -173,7 +185,7 @@ void InputSystem::ResetEdges() {
   m_edges_->keys.fill(false);
   int count = 0;
   const auto* keys = SDL_GetKeyboardState(&count);
-  if (keys && count > 0) {
+  if (m_focused_ && keys && count > 0) {
     std::copy_n(keys,
                 std::min(static_cast<usize>(count), m_edges_->keys.size()),
                 m_edges_->keys.begin());
@@ -184,11 +196,47 @@ void InputSystem::ResetEdges() {
 
 void InputSystem::SetBindings(Bindings bindings) {
   m_bindings_ = std::move(bindings);
+  BlockHeld();
+}
+
+void InputSystem::BlockHeld() {
   ResetEdges();
   Sticks sticks;
   m_suppressed_ = SampleDevices(sticks);
   m_block_left_ = Deflected(sticks.lx, sticks.ly);
   m_block_right_ = Deflected(sticks.rx, sticks.ry);
+}
+
+std::expected<void, std::string> InputSystem::AllowBackgroundPad(bool enabled) {
+  if (enabled == m_background_pad_) return {};
+  if (enabled) {
+    if (const auto* value = SDL_GetHint(kBackgroundHint)) {
+      m_previous_hint_ = value;
+    }
+    if (!SDL_SetHint(kBackgroundHint, "1")) {
+      m_previous_hint_.reset();
+      return std::unexpected("SDL refused background gamepad input");
+    }
+  } else {
+    if (!RestoreBackgroundHint(m_previous_hint_)) {
+      return std::unexpected("SDL background hint restore failed");
+    }
+    m_previous_hint_.reset();
+  }
+  m_background_pad_ = enabled;
+  BlockHeld();
+  return {};
+}
+
+bool InputSystem::ShouldPause() const {
+  return m_devices_ && !m_focused_ && !(m_background_pad_ && m_pad_);
+}
+
+void InputSystem::SetFocused(bool focused) {
+  if (m_focused_ == focused || !m_devices_) return;
+  m_focused_ = focused;
+  ResetEdges();
+  if (focused) m_suppressed_ |= SampleKeyboard();
 }
 
 void InputSystem::SetDevicesEnabled(bool enabled) {
@@ -245,7 +293,10 @@ void InputSystem::CloseGamepad() {
 }
 
 void InputSystem::HandleEvent(const SDL_Event& ev) {
-  if (ev.type == SDL_EVENT_GAMEPAD_ADDED && !m_pad_) {
+  if (ev.type == SDL_EVENT_WINDOW_FOCUS_LOST ||
+      ev.type == SDL_EVENT_WINDOW_MINIMIZED) {
+    SetFocused(false);
+  } else if (ev.type == SDL_EVENT_GAMEPAD_ADDED && !m_pad_) {
     OpenGamepad(ev.gdevice.which);
   } else if (ev.type == SDL_EVENT_GAMEPAD_REMOVED && m_pad_ &&
              SDL_GetGamepadID(m_pad_) == ev.gdevice.which) {
@@ -266,7 +317,10 @@ void InputSystem::HandleEvent(const SDL_Event& ev) {
         break;
       }
     }
-  } else if (m_devices_ && !m_suspended_ && m_edges_->Apply(ev, m_pad_)) {
+  } else if (m_devices_ && !m_suspended_ && !ShouldPause() &&
+             (m_focused_ ||
+              (ev.type != SDL_EVENT_KEY_DOWN && ev.type != SDL_EVENT_KEY_UP)) &&
+             m_edges_->Apply(ev, m_pad_)) {
     const u32 held = m_edges_->Mapped(m_bindings_);
     if (held != m_edges_->held) {
       m_edges_->changes.push_back({ev.common.timestamp, m_edges_->held, held});
@@ -335,8 +389,9 @@ void InputSystem::Suspend() {
 }
 
 u32 InputSystem::SampleDevices(Sticks& sticks) const {
-  if (!m_devices_) return 0;
-  u32 raw = SampleKeyboard() | SampleGamepad(sticks);
+  if (!m_devices_ || ShouldPause()) return 0;
+  u32 raw = SampleGamepad(sticks);
+  if (m_focused_) raw |= SampleKeyboard();
   if (m_pad_) {
     // Original analog-mode behaviour: left stick acts as the d-pad.
     if (sticks.lx < kDpadLowThreshold) raw |= Left;
@@ -349,14 +404,7 @@ u32 InputSystem::SampleDevices(Sticks& sticks) const {
 
 void InputSystem::Resume() {
   m_suspended_ = false;
-  ResetEdges();
-  // Suppress only the background hold, not a new press before the next tick.
-  Sticks sticks;
-  m_suppressed_ = SampleDevices(sticks) & ~m_state_.held;
-  m_block_left_ = Deflected(sticks.lx, sticks.ly) &&
-                  !Deflected(m_state_.sticks.lx, m_state_.sticks.ly);
-  m_block_right_ = Deflected(sticks.rx, sticks.ry) &&
-                   !Deflected(m_state_.sticks.rx, m_state_.sticks.ry);
+  BlockHeld();
 }
 
 const PadState& InputSystem::Update(u32 tick_speed) {

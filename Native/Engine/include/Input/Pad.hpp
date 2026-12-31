@@ -1,8 +1,10 @@
 #pragma once
 
 #include <array>
+#include <expected>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -60,6 +62,10 @@ class InputSystem {
   void HandleEvent(const SDL_Event& ev);
   void Suspend();
   void Resume();
+  [[nodiscard]] std::expected<void, std::string> AllowBackgroundPad(
+      bool enabled);
+  void SetFocused(bool focused);
+  [[nodiscard]] bool ShouldPause() const;
   // Samples devices and advances one game tick. `tickSpeed` mirrors
   // vs_gametime_tickspeed.
   const PadState& Update(u32 tick_speed = 1);
@@ -90,6 +96,7 @@ class InputSystem {
  private:
   struct PhysicalEdges;
   void ResetEdges();
+  void BlockHeld();
   void Notify(std::string_view message);
   bool m_notices_ = false;
   bool m_seen_pad_ = false;
@@ -105,6 +112,9 @@ class InputSystem {
   SDL_Gamepad* m_pad_ = nullptr;
   std::unique_ptr<PhysicalEdges> m_edges_;
   bool m_suspended_ = false;
+  bool m_focused_ = true;
+  bool m_background_pad_ = false;
+  std::optional<std::string> m_previous_hint_;
   Bindings m_bindings_ = DefaultBindings();
   PadState m_state_;
   std::array<u32, std::numeric_limits<u32>::digits> m_held_ticks_{};

@@ -895,6 +895,12 @@ class HostEnhancements {
   }
 
   void AttachInput() {
+    const auto background =
+        settings_.Attach("background-input", {"off", "on"},
+                         [this](std::string_view, std::string_view to) {
+                           return input_.AllowBackgroundPad(to == "on");
+                         });
+    if (!background) throw std::logic_error(background.error());
     const auto notices =
         settings_.Attach("controller-notices", {"off", "on"},
                          [this](std::string_view, std::string_view to) {
@@ -1205,7 +1211,8 @@ int RunGame(const RunSettings& settings, HostEnhancements& enhancements,
   const auto pump = [&] {
     if (!app.PumpEvents(handle_event)) return false;
     if (settings.devices) {
-      Game::SetHostPaused(clock, audio, input, !app.HasInputFocus(),
+      input.SetFocused(app.HasInputFocus());
+      Game::SetHostPaused(clock, audio, input, input.ShouldPause(),
                           SDL_GetTicksNS());
     }
     return true;

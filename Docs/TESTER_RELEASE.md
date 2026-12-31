@@ -80,6 +80,10 @@ In **Config**, use Up/Down to choose a row and Left/Right or Circle to
 change it. Changes apply immediately and the launcher profile remembers
 them. **Mods** contains optional changes to how the game controls.
 
+**Mods > Background pad** lets the game continue with a controller when
+the window is unfocused. Keyboard and mouse remain foreground-only. The
+default is Off. Unplugging the last pad while unfocused pauses the game.
+
 - **VSync** starts On. Off requests immediate presentation; some displays
   do not support it and tearing is possible without variable refresh.
 - **Frame limit** starts at Display (no software cap). Turn VSync Off for

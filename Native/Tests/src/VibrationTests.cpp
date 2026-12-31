@@ -324,6 +324,54 @@ TEST_CASE("Changing a live binding waits for release and preserves fresh taps",
   }
 }
 
+TEST_CASE("Background play requires the opted-in pad and never reads keys",
+          "[input][gamepad-handover][focus]") {
+  RumbleFixture fixture;
+  auto& input = fixture.input;
+  const std::unique_ptr<SDL_Joystick, decltype(&SDL_CloseJoystick)> joystick(
+      SDL_OpenJoystick(fixture.device.id), SDL_CloseJoystick);
+  REQUIRE(joystick != nullptr);
+  input.SetFocused(false);
+  CHECK(input.ShouldPause());
+  REQUIRE(input.AllowBackgroundPad(true));
+  CHECK_FALSE(input.ShouldPause());
+  SDL_Event key{};
+  key.type = SDL_EVENT_KEY_DOWN;
+  key.key.scancode = SDL_SCANCODE_Z;
+  input.HandleEvent(key);
+  HoldCrossAndRight(joystick.get());
+  PumpInputEvents(input);
+  CHECK(Tick(input).pressed == (VS::Input::Cross | VS::Input::Right));
+  CHECK(input.State().ability_presses == 0);
+  fixture.device.Detach();
+  PumpInputEvents(input);
+  CHECK(input.ShouldPause());
+}
+
+TEST_CASE("A focus break gates the existing hold but a resize does not",
+          "[input][focus][cadence]") {
+  RumbleFixture fixture;
+  auto& input = fixture.input;
+  const std::unique_ptr<SDL_Joystick, decltype(&SDL_CloseJoystick)> joystick(
+      SDL_OpenJoystick(fixture.device.id), SDL_CloseJoystick);
+  HoldCrossAndRight(joystick.get());
+  PumpInputEvents(input);
+  CHECK(Tick(input).pressed == (VS::Input::Cross | VS::Input::Right));
+  SDL_Event event{};
+  event.type = SDL_EVENT_WINDOW_RESIZED;
+  input.HandleEvent(event);
+  CHECK(Tick(input).held == (VS::Input::Cross | VS::Input::Right));
+  CHECK(input.State().pressed == 0);
+  event.type = SDL_EVENT_WINDOW_FOCUS_LOST;
+  input.HandleEvent(event);
+  input.Suspend();
+  input.SetFocused(true);
+  input.Resume();
+  CHECK(Tick(input).held == 0);
+  CHECK(input.State().sticks.lx == VS::Input::Sticks::kCenter);
+  CHECK(input.State().released == (VS::Input::Cross | VS::Input::Right));
+}
+
 TEST_CASE("A short virtual pad tap is sampled once through its binding",
           "[input][gamepad-handover][chain-input]") {
   RumbleFixture fixture;
