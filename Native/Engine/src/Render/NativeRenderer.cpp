@@ -363,10 +363,47 @@ struct TextureResource {
 
 struct TargetResource {
   NativeTargetDescription description{};
+  NativeExtent base_pixels{};
   Texture texture{};
   Texture previous{};
   std::uint64_t history_epoch = 1;
 };
+
+std::expected<TargetResource, std::string> AllocateTarget(
+    SDL_GPUDevice* device, NativeTargetDescription description,
+    std::uint32_t scale) {
+  if (auto bytes = ByteCount(description.logical); !bytes) {
+    return std::unexpected(bytes.error());
+  }
+  const auto base = description.pixels;
+  if (std::uint64_t{base.width} * scale > kMaximumDimension ||
+      std::uint64_t{base.height} * scale > kMaximumDimension) {
+    return std::unexpected("scaled target exceeds the GPU dimension limit");
+  }
+  description.pixels = {base.width * scale, base.height * scale};
+  auto texture = MakeTexture(device, description.pixels, true);
+  if (!texture) return std::unexpected(texture.error());
+  auto previous = MakeTexture(device, description.pixels, false);
+  if (!previous) return std::unexpected(previous.error());
+  return TargetResource{description, base, std::move(*texture),
+                        std::move(*previous), 1};
+}
+
+void CarryPicture(SDL_GPUCommandBuffer* command, const TargetResource& source,
+                  TargetResource& target) {
+  SDL_GPUBlitInfo blit{};
+  blit.source.texture = source.texture.get();
+  blit.source.w = source.description.pixels.width;
+  blit.source.h = source.description.pixels.height;
+  blit.destination.texture = target.texture.get();
+  blit.destination.w = target.description.pixels.width;
+  blit.destination.h = target.description.pixels.height;
+  blit.load_op = SDL_GPU_LOADOP_CLEAR;
+  blit.clear_color = {0, 0, 0, 1};
+  blit.filter = SDL_GPU_FILTER_NEAREST;
+  SDL_BlitGPUTexture(command, &blit);
+  target.history_epoch = source.history_epoch + 1;
+}
 
 struct Draw {
   NativeMaterialHandle material = NativeMaterialHandle::kNone;
@@ -421,6 +458,32 @@ bool IntegralDraw(const Draw& draw) {
     bottom = std::max(bottom, v.y);
   }
   return right - left <= kMaxSpan && bottom - top <= kMaxSpan;
+}
+
+void AlignSpriteTexels(Draw& draw, const NativeRect& view,
+                       NativeExtent logical) {
+  if (!draw.rectangle ||
+      (logical.width == view.width && logical.height == view.height)) {
+    return;
+  }
+  const auto& [tl, tr, bl, br] = draw.vertices;
+  if (tl.u != bl.u || tr.u != br.u || tl.v != tr.v || bl.v != br.v ||
+      std::trunc(tl.u) != tl.u || std::trunc(tl.v) != tl.v) {
+    return;
+  }
+  // A 1:1 sprite names texel centres at logical pixels. Centre each group
+  // of physical samples on that texel rather than spilling into the next cell.
+  const float u = tr.u - tl.u;
+  const float v = bl.v - tl.v;
+  if (std::abs(u) != tr.x - tl.x || std::abs(v) != bl.y - tl.y) return;
+  const float dx = 0.5f * (1.0f - static_cast<float>(logical.width) /
+                                      static_cast<float>(view.width));
+  const float dy = 0.5f * (1.0f - static_cast<float>(logical.height) /
+                                      static_cast<float>(view.height));
+  for (auto& vertex : draw.vertices) {
+    vertex.u -= std::copysign(dx, u);
+    vertex.v -= std::copysign(dy, v);
+  }
 }
 
 GpuVertex VertexOf(const NativeVertex& value, NativeColor color,
@@ -557,6 +620,7 @@ struct NativeRenderer::Impl {
   std::unordered_map<NativeTargetHandle, TargetResource> targets;
   std::optional<PendingFrame> frame{};
   SelectedFrame presentation{};
+  std::uint32_t resolution_scale = 1;
   std::uint64_t serial = 0;
 
   std::expected<void, std::string> Ready() const {
@@ -814,6 +878,7 @@ void NativeRenderer::Shutdown() noexcept {
   impl_->sampler.reset();
   impl_->pipeline.reset();
   impl_->device = nullptr;
+  impl_->resolution_scale = 1;
   impl_->vertex_capacity = 0;
 }
 
@@ -938,26 +1003,66 @@ std::expected<NativeMaterialHandle, std::string> NativeRenderer::CreateMaterial(
   return handle;
 }
 
+std::uint32_t NativeRenderer::ResolutionScale() const noexcept {
+  return impl_->resolution_scale;
+}
+
+NativeRect NativeRenderer::PhysicalRect(NativeRect base) const {
+  const auto scale = ResolutionScale();
+  if (!Contains({kMaximumDimension, kMaximumDimension}, base)) {
+    throw std::invalid_argument("invalid scene rectangle");
+  }
+  return {base.x * scale, base.y * scale, base.width * scale,
+          base.height * scale};
+}
+
+std::expected<void, std::string> NativeRenderer::SetResolutionScale(
+    std::uint32_t scale) {
+  if (auto idle = impl_->Idle(); !idle) {
+    return idle;
+  }
+  constexpr std::uint32_t kMaximumScale = 6;
+  if (scale == 0 || scale > kMaximumScale) {
+    return std::unexpected("resolution scale must be between 1 and 6");
+  }
+  if (scale == ResolutionScale()) return {};
+  // Stage every swap partner, loading picture and live scene before the
+  // first blit. No failure can publish only part of a resized scene.
+  decltype(impl_->targets) next;
+  for (const auto& [handle, target] : impl_->targets) {
+    auto created = AllocateTarget(
+        impl_->device, {target.base_pixels, target.description.logical}, scale);
+    if (!created) return std::unexpected(created.error());
+    next.emplace(handle, std::move(*created));
+  }
+  if (!next.empty()) {
+    auto* command = SDL_AcquireGPUCommandBuffer(impl_->device);
+    if (!command) return std::unexpected(SdlError("acquire scale change"));
+    for (auto& [handle, target] : next) {
+      CarryPicture(command, impl_->targets.at(handle), target);
+    }
+    if (!SDL_SubmitGPUCommandBuffer(command)) {
+      return std::unexpected(SdlError("submit scale change"));
+    }
+    impl_->targets.swap(next);
+  }
+  impl_->resolution_scale = scale;
+  return {};
+}
+
 std::expected<NativeTargetHandle, std::string> NativeRenderer::CreateTarget(
     const NativeTargetDescription& description) {
   if (auto idle = impl_->Idle(); !idle) {
     return std::unexpected(idle.error());
   }
-  if (auto bytes = ByteCount(description.logical); !bytes) {
-    return std::unexpected(bytes.error());
-  }
-  auto texture = MakeTexture(impl_->device, description.pixels, true);
-  if (!texture) return std::unexpected(texture.error());
-  auto previous = MakeTexture(impl_->device, description.pixels, false);
-  if (!previous) return std::unexpected(previous.error());
-  if (auto cleared = InitializeTarget(impl_->device, texture->get());
+  auto target = AllocateTarget(impl_->device, description, ResolutionScale());
+  if (!target) return std::unexpected(target.error());
+  if (auto cleared = InitializeTarget(impl_->device, target->texture.get());
       !cleared) {
     return std::unexpected(cleared.error());
   }
   const auto handle = NewHandle<NativeTargetHandle>();
-  impl_->targets.emplace(handle,
-                         TargetResource{description, std::move(*texture),
-                                        std::move(*previous), 1});
+  impl_->targets.emplace(handle, std::move(*target));
   return handle;
 }
 
@@ -1068,6 +1173,11 @@ std::expected<void, std::string> NativeRenderer::Submit(
     const auto& [tl, tr, bl, br] = draw.vertices;
     draw.rectangle = tl.x < tr.x && tl.y < bl.y && tl.y == tr.y &&
                      bl.y == br.y && tl.x == bl.x && tr.x == br.x;
+    if (ResolutionScale() != 1 && texture != NativeTextureHandle::kNone) {
+      const auto& frame = *impl_->frame;
+      AlignSpriteTexels(draw, frame.viewport,
+                        impl_->targets.at(frame.target).description.logical);
+    }
   }
   impl_->frame->draws.push_back(draw);
   return {};
@@ -1285,9 +1395,11 @@ std::expected<void, std::string> NativeRenderer::Reconfigure(
   if (found == impl_->targets.end()) {
     return std::unexpected("native reconfiguration target is stale or foreign");
   }
-  if (found->second.description == description) return {};
+  if (found->second.base_pixels == description.pixels &&
+      found->second.description.logical == description.logical) {
+    return {};
+  }
   const auto old = handle;
-  const auto epoch = found->second.history_epoch;
   auto replacement = CreateTarget(description);
   if (!replacement) return std::unexpected(replacement.error());
   const auto rollback = [&] { impl_->targets.erase(*replacement); };
@@ -1296,24 +1408,12 @@ std::expected<void, std::string> NativeRenderer::Reconfigure(
     rollback();
     return std::unexpected(SdlError("acquire reconfiguration"));
   }
-  auto& source = impl_->targets.at(old);
-  auto& target = impl_->targets.at(*replacement);
-  SDL_GPUBlitInfo blit{};
-  blit.source.texture = source.texture.get();
-  blit.source.w = source.description.pixels.width;
-  blit.source.h = source.description.pixels.height;
-  blit.destination.texture = target.texture.get();
-  blit.destination.w = description.pixels.width;
-  blit.destination.h = description.pixels.height;
-  blit.load_op = SDL_GPU_LOADOP_CLEAR;
-  blit.clear_color = {0, 0, 0, 1};
-  blit.filter = SDL_GPU_FILTER_NEAREST;
-  SDL_BlitGPUTexture(command, &blit);
+  CarryPicture(command, impl_->targets.at(old),
+               impl_->targets.at(*replacement));
   if (!SDL_SubmitGPUCommandBuffer(command)) {
     rollback();
     return std::unexpected(SdlError("submit reconfiguration"));
   }
-  target.history_epoch = epoch + 1;
   if (impl_->presentation && impl_->presentation->target == old) {
     impl_->presentation->target = *replacement;
   }

@@ -228,9 +228,14 @@ struct Capture {
     constexpr i32 kClearWidth = 320;
     constexpr i32 kClearHeight = 240;
     constexpr u32 kOpaqueBlack = 0xFF000000u;
-    const std::vector<u32> black(static_cast<usize>(kClearWidth) * kClearHeight,
+    const auto* renderer = Render::LiveNativeRenderer();
+    if (!renderer) throw std::logic_error("clear capture without a renderer");
+    const auto scale = static_cast<i32>(renderer->ResolutionScale());
+    const auto width = kClearWidth * scale;
+    const auto height = kClearHeight * scale;
+    const std::vector<u32> black(static_cast<usize>(width) * height,
                                  kOpaqueBlack);
-    Write(tick, black, kClearWidth, kClearHeight);
+    Write(tick, black, width, height);
   }
 
   void WriteNative(u64 tick, Render::NativeTargetHandle target) const {
@@ -828,6 +833,14 @@ class HostEnhancements {
   }
 
   void AttachDisplay(Render::Device& gpu) {
+    auto scale = settings_.Attach(
+        "resolution-scale", {"off", "2x", "3x", "4x", "6x"},
+        [&gpu](std::string_view, std::string_view to) {
+          const u32 factor =
+              to == "off" ? 1U : static_cast<u32>(to.front() - '0');
+          return gpu.Native().SetResolutionScale(factor);
+        });
+    if (!scale) throw std::logic_error(scale.error());
     auto sync = settings_.Attach("vsync", {"on", "off"},
                                  [&gpu](std::string_view, std::string_view to) {
                                    return gpu.SetVSync(to == "on");

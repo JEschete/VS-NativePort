@@ -56,7 +56,7 @@ constexpr EnhancementFeature Mod(std::string_view id, std::uint16_t issue) {
 constexpr std::array kPhaseTwo{
     Improvement("frame-interpolation", 89),
     Improvement("widescreen", 90),
-    Improvement("resolution-scale", 91),
+    Improvement("resolution-scale", 91, EnhancementAvailability::kApproved),
     Improvement("aspect-ratio", 92),
     Improvement("image-filtering", 93),
     Improvement("vsync", 94, EnhancementAvailability::kApproved),

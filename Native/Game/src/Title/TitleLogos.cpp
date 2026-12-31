@@ -120,9 +120,10 @@ std::expected<void, std::string> TitleLogos::Draw(Logo logo,
   if (index >= materials_.size()) {
     return std::unexpected("title logo identity is outside the scene");
   }
+  const auto viewport = renderer_.PhysicalRect(kViewport);
   if (auto begun = renderer_.BeginFrame(
           targets_[drawing_],
-          {.clear = std::nullopt, .viewport = kViewport, .clip = kViewport});
+          {.clear = std::nullopt, .viewport = viewport, .clip = viewport});
       !begun) {
     return begun;
   }

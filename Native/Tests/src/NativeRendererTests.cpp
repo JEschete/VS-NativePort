@@ -433,6 +433,94 @@ TEST_CASE("Native GPU targets draw base pixels without a compatibility surface",
   CHECK(image.rgba == expected);
 }
 
+TEST_CASE(
+    "Live scaling rerasterizes diagonal edges without changing game "
+    "coordinates",
+    "[native-renderer][gpu][resolution-scale]") {
+  GpuFixture fixture;
+  auto& renderer = fixture.renderer;
+  const auto target = Required(renderer.CreateTarget({{8, 8}, {8, 8}}));
+  const auto material = Required(renderer.CreateMaterial({}));
+  const auto triangle = Quad(0, 0, 8, 8, {255, 0, 0});
+  const auto draw = [&] {
+    Paint(renderer, target, material, std::span(triangle).first(3));
+    return Required(renderer.Readback(target));
+  };
+  const auto base = draw();
+  RequireSuccess(renderer.SelectPresentation(target));
+  for (const unsigned factor : {2U, 3U, 4U, 6U, 1U, 2U}) {
+    RequireSuccess(renderer.SetResolutionScale(factor));
+    const auto image = draw();
+    CHECK(image.size == render::NativeExtent{8 * factor, 8 * factor});
+    CHECK(Required(renderer.Describe(target)).logical == base.size);
+    if (factor == 1) {
+      CHECK(image.rgba == base.rgba);
+    } else {
+      CHECK(Pixel(image, std::size_t{7} * factor, 0) !=
+            Pixel(image, std::size_t{8} * factor - 1, factor - 1));
+    }
+  }
+}
+
+TEST_CASE(
+    "A failed scale change preserves every target, snapshot and selected frame",
+    "[native-renderer][gpu][resolution-scale]") {
+  GpuFixture fixture;
+  auto& renderer = fixture.renderer;
+  const auto first = Required(renderer.CreateTarget({{8, 8}, {8, 8}}));
+  const auto wide = Required(renderer.CreateTarget({{4096, 1}, {4096, 1}}));
+  const auto material = Required(renderer.CreateMaterial({}));
+  Paint(renderer, first, material, Quad(0, 0, 8, 8, {0, 255, 0}));
+  RequireSuccess(renderer.SelectPresentation(first));
+  const auto capture = Required(renderer.Capture(first, {0, 0, 8, 8}));
+  const auto before = Required(renderer.Readback(first));
+  CHECK_FALSE(renderer.SetResolutionScale(6));
+  CHECK(renderer.ResolutionScale() == 1);
+  CHECK(Required(renderer.Readback(first)).rgba == before.rgba);
+  CHECK(Required(renderer.HistoryEpoch(wide)) == 1);
+  CHECK(renderer.Resources().targets == 2);
+  RequireSuccess(renderer.SetResolutionScale(2));
+  CHECK(Required(renderer.HistoryEpoch(first)) == 2);
+  CHECK(Required(renderer.HistoryEpoch(wide)) == 2);
+  RequireSuccess(renderer.DestroyTexture(capture));
+}
+
+TEST_CASE("New scenes inherit the internal scale and refuse a mid-frame change",
+          "[native-renderer][gpu][resolution-scale]") {
+  GpuFixture fixture;
+  auto& renderer = fixture.renderer;
+  RequireSuccess(renderer.SetResolutionScale(3));
+  const auto target = Required(renderer.CreateTarget({{8, 10}, {8, 8}}));
+  const auto view = renderer.PhysicalRect({0, 1, 8, 8});
+  RequireSuccess(renderer.BeginFrame(target, {.viewport = view, .clip = view}));
+  CHECK_FALSE(renderer.SetResolutionScale(1));
+  const auto frame = Required(renderer.EndFrame());
+  CHECK(frame.history_epoch == 1);
+  CHECK(Required(renderer.Readback(target)).size ==
+        render::NativeExtent{24, 30});
+  CHECK(view == render::NativeRect{0, 3, 24, 24});
+}
+
+TEST_CASE("Internal resolution never samples the adjacent cell of a sprite",
+          "[native-renderer][gpu][resolution-scale]") {
+  GpuFixture fixture;
+  auto& renderer = fixture.renderer;
+  const auto target = Required(renderer.CreateTarget({{1, 1}, {1, 1}}));
+  const std::array<std::uint32_t, 4> atlas{0xFF0000FF, 0xFF00FF00, 0xFFFF0000,
+                                           0xFFFFFFFF};
+  const auto texture = Required(renderer.CreateTexture({{2, 2}, atlas, {}}));
+  const auto material = Required(
+      renderer.CreateMaterial({.texture = texture, .raw_texture = true}));
+  for (const unsigned scale : {1U, 2U, 3U, 4U, 6U}) {
+    RequireSuccess(renderer.SetResolutionScale(scale));
+    Paint(renderer, target, material, Quad(0, 0, 1, 1));
+    const auto image = Required(renderer.Readback(target));
+    CAPTURE(scale);
+    CHECK(std::ranges::all_of(
+        image.rgba, [&](auto pixel) { return pixel == atlas.front(); }));
+  }
+}
+
 void CheckOrderedPalette(const render::NativePixels& pixels) {
   CHECK(Pixel(pixels, 1, 1) == 0xFF000000U);
   CHECK(Pixel(pixels, 2, 1) == 0xFF0000FFU);
@@ -937,8 +1025,9 @@ TEST_CASE(
     for (auto& corner : trail.corners) corner.x += 10;
     render::VisitFieldPolygon(trail);
   });
-  const unsigned scale = GENERATE(1U, 2U);
+  const unsigned scale = GENERATE(1U, 2U, 3U);
   if (scale == 2) ResizeBetweenSwaps(field, fixture);
+  if (scale == 3) RequireSuccess(gpu.SetResolutionScale(scale));
   field.Begin();
   render::ComposeFieldText(0, [] {});
   const auto output = fixture.Displayed();
@@ -993,6 +1082,8 @@ TEST_CASE(
   FieldFixture fixture;
   auto& gpu = fixture.gpu.renderer;
   render::FieldText field(gpu);
+  const auto scale = GENERATE(1U, 3U);
+  RequireSuccess(gpu.SetResolutionScale(scale));
   const std::array composites{
       render::CaptureComposite{.destination = {20, 0, 16, 16}}};
   field.Begin();
@@ -1011,10 +1102,11 @@ TEST_CASE(
   field.Begin();
   render::ComposeFieldText(1, [] {});
   const auto image = fixture.Displayed();
-  CHECK(Pixel(image, 2, 10) == 0xFF00FF00U);
-  CHECK(Pixel(image, 22, 10) == 0xFF0000FFU);
-  CHECK(Pixel(image, 21, 9) == 0xFF000000U);
-  CHECK(Pixel(image, 34, 22) == 0xFF00FF00U);
+  CHECK(image.size == render::NativeExtent{320 * scale, 240 * scale});
+  CHECK(FieldFixture::LogicalPixel(image, 2, 10) == 0xFF00FF00U);
+  CHECK(FieldFixture::LogicalPixel(image, 22, 10) == 0xFF0000FFU);
+  CHECK(FieldFixture::LogicalPixel(image, 21, 9) == 0xFF000000U);
+  CHECK(FieldFixture::LogicalPixel(image, 34, 22) == 0xFF00FF00U);
   field.Reset();
   CheckReleased(gpu);
 }

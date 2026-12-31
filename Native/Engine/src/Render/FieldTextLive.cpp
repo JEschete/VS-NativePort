@@ -567,7 +567,8 @@ class Layers {
     source.Draw(gpu, target, previous, font);
     auto& resources =
         captures_.emplace_back(std::make_unique<NativeScene>(gpu));
-    const auto texture = resources->Capture(target, kView);
+    const auto scale = TargetScale(gpu, target);
+    const auto texture = resources->Capture(target, Physical(kView, scale));
     for (const auto& item : composites) {
       const auto& rect = item.destination;
       const NativeRect sample{static_cast<unsigned>(item.source_x),
@@ -585,7 +586,9 @@ class Layers {
                                .blend_coverage = NativeBlendCoverage::kAll,
                                .translucent = item.semi_transparent});
       draws_.emplace_back(Geometry{
-          material, SpriteVertices(sample, rect.x, rect.y, item.brightness),
+          material,
+          CaptureUVs(SpriteVertices(sample, rect.x, rect.y, item.brightness),
+                     scale),
           kSceneQuadCorners, kView});
     }
   }

@@ -148,6 +148,13 @@ invalidate that pair on a successful mode change, target/epoch discontinuity, fo
 movie, clear or session reset. Show the current frame until another compatible sample exists. Never write interpolated
 values back to game state, captures of logical ticks or framebuffer feedback.
 
+[Internal resolution](https://github.com/JEschete/VS-NativePort/issues/91) multiplies
+the requested target pixel extent, not the logical coordinates. A closed-frame
+switch stages every replacement, carries the last images in one submission
+and commits the target set together. Owners keep their handles; history epochs
+advance only on success. Screenshots read the physical raster, including
+scaled borders; the video decoder still supplies its original frame size.
+
 ## Known gaps
 
 - **CI does not build or run the tests.** It only checks source. A change can pass CI and still fail `regression.py check`,

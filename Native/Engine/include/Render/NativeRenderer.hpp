@@ -144,6 +144,13 @@ class NativeRenderer {
   void Shutdown() noexcept;
   std::expected<void, std::string> Reset();
 
+  // Uniform scale of the 1x pixel sizes passed to CreateTarget/Reconfigure.
+  // Existing target owners keep their handles; successful replacement
+  // advances each history epoch. Describe and readback use physical pixels.
+  std::expected<void, std::string> SetResolutionScale(std::uint32_t scale);
+  [[nodiscard]] std::uint32_t ResolutionScale() const noexcept;
+  [[nodiscard]] NativeRect PhysicalRect(NativeRect base) const;
+
   std::expected<NativeTextureHandle, std::string> CreateTexture(
       const NativeTextureUpload& upload);
   std::expected<NativeTextureHandle, std::string> CreateTexture(

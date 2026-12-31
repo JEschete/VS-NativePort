@@ -111,6 +111,10 @@ void NativeScene::Present(NativeTargetHandle target, bool visible) {
 }
 
 void NativeScene::Begin(NativeTargetHandle target, NativeFrameOptions options) {
+  if (options.viewport) {
+    options.viewport = renderer_.PhysicalRect(*options.viewport);
+  }
+  if (options.clip) options.clip = renderer_.PhysicalRect(*options.clip);
   Require(renderer_.BeginFrame(target, options));
   drawing_ = true;
 }
