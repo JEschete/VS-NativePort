@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <optional>
 
+#include "Render/FieldText.hpp"
+
 namespace VS::Battle {
 namespace {
 constexpr int kHalfShift = 16;
@@ -165,13 +167,14 @@ bool DrawFrame(ActorMarkerWorld& world, int slot, MarkerScreenPoint point,
 
 // The clamp of a marker kept at the screen edges; the edges it was clamped to.
 int ClampToScreen(MarkerScreenPoint& point) {
+  const int side = Render::LiveFieldSide();
   int flags = 0;
-  if (point.x < kScreenLeft) {
-    point.x = kScreenLeft;
+  if (point.x < kScreenLeft - side) {
+    point.x = Wrap(kScreenLeft - side);
     flags = kOffscreenLeft;
   }
-  if (point.x > kScreenRight) {
-    point.x = kScreenRight;
+  if (point.x > kScreenRight + side) {
+    point.x = Wrap(kScreenRight + side);
     flags |= kOffscreenRight;
   }
   if (flags != 0) {
@@ -396,8 +399,9 @@ void ShowAbilityTimingCue(ActorMarkerWorld& world, bool display_enabled,
   auto& screen = cue.anchor.screen;
   if (screen.y < kCueTop) {
     const int lift = kCueTop - screen.y;
-    screen.x = Wrap(screen.x + lift < kCueRightLimit ? screen.x + lift
-                                                     : screen.x - lift);
+    screen.x = Wrap(screen.x + lift < kCueRightLimit + Render::LiveFieldSide()
+                        ? screen.x + lift
+                        : screen.x - lift);
     screen.y = Wrap(kCueTop + lift);
   }
   cue.frames = Wrap(cue.frames + duration_frames);

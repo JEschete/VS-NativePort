@@ -76,7 +76,7 @@ choice. **Vanilla** keeps the original command menu and leaves your Enhanced
 preferences untouched. Running `VS.Desktop.exe` directly defaults to Vanilla.
 
 Select **Enhanced > Display settings...** in the launcher to set the window
-mode, Texture Scaling, filter, UI size, VSync, frame limit and frame rate
+mode, aspect ratio, Texture Scaling, filter, UI size, VSync, frame limit and frame rate
 before the first **Play**. Save and in-game Config use the same preferences.
 Cancel leaves them unchanged. Selecting Vanilla hides this button without
 resetting the profile. The game window remains responsive while it prepares
@@ -108,10 +108,15 @@ mouse gestures. See the [keyboard and mouse table](CONTROLS.md#keyboard-and-mous
   transition, not a load already in progress.
 - **Card transfer** starts Off. Enable it to copy saves between native slots
   and USA memory cards under **Data > Load**. See [Transfer saves](#transfer-saves).
+- **Aspect ratio** starts at **4:3**. Choose **16:9**, **16:10** or **21:9**
+  to see more of the room on both sides without changing the camera distance.
+  The field HUD and command list use the wider space. The game keeps the
+  original framing for movies, scripted cameras, painted backgrounds and
+  dedicated menu screens. Black bars fit the picture to your window.
 - **Texture Scaling** starts at 1x. Try 2x, 3x, 4x or 6x to render geometry at
   higher internal resolution. At 6x the field is 1920 by 1440 and uses
   36 times as many pixels. Reduce the scale if performance drops. The
-  picture remains 4:3 and original textures and movie frames are unchanged.
+  original textures and movie frames are unchanged.
 - **Filter** controls the final image. **Nearest** keeps hard pixel edges.
   **Auto** uses Nearest at whole-number enlargement and smooths fractional
   resizing or downscaling. **Linear** always smooths resizing. These options

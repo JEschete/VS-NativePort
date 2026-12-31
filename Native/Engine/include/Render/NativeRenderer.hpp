@@ -104,6 +104,7 @@ struct NativeFrameOptions {
   std::optional<NativeRect> viewport{};
   std::optional<NativeRect> clip{};
   bool transparent_clear = false;
+  std::uint32_t dither_origin_x = 0;
 };
 
 struct NativeFrameReceipt {

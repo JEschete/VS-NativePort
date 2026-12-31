@@ -48,7 +48,8 @@ cbuffer Material : register(b0, space3) {
     int4 corners[4];
     int4 tints[4];
     int opacity;
-    uint3 padding;
+    uint ditherOriginX;
+    uint2 padding;
 };
 struct Input {
     float4 position : SV_Position;
@@ -116,7 +117,7 @@ float4 main(Input input) : SV_Target0 {
             -3, 1, -4, 0, 3, -1, 2, -2
         };
         uint2 pixel = uint2(input.position.xy);
-        color += offsets[(pixel.y & 3) * 4 + (pixel.x & 3)];
+        color += offsets[(pixel.y & 3) * 4 + ((pixel.x - ditherOriginX) & 3)];
     }
     color = clamp(color, 0, 255) >> 3;
     if (composite) {

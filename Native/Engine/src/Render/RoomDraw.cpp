@@ -12,6 +12,7 @@
 
 #include "Core/Math/Matrix.hpp"
 #include "Core/Math/Projection.hpp"
+#include "Render/FieldText.hpp"
 
 namespace VS::Render {
 namespace {
@@ -549,7 +550,8 @@ RoomPolygonResult RoomPolygonEmitter::Queue(const Content::RoomPolygon& record,
         std::uint32_t{static_cast<std::uint16_t>(y)} << kHalfwordBits);
     polygon.corners[corner] = CornerAt(screen, colors[indices[corner]]);
   }
-  if (right < 0 || left >= kRoomViewportWidth || bottom < 0 ||
+  const auto side = LiveFieldSide();
+  if (right < -side || left >= kRoomViewportWidth + side || bottom < 0 ||
       top >= kRoomViewportHeight) {
     return std::nullopt;
   }

@@ -33,6 +33,7 @@
 #include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomRenderingLive.hpp"
 #include "Render/FieldDraws.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomDraw.hpp"
 #include "Render/RoomDrawLive.hpp"
@@ -298,6 +299,11 @@ RoomTint LiveBackgroundHost::ActiveRoomTint() {
 
 void LiveBackgroundHost::AddFlatTexturedQuad(const TexturedQuad& quad) {
   auto draw = BackgroundQuad(quad, false);
+  const int side = Render::LiveFieldSide();
+  for (auto& corner : draw.corners) {
+    corner.x =
+        static_cast<std::int16_t>(corner.x + (corner.x == 0 ? -side : side));
+  }
   if (auto bound = LiveRoomTextures().BindSurface(
           draw, Render::RoomTextures::Surface::kBackdrop);
       !bound) {

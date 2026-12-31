@@ -14,6 +14,7 @@
 #include "Render/FrameDrawListProbe.hpp"
 #include "Render/InterfaceArt.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/ScratchDataRoot.hpp"
 
 namespace {
 namespace b = VS::Battle;
@@ -83,6 +84,29 @@ TEST_CASE(
   CHECK(draw.clip == VS::Render::ScreenRect{124, 94, 192, 128});
   CHECK(draw.corners.back().x == 316);
   CHECK(editor.Bounds(b::HudItem::kHealth) == hp);
+}
+
+TEST_CASE("Wide HUD edits reach both edges and survive a narrower view",
+          "[hud-layout][aspect]") {
+  VS::test_support::ScratchDataRoot scratch("hud-test");
+  const auto path = scratch.Root() / "hud-layout.json";
+  b::HudEditor editor;
+  editor.Load(path);
+  editor.BeginFrame(53);
+  REQUIRE(editor.Begin());
+  const auto map = editor.Bounds(b::HudItem::kMap);
+  CHECK(map.x == 321);
+  editor.Grab(map.x, map.y);
+  editor.Drag(0, 0);
+  CHECK(editor.Bounds(b::HudItem::kMap).x == 0);
+  editor.Drag(426, 100);
+  CHECK(editor.Bounds(b::HudItem::kMap).x == 327);
+  REQUIRE(editor.Save());
+  editor.Load(path);
+  REQUIRE(editor.Enable(true));
+  CHECK(editor.Bounds(b::HudItem::kMap).x == 221);
+  editor.BeginFrame(53);
+  CHECK(editor.Bounds(b::HudItem::kMap).x == 327);
 }
 
 TEST_CASE("Buff icons and counts move as a group", "[hud-layout]") {

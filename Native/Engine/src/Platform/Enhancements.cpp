@@ -64,8 +64,15 @@ constexpr DisplayChoice kPacing[]{
     {"240", "240 FPS"},      {"vrr", "VRR cap"},
 };
 constexpr DisplayChoice kCadence[]{{"off", "Original"}, {"on", "Smooth"}};
+constexpr DisplayChoice kAspect[]{
+    {"off", "4:3 (original)"},
+    {"16:9", "16:9"},
+    {"16:10", "16:10"},
+    {"21:9", "21:9"},
+};
 constexpr DisplaySetting kDisplay[]{
     {"window-mode", "Window", kWindow},
+    {"aspect-ratio", "Aspect ratio", kAspect},
     {"resolution-scale", "Texture Scaling", kScale},
     {"image-filtering", "Filter", kFilter},
     {"interface-scale", "UI size", kInterface},
@@ -97,9 +104,9 @@ constexpr EnhancementFeature Mod(
 constexpr std::array kPhaseTwo{
     Improvement("window-mode", 757, EnhancementAvailability::kApproved),
     Improvement("frame-interpolation", 89, EnhancementAvailability::kApproved),
-    Improvement("widescreen", 90),
+    Improvement("widescreen", 90, EnhancementAvailability::kApproved),
     Improvement("resolution-scale", 91, EnhancementAvailability::kApproved),
-    Improvement("aspect-ratio", 92),
+    Improvement("aspect-ratio", 92, EnhancementAvailability::kApproved),
     Improvement("image-filtering", 93, EnhancementAvailability::kApproved),
     Improvement("vsync", 94, EnhancementAvailability::kApproved),
     Improvement("frame-pacing", 94, EnhancementAvailability::kApproved),
@@ -131,9 +138,9 @@ constexpr bool Approved(std::string_view id) {
            row.availability == EnhancementAvailability::kApproved;
   });
 }
-static_assert(!Approved("widescreen"),
-              "widescreen stays preparation-only until an owner decision "
-              "(#88, #90, #605)");
+static_assert(
+    !Approved("aspect-ratio") || Approved("widescreen"),
+    "the shared aspect control requires widescreen approval (#90, #92)");
 
 std::expected<std::string, std::string> ReadPreferencesText(
     const std::filesystem::path& path) {

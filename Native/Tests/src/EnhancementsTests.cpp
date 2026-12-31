@@ -329,6 +329,25 @@ TEST_CASE("Stale saved options leave widescreen at its base",
   CHECK_FALSE(settings.FormatPreferences().contains("widescreen"));
 }
 
+TEST_CASE(
+    "Only the shared aspect control can switch widescreen and restore 4:3",
+    "[enhancements][aspect]") {
+  EnhancementSettings settings(false);
+  Consumer view;
+  REQUIRE(settings.Attach(
+      "aspect-ratio", Platform::DisplayModes("aspect-ratio"), view.Applier()));
+  CHECK(settings.PlayerModes("widescreen").empty());
+  CHECK_FALSE(settings.Request("widescreen", "on", EnhancementSource::kPlayer));
+  CHECK(Switch(settings, "aspect-ratio", "16:9", EnhancementSource::kPlayer) ==
+        "aspect-ratio off>16:9");
+  const auto saved = settings.FormatPreferences();
+  CHECK(Switch(settings, "aspect-ratio", "off", EnhancementSource::kPlayer) ==
+        "aspect-ratio 16:9>off");
+  CHECK(settings.RequestPreferences(saved).empty());
+  REQUIRE(settings.ApplyPending().size() == 1);
+  CHECK(settings.Mode("aspect-ratio") == "16:9");
+}
+
 TEST_CASE("Preferences switch approved features and ignore everything else",
           "[enhancements]") {
   EnhancementSettings settings(true, kFixtures);

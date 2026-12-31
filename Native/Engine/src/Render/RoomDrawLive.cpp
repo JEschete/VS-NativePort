@@ -9,6 +9,7 @@
 #include "Core/Math/Records.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Render/FieldDraws.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomTextures.hpp"
@@ -21,6 +22,16 @@ namespace {
 namespace Math = VS::Core::Math;
 
 constexpr const char* kChannel = "render";
+
+RoomClipState SceneClip() {
+  auto clip = LiveRoomClipState();
+  if (clip.screen.left == 0 && clip.screen.right == kRoomViewportWidth) {
+    const int side = LiveFieldSide();
+    clip.screen.left -= side;
+    clip.screen.right += side;
+  }
+  return clip;
+}
 static_assert(sizeof(VS::Core::Math::Word) == sizeof(std::int32_t));
 
 [[nodiscard]] MATRIX MatrixFrom(const RoomView& view) {
@@ -119,9 +130,8 @@ RoomDrawStatus DrawLiveRoomGeometry(
   }
   PerspectiveRoomTransformer transformer = FrameTransformer();
   const RoomDrawPass pass{mode, FrameScratchpad().first_person_view_facing};
-  const RoomDrawStatus status =
-      DrawRoomGeometry(groups, states, LiveRoomCamera(), pass,
-                       LiveRoomClipState(), transformer, queue);
+  const RoomDrawStatus status = DrawRoomGeometry(
+      groups, states, LiveRoomCamera(), pass, SceneClip(), transformer, queue);
   if (status == RoomDrawStatus::kInvalidGeometry) {
     VS::Core::Debugf(kChannel, "Room geometry refused (%zu groups, %zu states)",
                      groups.size(), states.size());
@@ -142,8 +152,8 @@ RoomDrawStatus DrawLiveRoomGroup(const Content::RoomGeometryGroup& group,
   }
   PerspectiveRoomTransformer transformer = FrameTransformer();
   const RoomDrawPass pass{mode, FrameScratchpad().first_person_view_facing};
-  return DrawRoomGroup(group, state, view, pass, LiveRoomClipState(),
-                       transformer, queue);
+  return DrawRoomGroup(group, state, view, pass, SceneClip(), transformer,
+                       queue);
 }
 
 void BuildLiveRoomGeometryViewMatrix(const VECTOR& position,

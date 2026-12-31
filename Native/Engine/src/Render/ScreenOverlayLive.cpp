@@ -17,6 +17,7 @@
 #include "Field/TransitionsLiveState.hpp"
 #include "Render/DisplayControlLive.hpp"
 #include "Render/FieldDraws.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/FrameCaptureLive.hpp"
 #include "Render/FramebufferEffects.hpp"
 #include "Render/ScreenTransition.hpp"
@@ -99,14 +100,30 @@ class LiveEffectTarget final : public FramebufferEffectTarget {
 class LiveTransitionTarget final : public ScreenTransitionTarget {
  public:
   void DrawFade(const ScreenTransitionFade& fade) override {
-    if (!SubmitFieldOverlay(OverlayLayer::kTransition,
-                            std::array{TransitionFade(fade)},
+    auto quad = TransitionFade(fade);
+    const int side = LiveFieldSide();
+    for (auto& corner : quad.corners) {
+      corner.x =
+          static_cast<std::int16_t>(corner.x + (corner.x == 0 ? -side : side));
+    }
+    if (!SubmitFieldOverlay(OverlayLayer::kTransition, std::array{quad},
                             OverlaySpace::kScene)) {
       ReportRefusal("field scene refused the transition fade");
     }
   }
   void DrawWipe(const ScreenTransitionWipe& wipe) override {
-    if (!SubmitFieldOverlay(OverlayLayer::kTransition, TransitionWipe(wipe),
+    auto polygons = TransitionWipe(wipe);
+    const int side = LiveFieldSide();
+    if (side) {
+      constexpr int kCenter = 160;
+      for (auto& quad : polygons) {
+        for (auto& corner : quad.corners) {
+          corner.x = static_cast<std::int16_t>(corner.x + (corner.x - kCenter) *
+                                                              side / kCenter);
+        }
+      }
+    }
+    if (!SubmitFieldOverlay(OverlayLayer::kTransition, polygons,
                             OverlaySpace::kScene)) {
       ReportRefusal("field scene refused the transition wipe");
     }

@@ -35,8 +35,10 @@ Phase 2 features share one live settings path, `Platform::EnhancementSettings`
 ([#605](https://github.com/JEschete/VS-NativePort/issues/605)). Every feature starts at the base game. A planned
 feature cannot switch, and one in preparation answers only Debug development switches. Only an owner decision approves
 a feature for player controls and `config\enhancements.json`. A switch applies at the start of a logical tick without a
-restart; a consumer that refuses it keeps the previous mode. Widescreen
-([#90](https://github.com/JEschete/VS-NativePort/issues/90)) stays at most in preparation until the owner approves it.
+restart; a consumer that refuses it keeps the previous mode. The owner approved
+[widescreen](https://github.com/JEschete/VS-NativePort/issues/90#issuecomment-8265472329)
+and [aspect choices](https://github.com/JEschete/VS-NativePort/issues/92#issuecomment-8265472273)
+as one Enhanced control in Config and the launcher. Original 4:3 remains the default.
 
 The [launcher experiment](https://github.com/JEschete/VS-NativePort/issues/753)
 uses one build. Vanilla is the default and hides the additional commands.

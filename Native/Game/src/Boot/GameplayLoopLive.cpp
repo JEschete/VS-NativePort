@@ -59,6 +59,7 @@
 #include "Event/Triggers.hpp"
 #include "Event/TriggersLive.hpp"
 #include "Field/BackgroundLive.hpp"
+#include "Field/BackgroundLiveState.hpp"
 #include "Field/CameraLive.hpp"
 #include "Field/CameraLiveState.hpp"
 #include "Field/ChestInteractionsLive.hpp"
@@ -198,6 +199,7 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
       throw std::logic_error("cannot open gameplay frame");
     }
     VS::Render::GameFrameTextureCopies().Open();
+    SelectFieldView();
   }
   void UpdateMovingPlatforms() override {
     static_cast<void>(VS::Field::UpdateLiveMovingPlatforms());
@@ -339,7 +341,8 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
     static_cast<void>(VS::Field::LiveUpdateAshleyFollowCamera());
   }
   void BuildCameraView() override {
-    Battle::LiveHudEditor().BeginFrame();
+    SelectFieldView();
+    Battle::LiveHudEditor().BeginFrame(Render::LiveFieldSide());
     VS::Field::LiveUpdateCameraFacingState();
     VS::Render::BuildLiveCameraViewMatrix(Field::LiveOrbitEye());
   }
@@ -557,6 +560,26 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
   }
 
  private:
+  void SelectFieldView() const {
+    auto* field = Render::LiveFieldText();
+    if (!field) return;
+    namespace menu = VS::Menu::Framework;
+    const auto screen = menu::SessionState().control.current_menu;
+    const auto mode = ControlMode();
+    // The camera, not the presence of a 3D draw, decides what may be
+    // revealed. Keep scripted scenes, painted scenery and overlays framed.
+    const bool gameplay = mode == FieldControlMode::kExploration ||
+                          mode == FieldControlMode::kBattleAction ||
+                          mode == FieldControlMode::kWeaponToggle ||
+                          mode == FieldControlMode::kShortcutMenu ||
+                          mode == FieldControlMode::kGimmickMotion ||
+                          mode == FieldControlMode::kObjectInteractionWait ||
+                          mode == FieldControlMode::kActionMenu;
+    field->FrameScene(gameplay && IsFieldRenderingEnabled() &&
+                      !Field::isTiledBackgroundEnabled &&
+                      (screen == menu::kMenuClosed || screen == 0));
+  }
+
   [[nodiscard]] static VS::Battle::Actor* BattleActor(int slot) {
     if (slot < 0 ||
         static_cast<std::size_t>(slot) >= std::size(VS::Battle::actors)) {

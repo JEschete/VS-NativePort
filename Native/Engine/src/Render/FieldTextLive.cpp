@@ -62,7 +62,17 @@ void Checked(std::expected<void, std::string> result) {
 }
 
 unsigned TargetScale(const NativeRenderer& gpu, NativeTargetHandle target) {
-  return Checked(gpu.Describe(target)).pixels.width / kTarget.width;
+  return Checked(gpu.Describe(target)).pixels.height / kTarget.height;
+}
+
+NativeRect FieldView(unsigned side) {
+  return {0, kMargin, kWidth + 2 * side, kHeight};
+}
+
+NativeRect ViewOf(const NativeRenderer& gpu, NativeTargetHandle target) {
+  const auto description = Checked(gpu.Describe(target));
+  const auto scale = description.pixels.height / kTarget.height;
+  return {0, kMargin * scale, description.pixels.width, kHeight * scale};
 }
 
 NativeRect Physical(NativeRect rect, unsigned scale) {
@@ -70,18 +80,20 @@ NativeRect Physical(NativeRect rect, unsigned scale) {
           rect.height * scale};
 }
 
-NativeRect InterfaceClip(NativeRect clip, NativeRect view) {
-  const auto left = clip.x * view.width / kWidth;
+NativeRect InterfaceClip(NativeRect clip, NativeRect view, unsigned width) {
+  if (!width) throw std::invalid_argument("empty field for interface clip");
+  const auto left = clip.x * view.width / width;
   const auto top = (clip.y - kMargin) * view.height / kHeight;
-  const auto right = ((clip.x + clip.width) * view.width + kWidth - 1) / kWidth;
+  const auto right = ((clip.x + clip.width) * view.width + width - 1) / width;
   const auto bottom =
       ((clip.y - kMargin + clip.height) * view.height + kHeight - 1) / kHeight;
   return {view.x + left, view.y + top, right - left, bottom - top};
 }
 
-NativeQuad CaptureUVs(NativeQuad vertices, unsigned scale) {
+NativeQuad CaptureUVs(NativeQuad vertices, unsigned scale, unsigned side = 0) {
   for (auto& vertex : vertices) {
-    vertex.u *= static_cast<float>(scale);
+    vertex.u =
+        (vertex.u + static_cast<float>(side)) * static_cast<float>(scale);
     vertex.v *= static_cast<float>(scale);
   }
   return vertices;
@@ -119,15 +131,18 @@ struct Resources {
                                 NativeTargetHandle source,
                                 NativeMaterial material) {
     Checked(gpu.EndFrame());
-    material.texture = textures.emplace_back(Checked(
-        gpu.Capture(source, Physical(kView, TargetScale(gpu, source)))));
+    material.texture = textures.emplace_back(
+        Checked(gpu.Capture(source, ViewOf(gpu, source))));
     const auto binding = Material(material);
-    const auto view = Physical(kView, TargetScale(gpu, target));
-    Checked(gpu.BeginFrame(
-        target, {.clear = std::nullopt, .viewport = view, .clip = view}));
+    const auto view = ViewOf(gpu, target);
+    Checked(gpu.BeginFrame(target, {.clear = std::nullopt,
+                                    .viewport = view,
+                                    .clip = view,
+                                    .dither_origin_x = dither_origin_x}));
     return binding;
   }
   NativeRenderer& gpu;
+  unsigned dither_origin_x = 0;
   std::vector<NativeMaterialHandle> materials;
   std::vector<NativeTextureHandle> textures;
 };
@@ -205,6 +220,24 @@ struct LoadingPicture {
   }
 };
 
+// A pending frame can still reference the old pair when the player changes
+// aspect. Keep it alive until that frame is no longer being displayed.
+struct WideTargets {
+  NativeScene owner;
+  unsigned side;
+  std::array<NativeTargetHandle, 2> targets;
+  NativeTargetHandle intermediate = NativeTargetHandle::kNone;
+
+  WideTargets(NativeRenderer& gpu, unsigned margin, bool interpolate)
+      : owner(gpu), side(margin) {
+    const auto width = FieldView(side).width;
+    const NativeTargetDescription shape{{width, kTarget.height},
+                                        {width, kHeight}};
+    for (auto& target : targets) target = owner.Target(shape);
+    if (interpolate) intermediate = owner.Target(shape);
+  }
+};
+
 struct MotionScene {
   int zone, room, mode, fields;
   Camera camera;
@@ -259,7 +292,7 @@ struct CaptureBoundary {
 
 void DrawHistory(NativeRenderer& gpu, NativeMaterialHandle material,
                  const FramebufferEffectFrame& frame, NativeSortKey key,
-                 unsigned scale) {
+                 unsigned scale, unsigned side) {
   constexpr auto kStrip = kFramebufferEffectStripWidth;
   for (std::size_t i = frame.strips.size(); i-- > 0;) {
     const auto& strip = frame.strips.at(i);
@@ -279,7 +312,22 @@ void DrawHistory(NativeRenderer& gpu, NativeMaterialHandle material,
         vertex.y = static_cast<float>(ScreenCoordinate(point.y));
       }
     }
-    Checked(gpu.Submit(material, CaptureUVs(vertices, scale), key));
+    // Continue the outer strips along the same transformed horizontal axis.
+    // Their original sample positions and all interior seams stay fixed.
+    if (side && (i == 0 || i == frame.strips.size() - 1)) {
+      const bool left = i == 0;
+      const float extent = static_cast<float>(side);
+      const float factor = extent / kStrip;
+      for (const auto row : {0U, 2U}) {
+        auto& edge = vertices.at(row + (left ? 0 : 1));
+        const auto& inner = vertices.at(row + (left ? 1 : 0));
+        edge.x += (edge.x - inner.x) * factor;
+        edge.y += (edge.y - inner.y) * factor;
+        edge.u += left ? -extent : extent;
+      }
+    }
+    for (auto& vertex : vertices) vertex.x += static_cast<float>(side);
+    Checked(gpu.Submit(material, CaptureUVs(vertices, scale, side), key));
   }
 }
 
@@ -298,7 +346,7 @@ void DrawFadingText(NativeRenderer& gpu, NativeMaterialHandle material,
 
 void DrawFeedback(Resources& assets, NativeTargetHandle target,
                   NativeTargetHandle previous, const Feedback& feedback,
-                  NativeSortKey key) {
+                  NativeSortKey key, unsigned side) {
   auto& gpu = assets.gpu;
   const auto source =
       feedback.history && !feedback.history->samples_drawing_buffer ? previous
@@ -312,18 +360,22 @@ void DrawFeedback(Resources& assets, NativeTargetHandle target,
                        .translucent = feedback.history.has_value(),
                        .dither = feedback.dither});
   if (feedback.history) {
-    DrawHistory(gpu, material, *feedback.history, key, scale);
+    DrawHistory(gpu, material, *feedback.history, key, scale, side);
   } else if (!feedback.rows.empty()) {
     // Panel dimming must sample the same pixels that it darkens. The
     // snapshot starts at the active field, not at the target's top border.
-    const auto field = Physical(kView, scale);
+    const auto logical = FieldView(side);
+    const auto field = Physical(logical, scale);
     const auto ui = gpu.InterfaceViewport(field);
     if (ui != field) Checked(gpu.SetDrawViewport(ui));
     for (auto it = feedback.rows.rbegin(); it != feedback.rows.rend(); ++it) {
       auto row = *it;
       for (auto& vertex : row) {
+        vertex.x += static_cast<float>(side);
         vertex.u = static_cast<float>(ui.x - field.x) +
-                   vertex.u * static_cast<float>(ui.width) / kWidth;
+                   (vertex.u + static_cast<float>(side)) *
+                       static_cast<float>(ui.width) /
+                       static_cast<float>(logical.width);
         vertex.v = static_cast<float>(ui.y - field.y) +
                    vertex.v * static_cast<float>(ui.height) / kHeight;
       }
@@ -331,9 +383,11 @@ void DrawFeedback(Resources& assets, NativeTargetHandle target,
     }
     if (ui != field) Checked(gpu.SetDrawViewport(field));
   } else {
-    auto vertices =
-        SpriteVertices({feedback.x, 0, feedback.width, kHeight},
-                       static_cast<int>(feedback.x), 0, feedback.left);
+    const auto x = feedback.x == 0 ? 0 : feedback.x + side;
+    const auto end = feedback.x + feedback.width;
+    const auto right = end == kWidth ? FieldView(side).width : end + side;
+    auto vertices = SpriteVertices({x, 0, right - x, kHeight},
+                                   static_cast<int>(x), 0, feedback.left);
     vertices[1].color = vertices.back().color = {feedback.right, feedback.right,
                                                  feedback.right};
     Checked(gpu.Submit(material, CaptureUVs(vertices, scale), key));
@@ -400,16 +454,19 @@ class Layers {
     }
   }
 
-  explicit Layers(bool isolated = false) : isolated_(isolated) {}
+  explicit Layers(unsigned side = 0, bool isolated = false)
+      : side_(side), isolated_(isolated) {}
 
   void Add(Run run) {
+    run.x += static_cast<int>(side_);
     run.ClipFade(0, kHeight);
     for (auto& glyph : run.layout.glyphs) {
       const int x = run.x + static_cast<int>(glyph.x);
       const int y = run.y + static_cast<int>(glyph.y);
       const int x0 = std::max(0, x);
       const int y0 = std::max(0, y);
-      const int x1 = std::min(kWidth, x + glyph.source.width);
+      const int x1 = std::min(static_cast<int>(FieldView(side_).width),
+                              x + glyph.source.width);
       const int y1 = std::min(kHeight, y + glyph.source.height);
       if (x0 >= x1 || y0 >= y1) {
         glyph.width = 0;
@@ -429,7 +486,13 @@ class Layers {
     draws_.emplace_back(std::move(run));
   }
 
-  void Add(FadingText text) { draws_.emplace_back(std::move(text)); }
+  void Add(FadingText text) {
+    for (auto& glyph : text.glyphs) {
+      glyph.position.x =
+          static_cast<std::int16_t>(glyph.position.x + static_cast<int>(side_));
+    }
+    draws_.emplace_back(std::move(text));
+  }
 
   void Add(Feedback feedback) { draws_.emplace_back(std::move(feedback)); }
 
@@ -503,7 +566,8 @@ class Layers {
     const bool dither = FieldDither(polygon.material, mode == Dithering::kOn);
     Append(
         polygon, assets, dither,
-        {static_cast<unsigned>(area.x), static_cast<unsigned>(area.y + kMargin),
+        {static_cast<unsigned>(area.x + static_cast<int>(side_)),
+         static_cast<unsigned>(area.y + kMargin),
          static_cast<unsigned>(area.width), static_cast<unsigned>(area.height)},
         space);
   }
@@ -514,8 +578,8 @@ class Layers {
       AddShadeRow(polygon);
       return;
     }
-    Append(polygon, assets, FieldDither(polygon.material, false), kView,
-           OverlaySpace::kInterface);
+    Append(polygon, assets, FieldDither(polygon.material, false),
+           FieldView(side_), OverlaySpace::kInterface);
   }
 
   void Append(const DrawPolygon& polygon, FieldGeometry& assets, bool dither,
@@ -535,11 +599,12 @@ class Layers {
     const float bias = polygon.fitted_sprite ? kHalfTexel : 0.0f;
     for (std::size_t i = 0; i < draw.count; ++i) {
       const auto& v = polygon.corners.at(i);
-      draw.vertices.at(i) = {static_cast<float>(ScreenCoordinate(v.x)),
-                             static_cast<float>(ScreenCoordinate(v.y)),
-                             static_cast<float>(v.u + origin) - bias,
-                             static_cast<float>(v.v) - bias,
-                             {v.red, v.green, v.blue}};
+      draw.vertices.at(i) = {
+          static_cast<float>(ScreenCoordinate(v.x) + static_cast<int>(side_)),
+          static_cast<float>(ScreenCoordinate(v.y)),
+          static_cast<float>(v.u + origin) - bias,
+          static_cast<float>(v.v) - bias,
+          {v.red, v.green, v.blue}};
     }
     const auto vertices = std::span(draw.vertices);
     if (IsFieldLine(polygon)) {
@@ -597,8 +662,8 @@ class Layers {
         if (material != NativeMaterialHandle::kNone) continue;
         if (history == NativeTextureHandle::kNone) {
           result.displayed_scale = TargetScale(gpu, previous);
-          history = assets.textures.emplace_back(Checked(
-              gpu.Capture(previous, Physical(kView, result.displayed_scale))));
+          history = assets.textures.emplace_back(
+              Checked(gpu.Capture(previous, ViewOf(gpu, previous))));
         }
         material = assets.Material({.texture = history,
                                     .blend = BlendMode::kAverage,
@@ -615,11 +680,15 @@ class Layers {
     Resources assets(gpu, 2, draws_.size());
     const auto materials = PrepareMaterials(assets, previous, font);
     const auto scale = TargetScale(gpu, target);
-    const auto view = Physical(kView, scale);
+    const auto logical = FieldView(side_);
+    const auto view = Physical(logical, scale);
     const auto interface_view = gpu.InterfaceViewport(view);
-    Checked(gpu.BeginFrame(
-        target,
-        {.viewport = view, .clip = view, .transparent_clear = isolated_}));
+    assets.dither_origin_x = side_ * scale;
+    Checked(
+        gpu.BeginFrame(target, {.viewport = view,
+                                .clip = view,
+                                .transparent_clear = isolated_,
+                                .dither_origin_x = assets.dither_origin_x}));
     struct FrameGuard {
       NativeRenderer& renderer;
       ~FrameGuard() {
@@ -641,10 +710,11 @@ class Layers {
       if (const auto* text = std::get_if<FadingText>(&draw)) {
         DrawFadingText(gpu, materials.overlays.at(next++), *text, key);
       } else if (const auto* feedback = std::get_if<Feedback>(&draw)) {
-        DrawFeedback(assets, target, previous, *feedback, key);
+        DrawFeedback(assets, target, previous, *feedback, key, side_);
       } else if (const auto* item = geometry) {
-        const auto clip = ui ? InterfaceClip(item->clip, interface_view)
-                             : Physical(item->clip, scale);
+        const auto clip =
+            ui ? InterfaceClip(item->clip, interface_view, logical.width)
+               : Physical(item->clip, scale);
         if (item->picture == Picture::kActive) {
           const auto material =
               assets.Snapshot(target, target,
@@ -652,12 +722,12 @@ class Layers {
                                .blend_coverage = NativeBlendCoverage::kAll,
                                .shading = NativeShading::kGouraud,
                                .translucent = item->average_picture});
-          const auto vertices = CaptureUVs(item->vertices, scale);
+          const auto vertices = CaptureUVs(item->vertices, scale, side_);
           Checked(gpu.Submit(material, std::span(vertices).first(item->count),
                              key, clip));
         } else if (item->picture == Picture::kDisplayed) {
           const auto vertices =
-              CaptureUVs(item->vertices, materials.displayed_scale);
+              CaptureUVs(item->vertices, materials.displayed_scale, side_);
           Checked(gpu.Submit(
               item->average_picture ? materials.averaged : materials.displayed,
               std::span(vertices).first(item->count), key, clip));
@@ -682,12 +752,14 @@ class Layers {
                  NativeTargetHandle previous, const Font* font,
                  std::span<const CaptureComposite> composites) {
     NativeScene temporary(gpu);
-    const auto target = temporary.Target({kTarget, kLogical});
+    const auto view = FieldView(side_);
+    const auto target =
+        temporary.Target({{view.width, kTarget.height}, {view.width, kHeight}});
     source.Draw(gpu, target, previous, font);
     auto& resources =
         captures_.emplace_back(std::make_unique<NativeScene>(gpu));
     const auto scale = TargetScale(gpu, target);
-    const auto texture = resources->Capture(target, Physical(kView, scale));
+    const auto texture = resources->Capture(target, Physical(view, scale));
     for (const auto& item : composites) {
       const auto& rect = item.destination;
       const NativeRect sample{static_cast<unsigned>(item.source_x),
@@ -706,9 +778,10 @@ class Layers {
                                .translucent = item.semi_transparent});
       draws_.emplace_back(Geometry{
           material,
-          CaptureUVs(SpriteVertices(sample, rect.x, rect.y, item.brightness),
-                     scale),
-          kSceneQuadCorners, kView});
+          CaptureUVs(SpriteVertices(sample, rect.x + static_cast<int>(side_),
+                                    rect.y, item.brightness),
+                     scale, side_),
+          kSceneQuadCorners, view});
     }
   }
 
@@ -717,6 +790,7 @@ class Layers {
   std::vector<Step> steps_;
   std::vector<std::variant<Run, Geometry, Feedback, FadingText>> draws_;
   std::vector<std::unique_ptr<NativeScene>> captures_;
+  unsigned side_ = 0;
   bool isolated_ = false;
 };
 
@@ -731,6 +805,7 @@ struct FieldText::Impl {
     std::unique_ptr<Layers> layers;
     std::shared_ptr<Font> font;
     std::optional<MotionScene> scene{};
+    std::shared_ptr<WideTargets> wide{};
   };
   using Operation = std::variant<Run, Feedback, CaptureBoundary>;
   FieldText& field;
@@ -741,6 +816,12 @@ struct FieldText::Impl {
   NativeTargetHandle displayed_target = NativeTargetHandle::kNone;
   std::shared_ptr<Font> font;
   std::array<NativeTargetHandle, 2> targets{};
+  std::shared_ptr<WideTargets> requested, at_begin, frame, active;
+  unsigned Side() const { return frame ? frame->side : 0; }
+  auto& Targets() { return active ? active->targets : targets; }
+  NativeTargetHandle Intermediate() const {
+    return active ? active->intermediate : intermediate;
+  }
   std::map<std::size_t, std::vector<Operation>, std::greater<>> pending;
   FieldGeometry geometry{gpu};
   std::vector<DrawPolygon> overlay;
@@ -806,7 +887,7 @@ struct FieldText::Impl {
       if (outer || !composing) {
         throw std::logic_error("nested field capture");
       }
-      auto next = std::make_unique<Layers>(true);
+      auto next = std::make_unique<Layers>(Side(), true);
       outer = std::move(layers);
       layers = std::move(next);
     } else {
@@ -818,6 +899,8 @@ struct FieldText::Impl {
   }
 
   void ClearFrame() {
+    at_begin.reset();
+    frame.reset();
     scene.reset();
     pending.clear();
     overlay.clear();
@@ -831,17 +914,17 @@ struct FieldText::Impl {
 
   void ReleaseTargets() {
     displayed.reset();
+    const auto selected = gpu.Presentation();
+    if (selected && std::ranges::contains(Targets(), selected->target)) {
+      gpu.ClearPresentation();
+    }
+    active.reset();
     standalone = false;
     painted = {};
     if (waiting) {
       waiting.reset();
     }
     geometry.Reset();
-    const auto selected = gpu.Presentation();
-    if (selected &&
-        std::ranges::find(targets, selected->target) != targets.end()) {
-      gpu.ClearPresentation();
-    }
     for (auto& target : targets) {
       if (target != NativeTargetHandle::kNone) {
         ReportRelease(gpu.DestroyTarget(target));
@@ -857,14 +940,19 @@ struct FieldText::Impl {
     auto buffer = std::move(*waiting);
     waiting.reset();
     if (buffer.index == drawing) return;
-    auto& target = targets.at(buffer.index);
+    if (active != buffer.wide) {
+      active = buffer.wide;
+      painted = {};
+    }
+    auto& target = Targets().at(buffer.index);
     if (target == NativeTargetHandle::kNone) {
       target = Checked(gpu.CreateTarget({pixels, kLogical}));
     }
-    buffer.layers->Draw(gpu, target, targets.at(1 - buffer.index),
+    buffer.layers->Draw(gpu, target, Targets().at(1 - buffer.index),
                         buffer.font.get());
     painted.at(buffer.index) = true;
-    if (visible && scene && buffer.scene && scene->Continues(*buffer.scene)) {
+    if (visible && frame == active && scene && buffer.scene &&
+        scene->Continues(*buffer.scene)) {
       displayed.emplace(std::move(buffer));
     }
   }
@@ -876,18 +964,18 @@ struct FieldText::Impl {
     // Empty room-transition frames swap without repainting either buffer.
     // A previously drawn target remains visible until replaced or reset.
     if (painted.at(1 - index)) {
-      Checked(gpu.SelectPresentation(targets.at(1 - index), visible));
+      Checked(gpu.SelectPresentation(Targets().at(1 - index), visible));
     }
     if (displayed) {
       if (layers && displayed->layers->PairWith(*layers)) {
         swap_tick = Platform::ElapsedTicks();
-        epoch = Checked(gpu.HistoryEpoch(intermediate));
-        interface_view = gpu.InterfaceViewport(kView);
+        epoch = Checked(gpu.HistoryEpoch(Intermediate()));
+        interface_view = gpu.InterfaceViewport(FieldView(Side()));
       } else {
         displayed.reset();
       }
     }
-    if (layers) waiting.emplace(index, std::move(layers), font, scene);
+    if (layers) waiting.emplace(index, std::move(layers), font, scene, frame);
   }
 };
 
@@ -939,6 +1027,15 @@ void BindLoadingPicture(ScreenRect area,
 std::expected<void, std::string> FieldText::SetInterpolation(bool enabled) {
   auto& output = impl_->intermediate;
   if (enabled == (output != NativeTargetHandle::kNone)) return {};
+  std::shared_ptr<WideTargets> next;
+  if (impl_->requested) {
+    try {
+      next = std::make_shared<WideTargets>(impl_->gpu, impl_->requested->side,
+                                           enabled);
+    } catch (const std::runtime_error& error) {
+      return std::unexpected(error.what());
+    }
+  }
   if (enabled) {
     auto target = impl_->gpu.CreateTarget({kTarget, kLogical});
     if (!target) return std::unexpected(target.error());
@@ -949,6 +1046,7 @@ std::expected<void, std::string> FieldText::SetInterpolation(bool enabled) {
     }
     output = NativeTargetHandle::kNone;
   }
+  impl_->requested = std::move(next);
   DiscardMotion();
   return {};
 }
@@ -962,7 +1060,8 @@ void FieldText::DiscardMotion() {
 void FieldText::TrackScene(int zone, int room, int mode, int fields) {
   constexpr int kMaxFields = 4;
   if (impl_->intermediate != NativeTargetHandle::kNone && impl_->building &&
-      fields > 0 && fields <= kMaxFields && impl_->pixels == kTarget) {
+      impl_->frame == impl_->requested && fields > 0 && fields <= kMaxFields &&
+      impl_->pixels == kTarget) {
     impl_->scene.emplace(zone, room, mode, fields, FrameScratchpad().camera);
   }
 }
@@ -974,10 +1073,12 @@ NativeTargetHandle FieldText::Sample(NativeTargetHandle displayed,
   const auto& buffer = *state.displayed;
   if (!buffer.scene) return displayed;
   const auto elapsed = Platform::ElapsedTicks() - state.swap_tick;
-  if (state.targets.at(buffer.index) != displayed ||
+  const auto output = state.Intermediate();
+  const auto view = FieldView(state.active ? state.active->side : 0);
+  if (state.Targets().at(buffer.index) != displayed ||
       elapsed >= static_cast<unsigned>(buffer.scene->fields) ||
-      state.epoch != Checked(state.gpu.HistoryEpoch(state.intermediate)) ||
-      state.interface_view != state.gpu.InterfaceViewport(kView)) {
+      state.epoch != Checked(state.gpu.HistoryEpoch(output)) ||
+      state.interface_view != state.gpu.InterfaceViewport(view)) {
     DiscardMotion();
     return displayed;
   }
@@ -987,9 +1088,9 @@ NativeTargetHandle FieldText::Sample(NativeTargetHandle displayed,
   // Re-render only the displayed plan. Neither native buffer, its feedback
   // history, nor the game's choice of presentation target is changed.
   buffer.layers->Pose(progress);
-  buffer.layers->Draw(state.gpu, state.intermediate,
-                      state.targets.at(1 - buffer.index), buffer.font.get());
-  return state.intermediate;
+  buffer.layers->Draw(state.gpu, output, state.Targets().at(1 - buffer.index),
+                      buffer.font.get());
+  return output;
 }
 
 void FieldText::SetVisible(bool enabled) {
@@ -998,15 +1099,57 @@ void FieldText::SetVisible(bool enabled) {
   const auto selected = impl_->gpu.Presentation();
   if (selected &&
       ((impl_->loading && impl_->loading->target == selected->target) ||
-       std::ranges::contains(impl_->targets, selected->target))) {
+       std::ranges::contains(impl_->Targets(), selected->target))) {
     Checked(impl_->gpu.SelectPresentation(selected->target, enabled));
   }
 }
 void FieldText::Begin() {
   if (impl_->standalone) impl_->ReleaseTargets();
   impl_->ClearFrame();
+  // A logical tick can start while the game fiber is between opening the
+  // draw list and swapping it. Never change the projection under that list.
+  impl_->at_begin = impl_->requested;
   impl_->RefreshPrompts();
   impl_->building = true;
+}
+
+int LiveFieldSide() noexcept {
+  return session ? static_cast<int>(session->Side()) : 0;
+}
+
+int FieldText::DisplayedSide() const noexcept {
+  return impl_->active ? static_cast<int>(impl_->active->side) : 0;
+}
+
+void FieldText::FrameScene(bool expandable) {
+  if (!impl_->building || impl_->composing) {
+    throw std::logic_error("select framing before composing the field");
+  }
+  impl_->frame = expandable ? impl_->at_begin : nullptr;
+}
+
+std::expected<void, std::string> FieldText::SetAspect(FieldAspect aspect) {
+  if (impl_->gpu.FrameOpen() || impl_->composing) {
+    return std::unexpected("aspect change requires an idle renderer");
+  }
+  const auto side = static_cast<unsigned>(aspect);
+  if (side == (impl_->requested ? impl_->requested->side : 0)) return {};
+  if (aspect == FieldAspect::kOriginal) {
+    impl_->requested.reset();
+  } else {
+    if (aspect != FieldAspect::k16x9 && aspect != FieldAspect::k16x10 &&
+        aspect != FieldAspect::k21x9) {
+      return std::unexpected("unsupported field aspect");
+    }
+    try {
+      impl_->requested = std::make_shared<WideTargets>(
+          impl_->gpu, side, impl_->intermediate != NativeTargetHandle::kNone);
+    } catch (const std::runtime_error& error) {
+      return std::unexpected(error.what());
+    }
+  }
+  DiscardMotion();
+  return {};
 }
 
 void BeginImmediateDisplay() {
@@ -1049,7 +1192,8 @@ bool DrawImmediate(std::span<const DrawPolygon> draws) {
         return false;
       }
       if (source.picture->source == Picture::kDisplayed &&
-          !session->painted.at(1 - session->waiting->index)) {
+          (session->waiting->wide != session->active ||
+           !session->painted.at(1 - session->waiting->index))) {
         return false;
       }
     } else if (source.textured != source.native_texture.has_value() ||
@@ -1068,6 +1212,9 @@ std::expected<void, std::string> FieldText::Reconfigure(NativeExtent pixels) {
   auto& gpu = impl_->gpu;
   if (impl_->building || gpu.FrameOpen()) {
     return std::unexpected("field target replacement requires a closed frame");
+  }
+  if (impl_->active || impl_->requested) {
+    return std::unexpected("explicit field resize requires original aspect");
   }
   if (!pixels.width || pixels.width % kTarget.width ||
       pixels.height % kTarget.height ||
@@ -1259,7 +1406,7 @@ void VisitPolygon(const DrawPolygon& polygon, OverlaySpace space) {
     throw std::logic_error("invalid geometry or missing field target");
   }
   if (!session->layers) {
-    session->layers = std::make_unique<Layers>();
+    session->layers = std::make_unique<Layers>(session->Side());
   }
   if (polygon.material.picture &&
       polygon.material.picture->source == Picture::kDisplayed &&
@@ -1316,13 +1463,13 @@ void ComposeFieldText(int drawing, const std::function<void()>& emit,
   } guard;
   const auto index = static_cast<std::size_t>(drawing);
   session->SealDisplayed(index);
-  if (session->painted.at(1 - index)) {
-    session->displayed_target = session->targets.at(1 - index);
+  if (session->frame == session->active && session->painted.at(1 - index)) {
+    session->displayed_target = session->Targets().at(1 - index);
   }
   session->geometry.Begin(session->scene.has_value());
   session->composing = dither;
   if (!session->pending.empty()) {
-    session->layers = std::make_unique<Layers>();
+    session->layers = std::make_unique<Layers>(session->Side());
   }
   emit();
   for (const auto& glyph : session->overlay) VisitInterfacePolygon(glyph);

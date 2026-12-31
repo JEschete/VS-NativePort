@@ -29,6 +29,7 @@ enum class HudItem : std::size_t {
 };
 
 inline constexpr int kHudBaseScale = 100;
+inline constexpr int kHudWidth = 320;
 inline constexpr int kHudDefaultGrid = 8;
 inline constexpr auto kHudItems = static_cast<std::size_t>(HudItem::kCount);
 
@@ -42,6 +43,7 @@ struct HudPlacement {
 struct HudLayout {
   HudLayout();
   std::array<HudPlacement, kHudItems> items{};
+  int width = kHudWidth;
   int grid = kHudDefaultGrid;
   bool snap = false;
   bool labels = true;
@@ -55,7 +57,7 @@ class HudEditor {
   [[nodiscard]] std::expected<void, std::string> Save();
   [[nodiscard]] bool Begin();
   void Cancel();
-  void BeginFrame() { drawn_.fill(false); }
+  void BeginFrame(int side = 0);
   void Process(std::uint32_t pressed, std::uint32_t repeat);
   void Grab(int x, int y);
   void Drag(int x, int y);
@@ -76,10 +78,12 @@ class HudEditor {
 
  private:
   bool Active() const;
+  HudPlacement Placement(HudItem item) const;
   void Move(int x, int y);
   std::filesystem::path file_;
   std::string error_;
   HudLayout saved_, draft_;
+  int side_ = 0;
   std::array<bool, kHudItems> drawn_{};
   bool enabled_ = false;
   bool editing_ = false;

@@ -9,6 +9,7 @@
 #include <system_error>
 
 #include "Core/Math/ScalarMath.hpp"
+#include "Render/FieldText.hpp"
 
 namespace VS::Battle {
 namespace {
@@ -142,7 +143,8 @@ bool DrawLockedFloatingLabel(FloatingLabelRenderWorld& world,
     if (!rectangle) return false;
     auto atlas = rectangle.value();
     const auto right = math::WrappingAdd(origin.x, atlas.width);
-    if (origin.x < kScreenRight && right >= 0) {
+    const int side = Render::LiveFieldSide();
+    if (origin.x < kScreenRight + side && right >= -side) {
       atlas.height = kSignHeight;
       auto command = Quad(atlas, {origin.x, top}, {right, bottom},
                           kCompactPalette, kCompactSheet);

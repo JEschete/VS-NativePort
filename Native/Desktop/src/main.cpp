@@ -642,6 +642,11 @@ bool UpdatePresentedFrame(PresentedFrame& frame) {
     frame.pixels.clear();
     frame.width = static_cast<i32>(description->pixels.width);
     frame.height = static_cast<i32>(description->pixels.height);
+    if (auto* field = Render::LiveFieldText();
+        field && field->DisplayedSide() > 0) {
+      frame.aspect =
+          static_cast<float>(frame.width) / static_cast<float>(frame.height);
+    }
     frame.native = presentation->target;
     return presentation->enabled;
   }
@@ -1008,23 +1013,30 @@ class HostEnhancements {
       editor.Release();
       return;
     }
-    constexpr Render::NativeExtent kPicture{320, 240};
-    constexpr Render::NativeRect kField{0, 8, 320, 224};
-    const auto view = gpu.Native().InterfaceViewport(kField);
+    constexpr u32 kWidth = 320, kHeight = 240, kMargin = 8;
+    const Render::NativeExtent picture{
+        kWidth + 2 * static_cast<u32>(field_.DisplayedSide()), kHeight};
+    const Render::NativeRect field{0, kMargin, picture.width,
+                                   kHeight - 2 * kMargin};
+    const auto view =
+        gpu.Native().InterfaceViewport(gpu.Native().PhysicalRect(field));
+    const auto physical =
+        gpu.Native().PhysicalRect({0, 0, picture.width, picture.height});
     const auto area =
-        gpu.LayoutFor(kPicture,
+        gpu.LayoutFor(picture,
                       {static_cast<u32>(width), static_cast<u32>(height)},
-                      Render::Device::kDefaultDisplayAspect)
+                      static_cast<float>(picture.width) /
+                          static_cast<float>(picture.height))
             .destination;
     if (!area.width || !area.height) return;
     const double x = down ? event.button.x : event.motion.x;
     const double y = down ? event.button.y : event.motion.y;
     const auto px =
-        static_cast<int>(((x - area.x) * kPicture.width / area.width - view.x) *
-                         kField.width / view.width);
+        static_cast<int>(((x - area.x) * physical.width / area.width - view.x) *
+                         field.width / view.width);
     const auto py = static_cast<int>(
-        ((y - area.y) * kPicture.height / area.height - view.y) *
-        kField.height / view.height);
+        ((y - area.y) * physical.height / area.height - view.y) * field.height /
+        view.height);
     if (down) {
       editor.Grab(px, py);
     } else {
@@ -1101,6 +1113,16 @@ class HostEnhancements {
   }
 
   void AttachDisplay(Render::Device& gpu) {
+    const auto aspect = settings_.Attach(
+        "aspect-ratio", Platform::DisplayModes("aspect-ratio"),
+        [this](std::string_view, std::string_view to) {
+          using Aspect = Render::FieldAspect;
+          return field_.SetAspect(to == "16:9"    ? Aspect::k16x9
+                                  : to == "16:10" ? Aspect::k16x10
+                                  : to == "21:9"  ? Aspect::k21x9
+                                                  : Aspect::kOriginal);
+        });
+    if (!aspect) throw std::logic_error(aspect.error());
     auto scale = settings_.Attach(
         "resolution-scale", Platform::DisplayModes("resolution-scale"),
         [&gpu](std::string_view, std::string_view to) {

@@ -655,6 +655,15 @@ std::uint32_t GradientStopColor(Context& ctx, std::uint32_t gradient,
                                         static_cast<std::int32_t>(gradient));
 }
 
+namespace {
+int CommandOffset(const Context& ctx) {
+  return ctx.state.control.current_menu == 0 &&
+                 ctx.state.main_menu.panel.page != CommandPage::kHudLayout
+             ? Render::LiveFieldSide()
+             : 0;
+}
+}  // namespace
+
 // decomp: BATTLE.PRG vs_battle_renderMenuItem
 // (src/BATTLE/BATTLE.PRG/5BF94.c:2288)
 void DrawMenuItem(Context& ctx, MenuRow& row) {
@@ -678,7 +687,14 @@ void DrawMenuItem(Context& ctx, MenuRow& row) {
   if (static_cast<unsigned>(row.row_icon - 1) < kTextIndentingIcons) {
     pen = row.x + kIconRowTextIndent;
   }
-  DrawRowGlyphs(ctx, row, pen);
+  const int side = CommandOffset(ctx);
+  if (side != 0) {
+    auto positioned = row;
+    positioned.x = static_cast<std::int16_t>(row.x + side);
+    DrawRowGlyphs(ctx, positioned, pen + side);
+  } else {
+    DrawRowGlyphs(ctx, row, pen);
+  }
 
   const auto bg = static_cast<std::uint32_t>(background_width);
   const std::uint32_t color0 =
@@ -693,7 +709,7 @@ void DrawMenuItem(Context& ctx, MenuRow& row) {
     row.gradient_state = static_cast<std::uint8_t>(y - 1);
   }
 
-  const int x = row.x;
+  const int x = row.x + side;
   const int top = row.y;
   ctx.host.DrawGeometry(
       kRowShadowLayer,
@@ -1117,7 +1133,7 @@ void ExplainRestriction(Context& ctx, std::uint32_t entry, std::uint32_t held) {
 int DrawCommandCursor(Context& ctx, int step, int x, int y) {
   EmitSprite(ctx, kOverlayFront,
              {.brightness = CursorBrightness(ctx, step),
-              .position = PackXy(x, y),
+              .position = PackXy(x + CommandOffset(ctx), y),
               .size = PackXy(kIconSize, kIconSize),
               .texture = {.palette = InterfacePalette::kStatus,
                           .uv = PackUv(kCursorUvU, kCursorUvV)}});
@@ -1191,7 +1207,8 @@ void SlidePanelRow(Context& ctx, int line, int x, std::string_view label,
 // The stock full-width information box covers the last command rows.
 // Keep this one beside the list and outside the editable HUD.
 void CommandInfo(Context& ctx, std::string_view help, bool narrow = false) {
-  constexpr int kLeft = 6, kTop = 64, kLine = 13, kHeader = 15;
+  constexpr int kInset = 6, kTop = 64, kLine = 13, kHeader = 15;
+  const int left = kInset - CommandOffset(ctx);
   constexpr int kWidth = 138, kSmall = 102, kPadding = 6;
   constexpr std::uint32_t kDark = 0x200B04, kBlue = 0x602000, kTeal = 0x706010;
   const int width = narrow ? kSmall : kWidth;
@@ -1199,37 +1216,37 @@ void CommandInfo(Context& ctx, std::string_view help, bool narrow = false) {
       kPadding + kLine * (1 + static_cast<int>(std::ranges::count(help, '\n')));
   Render::FontStyle style;
   Render::SetMenuFontStyle(style, kRowFontPaletteBase);
-  int x = kLeft + kPadding;
+  int x = left + kPadding;
   int y = kTop + kHeader + kPadding / 2;
   for (const char letter : help) {
     if (letter == '\n') {
-      x = kLeft + kPadding;
+      x = left + kPadding;
       y += kLine;
       continue;
     }
     const auto glyph = Content::VariableFontCell(std::string_view(&letter, 1));
     if (!glyph || x + Render::VariableWidthGlyphAdvance(
                           style, ctx.tables.glyph_widths, *glyph) >
-                      kLeft + width) {
+                      left + width) {
       ctx.host.Refuse("Command help outside the information panel");
       return;
     }
     x = DrawRowCell(ctx, style, *glyph, x, y);
   }
   ctx.host.DrawCompactText(kOverlayFront, "INFORMATION",
-                           PackXy(kLeft + kPadding, kTop + kPadding / 2),
+                           PackXy(left + kPadding, kTop + kPadding / 2),
                            Render::kCompactTextGray);
   ctx.host.DrawGeometry(
       kRowShadowLayer,
-      std::array{Panel({kLeft, kTop, width, kHeader}, kDark, kTeal),
-                 Panel({kLeft, kTop + kHeader, width, height}, kDark, kBlue)});
+      std::array{Panel({left, kTop, width, kHeader}, kDark, kTeal),
+                 Panel({left, kTop + kHeader, width, height}, kDark, kBlue)});
 }
 
 struct SettingRow {
   std::string_view id;
   std::string_view help;
 };
-constexpr std::array<SettingRow, 14> kConfigFeatures{{
+constexpr std::array<SettingRow, 15> kConfigFeatures{{
     {"vsync",
      "Match the display to\nreduce tearing. Turn\noff for unlocked FPS."},
     {"frame-pacing",
@@ -1240,6 +1257,9 @@ constexpr std::array<SettingRow, 14> kConfigFeatures{{
     {"card-import-export",
      "Copy saves between\nnative slots and US\n.srm or .mcd cards\nin Data. "
      "Empty slots\nonly."},
+    {"aspect-ratio",
+     "Show more scenery\nat the sides. Movies\nand story scenes keep\ntheir "
+     "own framing."},
     {"resolution-scale",
      "Render the scene at\na higher pixel count.\nDoes not change the\nwindow "
      "or artwork."},
@@ -1363,6 +1383,9 @@ std::string ConfigLabel(const Platform::EnhancementSettings& settings,
   }
   if (id == "card-import-export") {
     return mode == "on" ? "Card transfer: On" : "Card transfer: Off";
+  }
+  if (id == "aspect-ratio") {
+    return std::format("Aspect ratio: {}", mode == "off" ? "4:3" : mode);
   }
   if (id == "resolution-scale") {
     return std::format("Texture Scaling: {}", mode == "off" ? "1x" : mode);
@@ -3539,9 +3562,9 @@ void DrawCommandLabel(Context& ctx) {
   const std::uint32_t size = kLabelSizes[static_cast<std::size_t>(action)];
   EmitSprite(ctx, kOverlayFront,
              {.brightness = kLabelBrightness,
-              .position =
-                  Word(kLabelRight - static_cast<int>(size & kLabelWidthMask)) |
-                  (Word(y - kLabelRaise) << kHalfwordShift),
+              .position = Word(kLabelRight + CommandOffset(ctx) -
+                               static_cast<int>(size & kLabelWidthMask)) |
+                          (Word(y - kLabelRaise) << kHalfwordShift),
               .size = size,
               .texture = {.palette = InterfacePalette::kStatWord,
                           .uv = kLabelUvs[static_cast<std::size_t>(action)],

@@ -16,6 +16,7 @@
 #include "Battle/FloatingLabelQueue.hpp"
 #include "Battle/FloatingLabelRendering.hpp"
 #include "Core/Math/ScalarMath.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/TextureRegionDraw.hpp"
 
 namespace VS::Battle {
@@ -297,7 +298,8 @@ bool DrawStatusCaptions(FloatingLabelFeedbackWorld& world,
   for (std::size_t index = 0; index < parts.count; ++index) {
     auto atlas = parts.rects[index];
     const auto right = math::WrappingAdd(origin.x, atlas.width);
-    if (origin.x < kScreenWidth && right >= 0) {
+    const int side = Render::LiveFieldSide();
+    if (origin.x < kScreenWidth + side && right >= -side) {
       atlas.height = kStatusHalfHeight * 2;
       auto quad = TintedQuad(
           {origin.x, math::WrappingSubtract(origin.y, kStatusHalfHeight)},

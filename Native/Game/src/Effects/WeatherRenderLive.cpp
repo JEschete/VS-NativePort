@@ -27,6 +27,7 @@
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Field/Weather.hpp"
 #include "Render/FieldDraws.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomTextures.hpp"
@@ -130,7 +131,8 @@ class LiveRenderHost final : public WeatherRenderHost {
           .tick_speed = VS::State::tickSpeed,
           .velocity = {.x = VS::Field::weatherParameters[kVelocityXWord],
                        .y = VS::Field::weatherParameters[kVelocityYWord],
-                       .z = VS::Field::weatherParameters[kVelocityZWord]}};
+                       .z = VS::Field::weatherParameters[kVelocityZWord]},
+          .side = Render::LiveFieldSide()};
 }
 
 // The first background reference VECTOR read as an SVECTOR, as the original

@@ -763,6 +763,7 @@ namespace {
 void QueuePose(render::FieldText& field, int index, std::int16_t x,
                int fields = 2, int room = 1) {
   field.Begin();
+  field.FrameScene(true);
   field.TrackScene(1, room, 1, fields);
   render::ComposeFieldText(index, [&] {
     auto actor = render::SolidRectangle({x, 20, 4, 4}, 0xFF);
@@ -802,6 +803,73 @@ void DrawClippedMenu(render::FieldText& field) {
   render::ComposeFieldText(1, [] {});
 }
 }  // namespace
+
+namespace {
+void FrameEdges(render::FieldText& field, bool wide, int index) {
+  field.Begin();
+  field.FrameScene(wide);
+  render::ComposeFieldText(index, [] {
+    auto left = render::SolidRectangle({-24, 10, 20, 20}, 0xFF);
+    left.clip = render::ScreenRect{-20, 18, 8, 8};
+    render::VisitFieldPolygon(left);
+    render::VisitFieldPolygon(render::SolidRectangle({336, 18, 8, 8}, 0xFF00));
+    render::VisitFieldPolygon(
+        render::SolidRectangle({156, 18, 8, 8}, 0xFF0000));
+  });
+}
+}  // namespace
+
+TEST_CASE(
+    "Wide field exposes both sides without resizing the center or its clips",
+    "[native-renderer][gpu][aspect]") {
+  FieldFixture fixture;
+  auto& gpu = fixture.gpu.renderer;
+  render::FieldText field(gpu);
+  const auto mode =
+      GENERATE(render::FieldAspect::k16x10, render::FieldAspect::k16x9,
+               render::FieldAspect::k21x9);
+  const auto scale = GENERATE(1U, 2U);
+  RequireSuccess(gpu.SetResolutionScale(scale));
+  RequireSuccess(field.SetAspect(mode));
+  FrameEdges(field, true, 0);
+  FrameEdges(field, false, 1);
+  const auto wide = fixture.Displayed();
+  const auto side = static_cast<unsigned>(mode);
+  REQUIRE(wide.size ==
+          render::NativeExtent{(320 + 2 * side) * scale, 240 * scale});
+  const std::size_t factor = scale;
+  CHECK(Pixel(wide, (side - 21) * factor, 26 * factor) == 0xFF000000U);
+  CHECK(Pixel(wide, (side - 20) * factor, 26 * factor) == 0xFF0000FFU);
+  CHECK(Pixel(wide, (side + 336) * factor, 26 * factor) == 0xFF00FF00U);
+  CHECK(std::ranges::count(wide.rgba, 0xFFFF0000U) ==
+        std::ptrdiff_t{64} * scale * scale);
+  FrameEdges(field, true, 0);
+  CHECK(fixture.Displayed().size ==
+        render::NativeExtent{320 * scale, 240 * scale});
+}
+
+TEST_CASE(
+    "Wide motion and live aspect switches retain only the current picture",
+    "[native-renderer][gpu][aspect][interpolation]") {
+  FieldFixture fixture;
+  auto& gpu = fixture.gpu.renderer;
+  render::FieldText field(gpu);
+  RequireSuccess(field.SetAspect(render::FieldAspect::k16x9));
+  const auto base = MotionPair(field, gpu);
+  const auto image = Required(gpu.Readback(field.Sample(base, 0.5f)));
+  CHECK(Pixel(image, 53 + 14, 28) == 0xFF0000FFU);
+  RequireSuccess(gpu.BeginFrame(base));
+  CHECK_FALSE(field.SetAspect(render::FieldAspect::kOriginal));
+  gpu.AbortFrame();
+  RequireSuccess(field.SetAspect(render::FieldAspect::kOriginal));
+  CHECK(field.Sample(base, 0.5f) == base);
+  FrameEdges(field, true, 0);
+  FrameEdges(field, true, 1);
+  CHECK(fixture.Displayed().size == render::NativeExtent{320, 240});
+  field.Reset();
+  RequireSuccess(field.SetInterpolation(false));
+  CheckReleased(gpu);
+}
 
 TEST_CASE(
     "Intermediate pictures move matched vertices but not the UI or field "
@@ -1048,6 +1116,74 @@ TEST_CASE(
   CHECK(Pixel(image, 10, 12) == 0xFF7B007BU);
   field.Reset();
   CheckReleased(gpu);
+}
+
+TEST_CASE(
+    "Aspect changes during a logical wait take effect on the next draw list",
+    "[native-renderer][gpu][aspect]") {
+  FieldFixture fixture;
+  render::FieldText field(fixture.gpu.renderer);
+  field.Begin();
+  field.FrameScene(true);
+  RequireSuccess(field.SetAspect(render::FieldAspect::k16x9));
+  field.FrameScene(true);
+  CHECK(render::LiveFieldSide() == 0);
+  render::ComposeFieldText(0, [] {
+    render::VisitFieldPolygon(render::SolidRectangle({0, 0, 320, 224}, 0xFF));
+  });
+  FrameEdges(field, true, 1);
+  CHECK(fixture.Displayed().size == render::NativeExtent{320, 240});
+  FrameEdges(field, true, 0);
+  CHECK(fixture.Displayed().size == render::NativeExtent{426, 240});
+}
+
+TEST_CASE("Room reset drops a wide presentation but keeps the requested aspect",
+          "[native-renderer][gpu][aspect][loading-strip]") {
+  FieldFixture fixture;
+  auto& gpu = fixture.gpu.renderer;
+  render::FieldText field(gpu);
+  render::BindLoadingPicture({97, 102, 2, 1},
+                             std::array<std::uint16_t, 2>{0x001F, 0x03E0});
+  RequireSuccess(field.SetAspect(render::FieldAspect::k16x9));
+  FrameEdges(field, true, 0);
+  FrameEdges(field, true, 1);
+  REQUIRE(fixture.Displayed().size.width == 426);
+  render::ResetRoomPictures();
+  const auto loading = fixture.Displayed();
+  REQUIRE(loading.size.width == 320);
+  CHECK(Pixel(loading, 97, 110) == 0xFF0000FFU);
+  FrameEdges(field, true, 0);
+  FrameEdges(field, true, 1);
+  CHECK(fixture.Displayed().size.width == 426);
+  field.Reset();
+  CHECK_FALSE(gpu.Presentation());
+  RequireSuccess(field.SetAspect(render::FieldAspect::kOriginal));
+  CheckReleased(gpu);
+}
+
+TEST_CASE(
+    "Field history samples both outer bands across consecutive wide frames",
+    "[native-renderer][gpu][aspect]") {
+  FieldFixture fixture;
+  render::FieldText field(fixture.gpu.renderer);
+  RequireSuccess(field.SetAspect(render::FieldAspect::k21x9));
+  FrameEdges(field, true, 0);
+  field.Begin();
+  field.FrameScene(true);
+  render::FramebufferEffectFrame history;
+  for (auto& strip : history.strips) {
+    strip.origin.x = static_cast<std::int16_t>(strip.source_x);
+  }
+  render::QueueFieldHistory(FieldFixture::kBoundary, history);
+  render::ComposeFieldText(1, [] {
+    render::VisitFieldPolygon(
+        render::SolidRectangle({-120, 0, 560, 224}, 0xFF0000));
+    render::VisitFieldLayersAbove(std::nullopt);
+  });
+  FrameEdges(field, true, 0);
+  const auto image = fixture.Displayed();
+  CHECK(Pixel(image, 100, 26) == 0xFF7B007BU);
+  CHECK(Pixel(image, 456, 26) == 0xFF7B7B00U);
 }
 
 TEST_CASE("Field feedback samples the shaded scene rather than the background",

@@ -123,16 +123,19 @@ std::optional<std::size_t> FrameDrawList::SubmitField(
 }
 
 ScreenRect FieldDrawArea(const DrawPolygon& polygon) {
-  constexpr ScreenRect kViewport{0, 0, 320, 224};
-  if (!polygon.clip) return kViewport;
+  constexpr int kWidth = 320, kHeight = 224;
+  const int side = LiveFieldSide();
+  if (!polygon.clip) {
+    return {static_cast<std::int16_t>(-side), 0,
+            static_cast<std::int16_t>(kWidth + 2 * side), kHeight};
+  }
   const auto& rect = *polygon.clip;
-  const auto left = std::clamp<std::int16_t>(rect.x, 0, kViewport.width);
-  const auto top = std::clamp<std::int16_t>(rect.y, 0, kViewport.height);
-  const auto right =
-      std::clamp<int>(rect.x + rect.width, left, kViewport.width);
-  const auto bottom =
-      std::clamp<int>(rect.y + rect.height, top, kViewport.height);
-  return {left, top, static_cast<std::int16_t>(right - left),
+  const auto left = std::clamp<int>(rect.x, -side, kWidth + side);
+  const auto top = std::clamp<int>(rect.y, 0, kHeight);
+  const auto right = std::clamp<int>(rect.x + rect.width, left, kWidth + side);
+  const auto bottom = std::clamp<int>(rect.y + rect.height, top, kHeight);
+  return {static_cast<std::int16_t>(left), static_cast<std::int16_t>(top),
+          static_cast<std::int16_t>(right - left),
           static_cast<std::int16_t>(bottom - top)};
 }
 

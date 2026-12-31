@@ -437,7 +437,8 @@ struct MaterialUniforms {
   std::array<std::array<std::int32_t, kQuadCorners>, kQuadCorners> corners{};
   std::array<std::array<std::int32_t, kQuadCorners>, kQuadCorners> tints{};
   std::int32_t opacity = -1;
-  std::array<std::uint32_t, kUniformLanes - 1> padding{};
+  std::uint32_t dither_origin_x = 0;
+  std::array<std::uint32_t, kUniformLanes - 2> padding{};
 };
 static_assert(sizeof(MaterialUniforms) == kMaterialUniformBytes);
 
@@ -748,8 +749,9 @@ struct NativeRenderer::Impl {
   }
 
   void DrawItem(SDL_GPUCommandBuffer* command, SDL_GPURenderPass* pass,
-                const TargetResource& target, const NativeRect& viewport,
+                const TargetResource& target, const PendingFrame& pending,
                 const Draw& draw, std::uint32_t first, std::uint32_t count) {
+    const auto& viewport = pending.viewport;
     const SDL_Rect scissor{
         static_cast<int>(draw.clip.x), static_cast<int>(draw.clip.y),
         static_cast<int>(draw.clip.width), static_cast<int>(draw.clip.height)};
@@ -784,7 +786,8 @@ struct NativeRenderer::Impl {
                    static_cast<std::int32_t>(viewport.y)},
         .opacity = material.opacity
                        ? static_cast<std::int32_t>(*material.opacity)
-                       : -1};
+                       : -1,
+        .dither_origin_x = pending.options.dither_origin_x};
     for (std::size_t i = 0; i < draw.count; ++i) {
       const auto& vertex = draw.vertices.at(i);
       const auto color = material.shading == NativeShading::kFlat
@@ -840,8 +843,7 @@ struct NativeRenderer::Impl {
           return std::unexpected(SdlError("begin blended triangle"));
         }
       }
-      DrawItem(command, pass, target, pending.viewport, draw, first + offset,
-               batch);
+      DrawItem(command, pass, target, pending, draw, first + offset, batch);
     }
     return count;
   }

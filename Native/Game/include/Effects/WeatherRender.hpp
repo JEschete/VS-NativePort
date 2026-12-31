@@ -74,6 +74,7 @@ struct WeatherFrame {
   bool paused = false;
   std::int32_t tick_speed = 0;
   WeatherVelocity velocity{};
+  int side = 0;
 };
 
 class WeatherRenderHost {

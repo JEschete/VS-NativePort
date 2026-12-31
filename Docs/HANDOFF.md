@@ -2,9 +2,9 @@
 
 ## Current state
 
-`main` at `a33479a29` includes [active prompts](https://github.com/JEschete/VS-NativePort/issues/100#issuecomment-8263556297)
+`main` at `5c6699952` includes [active prompts](https://github.com/JEschete/VS-NativePort/issues/100#issuecomment-8263556297)
 and the [camera, loading and HUD playtest fixes](https://github.com/JEschete/VS-NativePort/issues/758#issuecomment-8264467655).
-The [launcher and help update](https://github.com/JEschete/VS-NativePort/issues/759)
+The [launcher and help update](https://github.com/JEschete/VS-NativePort/issues/759#issuecomment-8264869992)
 shares display preferences with Config, explains Enhanced commands and keeps
 the main thread pumping events during asset checks.
 Vanilla remains the direct-launch default. Enhanced preferences stay dormant
@@ -26,14 +26,12 @@ is a view adjustment, not a new save value.
 
 ## Next step
 
-Owner playtest: check right drag to orbit, both buttons to move, faster
-camera response, Modern L3 out / R3 in, and zoom during actions. For
-[door clipping](https://github.com/JEschete/VS-NativePort/issues/760), the
-missing evidence is the specific room, door, angle and zoom or a screenshot
-showing which opaque surface is crossed. The explicit loading strip at room
-handoff is intentional; it is not a background for gameplay.
+The [wider field](https://github.com/JEschete/VS-NativePort/issues/90) and
+[aspect control](https://github.com/JEschete/VS-NativePort/issues/92) share
+one Config and launcher preference. Continue through open tickets in the
+owner's #754–#763 batch in order. #760 was closed as not planned.
 Keep [individual gates](https://github.com/JEschete/VS-NativePort/issues/605).
-No widescreen, simulation speed change or new public release is authorized.
+No simulation speed change or new public release is authorized.
 
 ## Open limits
 

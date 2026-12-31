@@ -470,6 +470,23 @@ TEST_CASE("Rain draws a streak back along the velocity after its ticks",
   CHECK(particles[0].fall_shift == 0);
 }
 
+TEST_CASE("Rain in the side band draws without changing particle advancement",
+          "[weather-render][aspect]") {
+  auto run = [](int side) {
+    Hosts hosts;
+    std::vector<fx::WeatherParticle> particles{{.x = 100, .y = -500, .z = 200}};
+    hosts.render.projections = {Projected(-20, 60, 300), Projected(-25, 45, 7)};
+    auto frame = Running(5, {.x = 3, .y = 10, .z = -4});
+    frame.side = side;
+    REQUIRE(fx::DrawRainParticles(hosts.pool, hosts.render, frame, particles, 1,
+                                  std::nullopt));
+    CHECK(hosts.render.submitted.size() == (side ? 1 : 0));
+    return particles.front();
+  };
+  const auto base = run(0);
+  CHECK(run(53) == base);
+}
+
 TEST_CASE("Rain shifts the fall by the low five bits of the fall shift",
           "[weather-render]") {
   Hosts hosts;

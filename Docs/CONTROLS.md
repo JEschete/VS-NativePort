@@ -114,6 +114,9 @@ Open **Config > Edit HUD**. The gold outline marks the selected widget;
 faint outlines reserve space for inactive widgets. Health, magic, risk,
 body condition, buffs, battle mode, minimap and timer have independent
 positions and sizes. Status icons and their count move together.
+The grid extends to both sides of a wide field. Side widgets keep their
+distance from the nearest edge; switching temporarily to a narrower view
+fits a saved layout on screen without overwriting it.
 
 | Input | In the editor |
 |---|---|

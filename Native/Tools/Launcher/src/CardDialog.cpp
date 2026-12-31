@@ -377,10 +377,10 @@ struct DisplayDialog {
         {-1, L"STATIC",
          L"Also available in Config. Texture Scaling affects rendering, not "
          L"desktop resolution. Turn off VSync to unlock FPS.",
-         0, 12, 166, 290, 28},
-        {IDOK, L"BUTTON", L"Save", WS_TABSTOP | BS_DEFPUSHBUTTON, 146, 199, 75,
+         0, 12, 188, 290, 28},
+        {IDOK, L"BUTTON", L"Save", WS_TABSTOP | BS_DEFPUSHBUTTON, 146, 221, 75,
          18},
-        {IDCANCEL, L"BUTTON", L"Cancel", WS_TABSTOP, 227, 199, 75, 18},
+        {IDCANCEL, L"BUTTON", L"Cancel", WS_TABSTOP, 227, 221, 75, 18},
     }};
     for (const auto& field : kFooter) AddField(window, field);
   }
@@ -436,7 +436,7 @@ INT_PTR CALLBACK DisplayProcedure(HWND window, UINT message, WPARAM wparam,
 void EditDisplaySettings(HWND owner, const fs::path& state) {
   constexpr DialogTemplate kDialog{{WS_POPUP | WS_CAPTION | WS_SYSMENU |
                                         DS_MODALFRAME | DS_CENTER | DS_SETFONT,
-                                    0, 0, 0, 0, 314, 228},
+                                    0, 0, 0, 0, 314, 250},
                                    0,
                                    0,
                                    0,

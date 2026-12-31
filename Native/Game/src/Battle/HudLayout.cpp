@@ -29,9 +29,9 @@ namespace VS::Battle {
 namespace {
 using Rect = Render::ScreenRect;
 using Json = nlohmann::ordered_json;
-constexpr int kWidth = 320, kHeight = 224;
+constexpr int kHeight = 224;
 constexpr int kBase = kHudBaseScale, kMin = 75, kMax = 200, kStep = 25;
-constexpr int kVersion = 1;
+constexpr int kVersion = 1, kWideVersion = 2;
 constexpr std::array kGrids{0, 4, 8, 16};
 struct Widget {
   std::string_view name;
@@ -58,9 +58,31 @@ Rect Rectangle(int x, int y, int width, int height) {
           static_cast<std::int16_t>(width), static_cast<std::int16_t>(height)};
 }
 
-void Constrain(HudPlacement& item, const Rect& box) {
-  item.x = std::clamp(item.x, 0, kWidth - Scaled(box.width, item.scale));
+void Constrain(HudPlacement& item, const Rect& box, int width) {
+  item.x = std::clamp(item.x, 0, width - Scaled(box.width, item.scale));
   item.y = std::clamp(item.y, 0, kHeight - Scaled(box.height, item.scale));
+}
+
+HudPlacement Fit(HudPlacement item, const Rect& box, int from, int to) {
+  // Retain edge distances for side widgets, and the center offset for
+  // centered groups. Never overwrite the stored position on a narrow scene.
+  const int center = item.x + Scaled(box.width, item.scale) / 2;
+  if (center > from / 2 + box.width / 2) {
+    item.x += to - from;
+  } else if (center >= from / 2 - box.width / 2) {
+    item.x += (to - from) / 2;
+  }
+  Constrain(item, box, to);
+  return item;
+}
+
+void FitLayout(HudLayout& layout, int width) {
+  if (layout.width == width) return;
+  for (std::size_t i = 0; i < layout.items.size(); ++i) {
+    auto& item = layout.items.at(i);
+    item = Fit(item, kWidgets.at(i).box, layout.width, width);
+  }
+  layout.width = width;
 }
 
 bool ReadNumber(const Json& obj, std::string_view key, int& out) {
@@ -76,9 +98,21 @@ bool ReadNumber(const Json& obj, std::string_view key, int& out) {
 bool Decode(const Json& json, HudLayout& layout) {
   int version = 0;
   constexpr std::size_t kRootKeys = 5, kItemKeys = 3;
-  if (!json.is_object() || json.size() != kRootKeys ||
-      !ReadNumber(json, "version", version) || version != kVersion ||
-      !ReadNumber(json, "grid", layout.grid) ||
+  if (!json.is_object() || !ReadNumber(json, "version", version)) return false;
+  if (version == kWideVersion) {
+    using enum Render::FieldAspect;
+    constexpr std::array kWide{k16x10, k16x9, k21x9};
+    if (json.size() != kRootKeys + 1 ||
+        !ReadNumber(json, "width", layout.width) ||
+        !std::ranges::any_of(kWide, [&](auto aspect) {
+          return layout.width == kHudWidth + 2 * static_cast<int>(aspect);
+        })) {
+      return false;
+    }
+  } else if (version != kVersion || json.size() != kRootKeys) {
+    return false;
+  }
+  if (!ReadNumber(json, "grid", layout.grid) ||
       !std::ranges::contains(kGrids, layout.grid) || !json.contains("snap") ||
       !json.at("snap").is_boolean() || !json.contains("labels") ||
       !json.at("labels").is_boolean() || !json.contains("items")) {
@@ -100,7 +134,7 @@ bool Decode(const Json& json, HudLayout& layout) {
       return false;
     }
     auto bounded = item;
-    Constrain(bounded, kWidgets.at(i).box);
+    Constrain(bounded, kWidgets.at(i).box, layout.width);
     if (bounded != item) return false;
   }
   return true;
@@ -156,11 +190,20 @@ std::expected<void, std::string> HudEditor::Enable(bool enabled) {
 bool HudEditor::Begin() {
   if (!error_.empty()) return false;
   draft_ = saved_;
+  FitLayout(draft_, kHudWidth + 2 * side_);
   selected_ = HudItem::kHealth;
   editing_ = true;
   reset_pending_ = false;
   Release();
   return true;
+}
+
+void HudEditor::BeginFrame(int side) {
+  drawn_.fill(false);
+  if (side == side_) return;
+  side_ = side;
+  Release();
+  if (editing_) FitLayout(draft_, kHudWidth + 2 * side_);
 }
 
 void HudEditor::Cancel() {
@@ -183,6 +226,10 @@ std::expected<void, std::string> HudEditor::Save() {
               {"snap", draft_.snap},
               {"labels", draft_.labels},
               {"items", std::move(items)}};
+    if (draft_.width != kHudWidth) {
+      root["version"] = kWideVersion;
+      root["width"] = draft_.width;
+    }
     std::error_code ec;
     if (file_.has_parent_path()) {
       std::filesystem::create_directories(file_.parent_path(), ec);
@@ -196,10 +243,20 @@ std::expected<void, std::string> HudEditor::Save() {
   return {};
 }
 
+HudPlacement HudEditor::Placement(HudItem item) const {
+  const auto index = std::to_underlying(item);
+  const auto& box = kWidgets.at(index).box;
+  if (editing_) return draft_.items.at(index);
+  const auto placement =
+      enabled_ ? saved_.items.at(index) : HudPlacement{box.x, box.y, kBase};
+  return Fit(placement, box, enabled_ ? saved_.width : kHudWidth,
+             kHudWidth + 2 * side_);
+}
+
 Rect HudEditor::Bounds(HudItem item) const {
   const auto i = std::to_underlying(item);
   const auto& box = kWidgets.at(i).box;
-  const auto& p = Layout().items.at(i);
+  const auto p = Placement(item);
   return Rectangle(p.x, p.y, Scaled(box.width, p.scale),
                    Scaled(box.height, p.scale));
 }
@@ -210,7 +267,7 @@ void HudEditor::Move(int x, int y) {
   const int grid = draft_.snap ? draft_.grid : 0;
   p.x = Snap(x, grid);
   p.y = Snap(y, grid);
-  Constrain(p, kWidgets.at(i).box);
+  Constrain(p, kWidgets.at(i).box, draft_.width);
 }
 
 void HudEditor::Resize(bool grow) {
@@ -240,7 +297,7 @@ void HudEditor::Grab(int x, int y) {
 
 void HudEditor::Drag(int x, int y) {
   if (editing_ && grab_) {
-    Move(std::clamp(x, 0, kWidth) - grab_->x,
+    Move(std::clamp(x, 0, draft_.width) - grab_->x,
          std::clamp(y, 0, kHeight) - grab_->y);
   }
 }
@@ -249,7 +306,10 @@ void HudEditor::Release() { grab_.reset(); }
 void HudEditor::Process(std::uint32_t pressed, std::uint32_t repeat) {
   if (!editing_) return;
   if (pressed & Input::Start) {
-    if (reset_pending_) draft_ = HudLayout{};
+    if (reset_pending_) {
+      draft_ = HudLayout{};
+      FitLayout(draft_, kHudWidth + 2 * side_);
+    }
     reset_pending_ = !reset_pending_;
     Release();
     return;
@@ -301,9 +361,11 @@ bool HudEditor::ShowLabels() const { return !Active() || Layout().labels; }
 
 void HudEditor::Transform(HudItem item, Render::DrawPolygon& draw) const {
   const auto i = std::to_underlying(item);
-  const auto& p = Layout().items.at(i);
+  const auto p = Placement(item);
   const auto& origin = kWidgets.at(i).box;
-  const auto x = [&](int old) { return p.x + Scaled(old - origin.x, p.scale); };
+  const auto x = [&](int old) {
+    return p.x - side_ + Scaled(old - origin.x, p.scale);
+  };
   const auto y = [&](int old) { return p.y + Scaled(old - origin.y, p.scale); };
   for (auto& v : std::span(draw.corners).first(draw.corner_count)) {
     v.x = static_cast<std::int16_t>(x(v.x));
@@ -319,7 +381,7 @@ void HudEditor::Transform(HudItem item, Render::DrawPolygon& draw) const {
 }
 
 void HudEditor::Place(HudItem item, std::size_t first) {
-  if (!Active() || first == Render::FieldDrawCount()) return;
+  if ((!Active() && !side_) || first == Render::FieldDrawCount()) return;
   drawn_.at(std::to_underlying(item)) = true;
   if (!Render::ModifyFieldDraws(
           first, Render::FieldDrawCount(),
@@ -338,6 +400,7 @@ void HudEditor::DrawGuides() const {
   constexpr std::uint32_t kSelected = 0x50D8FF, kOutline = 0xBC8F62,
                           kGrid = 0x907050;
   const auto line = [&](Rect rect, std::uint32_t color) {
+    rect.x = static_cast<std::int16_t>(rect.x - side_);
     auto draw = Render::SolidRectangle(rect, color);
     if (color != kSelected) {
       draw.material.semi_transparent = true;
@@ -352,7 +415,7 @@ void HudEditor::DrawGuides() const {
     if (!drawn_.at(i) && font && field) {
       constexpr int kTextHeight = 8;
       const auto point =
-          Render::PackScreenWord(x + w / 2, y + (h - kTextHeight) / 2);
+          Render::PackScreenWord(x - side_ + w / 2, y + (h - kTextHeight) / 2);
       if (!Render::SubmitCompactText(field->Art(),
                                      Render::OverlayLayer::kFloatingLabel,
                                      *font, kNames.at(i), point, color)) {
@@ -366,11 +429,11 @@ void HudEditor::DrawGuides() const {
   }
   const int grid = draft_.grid;
   if (grid > 0) {
-    for (int x = grid; x < kWidth; x += grid) {
+    for (int x = grid; x < draft_.width; x += grid) {
       line(Rectangle(x, 0, 1, kHeight), kGrid);
     }
     for (int y = grid; y < kHeight; y += grid) {
-      line(Rectangle(0, y, kWidth, 1), kGrid);
+      line(Rectangle(0, y, draft_.width, 1), kGrid);
     }
   }
   if (!Render::SubmitFieldOverlay(Render::OverlayLayer::kFloatingLabel,

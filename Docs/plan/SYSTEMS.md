@@ -92,8 +92,12 @@ These are target designs, not an implemented-feature inventory. See §0.2 and §
 - **Phase 2:** resolution scale, widescreen, perspective-correct mapping, sub-pixel vertices, 60 fps interpolation (the queue stores previous transforms).
 - **Tests:** native GPU output and lifetime fixtures, isolated compatibility comparisons, and matched native
   captures; original-game reference captures use RetroArch. Native reconfiguration fixtures exercise the
-  preparation-only enhancement path; players and preferences cannot enable them. Widescreen/aspect preparation
-  (#90/#92) remains hidden and disabled.
+  preparation-only enhancement path; players and preferences cannot enable those fixtures.
+- **Field aspect** ([#90](https://github.com/JEschete/VS-NativePort/issues/90),
+  [#92](https://github.com/JEschete/VS-NativePort/issues/92)): one Enhanced `aspect-ratio` control.
+  A field plan owns its width through the displayed swap. Scene coordinates retain the original
+  projection; horizontal margins expand clipping and capture with no change to the simulation.
+  Explicit story cameras, painted backdrops, standalone screens and movies retain authored framing.
 
 ### 6.3 Audio (`Engine\Audio`, `Audio::Seq`)
 - **Responsibility:** music, SFX, voice/XA streams.

@@ -27,6 +27,16 @@ void QueueFieldGradient(std::size_t boundary, std::uint32_t x,
 
 enum class RowFade { kNone, kIn, kOut };
 
+// Extra logical columns on each side of the original projection. Round
+// 16:9 to the nearest even raster width so the center stays pixel aligned.
+enum class FieldAspect : int {
+  kOriginal = 0,
+  k16x10 = 32,
+  k16x9 = 53,
+  k21x9 = 120
+};
+[[nodiscard]] int LiveFieldSide() noexcept;
+
 // The field has separate drawing and displayed buffers. Immediate draws
 // still affect the last draw buffer until the next swap. A host owns this
 // session inside its device lifetime, including when no menu is open.
@@ -42,6 +52,9 @@ class FieldText {
   void BindInterface(const Content::BattleImages& images);
   [[nodiscard]] const InterfaceArt& Art() const;
   void Begin();
+  [[nodiscard]] std::expected<void, std::string> SetAspect(FieldAspect aspect);
+  void FrameScene(bool expandable);
+  [[nodiscard]] int DisplayedSide() const noexcept;
   // Closed-frame operation. The field keeps its logical dimensions and the
   // displayed picture; queued draws retain their logical clips and UVs.
   [[nodiscard]] std::expected<void, std::string> Reconfigure(

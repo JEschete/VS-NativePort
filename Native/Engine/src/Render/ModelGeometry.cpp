@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "Core/Diagnostics.hpp"
+#include "Render/FieldText.hpp"
 
 namespace VS::Render {
 std::uint32_t NewModelMotionId() {
@@ -307,7 +308,8 @@ class PolygonWriter {
         (polygon.flags & kAdaptiveSplitMode) == kAdaptiveSplitMode) {
       return QueueAdaptiveTriangles(polygon, indices, screen);
     }
-    if (right < 0 || bottom < 0 || left >= kViewportWidth ||
+    const auto side = LiveFieldSide();
+    if (right < -side || bottom < 0 || left >= kViewportWidth + side ||
         top >= kViewportHeight ||
         ((polygon.flags & kNoBackfaceCullFlag) == 0 &&
          NormalClip(screen[0], screen[1], screen[2]) <= 0)) {

@@ -130,9 +130,10 @@ constexpr std::int32_t kTrailScale = 2;
                       Corner({right, bottom}, color)}};
 }
 
-[[nodiscard]] constexpr bool OnScreen(WeatherScreenPoint point) noexcept {
-  return point.y > 0 && point.y < kScreenHeight && point.x > 0 &&
-         point.x < kScreenWidth;
+[[nodiscard]] constexpr bool OnScreen(WeatherScreenPoint point,
+                                      int side = 0) noexcept {
+  return point.y > 0 && point.y < kScreenHeight && point.x > -side &&
+         point.x < kScreenWidth + side;
 }
 
 // The projection a falling particle stays alive in.
@@ -268,13 +269,14 @@ void FallRain(WeatherPoolHost& pool, WeatherRenderHost& render,
   const WeatherProjection head = render.Project(PositionOf(particle));
   if (!InFallRange(head)) {
     Respawn(pool, particle, area);
-  } else if (OnScreen(head.screen) && head.depth >= kNearDepth) {
+  } else if (OnScreen(head.screen, frame.side) && head.depth >= kNearDepth) {
     const WeatherProjection tail =
         render.Project({.x = AddHalf(particle.x, -frame.velocity.x),
                         .y = AddHalf(particle.y, -frame.velocity.y),
                         .z = AddHalf(particle.z, -frame.velocity.z)});
     render.Submit(head.depth, Streak(head.screen, tail.screen));
-    particle.fall_shift = 0;
+    // Extra visibility must not change respawns, collision checks or RNG.
+    if (OnScreen(head.screen)) particle.fall_shift = 0;
   }
   if (particle.y <= 0) return;
   if (particle.fall_shift == 0 && IsOdd(index)) {
@@ -344,21 +346,22 @@ void FallSnow(WeatherPoolHost& pool, WeatherRenderHost& render,
     Respawn(pool, particle, area);
   } else if (flake.depth >= kNearDepth) {
     const bool odd = IsOdd(index);
-    if (OnScreen(flake.screen)) {
+    if (OnScreen(flake.screen, frame.side)) {
       render.Submit(flake.depth,
                     Tile(flake.screen.x, flake.screen.y, odd ? 2 : 1,
                          Gray(kFlakeShade), Render::BlendMode::kAddQuarter));
-      particle.fall_shift = 0;
+      if (OnScreen(flake.screen)) particle.fall_shift = 0;
     }
     const auto angle = static_cast<std::int32_t>(index) << kSpeedAngleShift;
     const std::int32_t x =
         flake.screen.x + (pool.Sine(angle) >> kFlakeOffsetShift);
     const std::int32_t y =
         flake.screen.y - (pool.Cosine(angle) >> kFlakeOffsetShift);
-    if (y > 0 && y < kScreenHeight && x > 0 && x < kScreenWidth) {
+    if (y > 0 && y < kScreenHeight && x > -frame.side &&
+        x < kScreenWidth + frame.side) {
       render.Submit(flake.depth, Tile(x, y, odd ? 1 : 2, Gray(kFlakeShade),
                                       Render::BlendMode::kAddQuarter));
-      particle.fall_shift = 0;
+      if (x > 0 && x < kScreenWidth) particle.fall_shift = 0;
     }
   }
   if (particle.y <= 0) return;
@@ -375,13 +378,13 @@ void SettledSnow(WeatherPoolHost& pool, WeatherRenderHost& render,
                  const WeatherFrame& frame, WeatherParticle& particle,
                  const std::optional<Field::WeatherArea>& area) {
   const WeatherProjection flake = render.Project(PositionOf(particle));
-  if (OnScreen(flake.screen) && flake.depth >= kNearDepth) {
+  if (OnScreen(flake.screen, frame.side) && flake.depth >= kNearDepth) {
     const std::int32_t shade =
         kSettledShade - (particle.sway_phase * kSettledShadeStep);
     render.Submit(flake.depth,
                   Tile(flake.screen.x, flake.screen.y, 2, Gray(shade),
                        Render::BlendMode::kAddQuarter));
-    if (AdvanceSettled(frame, particle)) return;
+    if (OnScreen(flake.screen) && AdvanceSettled(frame, particle)) return;
   }
   Respawn(pool, particle, area);
 }
@@ -507,7 +510,7 @@ bool DrawRisingEmberParticles(WeatherPoolHost& pool, WeatherRenderHost& render,
       }
     }
     const WeatherProjection ember = render.Project(PositionOf(particle));
-    if (!OnScreen(ember.screen) || ember.depth < kEmberNearDepth ||
+    if (!OnScreen(ember.screen, frame.side) || ember.depth < kEmberNearDepth ||
         ember.depth >= kFarDepth) {
       continue;
     }
@@ -574,12 +577,13 @@ bool DrawScreenWeatherParticles(WeatherPoolHost& pool,
                          (state.screen_fade - kFadeBias);
     if (shade < 0) shade = 0;
     const std::int16_t size = IsOdd(index) ? 2 : 1;
-    if (static_cast<std::uint32_t>(x) < kScreenWidth &&
+    if (x >= -frame.side && x < kScreenWidth + frame.side &&
         static_cast<std::uint32_t>(y) < kScreenHeight) {
       render.Submit(kScreenWeatherSlot,
                     Tile(x, y, size, Gray(shade), Render::BlendMode::kAdd));
     }
-    if (static_cast<std::uint16_t>(particle.screen_x) < kScreenWidth &&
+    if (particle.screen_x >= -frame.side &&
+        particle.screen_x < kScreenWidth + frame.side &&
         static_cast<std::uint16_t>(particle.screen_y) < kScreenHeight) {
       shade >>= 1;
       render.Submit(kScreenWeatherSlot,
