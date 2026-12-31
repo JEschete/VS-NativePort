@@ -295,7 +295,7 @@ std::string HudEditor::Heading() const {
                      item.x, item.y);
 }
 
-bool HudEditor::Active() const { return editing_ || (enabled_ && !menu_open_); }
+bool HudEditor::Active() const { return editing_ || enabled_; }
 
 bool HudEditor::ShowLabels() const { return !Active() || Layout().labels; }
 

@@ -24,7 +24,6 @@
 #include "Field/CameraLive.hpp"
 #include "Field/CameraLiveState.hpp"
 #include "Render/Camera.hpp"
-#include "Render/CameraViewLive.hpp"
 
 using VS::Core::Math::SVECTOR;
 using VS::Core::Math::VECTOR;
@@ -143,7 +142,7 @@ class LiveCamera final : public ActionCameraWorld {
     VS::Render::projectionDistance = projection;
   }
   void ApplyProjection(std::int32_t projection) override {
-    Render::SetLiveCameraProjectionDistance(projection);
+    Field::ApplyLiveActionProjection(projection);
   }
   void StartPresentation() override { StartLiveActionPresentation(); }
 

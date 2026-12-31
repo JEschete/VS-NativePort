@@ -970,7 +970,7 @@ TEST_CASE(
 
 TEST_CASE(
     "Ordinary room entry restores the owned loading strip through a heap reset",
-    "[native-renderer][gpu][field-geometry]") {
+    "[native-renderer][gpu][field-geometry][loading-strip]") {
   FieldFixture fixture;
   auto& gpu = fixture.gpu.renderer;
   render::FieldText field(gpu);
@@ -985,10 +985,11 @@ TEST_CASE(
                   std::invalid_argument);
   field.Begin();
   render::ComposeFieldText(0, [] {
-    render::VisitFieldPolygon(render::SolidRectangle({0, 0, 320, 224}, 0));
+    render::VisitFieldPolygon(render::SolidRectangle({0, 0, 97, 224}, 0xff));
   });
   field.Begin();
   render::ComposeFieldText(1, [] {});
+  CHECK(Pixel(fixture.Displayed(), 96, 110) == 0xFF0000FFU);
   CHECK(Pixel(fixture.Displayed(), 97, 110) == 0xFF000000U);
   render::ResetRoomPictures();
   CHECK(Pixel(fixture.Displayed(), 97, 110) == 0xFF0000FFU);

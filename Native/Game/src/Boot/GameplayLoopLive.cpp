@@ -339,9 +339,7 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
     static_cast<void>(VS::Field::LiveUpdateAshleyFollowCamera());
   }
   void BuildCameraView() override {
-    Battle::LiveHudEditor().SetMenuOpen(
-        Menu::Framework::SessionState().control.current_menu !=
-        Menu::Framework::kMenuClosed);
+    Battle::LiveHudEditor().BeginFrame();
     VS::Field::LiveUpdateCameraFacingState();
     VS::Render::BuildLiveCameraViewMatrix(Field::LiveOrbitEye());
   }

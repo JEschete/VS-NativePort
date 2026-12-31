@@ -113,6 +113,7 @@ void LiveTrackCameraLookAtWithinDeadZone(
 [[nodiscard]] OrbitInput LiveOrbitInput();
 void ResetModernZoom();
 [[nodiscard]] std::optional<CameraVector> LiveOrbitEye();
+void ApplyLiveActionProjection(int distance);
 void LiveUpdateCameraOrbitInput();
 // func_8006E640 (146C.c:2794).
 void LiveTrackActionCameraTarget(int tracked_actor_index);

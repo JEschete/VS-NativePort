@@ -341,7 +341,7 @@ void InputSystem::SetMouseContext(MouseContext context) {
 
 bool InputSystem::WantsRelativeMouse() const {
   return m_mouse_.context == MouseContext::kLook ||
-         (m_mouse_.context == MouseContext::kField && m_left_);
+         (m_mouse_.context == MouseContext::kField && (m_left_ || m_right_));
 }
 
 void InputSystem::HandleMouse(const SDL_Event& event) {
@@ -679,9 +679,9 @@ const PadState& InputSystem::UpdateThrough(u64 field_end_ns, u32 tick_speed) {
   Step((raw & ~m_suppressed_) | m_injected_, tick_speed);
   m_state_.mouse =
       std::exchange(m_mouse_, MouseInput{.context = m_mouse_.context});
-  m_state_.mouse.move =
+  m_state_.mouse.orbit =
       m_state_.mouse.context == MouseContext::kField && m_right_;
-  m_state_.mouse.orbit = m_state_.mouse.move && m_left_;
+  m_state_.mouse.move = m_state_.mouse.orbit && m_left_;
   m_state_.ability_presses = presses & ~m_suppressed_;
   m_state_.reset_presses = std::exchange(m_edges_->reset, false);
   return m_state_;

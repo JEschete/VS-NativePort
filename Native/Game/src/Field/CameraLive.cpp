@@ -515,8 +515,25 @@ void LiveTrackCameraLookAtWithinDeadZone(const VECTOR* target_position) {
 CameraControls& LiveCameraControls() { return playerCamera; }
 void ResetModernZoom() { playerZoom.reset(); }
 
+void ApplyLiveActionProjection(int distance) {
+  // Action and recovery advance on the original projection ramp. A custom
+  // orbit keeps its field of view without shortening either sequence.
+  if (playerZoom) {
+    Render::projectionDistance = distance;
+  } else {
+    Render::SetLiveCameraProjectionDistance(distance);
+  }
+}
+
 std::optional<CameraVector> LiveOrbitEye() {
-  if (!ModernOrbitActive() || !playerZoom) return std::nullopt;
+  if (!playerZoom || cameraTransition) return std::nullopt;
+  // Action tracking owns the look-at point, not the player's lens distance.
+  // Keep input gated to exploration even when carrying zoom across actions.
+  const auto mode = static_cast<FieldControlMode>(controlMode);
+  if (mode == FieldControlMode::kNone || mode == FieldControlMode::kCutscene ||
+      mode == FieldControlMode::kFirstPersonView) {
+    return std::nullopt;
+  }
   // Keep intermediate zoom distances out of the game's two-preset save and
   // scripted camera contracts. Only the rendered field view uses this eye.
   auto angles = sphericalCamera.values;
@@ -531,8 +548,8 @@ OrbitInput LiveOrbitInput() {
   constexpr int kFullTurn = 64;
   const int shoulders = static_cast<int>((buttons & Input::R1) != 0) -
                         static_cast<int>((buttons & Input::L1) != 0);
-  const int zoom = static_cast<int>((buttons & Input::R3) != 0) -
-                   static_cast<int>((buttons & Input::L3) != 0);
+  const int zoom = static_cast<int>((buttons & Input::L3) != 0) -
+                   static_cast<int>((buttons & Input::R3) != 0);
   return {Input::MapStickDeadZone(stick.x) + shoulders * kFullTurn,
           Input::MapStickDeadZone(stick.y), zoom};
 }

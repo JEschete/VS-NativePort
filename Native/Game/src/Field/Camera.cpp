@@ -524,7 +524,7 @@ void TrackCameraLookAtWithinDeadZone(CameraHost& host, FieldCameraState& state,
 namespace {
 int CameraStep(int axis, CameraSpeed setting, bool invert) {
   constexpr int kStickRange = 64;
-  constexpr std::array<int, 4> kSpeeds{20, 36, 52, 72};
+  constexpr std::array<int, 4> kSpeeds{20, 64, 96, 144};
   const int speed = kSpeeds.at(static_cast<std::size_t>(setting));
   const int scaled = std::clamp(axis, -kStickRange, kStickRange) * speed;
   return (invert ? -scaled : scaled) / kStickRange;

@@ -65,10 +65,11 @@ not Ashley's walk or run speed.
 
 Choose **Mods > Camera > Modern** to freely rotate and pitch the field
 camera with the right stick. L1/R1 also turn continuously. Hold L3 to
-zoom in or R3 to zoom out; release at any intermediate distance. Select
+zoom out or R3 to zoom in; release at any intermediate distance. Select
 returns to the original zoom presets. Start still enters first-person view
 when available. Use the right stick to look, then Start or Cross to exit.
-**Camera speed** and **Invert** adjust the response and both axes separately.
+**Camera speed** offers Slow, Normal, Fast and Very fast. **Invert** adjusts
+the axes independently. Action tracking keeps the selected zoom.
 Choose **Default** to return to the original controls.
 
 Target selection and event cameras keep their original controls. Intermediate
@@ -96,8 +97,8 @@ preset. Pad-only edits do not prevent WASD.
 | Enter / Backspace | Start / Select |
 | Page Up / Page Down | L3 / R3 |
 
-In exploration **drag left** to turn Ashley in place. **Hold right** to
-move in the direction Ashley faces. **Hold both** to move forward with the
+In exploration **drag left** to turn Ashley in place. **Drag right** to
+orbit the camera without walking. **Hold both** to move forward with the
 camera and drag to rotate and pitch. Stick and direction input take priority
 over mouse movement. Scroll to zoom. In first-person view move the mouse
 to look and right-click to leave.
@@ -126,8 +127,9 @@ positions and sizes. Status icons and their count move together.
 | Circle / Cross | Save and use this layout / discard the draft. |
 
 **HUD layout > Original** suspends customization without deleting
-`hud-layout.json`. Main-menu rows, prompts, dialogue and targeting are never
-repositioned. A damaged layout is not overwritten: move it aside and restart
+`hud-layout.json`. Field widgets keep their layout behind menus. Main-menu
+rows, prompts, dialogue and targeting are never repositioned. A damaged
+layout is not overwritten: move it aside and restart
 to edit from defaults.
 
 ## Shortcuts while exploring

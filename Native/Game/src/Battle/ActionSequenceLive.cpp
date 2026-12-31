@@ -36,7 +36,6 @@
 #include "Menu/SceneNotificationsLive.hpp"
 #include "Menu/TextBox.hpp"
 #include "Render/Camera.hpp"
-#include "Render/CameraViewLive.hpp"
 
 using VS::Battle::ActionRequestRecord;
 using VS::Battle::ActionState;
@@ -153,7 +152,7 @@ class LiveWorld final : public ActionSequenceWorld {
   }
   std::int32_t Projection() override { return VS::Render::projectionDistance; }
   void ApplyProjection(std::int32_t projection) override {
-    Render::SetLiveCameraProjectionDistance(projection);
+    Field::ApplyLiveActionProjection(projection);
   }
   std::int32_t Distance() override {
     return VS::Field::sphericalCamera.values.distance;

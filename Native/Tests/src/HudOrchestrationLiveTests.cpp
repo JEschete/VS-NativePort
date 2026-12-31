@@ -98,7 +98,7 @@ TEST_CASE("Buff icons and counts move as a group", "[hud-layout]") {
   CHECK(counter.corners.front().x == 208);
 }
 
-TEST_CASE("Menus ignore field labels and layout reset requires confirmation",
+TEST_CASE("Field widgets retain saved labels across the menu frame boundary",
           "[hud-layout]") {
   b::HudEditor editor;
   REQUIRE(editor.Begin());
@@ -106,8 +106,8 @@ TEST_CASE("Menus ignore field labels and layout reset requires confirmation",
   REQUIRE(editor.Save());
   REQUIRE(editor.Enable(true));
   CHECK_FALSE(editor.ShowLabels());
-  editor.SetMenuOpen(true);
-  CHECK(editor.ShowLabels());
+  editor.BeginFrame();
+  CHECK_FALSE(editor.ShowLabels());
   REQUIRE(editor.Begin());
   editor.Process(VS::Input::Start, 0);
   CHECK(editor.ResetPending());

@@ -185,8 +185,6 @@ std::uint32_t Opaque(std::uint16_t word) {
 struct LoadingPicture {
   NativeScene scene;
   NativeTargetHandle target;
-  NativeMaterialHandle material;
-  NativeQuad vertices;
 
   LoadingPicture(NativeRenderer& gpu, ScreenRect area,
                  std::span<const std::uint16_t> pixels)
@@ -196,9 +194,11 @@ struct LoadingPicture {
     std::vector<std::uint32_t> rgba(pixels.size());
     std::ranges::transform(pixels, rgba.begin(), Opaque);
     const auto texture = scene.Texture({size, rgba, {}});
-    material = scene.Material({.texture = texture, .raw_texture = true});
-    vertices = SpriteVertices({0, 0, size.width, size.height}, area.x, area.y,
-                              TextModulation::kNeutral);
+    const auto material =
+        scene.Material({.texture = texture, .raw_texture = true});
+    const auto vertices =
+        SpriteVertices({0, 0, size.width, size.height}, area.x, area.y,
+                       TextModulation::kNeutral);
     scene.Begin(target, {.viewport = kView, .clip = kView});
     scene.Draw(material, vertices, {});
     scene.Finish();
@@ -611,8 +611,7 @@ class Layers {
   }
 
   void Draw(NativeRenderer& gpu, NativeTargetHandle target,
-            NativeTargetHandle previous, const Font* font,
-            const LoadingPicture* background = nullptr) {
+            NativeTargetHandle previous, const Font* font) {
     Resources assets(gpu, 2, draws_.size());
     const auto materials = PrepareMaterials(assets, previous, font);
     const auto scale = TargetScale(gpu, target);
@@ -629,10 +628,6 @@ class Layers {
     } guard{gpu};
     std::size_t next = 0;
     NativeSortKey key;
-    if (background) {
-      Checked(gpu.Submit(background->material, background->vertices, key));
-      ++key.sequence;
-    }
     auto active_view = view;
     for (const auto& draw : draws_) {
       const auto* geometry = std::get_if<Geometry>(&draw);
@@ -867,8 +862,7 @@ struct FieldText::Impl {
       target = Checked(gpu.CreateTarget({pixels, kLogical}));
     }
     buffer.layers->Draw(gpu, target, targets.at(1 - buffer.index),
-                        buffer.font.get(),
-                        standalone ? nullptr : loading.get());
+                        buffer.font.get());
     painted.at(buffer.index) = true;
     if (visible && scene && buffer.scene && scene->Continues(*buffer.scene)) {
       displayed.emplace(std::move(buffer));
@@ -994,8 +988,7 @@ NativeTargetHandle FieldText::Sample(NativeTargetHandle displayed,
   // history, nor the game's choice of presentation target is changed.
   buffer.layers->Pose(progress);
   buffer.layers->Draw(state.gpu, state.intermediate,
-                      state.targets.at(1 - buffer.index), buffer.font.get(),
-                      state.loading.get());
+                      state.targets.at(1 - buffer.index), buffer.font.get());
   return state.intermediate;
 }
 

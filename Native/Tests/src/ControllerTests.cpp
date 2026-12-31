@@ -19,11 +19,14 @@
 #include "Content/ModuleData.hpp"
 #include "Core/Log.hpp"
 #include "Field/CameraLive.hpp"
+#include "Field/GameMode.hpp"
 #include "Input/Actions.hpp"
 #include "Input/Controller.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Input/Pad.hpp"
 #include "Input/Settings.hpp"
+#include "Render/Camera.hpp"
+#include "Render/FrameProjection.hpp"
 #include "State/Timers.hpp"
 
 namespace {
@@ -1214,8 +1217,8 @@ TEST_CASE(
   wheel.wheel.y = 1;
   input.HandleEvent(wheel);
   const auto field = input.Update().mouse;
-  CHECK(field.move);
-  CHECK_FALSE(field.orbit);
+  CHECK_FALSE(field.move);
+  CHECK(field.orbit);
   CHECK(field.zoom == -1);
   input.SetMouseContext(Input::MouseContext::kMenu);
   MouseButton(input, SDL_BUTTON_LEFT, true);
@@ -1227,6 +1230,27 @@ TEST_CASE(
   CHECK_FALSE(Input::LiveMouse().move);
   REQUIRE(Input::UpdateLiveControllers() == 1);
   CHECK(Input::LiveButtons().released == Input::Circle);
+}
+
+TEST_CASE("Right drag orbits in place; both buttons move camera-forward",
+          "[input-controller][desktop-controls]") {
+  const LiveControllerGlobals saved;
+  PrepareLiveControllers();
+  Input::InputSystem input;
+  input.SetMouseContext(Input::MouseContext::kField);
+  MouseButton(input, SDL_BUTTON_RIGHT, true);
+  CHECK(input.WantsRelativeMouse());
+  Drag(input);
+  REQUIRE(Input::UpdateLiveControllers() == 1);
+  CHECK_FALSE(Input::LiveMouse().move);
+  CHECK(Input::LiveMouse().yaw == 6);
+  CHECK(Input::LiveMouse().pitch == -3);
+  MouseButton(input, SDL_BUTTON_LEFT, true);
+  CHECK(input.Update().mouse.move);
+  MouseButton(input, SDL_BUTTON_LEFT, false);
+  CHECK_FALSE(input.Update().mouse.move);
+  MouseButton(input, SDL_BUTTON_RIGHT, false);
+  CHECK_FALSE(input.WantsRelativeMouse());
 }
 
 TEST_CASE("Only an actual stick click zooms while the right stick orbits",
@@ -1243,10 +1267,47 @@ TEST_CASE("Only an actual stick click zooms while the right stick orbits",
   CHECK(orbit.horizontal == 63);
   CHECK(orbit.vertical == -64);
   CHECK(orbit.zoom == 0);
-  pad.held = Input::R3;
-  Input::SubmitLivePad(ControllerPort::kFirst, pad, true);
-  REQUIRE(Input::UpdateLiveControllers() == 1);
-  CHECK(VS::Field::LiveOrbitInput().zoom == 1);
+  for (const auto button : {Input::L3, Input::R3}) {
+    pad.held = button;
+    Input::SubmitLivePad(ControllerPort::kFirst, pad, true);
+    REQUIRE(Input::UpdateLiveControllers() == 1);
+    CHECK(VS::Field::LiveOrbitInput().zoom == (button == Input::L3 ? 1 : -1));
+  }
+}
+
+TEST_CASE("Player zoom survives a battle action but never owns a cutscene",
+          "[modern-camera][input-controller]") {
+  namespace field = VS::Field;
+  using Mode = field::FieldControlMode;
+  const LiveControllerGlobals saved;
+  PrepareLiveControllers();
+  auto original = field::LoadLiveFieldCameraState();
+  field::LiveCameraHost host(original);
+  const auto mode = host.ControlMode();
+  const auto controls = field::LiveCameraControls();
+  field::LiveCameraControls().modern = true;
+  host.SetControlMode(static_cast<unsigned>(Mode::kExploration));
+  FeedLivePad(Input::L3);
+  CHECK(Input::UpdateLiveControllers() == 1);
+  field::LiveUpdateCameraOrbitInput();
+  const auto eye = field::LiveOrbitEye();
+  CHECK(eye.has_value());
+  host.SetControlMode(static_cast<unsigned>(Mode::kBattleAction));
+  CHECK(field::LiveOrbitEye() == eye);
+  const auto display = VS::Render::LiveFrameProjection();
+  const auto distance = VS::Render::projectionDistance;
+  field::ApplyLiveActionProjection(768);
+  CHECK(VS::Render::projectionDistance == 768);
+  CHECK(VS::Render::LiveFrameProjection() == display);
+  field::ApplyLiveActionProjection(distance);
+  host.SetControlMode(static_cast<unsigned>(Mode::kWeaponToggle));
+  CHECK(field::LiveOrbitEye() == eye);
+  host.SetControlMode(static_cast<unsigned>(Mode::kCutscene));
+  CHECK_FALSE(field::LiveOrbitEye());
+  field::ResetModernZoom();
+  field::LiveCameraControls() = controls;
+  host.SetControlMode(mode);
+  field::StoreLiveFieldCameraState(original);
 }
 
 TEST_CASE("Live controller updates publish the legacy stick and port state",

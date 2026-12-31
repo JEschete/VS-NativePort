@@ -364,8 +364,8 @@ TEST_CASE("Modern orbit wraps yaw, limits pitch and preserves the save zoom",
   CHECK(orbit == before);
   const fx::CameraControls controls{.modern = true};
   fx::UpdateModernOrbit(orbit, zoom, controls, {64, 64, 1});
-  CHECK(orbit.values.yaw == 4061);
-  CHECK(orbit.values.pitch == -348);
+  CHECK(orbit.values.yaw == 4033);
+  CHECK(orbit.values.pitch == -320);
   CHECK(zoom == 1560);
   for (int i = 0; i < 50; ++i) {
     fx::UpdateModernOrbit(orbit, zoom, controls, {0, -64, 1});
@@ -393,8 +393,8 @@ TEST_CASE(
                          .invert_x = true,
                          .invert_y = true},
                         {32, -32, 0});
-  CHECK(camera.values.yaw == 1040);
-  CHECK(camera.values.pitch == -368);
+  CHECK(camera.values.yaw == 1062);
+  CHECK(camera.values.pitch == -346);
   CHECK(camera.motion.turn == fx::kNoTurn);
 }
 

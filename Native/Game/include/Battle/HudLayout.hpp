@@ -55,10 +55,7 @@ class HudEditor {
   [[nodiscard]] std::expected<void, std::string> Save();
   [[nodiscard]] bool Begin();
   void Cancel();
-  void SetMenuOpen(bool open) {
-    menu_open_ = open;
-    drawn_.fill(false);
-  }
+  void BeginFrame() { drawn_.fill(false); }
   void Process(std::uint32_t pressed, std::uint32_t repeat);
   void Grab(int x, int y);
   void Drag(int x, int y);
@@ -85,7 +82,6 @@ class HudEditor {
   HudLayout saved_, draft_;
   std::array<bool, kHudItems> drawn_{};
   bool enabled_ = false;
-  bool menu_open_ = false;
   bool editing_ = false;
   bool reset_pending_ = false;
   HudItem selected_ = HudItem::kHealth;

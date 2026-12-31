@@ -314,8 +314,7 @@ class LiveAshleyHost final : public AshleyMovementHost {
     const auto mouse = Input::LiveMouse();
     if (mouse.context == Input::MouseContext::kField && mouse.move &&
         !ScreenTransitionStep()) {
-      controls.mouse_heading =
-          mouse.orbit ? CameraYaw() : PlacementOf(0).position.w;
+      controls.mouse_heading = CameraYaw();
     }
     if (port.kind == VS::Input::ControllerKind::kAnalogPad) {
       controls.stick =
