@@ -38,8 +38,9 @@ class FakeTransitionHost final : public fx::TransitionHost {
   void QueueRoomLoad(int room_id) override {
     calls.push_back(std::format("QueueRoomLoad {}", room_id));
   }
-  void QueueZoneLoad(int zone_id) override {
-    calls.push_back(std::format("QueueZoneLoad {}", zone_id));
+  void QueueZoneLoad(fx::LocationDestination destination) override {
+    calls.push_back(std::format("QueueZoneLoad {}:{}", destination.zone_id,
+                                destination.room_id));
   }
   void RestoreAshleyIdlePose() override { calls.emplace_back("Idle"); }
   void FreezeActorAnimations() override { calls.emplace_back("Freeze"); }
@@ -160,7 +161,7 @@ TEST_CASE("A scripted transition then takes the door under Ashley",
   host.calls.clear();
   host.ashley.reset();
   fx::BeginScriptedZoneTransition(state, host, SampleDoor(), 2, 5);
-  CHECK(host.calls == Calls{"QueueZoneLoad 4", "Idle", "Bypass",
+  CHECK(host.calls == Calls{"QueueZoneLoad 4:17", "Idle", "Bypass",
                             "ClearEntrance", "FindEntrance 0 0 0"});
   CHECK(state.pending_door == SampleDoor());
   CHECK(state.screen.step == Step(fx::TransitionStep::kZoneExit));
@@ -184,7 +185,7 @@ TEST_CASE("A teleport loads only what differs from the pending door",
   FakeTransitionHost host;
   host.locations = {{30, {.zone_id = 4, .room_id = 17}},
                     {31, {.zone_id = 4, .room_id = 18}},
-                    {32, {.zone_id = 5, .room_id = 17}}};
+                    {32, {.zone_id = 5, .room_id = 19}}};
   host.ashley = AshleyAt(1, 1, 0, 0);
   const auto teleport = [&](int location) {
     fx::RoomTransitionState state;
@@ -202,7 +203,7 @@ TEST_CASE("A teleport loads only what differs from the pending door",
   const fx::RoomTransitionState zone = teleport(32);
   CHECK(zone.screen.step == Step(fx::TransitionStep::kZoneExit));
   CHECK(zone.pending_door.destination_zone_id == 5);
-  CHECK(host.calls.front() == "QueueZoneLoad 5");
+  CHECK(host.calls.front() == "QueueZoneLoad 5:19");
 }
 
 namespace {

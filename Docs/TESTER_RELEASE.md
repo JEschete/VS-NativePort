@@ -88,6 +88,9 @@ them. **Mods** is empty.
   **VRR cap** to stay 3 FPS below the monitor's nominal refresh rate, or
   leave it unlocked. The cap follows the window between displays. It does not turn VRR on
   for you, accelerate gameplay or add interpolated frames.
+- **Room prefetch** starts Off. On prepares the destination's room and
+  zone data during the normal exit animation. Changing it affects the next
+  transition, not a load already in progress.
 
 **Exit** lets you choose
 **Title Screen** or **Desktop**, then asks for confirmation with **No**

@@ -487,7 +487,11 @@ std::optional<std::string> LiveConvertedRoomId(DiscFileExtent file) {
 }
 
 Result<SharedRoom> ReadLiveConvertedRoom(DiscFileExtent file) {
-  const DataStore* const store = DataStore::Get();
+  return ReadConvertedRoom(DataStore::Get(), file);
+}
+
+Result<SharedRoom> ReadConvertedRoom(const DataStore* store,
+                                     DiscFileExtent file) {
   const DataStore::Entry* const entry = LiveRoomFile(store, file);
   if (entry == nullptr) {
     return std::unexpected(std::format(

@@ -17,6 +17,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "Content/ActionCatalog.hpp"
 #include "Content/ActorArchetype.hpp"
@@ -743,6 +744,7 @@ struct LiveZoneReadFixture {
         .bytes = static_cast<std::int32_t>(bytes)};
   }
   ~LiveZoneReadFixture() {
+    VS::Field::SetLiveRoomPrefetch(false);
     VS::Field::LiveForgetFileReads();
     VS::Field::legacyZoneDiscFiles.at(0) = saved_file;
     VS::Field::zoneContext = saved_context;
@@ -1224,7 +1226,14 @@ TEST_CASE("A converted zone read stays in flight until it is released",
   REQUIRE(content::DataStore::Open(root.Root()).has_value());
   const LiveZoneReadFixture live(source.size());
 
-  VS::Field::LiveQueueZoneLoad(0);
+  const bool prefetch = GENERATE(false, true);
+  VS::Field::SetLiveRoomPrefetch(prefetch);
+  VS::Field::LiveQueueZoneLoad(0, 0);
+  VS::Field::SetLiveRoomPrefetch(!prefetch);
+  CHECK(VS::Field::LiveFileReadPending());
+  VS::Field::LiveForgetFileReads();
+  CHECK_FALSE(VS::Field::LiveFileReadPending());
+  VS::Field::LiveQueueZoneLoad(0, 2);
   CHECK(VS::Field::LiveFileReadPending());
   VS::Field::LiveForgetFileReads();
   CHECK_FALSE(VS::Field::LiveFileReadPending());

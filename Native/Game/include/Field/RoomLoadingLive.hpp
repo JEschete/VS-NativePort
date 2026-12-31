@@ -18,8 +18,9 @@ class RoomTextures;
 // reported on the "field" channel.
 namespace VS::Field {
 [[nodiscard]] Render::RoomTextures& LiveRoomTextures() noexcept;
+void SetLiveRoomPrefetch(bool enabled);
 // decomp: BATTLE.PRG loadZnd (src/BATTLE/BATTLE.PRG/146C.c:14674; was _loadZnd)
-void LiveQueueZoneLoad(int zone_id);
+void LiveQueueZoneLoad(int zone_id, std::optional<int> room_id = std::nullopt);
 // decomp: BATTLE.PRG finishLoadZnd (src/BATTLE/BATTLE.PRG/146C.c:14697; was
 // _finishLoadZnd)
 void LiveFinishZoneLoad(int zone_id);

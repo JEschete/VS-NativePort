@@ -946,6 +946,23 @@ std::expected<content::SharedRoom, std::string> ReadRoomAt(
       {.sector = sector, .bytes = kSector, .asset = {}});
 }
 
+TEST_CASE("A queued room read retains its source across a store replacement",
+          "[content-tables][mpd][prefetch]") {
+  const ModelRoot root(Sources(SampleZone()));
+  ConvertAll(root);
+  content::DataStore::ScopedOverride restore;
+  static_cast<void>(OpenStore(root));
+  const auto retained = content::DataStore::Retain();
+  restore.Restore();
+  const auto room = content::ReadConvertedRoom(
+      retained.get(), {.sector = kRoomSector, .bytes = kSector, .asset = {}});
+  CHECK(Required(room)->id == kRoomId);
+  fs::remove(root.Root() /
+             fs::path(std::string(kRoomDirectory) + "/room.json"));
+  CHECK_FALSE(content::ReadConvertedRoom(
+      retained.get(), {.sector = kRoomSector, .bytes = kSector, .asset = {}}));
+}
+
 TEST_CASE("The room loader's read loads the converted room it starts",
           "[content-tables][mpd][room]") {
   const ModelRoot root(Sources(SampleZone()));

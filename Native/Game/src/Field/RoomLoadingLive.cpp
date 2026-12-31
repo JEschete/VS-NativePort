@@ -4,12 +4,18 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
+#include <future>
+#include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -212,8 +218,42 @@ void RefuseCall(std::string_view entry, std::string_view reason) {
 
 // --- The file reads
 
-// Native (#517, #198, #199): the outcome of each read, which loads the zone's
-// or room's converted records when it begins and has no disc request.
+// A queued transition owns its immutable read until the original await point.
+// Only the gameplay thread publishes records or touches the renderer/heap.
+using ZoneResult = std::expected<Content::SharedLiveZone, std::string>;
+using RoomResult = std::expected<Content::SharedRoom, std::string>;
+using LoadClock = std::chrono::steady_clock;
+
+struct PreparedRoom {
+  Content::DiscFileExtent extent;
+  RoomResult result;
+};
+
+struct PreparedZone {
+  ZoneResult zone;
+  std::optional<PreparedRoom> room;
+};
+
+bool prefetchEnabled = false;
+std::future<PreparedZone> zoneWork;
+std::future<RoomResult> roomWork;
+std::optional<PreparedRoom> destinationRoom;
+
+PreparedZone PrepareZone(const Content::DataStore& store,
+                         Content::DiscFileExtent file, int room_id) {
+  PreparedZone result{.zone = Content::LoadLiveZone(
+                          store, static_cast<std::uint32_t>(file.sector)),
+                      .room = std::nullopt};
+  if (!result.zone || room_id < 0) return result;
+  const auto& files = (*result.zone)->room_files;
+  const auto slot = static_cast<std::size_t>(room_id);
+  if (slot < files.size()) {
+    const auto room = files.at(slot);
+    result.room.emplace(room, Content::ReadConvertedRoom(&store, room));
+  }
+  return result;
+}
+
 std::array<std::optional<DiscReadState>, 2> convertedReads{};
 
 [[nodiscard]] std::optional<DiscReadState>& ConvertedOf(LoadedFile file) {
@@ -233,9 +273,7 @@ Render::RoomTextures zoneTextures;
 // Native (#199): a zone loads from its converted records in place of the
 // disc read; no block holds a zone file. A read that starts no extracted
 // zone, or whose zone does not load, fails.
-void BeginZoneRead(Content::DiscFileExtent extent) {
-  readZone.reset();
-  auto zone = Content::ReadLiveConvertedZone(extent);
+void AcceptZone(ZoneResult zone) {
   if (!zone) {
     VS::Core::LogError(kChannel, "zone read: {}", zone.error());
     ConvertedOf(LoadedFile::kZone) = DiscReadState::kFailed;
@@ -253,9 +291,7 @@ Content::SharedRoom readRoom;
 // Native (#198): a room loads from its conversion in place of the disc read,
 // as its records alone; no block holds a room file. A read that starts no
 // extracted room, or whose room does not load, fails.
-void BeginRoomRead(Content::DiscFileExtent extent) {
-  readRoom.reset();
-  auto room = Content::ReadLiveConvertedRoom(extent);
+void AcceptRoom(RoomResult room) {
   if (!room) {
     VS::Core::LogError(kChannel, "room read: {}", room.error());
     ConvertedOf(LoadedFile::kRoom) = DiscReadState::kFailed;
@@ -266,15 +302,83 @@ void BeginRoomRead(Content::DiscFileExtent extent) {
   VS::Core::LogDebug(kChannel, "room {}: converted records", readRoom->id);
 }
 
+bool StartPrefetch(LoadedFile file, Content::DiscFileExtent extent,
+                   int room_id) {
+  const auto store = Content::DataStore::Retain();
+  if (!store || extent.sector <= 0) return false;
+  try {
+    if (file == LoadedFile::kZone) {
+      zoneWork = std::async(std::launch::async, [store, extent, room_id] {
+        return PrepareZone(*store, extent, room_id);
+      });
+    } else {
+      roomWork = std::async(std::launch::async, [store, extent] {
+        return Content::ReadConvertedRoom(store.get(), extent);
+      });
+    }
+  } catch (const std::system_error& error) {
+    Core::LogWarn(kChannel, "prefetch unavailable: {}; reading inline",
+                  error.what());
+    return false;
+  }
+  ConvertedOf(file) = DiscReadState::kPending;
+  return true;
+}
+
+void ReportLoadTime(LoadedFile file, std::string_view operation,
+                    LoadClock::time_point start) {
+  const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(
+      LoadClock::now() - start);
+  Core::LogDebug("field.perf", "{} {} host_us={}",
+                 file == LoadedFile::kZone ? "zone" : "room", operation,
+                 elapsed.count());
+}
+
+void CompletePrefetch(LoadedFile file) {
+  // Wait here if a slow disk outlasts the fade. Polling across additional
+  // gameplay ticks would change the authored transition and event timing.
+  const auto start = LoadClock::now();
+  if (file == LoadedFile::kZone) {
+    auto result = zoneWork.get();
+    destinationRoom = std::move(result.room);
+    AcceptZone(std::move(result.zone));
+  } else {
+    AcceptRoom(roomWork.get());
+  }
+  ReportLoadTime(file, "join", start);
+}
+
 // decomp: BATTLE.PRG _loadZnd and loadMpd
 // (src/BATTLE/BATTLE.PRG/146C.c:15124-15140; was _loadMpd and 15254-15269).
-void BeginLiveRead(LoadedFile file, Content::DiscFileExtent extent) {
+void BeginLiveRead(LoadedFile file, Content::DiscFileExtent extent,
+                   std::optional<int> destination) {
+  const auto start = LoadClock::now();
   ConvertedOf(file).reset();
-  if (file == LoadedFile::kRoom) {
-    BeginRoomRead(extent);
+  auto prepared = std::exchange(destinationRoom, std::nullopt);
+  if (file == LoadedFile::kZone) {
+    zoneWork = {};
+    readZone.reset();
   } else {
-    BeginZoneRead(extent);
+    roomWork = {};
+    readRoom.reset();
   }
+  if (destination && prefetchEnabled &&
+      StartPrefetch(file, extent, *destination)) {
+    ReportLoadTime(file, "queue", start);
+    return;
+  }
+  if (file == LoadedFile::kZone) {
+    AcceptZone(Content::ReadLiveConvertedZone(extent));
+  } else if (!destination && prepared &&
+             prepared->extent.sector == extent.sector &&
+             prepared->extent.bytes == extent.bytes) {
+    AcceptRoom(std::move(prepared->result));
+    ReportLoadTime(file, "prepared", start);
+    return;
+  } else {
+    AcceptRoom(Content::ReadLiveConvertedRoom(extent));
+  }
+  ReportLoadTime(file, "inline", start);
 }
 // --- The zone's tables (low-end blocks the zone context points at)
 
@@ -312,6 +416,8 @@ class LiveReporting : public Host {
 template <typename Host>
 class LiveFileReads : public Host {
  public:
+  std::optional<int> destination_room;
+
   [[nodiscard]] bool ReadPending(LoadedFile file) const override {
     return ReadInFlight(file);
   }
@@ -322,10 +428,11 @@ class LiveFileReads : public Host {
   }
 
   void BeginRead(LoadedFile file, Content::DiscFileExtent extent) override {
-    BeginLiveRead(file, extent);
+    BeginLiveRead(file, extent, destination_room);
   }
 
   [[nodiscard]] DiscReadState PollRead(LoadedFile file) const override {
+    if (ConvertedOf(file) == DiscReadState::kPending) CompletePrefetch(file);
     return ConvertedOf(file).value_or(DiscReadState::kFailed);
   }
 
@@ -1045,8 +1152,11 @@ class LiveRoomUnloadHost final
 
 Render::RoomTextures& LiveRoomTextures() noexcept { return zoneTextures; }
 
-void LiveQueueZoneLoad(int zone_id) {
+void SetLiveRoomPrefetch(bool enabled) { prefetchEnabled = enabled; }
+
+void LiveQueueZoneLoad(int zone_id, std::optional<int> room_id) {
   LiveZoneLoadHost host;
+  host.destination_room = room_id;
   static_cast<void>(QueueZoneLoad(host, zone_id));
 }
 
@@ -1070,12 +1180,15 @@ void LiveSpawnRoomActors() {
 
 void LiveQueueRoomLoad(int room_id) {
   LiveRoomLoadHost host;
+  host.destination_room = room_id;
   static_cast<void>(QueueRoomLoad(host, room_id));
 }
 
 bool LiveFinishRoomLoad(int room_id) {
   LiveRoomLoadHost host;
-  return FinishRoomLoad(host, room_id);
+  const bool loaded = FinishRoomLoad(host, room_id);
+  destinationRoom.reset();
+  return loaded;
 }
 
 void LiveUnloadCurrentRoom() {
@@ -1089,6 +1202,9 @@ bool LiveFileReadPending() {
 }
 
 void LiveForgetFileReads() {
+  zoneWork = {};
+  roomWork = {};
+  destinationRoom.reset();
   zoneTextures = {};
   for (const LoadedFile file : {LoadedFile::kZone, LoadedFile::kRoom}) {
     ConvertedOf(file).reset();

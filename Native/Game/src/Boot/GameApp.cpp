@@ -11,6 +11,7 @@
 #include "Content/VariableFont.hpp"
 #include "Core/FrameClock.hpp"
 #include "Core/Log.hpp"
+#include "Field/RoomLoadingLive.hpp"
 #include "Input/Controller.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Input/Pad.hpp"
@@ -79,6 +80,7 @@ GameApp::GameApp(Services services) : m_services_(services) {
 GameApp::~GameApp() {
   // Unwind the game first: its frames' destructors still use the session.
   m_runner_.reset();
+  Field::LiveForgetFileReads();
   Boot::SetLiveEnhancedMenu(false, nullptr);
   Save::ShutdownFileMenus();
   VS::Boot::ResetGameplayInspection();

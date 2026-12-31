@@ -102,7 +102,7 @@ class TransitionHost {
   AshleyPlacement() const = 0;
   // The transition and pending door are current while these run.
   virtual void QueueRoomLoad(int room_id) = 0;
-  virtual void QueueZoneLoad(int zone_id) = 0;
+  virtual void QueueZoneLoad(LocationDestination destination) = 0;
   virtual void RestoreAshleyIdlePose() = 0;
   virtual void FreezeActorAnimations() = 0;
   virtual void BypassAshleyCollision() = 0;

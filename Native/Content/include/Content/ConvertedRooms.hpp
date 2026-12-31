@@ -167,5 +167,7 @@ class RoomRecordsReader {
 // is an error naming the read or the room.
 [[nodiscard]] std::expected<SharedRoom, std::string> ReadLiveConvertedRoom(
     DiscFileExtent file);
+[[nodiscard]] std::expected<SharedRoom, std::string> ReadConvertedRoom(
+    const DataStore* store, DiscFileExtent file);
 
 }  // namespace VS::Content

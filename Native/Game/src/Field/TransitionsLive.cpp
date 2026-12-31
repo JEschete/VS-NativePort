@@ -70,9 +70,9 @@ class LiveTransitionHost final : public TransitionHost {
     VS::Field::LiveQueueRoomLoad(room_id);
     state_ = LoadLiveRoomTransition();
   }
-  void QueueZoneLoad(int zone_id) override {
+  void QueueZoneLoad(LocationDestination destination) override {
     StoreLiveRoomTransition(state_);
-    VS::Field::LiveQueueZoneLoad(zone_id);
+    VS::Field::LiveQueueZoneLoad(destination.zone_id, destination.room_id);
     state_ = LoadLiveRoomTransition();
   }
   void RestoreAshleyIdlePose() override {

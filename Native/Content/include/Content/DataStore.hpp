@@ -125,6 +125,8 @@ class DataStore {
   static std::expected<void, std::string> OpenShared(
       const std::filesystem::path& root);
   static const DataStore* Get();
+  // Acquire on the owning thread before handing immutable reads to a worker.
+  static std::shared_ptr<const DataStore> Retain();
 
   [[nodiscard]] bool IsSaveTransfer() const { return m_save_transfer_; }
   const std::filesystem::path& Root() const { return m_root_; }

@@ -48,6 +48,7 @@
 #include "Field/DoorMatchList.hpp"
 #include "Field/EnvironmentLive.hpp"
 #include "Field/GimmickResourcesLive.hpp"
+#include "Field/RoomLoadingLive.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
@@ -111,6 +112,7 @@ void ReleaseGameplayOwners() {
   }
   Content::ResetLiveActorAssetResources();
   Field::ResetLiveGimmickResources();
+  Field::LiveForgetFileReads();
 }
 
 void CleanupMenuOwners() {

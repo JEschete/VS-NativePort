@@ -158,7 +158,8 @@ void BeginZoneTransition(RoomTransitionState& state, TransitionHost& host,
                          const DoorRecord& door, int effect, int speed) {
   state.pending_door = door;
   StartExit(state.screen, TransitionStep::kZoneExit, effect, speed);
-  host.QueueZoneLoad(door.destination_zone_id);
+  host.QueueZoneLoad({.zone_id = door.destination_zone_id,
+                      .room_id = door.destination_room_id});
   LeaveRoom(host);
 }
 
@@ -190,7 +191,7 @@ bool TeleportToLocation(RoomTransitionState& state, TransitionHost& host,
   door.walks_in = false;
   if (location->zone_id != door.destination_zone_id) {
     state.screen.step = StepValue(TransitionStep::kZoneExit);
-    host.QueueZoneLoad(location->zone_id);
+    host.QueueZoneLoad(*location);
   } else if (location->room_id != door.destination_room_id) {
     state.screen.step = StepValue(TransitionStep::kRoomExit);
     host.QueueRoomLoad(location->room_id);

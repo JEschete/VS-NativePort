@@ -30,6 +30,7 @@
 #include "Diagnostics/GameplayTrace.hpp"
 #include "Event/EventSceneTransitionLive.hpp"
 #include "Field/DoorRecord.hpp"
+#include "Field/RoomLoadingLive.hpp"
 #include "Input/Bindings.hpp"
 #include "Input/Pad.hpp"
 #include "Movie/IntroPlayerLive.hpp"
@@ -701,6 +702,14 @@ class HostEnhancements {
     }
     if (!run.enhanced) return;
     AttachDisplay(gpu);
+    const auto loading = settings_.Attach(
+        "loading-prefetch", {"off", "on"},
+        [](std::string_view,
+           std::string_view to) -> std::expected<void, std::string> {
+          VS::Field::SetLiveRoomPrefetch(to == "on");
+          return {};
+        });
+    if (!loading) throw std::logic_error(loading.error());
     if (!preferences_) return;
     const auto problems =
         Platform::LoadEnhancementPreferences(settings_, *preferences_);
@@ -716,6 +725,7 @@ class HostEnhancements {
   }
   HostEnhancements(const HostEnhancements&) = delete;
   HostEnhancements& operator=(const HostEnhancements&) = delete;
+  ~HostEnhancements() { VS::Field::SetLiveRoomPrefetch(false); }
 
   void ApplyAt(u64 tick) {
     for (; !switches_.empty() && switches_.front().tick <= tick;

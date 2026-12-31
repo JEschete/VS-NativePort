@@ -1592,6 +1592,8 @@ std::expected<void, std::string> DataStore::ReadAsset(AssetHandle asset,
 
 const DataStore* DataStore::Get() { return Instance().get(); }
 
+std::shared_ptr<const DataStore> DataStore::Retain() { return Instance(); }
+
 const DataStore::Entry* DataStore::Find(std::string_view path) const {
   for (const Entry& e : m_entries_) {
     if (e.path == path) {

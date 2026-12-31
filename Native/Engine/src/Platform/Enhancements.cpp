@@ -61,7 +61,7 @@ constexpr std::array kPhaseTwo{
     Improvement("image-filtering", 93),
     Improvement("vsync", 94, EnhancementAvailability::kApproved),
     Improvement("frame-pacing", 94, EnhancementAvailability::kApproved),
-    Improvement("loading-prefetch", 96),
+    Improvement("loading-prefetch", 96, EnhancementAvailability::kApproved),
     Mod("control-remapping", 98),
     Improvement("control-help", 99),
     Improvement("device-prompts", 100),

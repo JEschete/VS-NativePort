@@ -1454,6 +1454,7 @@ void OpenDisplayConfig(CommandFixture& f,
     return std::expected<void, std::string>{};
   };
   REQUIRE(controls.settings.Attach("vsync", {"on", "off"}, accept));
+  REQUIRE(controls.settings.Attach("loading-prefetch", {"off", "on"}, accept));
   REQUIRE(
       controls.settings.Attach("frame-pacing", {"off", "60", "120"}, accept));
   f.state.controls = &controls;
@@ -1463,7 +1464,7 @@ void OpenDisplayConfig(CommandFixture& f,
 }
 }  // namespace
 
-TEST_CASE("Enhanced Config queues individual changes and wraps to Back",
+TEST_CASE("Enhanced Config queues individual display changes",
           "[menu-framework][preset][pacing]") {
   VS::Platform::EnhancementSettings settings(false);
   VS::Platform::EnhancementControls controls{settings};
@@ -1477,6 +1478,21 @@ TEST_CASE("Enhanced Config queues individual changes and wraps to Back",
   f.Press(Button::Left);
   REQUIRE(settings.ApplyPending().size() == 1);
   CHECK(settings.Mode("frame-pacing") == "120");
+}
+
+TEST_CASE("Room prefetch is independent of display modes and wraps to Back",
+          "[menu-framework][preset][prefetch]") {
+  VS::Platform::EnhancementSettings settings(false);
+  VS::Platform::EnhancementControls controls{settings};
+  CommandFixture f(true);
+  OpenDisplayConfig(f, controls);
+  f.Press(Button::Down);
+  f.Press(Button::Down);
+  f.Press(Button::Circle);
+  REQUIRE(settings.ApplyPending().size() == 1);
+  CHECK(settings.Mode("loading-prefetch") == "on");
+  CHECK(settings.IsBase("vsync"));
+  CHECK(settings.IsBase("frame-pacing"));
   f.Press(Button::Down);
   f.Press(Button::Down);
   CHECK(f.state.main_menu.panel.choice == 0);
