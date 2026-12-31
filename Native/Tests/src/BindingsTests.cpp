@@ -332,6 +332,21 @@ TEST_CASE(
   CHECK(ReadAll(file) == "invalid");
 }
 
+TEST_CASE("Desktop bindings remove the S conflict and retain pad swaps",
+          "[input-bindings][desktop-controls]") {
+  Input::BindingProfile profile(Input::DefaultBindings(), {});
+  REQUIRE(profile.Assign(Action::kCircle, true, "South"));
+  const auto keys = profile.Effective(true, true);
+  CHECK(PressKey(keys, SDL_SCANCODE_S) == Input::ActionSet{Action::kDown});
+  CHECK(PressKey(keys, SDL_SCANCODE_SPACE) ==
+        Input::ActionSet{Action::kSquare});
+  CHECK(PressKey(keys, SDL_SCANCODE_TAB) ==
+        Input::ActionSet{Action::kTriangle});
+  CHECK(PressControl(keys, GamepadControl::kSouth).Contains(Action::kCircle));
+  CHECK(Input::ParseBindings(Input::FormatBindings(keys)) == keys);
+  CHECK(profile.Effective(false, false) == Input::DefaultBindings());
+}
+
 TEST_CASE("A missing bindings file is created with the defaults",
           "[input-bindings]") {
   const ScratchDirectory scratch;

@@ -986,6 +986,20 @@ TEST_CASE("Ashley runs, walks or jumps by the direction pad and her state",
   CHECK(RunAshley(host) == DirectMove{false, direction, 5 * 4096});
 }
 
+TEST_CASE(
+    "Mouse forward uses the same gait and jump rules and yields to directions",
+    "[ashley-input][desktop-controls]") {
+  FakeAshleyHost host;
+  host.controls.mouse_heading = 111;
+  CHECK(RunAshley(host) == DirectMove{false, 111, 9 * 4096});
+  host.controls.walk_held = true;
+  host.controls.jump_pressed = true;
+  CHECK(RunAshley(host) == DirectMove{true, 111, 5 * 4096});
+  host.controls.held.left = true;
+  const int direction = actors::AshleyMoveDirection({16, 0}, host.camera_yaw);
+  CHECK(RunAshley(host) == DirectMove{true, direction, 5 * 4096});
+}
+
 TEST_CASE("Ashley movement does not wrap maximum gait speeds",
           "[actors][ashley-input]") {
   FakeAshleyHost host = AshleyPadHost();

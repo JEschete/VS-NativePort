@@ -572,12 +572,16 @@ void UpdateAshleyMovementInput(AshleyMovementHost& host) {
   if (input == AshleyMoveInput{}) {
     input = AshleyDirectionPadMoveInput(controls.held);
   }
+  const bool mouse_run = controls.mouse_heading && input == AshleyMoveInput{};
+  if (mouse_run) input.forward = -kAshleyDirectionPadInput;
   host.SetMoveInput(input);
   host.SetCameraDistance(ClampAshleyCameraDistance(host.CameraDistance()));
 
   const bool walk_only = (state_flags & kStateActionPose) != 0;
   if (input != AshleyMoveInput{}) {
-    const int direction = AshleyMoveDirection(input, host.CameraYaw());
+    const int direction = mouse_run && controls.mouse_heading
+                              ? *controls.mouse_heading & kFacingMask
+                              : AshleyMoveDirection(input, host.CameraYaw());
     const int walk = ActorMotionDistanceFixed(gait.walk_speed);
     const int run = ActorMotionDistanceFixed(gait.run_speed);
     if (walk_only) {

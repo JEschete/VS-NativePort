@@ -33,6 +33,7 @@ void ResetLivePadLinks();
 [[nodiscard]] ButtonState LiveButtons() noexcept;
 // The mapped buttons before the original analog poll adds synthetic R3.
 [[nodiscard]] std::uint32_t LivePadButtons() noexcept;
+[[nodiscard]] MouseInput LiveMouse() noexcept;
 // Includes short physical taps since the previous controller poll without
 // extending the held state or injecting presses into other game modes.
 [[nodiscard]] std::uint32_t LiveAbilityPresses() noexcept;

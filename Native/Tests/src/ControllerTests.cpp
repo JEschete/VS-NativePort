@@ -1,3 +1,5 @@
+#include <SDL3/SDL.h>
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -1156,6 +1158,75 @@ TEST_CASE("Live actions report the last update's held and new buttons",
   FeedLivePad(0);
   CHECK(Input::UpdateLiveControllers() == 1);
   CHECK(Input::LiveActions() == VS::Input::ActionState{});
+}
+
+namespace {
+void MouseButton(Input::InputSystem& input, Uint8 button, bool down) {
+  SDL_Event event{};
+  event.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
+  event.button.button = button;
+  input.HandleEvent(event);
+}
+
+void Drag(Input::InputSystem& input) {
+  SDL_Event event{};
+  event.type = SDL_EVENT_MOUSE_MOTION;
+  event.motion.xrel = 6;
+  event.motion.yrel = -3;
+  input.HandleEvent(event);
+  Input::SubmitLivePad(ControllerPort::kFirst, input.Update(), true);
+}
+}  // namespace
+
+TEST_CASE(
+    "Mouse drag ownership changes between character and orbit without "
+    "synthetic clicks",
+    "[input-controller][desktop-controls]") {
+  const LiveControllerGlobals saved;
+  PrepareLiveControllers();
+  Input::InputSystem input;
+  input.SetMouseContext(Input::MouseContext::kField);
+  MouseButton(input, SDL_BUTTON_LEFT, true);
+  Drag(input);
+  Drag(input);
+  REQUIRE(Input::UpdateLiveControllers() == 1);
+  CHECK(Input::LiveMouse().turn == 12);
+  CHECK_FALSE(Input::LiveMouse().move);
+  MouseButton(input, SDL_BUTTON_RIGHT, true);
+  Drag(input);
+  REQUIRE(Input::UpdateLiveControllers() == 1);
+  CHECK(Input::LiveMouse().move);
+  CHECK(Input::LiveMouse().orbit);
+  CHECK(Input::LiveMouse().yaw == 6);
+  CHECK(Input::LiveMouse().pitch == -3);
+}
+
+TEST_CASE(
+    "Mouse movement, wheel and menu edges are released at context boundaries",
+    "[input-controller][desktop-controls]") {
+  const LiveControllerGlobals saved;
+  PrepareLiveControllers();
+  Input::InputSystem input;
+  input.SetMouseContext(Input::MouseContext::kField);
+  MouseButton(input, SDL_BUTTON_RIGHT, true);
+  SDL_Event wheel{};
+  wheel.type = SDL_EVENT_MOUSE_WHEEL;
+  wheel.wheel.y = 1;
+  input.HandleEvent(wheel);
+  const auto field = input.Update().mouse;
+  CHECK(field.move);
+  CHECK_FALSE(field.orbit);
+  CHECK(field.zoom == -1);
+  input.SetMouseContext(Input::MouseContext::kMenu);
+  MouseButton(input, SDL_BUTTON_LEFT, true);
+  MouseButton(input, SDL_BUTTON_LEFT, false);
+  Input::SubmitLivePad(ControllerPort::kFirst, input.Update(), true);
+  Input::SubmitLivePad(ControllerPort::kFirst, input.Update(), true);
+  REQUIRE(Input::UpdateLiveControllers() == 1);
+  CHECK(Input::LiveButtons().pressed == Input::Circle);
+  CHECK_FALSE(Input::LiveMouse().move);
+  REQUIRE(Input::UpdateLiveControllers() == 1);
+  CHECK(Input::LiveButtons().released == Input::Circle);
 }
 
 TEST_CASE("Only an actual stick click zooms while the right stick orbits",

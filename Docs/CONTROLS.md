@@ -60,6 +60,37 @@ zoom is a view adjustment, not a new zoom value in your save file. The
 camera preferences are kept between launches; the temporary zoom resets
 when changing modes or starting another session.
 
+## Keyboard and mouse (Enhanced)
+
+Turn on **Mods > WASD + mouse**. This is separate from the controller
+camera. The original keyboard returns when you turn it off. If you selected
+Custom and edited the keyboard, your custom keyboard wins over the WASD
+preset. Pad-only edits do not prevent WASD.
+
+| Input | Action |
+|---|---|
+| W A S D or arrows | Move or navigate |
+| Space or Z | Jump / Square |
+| E, X or Escape | Interact, put the weapon away or back / Cross |
+| F or C | Draw weapon, attack or confirm / Circle |
+| Tab | Commands / Triangle |
+| Q / R | L1 / R1 |
+| Left Ctrl or 1 | Shortcuts / L2 |
+| Left Shift or 3 | Walk / R2 |
+| Enter / Backspace | Start / Select |
+| Page Up / Page Down | L3 / R3 |
+
+In exploration **drag left** to turn Ashley in place. **Hold right** to
+move in the direction Ashley faces. **Hold both** to move forward with the
+camera and drag to rotate and pitch. Stick and direction input take priority
+over mouse movement. Scroll to zoom. In first-person view move the mouse
+to look and right-click to leave.
+
+In menus, scroll to move the selection, left-click to confirm the selected
+row or right-click to go back. These are commands, not point-and-click
+hit tests. The HUD editor uses its own drag and wheel controls. Mouse input
+is foreground-only, even with Background pad On.
+
 ## HUD editor (Enhanced)
 
 Open **Config > Edit HUD**. The gold outline marks the selected widget;

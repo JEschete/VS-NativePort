@@ -83,6 +83,8 @@ them. **Mods** contains optional changes to how the game controls.
 **Mods > Background pad** lets the game continue with a controller when
 the window is unfocused. Keyboard and mouse remain foreground-only. The
 default is Off. Unplugging the last pad while unfocused pauses the game.
+**Mods > WASD + mouse** enables desktop movement, jumping with Space and
+mouse gestures. See the [keyboard and mouse table](CONTROLS.md#keyboard-and-mouse-enhanced).
 
 - **VSync** starts On. Off requests immediate presentation; some displays
   do not support it and tearing is possible without variable refresh.

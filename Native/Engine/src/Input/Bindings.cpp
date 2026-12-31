@@ -644,6 +644,39 @@ std::expected<void, std::string> BindingProfile::Validate() const {
   return Reachable(custom_);
 }
 
+Bindings BindingProfile::Effective(bool custom, bool desktop) const {
+  Bindings result = custom ? custom_ : original_;
+  // A player-edited keyboard takes precedence. A pad-only swap does not
+  // disable WASD, and no preset writes over the user's base file.
+  if (!desktop || (custom && custom_.keys != original_.keys)) return result;
+  auto& keys = result.keys;
+  keys.at(Index(Action::kUp)) = {ToKey(SDL_SCANCODE_W), ToKey(SDL_SCANCODE_UP)};
+  keys.at(Index(Action::kDown)) = {ToKey(SDL_SCANCODE_S),
+                                   ToKey(SDL_SCANCODE_DOWN)};
+  keys.at(Index(Action::kLeft)) = {ToKey(SDL_SCANCODE_A),
+                                   ToKey(SDL_SCANCODE_LEFT)};
+  keys.at(Index(Action::kRight)) = {ToKey(SDL_SCANCODE_D),
+                                    ToKey(SDL_SCANCODE_RIGHT)};
+  keys.at(Index(Action::kCross)) = {
+      ToKey(SDL_SCANCODE_E), ToKey(SDL_SCANCODE_ESCAPE), ToKey(SDL_SCANCODE_X)};
+  keys.at(Index(Action::kCircle)) = {ToKey(SDL_SCANCODE_F),
+                                     ToKey(SDL_SCANCODE_C)};
+  keys.at(Index(Action::kSquare)) = {ToKey(SDL_SCANCODE_SPACE),
+                                     ToKey(SDL_SCANCODE_Z)};
+  keys.at(Index(Action::kTriangle)) = {ToKey(SDL_SCANCODE_TAB)};
+  keys.at(Index(Action::kL1)) = {ToKey(SDL_SCANCODE_Q)};
+  keys.at(Index(Action::kR1)) = {ToKey(SDL_SCANCODE_R)};
+  keys.at(Index(Action::kL2)) = {ToKey(SDL_SCANCODE_LCTRL),
+                                 ToKey(SDL_SCANCODE_1)};
+  keys.at(Index(Action::kR2)) = {ToKey(SDL_SCANCODE_LSHIFT),
+                                 ToKey(SDL_SCANCODE_3)};
+  keys.at(Index(Action::kL3)) = {ToKey(SDL_SCANCODE_PAGEUP)};
+  keys.at(Index(Action::kR3)) = {ToKey(SDL_SCANCODE_PAGEDOWN)};
+  keys.at(Index(Action::kStart)) = {ToKey(SDL_SCANCODE_RETURN)};
+  keys.at(Index(Action::kSelect)) = {ToKey(SDL_SCANCODE_BACKSPACE)};
+  return result;
+}
+
 std::expected<void, std::string> BindingProfile::Save(Bindings next) {
   if (!error_.empty()) return std::unexpected(error_);
   if (auto valid = Reachable(next); !valid) {

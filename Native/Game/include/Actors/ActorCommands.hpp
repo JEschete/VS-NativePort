@@ -192,6 +192,7 @@ struct AshleyControls {
   AshleyDirectionPad held{};
   bool walk_held = false;     // R2
   bool jump_pressed = false;  // Square
+  std::optional<int> mouse_heading{};
 };
 
 inline constexpr int kAshleyStickCentre = 128;

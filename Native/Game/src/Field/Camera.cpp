@@ -536,6 +536,7 @@ void UpdateModernOrbit(SphericalCamera& orbit, std::optional<int>& zoom,
   if (!controls.modern) return;
   constexpr int kPitchFloor = -896, kPitchCeiling = -64;
   constexpr int kZoomStep = 24;
+  constexpr int kMaxZoomSteps = 32;
   if (input.horizontal != 0) {
     orbit.values.yaw =
         Math::WrappingSubtract(
@@ -556,8 +557,10 @@ void UpdateModernOrbit(SphericalCamera& orbit, std::optional<int>& zoom,
   if (input.zoom != 0) {
     const auto start = std::clamp(zoom.value_or(orbit.values.distance),
                                   kNearCameraDistance, kFarCameraDistance);
-    zoom = std::clamp(start + std::clamp(input.zoom, -1, 1) * kZoomStep,
-                      kNearCameraDistance, kFarCameraDistance);
+    zoom = std::clamp(
+        start +
+            std::clamp(input.zoom, -kMaxZoomSteps, kMaxZoomSteps) * kZoomStep,
+        kNearCameraDistance, kFarCameraDistance);
   }
 }
 

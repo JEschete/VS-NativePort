@@ -24,6 +24,19 @@ struct Sticks {
      ry = kCenter;  // 0..255, 128 = centre (original convention)
 };
 
+enum class MouseContext { kOff, kMenu, kField, kLook };
+
+struct MouseInput {
+  MouseContext context = MouseContext::kOff;
+  int turn = 0;
+  int yaw = 0;
+  int pitch = 0;
+  int zoom = 0;
+  bool move = false;
+  bool orbit = false;
+  u32 navigation = 0;
+};
+
 struct PadState {
   u32 held = 0;      // vs_main_buttonsState
   u32 pressed = 0;   // vs_main_buttonsPressed
@@ -34,6 +47,7 @@ struct PadState {
   bool analog = false;
   u32 ability_presses = 0;
   bool reset_presses = false;
+  MouseInput mouse{};
 };
 
 // Gamepad motor levels: the large (low-frequency) and small (high-frequency)
@@ -65,6 +79,8 @@ class InputSystem {
   [[nodiscard]] std::expected<void, std::string> AllowBackgroundPad(
       bool enabled);
   void SetFocused(bool focused);
+  void SetMouseContext(MouseContext context);
+  [[nodiscard]] bool WantsRelativeMouse() const;
   [[nodiscard]] bool ShouldPause() const;
   // Samples devices and advances one game tick. `tickSpeed` mirrors
   // vs_gametime_tickspeed.
@@ -98,6 +114,10 @@ class InputSystem {
   struct PhysicalEdges;
   void ResetEdges();
   void BlockHeld();
+  void HandleMouse(const SDL_Event& event);
+  MouseInput m_mouse_;
+  bool m_left_ = false;
+  bool m_right_ = false;
   void Notify(std::string_view message);
   bool m_notices_ = false;
   bool m_seen_pad_ = false;

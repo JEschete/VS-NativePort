@@ -574,6 +574,35 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
 };
 }  // namespace
 
+Input::MouseContext LiveMouseContext() {
+  using Mouse = Input::MouseContext;
+  if (Battle::LiveHudEditor().Editing()) return Mouse::kOff;
+  if (!LiveSessionState().gameplay_active) return Mouse::kMenu;
+  if (Field::screenTransitionStep != 0) return Mouse::kOff;
+  if (Menu::Framework::SessionState().control.current_menu !=
+      Menu::Framework::kMenuClosed) {
+    return Mouse::kMenu;
+  }
+  switch (static_cast<FieldControlMode>(Field::controlMode)) {
+    case FieldControlMode::kExploration:
+      return Mouse::kField;
+    case FieldControlMode::kFirstPersonView:
+      return Mouse::kLook;
+    case FieldControlMode::kActionMenu:
+    case FieldControlMode::kCutscene:
+      return Mouse::kMenu;
+    case FieldControlMode::kBattleAction:
+      return Battle::actionFlowMode >=
+                         static_cast<int>(Field::kFlowChooseDirectTarget) &&
+                     Battle::actionFlowMode <=
+                         static_cast<int>(Field::kFlowChooseAreaTarget)
+                 ? Mouse::kMenu
+                 : Mouse::kOff;
+    default:
+      return Mouse::kOff;
+  }
+}
+
 // decomp: BATTLE.PRG vs_battle_exec (src/BATTLE/BATTLE.PRG/146C.c:7558).
 // Session transitions leave it by a nonlocal jump, so the loop state is
 // trivially destructible and fresh on each entry.

@@ -127,6 +127,7 @@ class BindingProfile {
   BindingProfile(Bindings original, std::filesystem::path path);
   const Bindings& Original() const { return original_; }
   const Bindings& Custom() const { return custom_; }
+  [[nodiscard]] Bindings Effective(bool custom, bool desktop) const;
   [[nodiscard]] std::expected<void, std::string> Validate() const;
   [[nodiscard]] std::expected<void, std::string> Assign(Action action,
                                                         bool gamepad,

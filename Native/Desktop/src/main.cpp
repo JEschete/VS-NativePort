@@ -23,6 +23,7 @@
 #include "Battle/Encounter.hpp"
 #include "Battle/HudLayout.hpp"
 #include "Boot/GameApp.hpp"
+#include "Boot/SessionLive.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/Disc.hpp"
 #include "Core/FrameClock.hpp"
@@ -778,6 +779,10 @@ class HostEnhancements {
   HostEnhancements(const HostEnhancements&) = delete;
   HostEnhancements& operator=(const HostEnhancements&) = delete;
   ~HostEnhancements() {
+    if (SDL_GetWindowRelativeMouseMode(window_) &&
+        !SDL_SetWindowRelativeMouseMode(window_, false)) {
+      SDL_LogWarn(SDL_LOG_CATEGORY_INPUT, "Mouse release: %s", SDL_GetError());
+    }
     VS::Battle::LiveHudEditor() = {};
     VS::Field::LiveCameraControls() = {};
     VS::Field::ResetModernZoom();
@@ -788,7 +793,8 @@ class HostEnhancements {
   void ApplyAt(u64 tick) {
     if (bindings_ && bindings_->TakeChange() &&
         !settings_.IsBase("control-remapping")) {
-      input_.SetBindings(bindings_->Custom());
+      input_.SetBindings(
+          bindings_->Effective(true, !settings_.IsBase("mouse-controls")));
     }
     for (; !switches_.empty() && switches_.front().tick <= tick;
          switches_ = switches_.subspan(1)) {
@@ -809,6 +815,37 @@ class HostEnhancements {
   }
 
   Platform::EnhancementControls& Controls() { return controls_; }
+
+  bool Pump(Platform::App& app, Render::Device& gpu, Audio::AudioDevice& audio,
+            Core::FrameClock& clock, bool devices) {
+    if (devices) MouseContext();
+    if (!app.PumpEvents([&](const SDL_Event& event) {
+          audio.HandleEvent(event);
+          input_.HandleEvent(event);
+          HandleEvent(event, gpu, devices);
+        })) {
+      return false;
+    }
+    if (devices) {
+      input_.SetFocused(app.HasInputFocus());
+      MouseContext();
+      Game::SetHostPaused(clock, audio, input_, input_.ShouldPause(),
+                          SDL_GetTicksNS());
+    }
+    return true;
+  }
+
+  void MouseContext() {
+    const bool enabled = !settings_.IsBase("mouse-controls");
+    input_.SetMouseContext(enabled ? Boot::LiveMouseContext()
+                                   : Input::MouseContext::kOff);
+    const bool relative = input_.WantsRelativeMouse();
+    if (relative != SDL_GetWindowRelativeMouseMode(window_) &&
+        !SDL_SetWindowRelativeMouseMode(window_, relative)) {
+      Core::LogWarn("input", "Relative mouse mode: {}", SDL_GetError());
+      controls_.notice = "Mouse capture unavailable.";
+    }
+  }
 
   void HandleEvent(const SDL_Event& event, Render::Device& gpu, bool devices) {
     if (devices && VS::Battle::LiveHudEditor().Editing()) {
@@ -1030,11 +1067,27 @@ class HostEnhancements {
               return valid;
             }
           }
-          input_.SetBindings(to == "on" ? profile.Custom()
-                                        : profile.Original());
+          input_.SetBindings(profile.Effective(
+              to == "on", !settings_.IsBase("mouse-controls")));
           return {};
         });
     if (!remap) throw std::logic_error(remap.error());
+    const auto mouse = settings_.Attach(
+        "mouse-controls", {"off", "on"},
+        [this](std::string_view,
+               std::string_view to) -> std::expected<void, std::string> {
+          if (to == "off" && SDL_GetWindowRelativeMouseMode(window_) &&
+              !SDL_SetWindowRelativeMouseMode(window_, false)) {
+            return std::unexpected(std::string("Release mouse: ") +
+                                   SDL_GetError());
+          }
+          input_.SetMouseContext(Input::MouseContext::kOff);
+          Field::ResetModernZoom();
+          input_.SetBindings(controls_.bindings->Effective(
+              !settings_.IsBase("control-remapping"), to == "on"));
+          return {};
+        });
+    if (!mouse) throw std::logic_error(mouse.error());
   }
 
   void AttachDisplay(Render::Device& gpu) {
@@ -1309,20 +1362,8 @@ int RunGame(const RunSettings& settings, HostEnhancements& enhancements,
   u64 skipped_presentations = 0;
   std::vector<DebugZoneJump> zone_jumps = settings.zone_jumps;
 
-  const auto handle_event = [&input, &audio, &gpu, &settings,
-                             &enhancements](const SDL_Event& event) {
-    audio.HandleEvent(event);
-    input.HandleEvent(event);
-    enhancements.HandleEvent(event, gpu, settings.devices);
-  };
   const auto pump = [&] {
-    if (!app.PumpEvents(handle_event)) return false;
-    if (settings.devices) {
-      input.SetFocused(app.HasInputFocus());
-      Game::SetHostPaused(clock, audio, input, input.ShouldPause(),
-                          SDL_GetTicksNS());
-    }
-    return true;
+    return enhancements.Pump(app, gpu, audio, clock, settings.devices);
   };
   bool running = true;
   while (running) {

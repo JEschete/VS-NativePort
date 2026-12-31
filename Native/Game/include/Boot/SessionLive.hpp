@@ -8,6 +8,9 @@
 namespace VS::Platform {
 struct EnhancementControls;
 }
+namespace VS::Input {
+enum class MouseContext;
+}
 
 // The live session: the production modes, scene UI, save session and gameplay
 // inspection state behind Boot/Session.hpp.
@@ -15,6 +18,7 @@ namespace VS::Boot {
 using SessionEntry = int (*)();
 
 [[nodiscard]] SessionState& LiveSessionState() noexcept;
+[[nodiscard]] Input::MouseContext LiveMouseContext();
 void SetLiveEnhancedMenu(bool enabled, Platform::EnhancementControls* controls);
 
 // Runs a session of the production modes from boot until the game loop

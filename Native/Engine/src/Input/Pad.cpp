@@ -268,6 +268,7 @@ bool InputSystem::ShouldPause() const {
 void InputSystem::SetFocused(bool focused) {
   if (m_focused_ == focused || !m_devices_) return;
   m_focused_ = focused;
+  if (!focused) SetMouseContext(MouseContext::kOff);
   ResetEdges();
   if (focused) m_suppressed_ |= SampleKeyboard();
 }
@@ -275,6 +276,7 @@ void InputSystem::SetFocused(bool focused) {
 void InputSystem::SetDevicesEnabled(bool enabled) {
   if (m_devices_ == enabled) return;
   m_devices_ = enabled;
+  if (!enabled) SetMouseContext(MouseContext::kOff);
   ResetEdges();
 }
 
@@ -325,7 +327,63 @@ void InputSystem::CloseGamepad() {
   m_rumble_error_ = false;
 }
 
+void InputSystem::SetMouseContext(MouseContext context) {
+  if (!m_devices_ || !m_focused_ || m_suspended_) context = MouseContext::kOff;
+  if (m_mouse_.context == context) return;
+  m_mouse_ = {.context = context};
+  m_left_ = m_right_ = false;
+}
+
+bool InputSystem::WantsRelativeMouse() const {
+  return m_mouse_.context == MouseContext::kLook ||
+         (m_mouse_.context == MouseContext::kField && m_left_);
+}
+
+void InputSystem::HandleMouse(const SDL_Event& event) {
+  const auto context = m_mouse_.context;
+  if (context == MouseContext::kOff) return;
+  if (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+      event.type == SDL_EVENT_MOUSE_BUTTON_UP) {
+    const bool down = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+    if (event.button.button == SDL_BUTTON_LEFT) {
+      m_left_ = down;
+      if (down && context == MouseContext::kMenu) m_mouse_.navigation |= Circle;
+    }
+    if (event.button.button == SDL_BUTTON_RIGHT) {
+      m_right_ = down;
+      if (down && context != MouseContext::kField) m_mouse_.navigation |= Cross;
+    }
+  } else if (event.type == SDL_EVENT_MOUSE_MOTION && WantsRelativeMouse()) {
+    const auto add = [](int& total, float delta) {
+      constexpr float kMaxDelta = 512;
+      if (std::isfinite(delta)) {
+        total = static_cast<int>(std::round(std::clamp(
+            static_cast<float>(total) + delta, -kMaxDelta, kMaxDelta)));
+      }
+    };
+    if (context == MouseContext::kLook || m_right_) {
+      add(m_mouse_.yaw, event.motion.xrel);
+      add(m_mouse_.pitch, event.motion.yrel);
+    } else {
+      add(m_mouse_.turn, event.motion.xrel);
+    }
+  } else if (event.type == SDL_EVENT_MOUSE_WHEEL) {
+    const float y = event.wheel.direction == SDL_MOUSEWHEEL_FLIPPED
+                        ? -event.wheel.y
+                        : event.wheel.y;
+    if (y == 0 || !std::isfinite(y)) return;
+    if (context == MouseContext::kMenu) {
+      m_mouse_.navigation |= y > 0 ? Up : Down;
+    } else if (context == MouseContext::kField) {
+      constexpr int kMaxNotches = 8;
+      m_mouse_.zoom = std::clamp(m_mouse_.zoom + (y > 0 ? -1 : 1), -kMaxNotches,
+                                 kMaxNotches);
+    }
+  }
+}
+
 void InputSystem::HandleEvent(const SDL_Event& ev) {
+  HandleMouse(ev);
   if (ev.type == SDL_EVENT_WINDOW_FOCUS_LOST ||
       ev.type == SDL_EVENT_WINDOW_MINIMIZED) {
     SetFocused(false);
@@ -419,6 +477,7 @@ u32 InputSystem::SampleGamepad(Sticks& sticks) const {
 
 void InputSystem::Suspend() {
   m_suspended_ = true;
+  SetMouseContext(MouseContext::kOff);
   ResetEdges();
   m_rumble_request_ = {};
   UpdateActuators();
@@ -461,6 +520,11 @@ const PadState& InputSystem::UpdateThrough(u64 field_end_ns, u32 tick_speed) {
   m_state_.sticks = sticks;
   m_suppressed_ &= raw;
   Step((raw & ~m_suppressed_) | m_injected_, tick_speed);
+  m_state_.mouse =
+      std::exchange(m_mouse_, MouseInput{.context = m_mouse_.context});
+  m_state_.mouse.move =
+      m_state_.mouse.context == MouseContext::kField && m_right_;
+  m_state_.mouse.orbit = m_state_.mouse.move && m_left_;
   m_state_.ability_presses = presses & ~m_suppressed_;
   m_state_.reset_presses = std::exchange(m_edges_->reset, false);
   return m_state_;

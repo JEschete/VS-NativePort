@@ -106,8 +106,7 @@ CameraControls playerCamera;
 std::optional<int> playerZoom;
 
 bool ModernOrbitActive() {
-  return playerCamera.modern &&
-         controlMode == static_cast<unsigned>(FieldControlMode::kExploration) &&
+  return controlMode == static_cast<unsigned>(FieldControlMode::kExploration) &&
          screenTransitionStep == 0 && cameraTransition == nullptr;
 }
 
@@ -540,16 +539,30 @@ OrbitInput LiveOrbitInput() {
 
 void LiveUpdateCameraOrbitInput() {
   RunLive([](CameraHost& host, FieldCameraState& state) {
-    if (ModernOrbitActive() && !host.TargetPagesUseShoulders()) {
-      UpdateModernOrbit(state.spherical, playerZoom, playerCamera,
-                        LiveOrbitInput());
+    const auto mouse = Input::LiveMouse();
+    const bool pointer = mouse.context == Input::MouseContext::kField &&
+                         (mouse.yaw || mouse.pitch || mouse.zoom);
+    if (ModernOrbitActive() && (playerCamera.modern || pointer) &&
+        !host.TargetPagesUseShoulders()) {
+      auto axes = playerCamera.modern ? LiveOrbitInput() : OrbitInput{};
+      if (pointer) {
+        constexpr int kMouseGain = 3, kWheelSteps = 4;
+        axes.horizontal += mouse.yaw * kMouseGain;
+        axes.vertical += mouse.pitch * kMouseGain;
+        axes.zoom += mouse.zoom * kWheelSteps;
+      }
+      auto controls = playerCamera;
+      controls.modern = true;
+      UpdateModernOrbit(state.spherical, playerZoom, controls, axes);
       if ((host.PressedButtons() & kPadSelect) == 0 &&
           state.spherical.motion.turn == kNoTurn &&
           (state.spherical.motion.zoom_mode == kNearZoom ||
            state.spherical.motion.zoom_mode == kFarZoom)) {
         return;
       }
-      if ((host.PressedButtons() & kPadSelect) != 0) ResetModernZoom();
+    }
+    if (ModernOrbitActive() && (host.PressedButtons() & kPadSelect) != 0) {
+      ResetModernZoom();
     }
     UpdateCameraOrbitInput(host, state);
   });
@@ -570,6 +583,13 @@ int LiveUpdateAshleyFollowCamera() {
 
 void LiveUpdateFirstPersonCamera() {
   RunLive([](CameraHost& host, FieldCameraState& state) {
+    const auto mouse = Input::LiveMouse();
+    if (mouse.context == Input::MouseContext::kLook) {
+      constexpr int kLookGain = 2;
+      auto& values = state.spherical.values;
+      values.yaw = Math::WrappingAdd(values.yaw, kLookGain * mouse.yaw);
+      values.pitch = Math::WrappingAdd(values.pitch, kLookGain * mouse.pitch);
+    }
     UpdateFirstPersonCamera(host, state, playerCamera);
   });
 }

@@ -51,6 +51,8 @@ VibrationState liveVibration;
 // alignment (PadSetActAlign).
 struct PadLink {
   PadSample sample;
+  MouseInput pending_mouse{};
+  MouseInput mouse{};
   std::uint32_t pending_presses = 0;
   std::uint32_t ability_presses = 0;
   bool motors_registered = false;
@@ -243,8 +245,12 @@ ControllerFrame PollLiveControllers() {
       .soft_reset_enabled = VS::Boot::LiveSessionState().soft_reset.enabled,
   };
   LivePadHost host;
-  const ControllerFrame frame = UpdateControllers(state, device, host, options);
   auto& first = LinkFor(ControllerPort::kFirst);
+  first.mouse = std::exchange(first.pending_mouse, MouseInput{});
+  const auto held = first.sample.buttons;
+  first.sample.buttons |= static_cast<std::uint16_t>(first.mouse.navigation);
+  const ControllerFrame frame = UpdateControllers(state, device, host, options);
+  first.sample.buttons = held;
   first.ability_presses = std::exchange(first.pending_presses, 0U);
   StoreControllerState(state);
   if (frame == ControllerFrame::kSoftReset) {
@@ -284,6 +290,27 @@ void SetLiveDeviceSettings(DeviceSettings device) {
 
 void SubmitLivePad(ControllerPort port, const PadState& pad, bool connected) {
   auto& link = LinkFor(port);
+  auto& mouse = link.pending_mouse;
+  if (!connected || pad.reset_presses || mouse.context != pad.mouse.context) {
+    mouse = {};
+    link.mouse = {};
+  }
+  if (connected && port == ControllerPort::kFirst) {
+    // The controller can poll only once in several host fields. Accumulate
+    // relative movement, but keep just the latest button levels.
+    mouse.context = pad.mouse.context;
+    mouse.move = pad.mouse.move;
+    mouse.orbit = pad.mouse.orbit;
+    mouse.navigation |= pad.mouse.navigation;
+    const auto add = [](int a, int b) {
+      constexpr int kLimit = 512;
+      return std::clamp(a + std::clamp(b, -kLimit, kLimit), -kLimit, kLimit);
+    };
+    mouse.turn = add(mouse.turn, pad.mouse.turn);
+    mouse.yaw = add(mouse.yaw, pad.mouse.yaw);
+    mouse.pitch = add(mouse.pitch, pad.mouse.pitch);
+    mouse.zoom = add(mouse.zoom, pad.mouse.zoom);
+  }
   if (!connected || pad.reset_presses) {
     link.ability_presses = link.pending_presses = 0;
   }
@@ -301,6 +328,10 @@ void SubmitLivePad(ControllerPort port, const PadState& pad, bool connected) {
 
 std::uint32_t LivePadButtons() noexcept {
   return LinkFor(ControllerPort::kFirst).sample.buttons;
+}
+
+MouseInput LiveMouse() noexcept {
+  return LinkFor(ControllerPort::kFirst).mouse;
 }
 
 void ResetLivePadLinks() { padLinks = {}; }

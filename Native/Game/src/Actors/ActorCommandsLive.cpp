@@ -11,6 +11,7 @@
 
 #include "Actors/ActorCommands.hpp"
 #include "Actors/ActorCommandsLiveState.hpp"
+#include "Actors/ActorMotionLive.hpp"
 #include "Actors/ActorMovementLive.hpp"
 #include "Actors/ActorRecord.hpp"
 #include "Actors/ActorSpawningLive.hpp"
@@ -284,7 +285,17 @@ class LiveAshleyHost final : public AshleyMovementHost {
     }
     return static_cast<int>(VS::Field::pendingDestinationDoor.entry_facing);
   }
-  void UpdateCameraOrbit() override { VS::Field::LiveUpdateCameraOrbitInput(); }
+  void UpdateCameraOrbit() override {
+    VS::Field::LiveUpdateCameraOrbitInput();
+    const auto mouse = Input::LiveMouse();
+    if (mouse.context == Input::MouseContext::kField && mouse.turn &&
+        !ScreenTransitionStep()) {
+      constexpr int kUnitsPerPixel = 3, kAngleMask = 4095;
+      const int angle = PlacementOf(0).position.w - mouse.turn * kUnitsPerPixel;
+      TurnLiveActorToOverTime(0, static_cast<std::uint16_t>(angle & kAngleMask),
+                              0);
+    }
+  }
   [[nodiscard]] AshleyControls Controls() const override {
     const auto port = VS::Input::LivePorts().front();
     const auto buttons = VS::Input::LiveButtons();
@@ -300,6 +311,12 @@ class LiveAshleyHost final : public AshleyMovementHost {
                  .right = has(VS::Input::Right)},
         .walk_held = has(VS::Input::R2),
         .jump_pressed = (buttons.pressed & VS::Input::Square) != 0};
+    const auto mouse = Input::LiveMouse();
+    if (mouse.context == Input::MouseContext::kField && mouse.move &&
+        !ScreenTransitionStep()) {
+      controls.mouse_heading =
+          mouse.orbit ? CameraYaw() : PlacementOf(0).position.w;
+    }
     if (port.kind == VS::Input::ControllerKind::kAnalogPad) {
       controls.stick =
           AshleyStick{.x = port.left_stick.x, .y = port.left_stick.y};

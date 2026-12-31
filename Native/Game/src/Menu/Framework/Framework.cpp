@@ -1197,7 +1197,7 @@ constexpr std::array<std::string_view, 13> kConfigFeatures{{
     "window-mode",
     "frame-interpolation",
 }};
-constexpr std::array<std::string_view, 7> kModFeatures{{
+constexpr std::array<std::string_view, 8> kModFeatures{{
     "control-remapping",
     "edit-controls",
     "background-input",
@@ -1205,6 +1205,7 @@ constexpr std::array<std::string_view, 7> kModFeatures{{
     "free-look",
     "camera-speed",
     "camera-invert",
+    "mouse-controls",
 }};
 
 std::span<const std::string_view> Features(CommandPage page) {
@@ -1221,16 +1222,10 @@ int SettingsOffset(int choice, int count) {
                     std::max(0, count + 1 - kVisibleSettings));
 }
 
-std::string ConfigLabel(const Platform::EnhancementSettings& settings,
-                        std::string_view id) {
-  const auto mode = settings.Mode(id);
-  if (id == "controller-notices") {
-    return mode == "on" ? "Pad notices: On" : "Pad notices: Off";
-  }
+std::string ModLabel(std::string_view id, std::string_view mode) {
   if (id == "edit-controls") return "Edit controls";
-  if (id == "edit-hud") return "Edit HUD";
-  if (id == "hud-layout") {
-    return mode == "on" ? "HUD layout: Custom" : "HUD layout: Original";
+  if (id == "mouse-controls") {
+    return mode == "on" ? "WASD + mouse: On" : "WASD + mouse: Off";
   }
   if (id == "free-look") {
     return mode == "on" ? "Camera: Modern" : "Camera: Default";
@@ -1253,8 +1248,19 @@ std::string ConfigLabel(const Platform::EnhancementSettings& settings,
   if (id == "background-input") {
     return mode == "on" ? "Background pad: On" : "Background pad: Off";
   }
-  if (id == "control-remapping") {
-    return mode == "on" ? "Controls: Custom" : "Controls: Original";
+  return mode == "on" ? "Controls: Custom" : "Controls: Original";
+}
+
+std::string ConfigLabel(const Platform::EnhancementSettings& settings,
+                        std::string_view id) {
+  const auto mode = settings.Mode(id);
+  if (std::ranges::contains(kModFeatures, id)) return ModLabel(id, mode);
+  if (id == "edit-hud") return "Edit HUD";
+  if (id == "hud-layout") {
+    return mode == "on" ? "HUD layout: Custom" : "HUD layout: Original";
+  }
+  if (id == "controller-notices") {
+    return mode == "on" ? "Pad notices: On" : "Pad notices: Off";
   }
   if (id == "vsync") return mode == "on" ? "VSync: On" : "VSync: Off";
   if (id == "control-help") {
