@@ -198,8 +198,15 @@ int func_800F9800(void) {
         binding = (root / r"Native\Game\src\Battle\ActionSequenceLive.cpp").read_text(encoding="utf-8")
         self.assertIn("VS::Field::sphericalCamera.values.distance", binding)
         self.assertNotIn("settledCameraDistance", binding)
-        self.assertIn("Render::SetLiveCameraProjectionDistance", binding)
-        self.assertNotIn("SetGeomScreen(", binding)
+        selection = (root / r"Native\Game\src\Battle\ActionCameraSelectionLive.cpp").read_text(encoding="utf-8")
+        camera = (root / r"Native\Game\src\Field\CameraLive.cpp").read_text(encoding="utf-8")
+        projection = camera.split("void ApplyLiveActionProjection(", 1)[1].split("\n}", 1)[0]
+        for adapter in (binding, selection):
+            self.assertIn("Field::ApplyLiveActionProjection(projection);", adapter)
+            self.assertNotIn("SetGeomScreen(", adapter)
+        self.assertIn("Render::SetLiveCameraProjectionDistance(distance);", projection)
+        self.assertIn("Render::projectionDistance = distance;", projection)
+        self.assertNotIn("SetGeomScreen(", projection)
         self.assertIn("Target recovery refused: empty sequence has no last action", binding)
 
     def test_action_camera_selection_binds_all_eight_owned_entries(self):
