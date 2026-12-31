@@ -52,6 +52,7 @@
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
+#include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/OwnedScreensLive.hpp"
 #include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/InventoryTerminalLive.hpp"
@@ -356,7 +357,9 @@ void RunLoadedGame() {
   RunGameplayLoopLive();
   VS::Boot::ResetGameplayInspection();
   Render::HideLiveDisplay();
+  liveLifecycleHost.StopControllerMotors();
   VS::Audio::LiveStopAndFreeCurrentMusic();
+  liveLifecycleHost.ShutdownAudio();
 }
 
 class LiveBootHost final : public BootHost {
@@ -497,7 +500,9 @@ void RunLiveGame() {
   ProductionModules modules;
   if (!RunSession(liveState, liveHost, modules, Mode::kBoot)) {
     VS::Core::Errorf("boot", "a native session is already running");
+    return;
   }
+  ResetLiveSessionHeap();
 }
 
 int RunLiveSessionLoop(SessionEntry title, SessionEntry battle) {
@@ -508,6 +513,12 @@ int RunLiveSessionLoop(SessionEntry title, SessionEntry battle) {
 }
 
 SessionState& LiveSessionState() noexcept { return liveState; }
+
+void SetLiveEnhancedMenu(bool enabled) {
+  auto& menu = Menu::Framework::SessionState();
+  menu.enhanced = enabled;
+  menu.main_menu.panel = {};
+}
 
 std::optional<Mode> LiveSessionMode() {
   if (!liveState.active) return std::nullopt;

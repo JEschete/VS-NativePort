@@ -19,6 +19,7 @@ struct Settings {
   std::filesystem::path cue;
   std::filesystem::path saves;
   std::filesystem::path ffmpeg;
+  bool enhanced = false;
 };
 
 using Result = std::expected<void, std::string>;

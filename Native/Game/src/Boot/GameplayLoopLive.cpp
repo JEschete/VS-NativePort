@@ -47,6 +47,7 @@
 #include "Boot/SessionLive.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Core/FrameTiming.hpp"
+#include "Core/Log.hpp"
 #include "Effects/ActionEffectCallbacksLive.hpp"
 #include "Effects/EffectRuntimeLive.hpp"
 #include "Effects/PrimaryEffectLive.hpp"
@@ -80,7 +81,9 @@
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
+#include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/SceneNotificationsLive.hpp"
+#include "Menu/Sounds.hpp"
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxUpdateLive.hpp"
 #include "Render/CameraViewLive.hpp"
@@ -509,6 +512,30 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
     VS::Render::PresentLiveFieldFrame();
     static_cast<void>(VS::Render::GameFrameDrawList().Close());
     static_cast<void>(VS::Render::GameFrameTextureCopies().Close());
+  }
+  MenuExit TakeMenuExit() override {
+    namespace menu = VS::Menu::Framework;
+    using Page = menu::CommandPage;
+    auto& state = menu::SessionState();
+    auto& panel = state.main_menu.panel;
+    const bool title = panel.page == Page::kLeaveForTitle;
+    if (!title && panel.page != Page::kLeaveForDesktop) return MenuExit::kNone;
+    if (!state.enhanced || state.control.current_menu != 0 ||
+        state.control.loading || menu::MenuOverlayRequest() ||
+        menu::LiveFileScreenActive() ||
+        ControlMode() != FieldControlMode::kActionMenu ||
+        ActionFlowMode() != kActionMenuOpenFlow ||
+        TransitionStep() != ScreenTransitionStep::kIdle) {
+      Core::LogWarn("menu", "Exit cancelled: menu or transition busy");
+      VS::Menu::PlayInvalidSound();
+      panel = {.page = title ? Page::kConfirmTitle : Page::kConfirmDesktop};
+      return MenuExit::kNone;
+    }
+    panel = {};
+    Core::LogInfo("menu", "Confirmed exit to {}", title ? "title" : "desktop");
+    Input::LiveControllerState().buttons = {};
+    LiveSessionState().return_to_title_menu = title;
+    return title ? MenuExit::kTitle : MenuExit::kDesktop;
   }
 
  private:

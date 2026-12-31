@@ -59,6 +59,7 @@ struct SessionState {
   // and discarded by platform initialization. It outlives the session that
   // set it, as the original's flag outlived the stack it jumped from.
   std::optional<ClearSaveOffer> clear_save;
+  bool return_to_title_menu = false;
 };
 
 // What a transition throws to the session runner. Deliberately not a

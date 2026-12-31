@@ -37,6 +37,7 @@ struct GameApp::Runner {
   Render::ScopedLiveCompactFont font{metrics};
   const Content::VariableFontAdvances advances = ReadVariableFont();
   Render::ScopedLiveVariableFont variable_font{advances};
+  bool wait_for_release = false;
   Platform::GameFiber fiber{&VS::Boot::RunLiveGame};
 };
 
@@ -53,11 +54,13 @@ GameApp::GameApp(Services services) : m_services_(services) {
     throw std::runtime_error("Required module data initialization failed");
   }
   m_runner_ = std::make_unique<Runner>();
+  Boot::SetLiveEnhancedMenu(services.enhanced);
 }
 
 GameApp::~GameApp() {
   // Unwind the game first: its frames' destructors still use the session.
   m_runner_.reset();
+  Boot::SetLiveEnhancedMenu(false);
   Save::ShutdownFileMenus();
   VS::Boot::ResetGameplayInspection();
   Input::ResetLivePadLinks();
@@ -75,13 +78,15 @@ Input::Rumble GameApp::Rumble() const {
 }
 
 void GameApp::Tick(const Input::PadState& pad, bool pad_connected) {
-  Input::SubmitLivePad(Input::ControllerPort::kFirst, pad, pad_connected);
+  if (Boot::LiveSessionState().return_to_title_menu) {
+    m_runner_->wait_for_release = true;
+  }
+  if (pad.held == 0) m_runner_->wait_for_release = false;
+  Input::SubmitLivePad(Input::ControllerPort::kFirst,
+                       m_runner_->wait_for_release ? Input::PadState{} : pad,
+                       pad_connected);
   if (!m_runner_->fiber.Resume()) {
-    static bool logged = false;
-    if (!logged) {
-      VS::Core::LogWarn("boot", "the game's main loop returned");
-      logged = true;
-    }
+    Core::LogInfo("boot", "Game session finished");
   }
   ++m_ticks_;
 }

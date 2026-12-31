@@ -304,7 +304,26 @@ struct ListTextIds {
   Content::EquipmentDetail detail{};
 };
 
+// Native pages stay on the command screen. The corresponding numbered
+// overlays already belong to event menus, not to these commands.
+enum class CommandPage : std::uint8_t {
+  kRoot,
+  kConfig,
+  kMods,
+  kExit,
+  kConfirmTitle,
+  kConfirmDesktop,
+  kLeaveForTitle,
+  kLeaveForDesktop,
+};
+
+struct CommandPanel {
+  CommandPage page = CommandPage::kRoot;
+  int choice = 0;
+};
+
 struct MainMenuStatics {
+  CommandPanel panel{};
   std::uint8_t actions_sub_menu_id = 0;
   std::int16_t background_brightness = kInitialBackgroundBrightness;
   std::uint8_t background_fade_state = 0;
@@ -359,6 +378,7 @@ struct RowTextState {
 
 // The framework's variables.
 struct State {
+  bool enhanced = false;
   std::array<RowTextState, kRowCount> row_text{};
   std::int32_t equipment_row = 0;
   std::int32_t equipment_page = 0;

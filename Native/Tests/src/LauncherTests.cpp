@@ -776,7 +776,42 @@ TEST_CASE("First launch defaults only saves beside the launcher",
   CHECK(settings->cue.empty());
   CHECK(settings->saves == fixture.root / "new profile" / "saves");
   CHECK(settings->ffmpeg.empty());
+  CHECK_FALSE(settings->enhanced);
   CHECK_FALSE(fs::exists(fixture.root / "new profile"));
+}
+
+TEST_CASE("Only an explicit Enhanced selection changes the game command line",
+          "[launcher][preset]") {
+  LauncherFixture fixture;
+  const auto path = fixture.root / "launcher.json";
+  LauncherFixture::Json(
+      path, {{"version", 1}, {"cue", ""}, {"saves", "saves"}, {"ffmpeg", ""}});
+  auto settings = Launcher::LoadSettings(fixture.root);
+  if (!settings) FAIL(settings.error());
+  CHECK_FALSE(settings->enhanced);
+  const auto data = fixture.root / "assets";
+  const auto vanilla = Launcher::GameArguments(fixture.root, data, *settings);
+  for (const bool enhanced : {true, false, true}) {
+    settings->enhanced = enhanced;
+    REQUIRE(Launcher::SaveSettings(fixture.root, *settings));
+    settings = Launcher::LoadSettings(fixture.root);
+    if (!settings) FAIL(settings.error());
+    auto expected = vanilla;
+    if (enhanced) expected.emplace_back("--enhanced");
+    CHECK(Launcher::GameArguments(fixture.root, data, *settings) == expected);
+  }
+}
+
+TEST_CASE("An unknown preset cannot enable enhancements",
+          "[launcher][preset]") {
+  LauncherFixture fixture;
+  LauncherFixture::Json(fixture.root / "launcher.json",
+                        {{"version", 1},
+                         {"cue", ""},
+                         {"saves", "saves"},
+                         {"ffmpeg", ""},
+                         {"preset", "unknown"}});
+  CHECK_FALSE(Launcher::LoadSettings(fixture.root));
 }
 
 TEST_CASE("Portable default saves follow a relocated launcher folder",

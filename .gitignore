@@ -3,6 +3,8 @@
 /.direnv
 /.vscode/
 /build
+# Local screenshot evidence, organized by issue, revision and replay.
+/images/
 # Naming-review scratch outputs; accepted rows live in Docs/ledgers/.
 /tools/naming/batches/
 /tools/naming/out/

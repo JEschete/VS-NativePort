@@ -765,8 +765,10 @@ int RunMenu(Context& context, int& menu_item) {
     ~MenuScope() { host.EndMenu(); }
   } scope{host};
   LoadBackgroundTextures(host);
-  host.StartIntroMovie();
-  host.PlayIntroMovie();
+  if (!context.direct_menu) {
+    host.StartIntroMovie();
+    host.PlayIntroMovie();
+  }
   InitializeTitleDisplay(host);
   host.SetDisplayEnabled(true);
   FadeInMenu(context, InitializeMenu(context, menu_item));

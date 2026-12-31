@@ -649,10 +649,15 @@ std::expected<Settings, std::string> LoadSettings(const fs::path& state) {
       return std::unexpected("Invalid launcher setting: " + std::string(key));
     }
   }
+  const auto preset = value->find("preset");
+  if (preset != value->end() && *preset != "vanilla" && *preset != "enhanced") {
+    return std::unexpected("Invalid launcher setting: preset");
+  }
   return Settings{
       Utf8Path(value->at("cue").get<std::string>()),
       LocalSavePath(state, Utf8Path(value->at("saves").get<std::string>())),
-      Utf8Path(value->at("ffmpeg").get<std::string>())};
+      Utf8Path(value->at("ffmpeg").get<std::string>()),
+      preset != value->end() && *preset == "enhanced"};
 }
 
 Result SaveSettings(const fs::path& state, const Settings& settings) {
@@ -663,7 +668,8 @@ Result SaveSettings(const fs::path& state, const Settings& settings) {
                    {{"version", 1},
                     {"cue", PathText(settings.cue)},
                     {"saves", PathText(saves)},
-                    {"ffmpeg", PathText(settings.ffmpeg)}});
+                    {"ffmpeg", PathText(settings.ffmpeg)},
+                    {"preset", settings.enhanced ? "enhanced" : "vanilla"}});
 }
 
 std::expected<bool, std::string> MigrateLegacyState(const fs::path& legacy,
@@ -889,7 +895,10 @@ std::expected<fs::path, std::string> Prepare(const Settings& settings,
 std::vector<std::string> GameArguments(const fs::path& installation,
                                        const fs::path& data,
                                        const Settings& settings) {
-  return {PathText(DesktopPath(installation)), "--data", PathText(data),
-          "--save-dir", PathText(settings.saves)};
+  std::vector<std::string> arguments{PathText(DesktopPath(installation)),
+                                     "--data", PathText(data), "--save-dir",
+                                     PathText(settings.saves)};
+  if (settings.enhanced) arguments.emplace_back("--enhanced");
+  return arguments;
 }
 }  // namespace VS::Launcher

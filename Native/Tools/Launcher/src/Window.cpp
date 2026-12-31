@@ -37,7 +37,7 @@ constexpr UINT kUpdate = WM_APP + 1;
 constexpr UINT kFinished = WM_APP + 2;
 constexpr UINT kAutoVerify = WM_APP + 3;
 constexpr UINT kUpdateChecked = WM_APP + 4;
-constexpr int kLogicalHeight = 660;
+constexpr int kLogicalHeight = 698;
 constexpr int kInitialLogicalWidth = 900;
 constexpr int kBaseDpi = 96;
 constexpr int kPointsPerInch = 72;
@@ -58,7 +58,7 @@ constexpr int kFieldPadding = 5;
 constexpr int kMarqueeMilliseconds = 40;
 constexpr int kContentInset = 44;
 constexpr int kCardInset = 24;
-constexpr int kFooterHeight = 110;
+constexpr int kFooterHeight = 148;
 constexpr int kFooterGap = 20;
 constexpr int kFocusScrollMargin = 8;
 constexpr int kScrollLine = 28;
@@ -67,7 +67,7 @@ constexpr int kScrollWheel = 48;
 constexpr int kMinimumWidth = 800;
 constexpr int kMinimumHeight = 450;
 constexpr int kWindowWidth = 940;
-constexpr int kWindowHeight = 710;
+constexpr int kWindowHeight = 748;
 constexpr int kWorkAreaMargin = 24;
 constexpr INT_PTR kShellExecuteLastError = 32;
 constexpr int kBadgeLeft = 44;
@@ -94,7 +94,10 @@ enum Control {
   kMediaState,
   kProgress,
   kCheckUpdates,
-  kTransfer
+  kTransfer,
+  kPresetLabel,
+  kVanilla,
+  kEnhanced
 };
 enum class Job { kNone, kVerify, kPlay, kUpdate, kTransfer };
 
@@ -111,7 +114,7 @@ struct Slot {
   bool in_footer = false;
   int right_gap = 0;
 };
-constexpr std::array<Slot, 20> kSlots{{
+constexpr std::array<Slot, 23> kSlots{{
     {kCue, Span::kStretch, 45, 154, 169, 26},
     {kCueBrowse, Span::kFromRight, 0, 149, 112, 36},
     {kDiscState, Span::kStretch, 44, 197, 232, 24},
@@ -127,9 +130,12 @@ constexpr std::array<Slot, 20> kSlots{{
     {kInstall, Span::kFixed, 166, 486, 176, 32},
     {kDownload, Span::kFixed, 354, 486, 122, 32},
     {kDetails, Span::kFromRight, 0, 486, 120, 32},
-    {kFooterTitle, Span::kStretch, 44, 16, 260, 25, true},
-    {kFooterDetail, Span::kStretch, 44, 45, 260, 38, true},
-    {kPlay, Span::kFromRight, 0, 21, 176, 48, true},
+    {kPresetLabel, Span::kFixed, 44, 14, 104, 26, true},
+    {kVanilla, Span::kFixed, 156, 14, 104, 26, true},
+    {kEnhanced, Span::kFixed, 268, 14, 136, 26, true},
+    {kFooterTitle, Span::kStretch, 44, 54, 260, 25, true},
+    {kFooterDetail, Span::kStretch, 44, 83, 260, 38, true},
+    {kPlay, Span::kFromRight, 0, 59, 176, 48, true},
     {kSetupLog, Span::kFromRight, 0, 28, 120, 32},
     {kCheckUpdates, Span::kFromRight, 0, 28, 152, 32, false, 132},
 }};
@@ -233,6 +239,7 @@ struct App {
   int content_height = kLogicalHeight;
   bool built = false;
   bool verified = false;
+  bool enhanced_preset = false;
   Job job = Job::kNone;
   COLORREF disc_color = kMuted;
   std::string last_error;
@@ -326,6 +333,48 @@ struct App {
     }
   }
 
+  void SelectPreset(bool enhanced) const {
+    if (!CheckRadioButton(window, kVanilla, kEnhanced,
+                          enhanced ? kEnhanced : kVanilla)) {
+      throw std::runtime_error("Cannot select the game mode.");
+    }
+    InvalidateRect(Find(kVanilla), nullptr, TRUE);
+    InvalidateRect(Find(kEnhanced), nullptr, TRUE);
+  }
+
+  void AddPresets(bool enhanced) {
+    enhanced_preset = enhanced;
+    Add(kPresetLabel, L"STATIC", L"Game mode", SS_LEFT | SS_CENTERIMAGE);
+    constexpr DWORD kRadio = BS_AUTORADIOBUTTON | BS_NOTIFY;
+    Add(kVanilla, L"BUTTON", L"&Vanilla", kRadio | WS_GROUP | WS_TABSTOP);
+    Add(kEnhanced, L"BUTTON", L"&Enhanced", kRadio);
+    for (const int id : {kVanilla, kEnhanced}) {
+      if (FAILED(SetWindowTheme(Find(id), L"", L""))) {
+        throw std::runtime_error("Cannot initialize game mode controls.");
+      }
+    }
+    SelectPreset(enhanced);
+  }
+
+  void SavePreset(bool enhanced) {
+    if (enhanced == enhanced_preset) return;
+    // Radio clicks must not save an unfinished edit in one of the path fields.
+    auto settings = LoadSettings(state);
+    if (!settings) {
+      SelectPreset(enhanced_preset);
+      Error(window, settings.error());
+      return;
+    }
+    settings->enhanced = enhanced;
+    if (auto saved = SaveSettings(state, *settings); !saved) {
+      SelectPreset(enhanced_preset);
+      Error(window, saved.error());
+      return;
+    }
+    enhanced_preset = enhanced;
+    SelectPreset(enhanced);
+  }
+
   void Build(const Settings& settings) {
     if (!card_brush || !input_brush) {
       throw std::runtime_error("Cannot initialize launcher colors.");
@@ -351,7 +400,9 @@ struct App {
     Add(kInstall, L"BUTTON", L"Install with winget", button, true);
     Add(kDownload, L"BUTTON", L"Download", button, true);
     Add(kDetails, L"BUTTON", L"Disc details", button, true);
-    Add(kFooterTitle, L"STATIC", L"Verify your disc to begin", SS_LEFT);
+    AddPresets(settings.enhanced);
+    Add(kFooterTitle, L"STATIC", L"Verify your disc to begin",
+        SS_LEFT | WS_GROUP);
     Add(kFooterDetail, L"STATIC",
         L"Only the supported USA dump can prepare assets or start the game.",
         SS_LEFT);
@@ -416,7 +467,8 @@ struct App {
   void Enable() {
     for (const auto& widget : widgets) {
       if (!widget.button && widget.id != kCue && widget.id != kSaves &&
-          widget.id != kFfmpeg) {
+          widget.id != kFfmpeg && widget.id != kVanilla &&
+          widget.id != kEnhanced) {
         continue;
       }
       const bool utility = widget.id == kSetupLog || widget.id == kDetails;
@@ -540,7 +592,7 @@ struct App {
       return value.empty() ? fs::path{} : fs::absolute(fs::path(value));
     };
     return {path(Text(Find(kCue))), path(Text(Find(kSaves))),
-            path(Text(Find(kFfmpeg)))};
+            path(Text(Find(kFfmpeg))), enhanced_preset};
   }
 
   void Bar(int percent) {
@@ -968,6 +1020,10 @@ struct App {
     }
     if (notification != BN_CLICKED) return;
     switch (id) {
+      case kVanilla:
+      case kEnhanced:
+        SavePreset(id == kEnhanced);
+        break;
       case kCueBrowse:
         Browse(kCue, Picker::kFile, L"*.cue;*.chd;*.bin");
         break;
@@ -1035,7 +1091,10 @@ struct App {
   LRESULT ColorControl(HDC dc, HWND control) const {
     const int id = GetDlgCtrlID(control);
     const bool edit = id == kCue || id == kSaves || id == kFfmpeg;
-    SetTextColor(dc, control == Find(kDiscState) ? disc_color : kText);
+    const bool selected = (id == kVanilla || id == kEnhanced) &&
+                          IsDlgButtonChecked(window, id) == BST_CHECKED;
+    const auto color = selected ? kGold : kText;
+    SetTextColor(dc, control == Find(kDiscState) ? disc_color : color);
     SetBkColor(dc, edit ? kInput : kCard);
     return reinterpret_cast<LRESULT>(edit ? input_brush : card_brush);
   }

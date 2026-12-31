@@ -322,6 +322,7 @@ class Host {
 struct Context {
   State& state;
   Host& host;
+  bool direct_menu = false;
 };
 
 // decomp: TITLE.PRG playNewGameSfx (src/TITLE/TITLE.PRG/22C.c:18; was

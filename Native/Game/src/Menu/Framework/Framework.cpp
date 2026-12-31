@@ -11,6 +11,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -885,10 +886,20 @@ constexpr std::int16_t kMenuDone = 2;
 // The item shortcut runs MAINMENU.PRG's item screen alone.
 constexpr std::uint8_t kItemShortcut = 5;
 
-// The main menu's ten entries and their enabled bits.
+// Only the original commands have stored unlock bits and overlay IDs.
 constexpr int kMainMenuEntries = 10;
-constexpr std::uint32_t kEntryCount = 10;
 constexpr std::uint32_t kMainMenuEntryBits = 0x3FF;
+struct ExtraCommand {
+  CommandPage page;
+  std::string_view label;
+};
+constexpr std::array<ExtraCommand, 3> kExtraCommands{{
+    {CommandPage::kConfig, "CONFIG"},
+    {CommandPage::kMods, "MODS"},
+    {CommandPage::kExit, "EXIT"},
+}};
+constexpr int kCommandCount = kMainMenuEntries + kExtraCommands.size();
+constexpr std::uint32_t kCommandBits = (1U << kCommandCount) - 1;
 constexpr std::uint32_t kShiftCountMask = 31;
 constexpr int kOpenMainMenu = 2;
 constexpr int kFirstSlideStep = 9;
@@ -937,27 +948,39 @@ constexpr int kCursorUvV = 48;
   return ((enabled >> (entry & kShiftCountMask)) & 1U) != 0;
 }
 
-// The first enabled entry from `entry` on, wrapping over the ten entries.
+bool EnhancedCommands(const State& state) {
+  return state.enhanced && state.shortcut_invoked == 0 &&
+         state.opened_without_main_menu == 0 &&
+         (state.action_restrictions & kOpenedByEvent) == 0;
+}
+
+int CommandCount(const State& state) {
+  return EnhancedCommands(state) ? kCommandCount : kMainMenuEntries;
+}
+
 [[nodiscard]] std::optional<std::uint32_t> NextEnabledEntry(
     Context& ctx, std::uint32_t enabled, std::uint32_t entry) {
-  if (!IsEntryEnabled(enabled, entry) && (enabled & kMainMenuEntryBits) == 0) {
+  if (enabled == 0) {
     ctx.host.Refuse("main menu without an enabled entry");
     return std::nullopt;
   }
+  const auto count = Word(CommandCount(ctx.state));
+  if (entry >= count) entry = 0;
   while (!IsEntryEnabled(enabled, entry)) {
-    entry = (entry + 1) % kEntryCount;
+    if (++entry == count) entry = 0;
   }
   return entry;
 }
 
 [[nodiscard]] std::optional<std::uint32_t> PreviousEnabledEntry(
     Context& ctx, std::uint32_t enabled, std::uint32_t entry) {
-  if ((enabled & kMainMenuEntryBits) == 0) {
+  if (enabled == 0) {
     ctx.host.Refuse("main menu without an enabled entry");
     return std::nullopt;
   }
+  const auto count = Word(CommandCount(ctx.state));
   do {
-    entry = (entry + kEntryCount - 1) % kEntryCount;
+    entry = entry == 0 ? count - 1 : entry - 1;
   } while (!IsEntryEnabled(enabled, entry));
   return entry;
 }
@@ -989,6 +1012,7 @@ void MarkRestrictedEntries(Context& ctx) {
 // UpdateMainMenuSelection(1 or 2): the menu table cleared and the enabled
 // entries' slide steps set.
 void PrepareMainMenu(Context& ctx, int mode, const Settings& settings) {
+  ctx.state.main_menu.panel = {};
   std::uint32_t selected = ctx.state.submenu_states[0];
   if (mode == kOpenMainMenu && settings.cursor_memory == 0) {
     selected = 0;
@@ -1002,7 +1026,7 @@ void PrepareMainMenu(Context& ctx, int mode, const Settings& settings) {
   std::ranges::fill(ctx.host.Strings(), std::uint8_t{0});
   std::ranges::fill(ctx.host.RowTypes(), 0);
   int step = kFirstSlideStep;
-  for (int entry = 0; entry < kMainMenuEntries; ++entry) {
+  for (int entry = 0; entry < CommandCount(ctx.state); ++entry) {
     if (IsEntryEnabled(settings.menu_flags, Word(entry))) {
       MenuItem(ctx, entry).animation_step = static_cast<std::uint8_t>(step++);
     }
@@ -1010,7 +1034,25 @@ void PrepareMainMenu(Context& ctx, int mode, const Settings& settings) {
   ctx.state.main_menu_cursor_animation = -step;
 }
 
+MenuRow& PlaceNativeCommand(Context& ctx, const RowPlacement& placement,
+                            std::string_view label) {
+  const auto text = Content::ParseNativeText(label, label);
+  if (!text) {
+    ctx.host.Refuse(text.error());
+  } else if (auto* row = SetMenuItemTokens(ctx, placement, label, *text)) {
+    return *row;
+  }
+  ctx.state.discard_row = {};
+  return ctx.state.discard_row;
+}
+
 MenuRow& PlaceCommand(Context& ctx, const RowPlacement& placement) {
+  if (placement.row >= kMainMenuEntries &&
+      placement.row < CommandCount(ctx.state)) {
+    return PlaceNativeCommand(
+        ctx, placement,
+        kExtraCommands.at(placement.row - kMainMenuEntries).label);
+  }
   if (auto* row = SetCommandTitle(ctx, static_cast<Submenu>(placement.row),
                                   placement)) {
     return *row;
@@ -1022,7 +1064,7 @@ MenuRow& PlaceCommand(Context& ctx, const RowPlacement& placement) {
 void SlideInMainMenu(Context& ctx, std::uint32_t enabled) {
   ++ctx.state.main_menu_cursor_animation;
   int shown = 0;
-  for (int entry = 0; entry < kMainMenuEntries; ++entry) {
+  for (int entry = 0; entry < CommandCount(ctx.state); ++entry) {
     if (!IsEntryEnabled(enabled, Word(entry))) {
       continue;
     }
@@ -1057,11 +1099,138 @@ void ExplainRestriction(Context& ctx, std::uint32_t entry, std::uint32_t held) {
   ctx.host.ShowCommandRestriction(static_cast<std::size_t>(reason));
 }
 
+constexpr int kPanelChoiceRow = 4;
+constexpr int kPanelMessageRow = 2;
+constexpr int kPanelMessageX = 96;
+
+struct PanelText {
+  std::string_view title;
+  std::string_view message;
+  std::string_view first = "BACK";
+  std::string_view second{};
+};
+
+PanelText CommandPanelText(CommandPage page) {
+  switch (page) {
+    case CommandPage::kConfig:
+      return {"CONFIG", "No extra settings available."};
+    case CommandPage::kMods:
+      return {"MODS", "No mods available."};
+    case CommandPage::kExit:
+      return {"EXIT", "Where would you like to go?", "TITLE SCREEN", "DESKTOP"};
+    case CommandPage::kConfirmTitle:
+      return {"EXIT", "Return to the title screen?", "NO", "YES"};
+    case CommandPage::kConfirmDesktop:
+      return {"EXIT", "Exit to the desktop?", "NO", "YES"};
+    default:
+      throw std::logic_error("Invalid enhanced command page");
+  }
+}
+
+bool ConfirmingExit(CommandPage page) {
+  return page == CommandPage::kConfirmTitle ||
+         page == CommandPage::kConfirmDesktop;
+}
+
+int FirstChoiceRow(CommandPage page) {
+  return ConfirmingExit(page) ? kPanelChoiceRow + 1 : kPanelChoiceRow;
+}
+
+void SlidePanelRow(Context& ctx, int line, int x, std::string_view label,
+                   bool selected = false) {
+  auto& row = PlaceNativeCommand(
+      ctx,
+      {.row = line,
+       .x = kScreenWidth,
+       .y = kFirstRowY + line * kRowSpacing,
+       .w = kScreenWidth - x,
+       .background_width = line == 0 ? kEntryTitleBackground : 0},
+      label);
+  row.state = RowState::kSlideX;
+  row.target0 = static_cast<std::int16_t>(x);
+  row.selected = selected;
+}
+
+void OpenCommandPanel(Context& ctx, CommandPage page, int selected = 0) {
+  const auto text = CommandPanelText(page);
+  ctx.state.main_menu.panel = {.page = page, .choice = selected};
+  std::ranges::fill(ctx.host.Rows(), MenuRow{});
+  SetCommandLabel(ctx, MenuCommand::kMenu);
+  SlidePanelRow(ctx, 0, kEntryTitleX, text.title, true);
+  SlidePanelRow(ctx, kPanelMessageRow, kPanelMessageX, text.message);
+  if (ConfirmingExit(page)) {
+    SlidePanelRow(ctx, kPanelMessageRow + 1, kPanelMessageX,
+                  "Unsaved progress will be lost.");
+  }
+  const int first = FirstChoiceRow(page);
+  SlidePanelRow(ctx, first, kMainMenuX, text.first, selected == 0);
+  if (!text.second.empty()) {
+    SlidePanelRow(ctx, first + 1, kMainMenuX, text.second, selected == 1);
+  }
+}
+
+void UpdateCommandPanel(Context& ctx, const Settings& settings) {
+  auto& panel = ctx.state.main_menu.panel;
+  const auto page = panel.page;
+  const bool back_only =
+      page == CommandPage::kConfig || page == CommandPage::kMods;
+  const bool confirm = ConfirmingExit(page);
+  const auto buttons = ctx.host.Input();
+  SetCommandLabel(ctx, MenuCommand::kMenu);
+  if (!AreMenuRowsIdle(ctx)) return;
+  if ((buttons.pressed & (kPadRUp | kPadRDown)) != 0 ||
+      ((buttons.pressed & kPadRRight) != 0 &&
+       (back_only || (confirm && panel.choice == 0)))) {
+    ctx.host.PlaySound(MenuSound::kLeave);
+    if (confirm) {
+      OpenCommandPanel(ctx, CommandPage::kExit,
+                       page == CommandPage::kConfirmDesktop ? 1 : 0);
+    } else {
+      PrepareMainMenu(ctx, 1, settings);
+    }
+    return;
+  }
+  if ((buttons.pressed & kPadRRight) != 0) {
+    ctx.host.PlaySound(MenuSound::kSelect);
+    if (page == CommandPage::kExit) {
+      OpenCommandPanel(ctx, panel.choice == 0 ? CommandPage::kConfirmTitle
+                                              : CommandPage::kConfirmDesktop);
+    } else if (confirm) {
+      panel.page = page == CommandPage::kConfirmTitle
+                       ? CommandPage::kLeaveForTitle
+                       : CommandPage::kLeaveForDesktop;
+    }
+    return;
+  }
+  const int first = FirstChoiceRow(page);
+  // Carrying a held direction into the prompt must never select Yes.
+  if (!back_only && (buttons.pressed & (kPadLUp | kPadLDown)) != 0) {
+    ctx.host.PlaySound(MenuSound::kChange);
+    panel.choice = 1 - panel.choice;
+  }
+  if (!back_only) MenuItem(ctx, first + 1 - panel.choice).selected = 0;
+  MenuItem(ctx, first + panel.choice).selected = 1;
+  auto& step = ctx.state.main_menu_cursor_animation;
+  step = DrawMainMenuCursor(ctx, step, first + panel.choice);
+}
+
 int SelectMainMenuEntry(Context& ctx, std::uint32_t enabled) {
   const Buttons buttons = ctx.host.Input();
   std::uint32_t selected = ctx.state.submenu_states[0];
   MenuRow& previous_row = MenuItem(ctx, static_cast<int>(selected));
   if ((buttons.pressed & kPadRRight) != 0) {
+    if (selected >= kMainMenuEntries) {
+      if (selected >= Word(CommandCount(ctx.state)) ||
+          ctx.state.control.loading) {
+        ctx.host.PlaySound(MenuSound::kInvalid);
+        return 0;
+      }
+      ctx.host.PlaySound(MenuSound::kSelect);
+      ctx.host.SetInformationBoxState(kInformationBoxHidden);
+      OpenCommandPanel(ctx,
+                       kExtraCommands.at(selected - kMainMenuEntries).page);
+      return 0;
+    }
     ctx.host.PlaySound(MenuSound::kSelect);
     previous_row.selected = 1;
     previous_row.background_width = 1;
@@ -1082,7 +1251,7 @@ int SelectMainMenuEntry(Context& ctx, std::uint32_t enabled) {
     selected = *previous;
   }
   if ((buttons.repeat & kPadLDown) != 0) {
-    selected = (selected + 1) % kEntryCount;
+    ++selected;
   }
   const auto next = NextEnabledEntry(ctx, enabled, selected);
   if (!next) {
@@ -1257,6 +1426,7 @@ void SelectFromMainMenu(Context& ctx) {
 
 void CancelPendingMenuOverlay(Context& ctx) {
   if (ctx.state.control.loading == 0) return;
+  ctx.state.main_menu.panel = {};
   ctx.host.ForgetOverlayLoad();
   ctx.state.loaded_sub_menu = -1;
   ctx.state.control = {.current_menu = kMenuClosed};
@@ -1318,13 +1488,26 @@ OverlayLoadResult LoadMenuOverlay(Context& ctx, int packed_menu_state) {
 
 // decomp: BATTLE.PRG func_800C930C (src/BATTLE/BATTLE.PRG/5BF94.c:2380)
 int UpdateMainMenuSelection(Context& ctx, int mode) {
-  const Settings settings = ctx.host.MenuSettings();
+  Settings settings = ctx.host.MenuSettings();
+  settings.menu_flags &= kMainMenuEntryBits;
+  if (EnhancedCommands(ctx.state)) {
+    settings.menu_flags |= kCommandBits & ~kMainMenuEntryBits;
+  }
   if (mode != 0) {
     PrepareMainMenu(ctx, mode, settings);
     return 0;
   }
   if (ctx.state.main_menu_cursor_animation < 0) {
     SlideInMainMenu(ctx, settings.menu_flags);
+    return 0;
+  }
+  if (ctx.state.main_menu.panel.page != CommandPage::kRoot) {
+    if (!EnhancedCommands(ctx.state)) {
+      PrepareMainMenu(ctx, 1, settings);
+      return 0;
+    }
+    if (ctx.state.control.loading != 0) return 0;
+    UpdateCommandPanel(ctx, settings);
     return 0;
   }
   return SelectMainMenuEntry(ctx, settings.menu_flags);
@@ -1362,7 +1545,7 @@ void UpdateMenuOverlay(Context& ctx) {
     }
   }
   if (packed_menu_state >= kMenuClosing || selected == 0) {
-    for (int i = 0; i < kMainMenuEntries; ++i) {
+    for (int i = 0; i < CommandCount(ctx.state); ++i) {
       DrawMenuItem(ctx, MenuItem(ctx, i));
     }
   }
@@ -1565,6 +1748,7 @@ void PrepareWorkspace(Context& ctx) {
 // func_800CA9C0)
 void InitGameInterface(Context& ctx) {
   ctx.host.ResetBattleInterface();
+  ctx.state.main_menu.panel = {};
   ctx.state.loaded_sub_menu = -1;
   ctx.state.unused_interface_flag = 0;
   ctx.host.ForgetWorkspace();
@@ -1582,6 +1766,7 @@ void InitGameInterface(Context& ctx) {
 }
 
 void ResetBattleProgramState(State& state) noexcept {
+  state.main_menu.panel = {};
   state.shortcut_invoked = 0;
   state.opened_without_main_menu = 0;
   state.unlocked_break_art = 0;
@@ -1706,6 +1891,7 @@ int OpenShortcutMenu(Context& ctx, int shortcut) {
 // func_800CB114)
 void ReleaseMenuRows(Context& ctx) {
   CancelPendingMenuOverlay(ctx);
+  ctx.state.main_menu.panel = {};
   if (!ctx.host.Rows().empty()) {
     ctx.host.ReleaseWorkspace();
   }

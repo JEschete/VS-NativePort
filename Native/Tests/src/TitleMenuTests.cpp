@@ -1754,6 +1754,17 @@ TEST_CASE("Title run sets a new game up in order", "[title][title-menu]") {
   CHECK(host.Precedes("StartIntroMovie", "DisplayOn"));
 }
 
+TEST_CASE("Returning from the command menu opens title without the movie",
+          "[title-menu][preset]") {
+  Fixture fixture;
+  fixture.context.direct_menu = true;
+  CHECK(RunNewGame(fixture) == 0);
+  CHECK(fixture.host.Count("StartIntroMovie") == 0);
+  CHECK(fixture.host.Count("PlayIntroMovie") == 0);
+  CHECK(fixture.host.Precedes("ResetSession", "DisplayOn"));
+  CHECK(fixture.host.exits == std::vector<title::ExitPlan>{title::PlanExit(0)});
+}
+
 TEST_CASE("Title fade services the soundtrack before its 100 ms queue runs dry",
           "[title][title-menu][intro-audio]") {
   Fixture fixture;

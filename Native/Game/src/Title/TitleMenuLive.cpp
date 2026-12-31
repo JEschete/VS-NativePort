@@ -418,7 +418,10 @@ TitleScreenInstance& LiveTitleScreen() {
 int RunLive(std::optional<VS::Boot::ClearSaveOffer> clear_save) {
   TitleScreenInstance& screen = LiveTitleScreen();
   screen.host.OfferClearSave(clear_save);
-  Context context{.state = screen.menu, .host = screen.host};
+  Context context{.state = screen.menu,
+                  .host = screen.host,
+                  .direct_menu = std::exchange(
+                      Boot::LiveSessionState().return_to_title_menu, false)};
   const int result = Run(context);
   screen.host.ResetFileMenuResources();
   screen.host.ReleaseArt();

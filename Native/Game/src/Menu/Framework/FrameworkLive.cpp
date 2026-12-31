@@ -1434,6 +1434,11 @@ Content::DiscQueueSlot* BeginLiveMenuImageRead(MenuImageKind kind,
 
 State& SessionState() { return frameworkState; }
 
+bool LiveFileScreenActive() {
+  return dataMenuScreen.Active() || gameOverScreen.Active() ||
+         containerSaveScreen.Active();
+}
+
 std::uint64_t LiveBridgeCallsInOwnedFrames() {
   return bridgeCallsInOwnedFrames;
 }

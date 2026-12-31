@@ -11,6 +11,7 @@ namespace VS::Boot {
 using SessionEntry = int (*)();
 
 [[nodiscard]] SessionState& LiveSessionState() noexcept;
+void SetLiveEnhancedMenu(bool enabled);
 
 // Runs a session of the production modes from boot until the game loop
 // returns. Must run on the game fiber.

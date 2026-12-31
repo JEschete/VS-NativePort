@@ -15,6 +15,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Battle/HudRenderingLiveFixture.hpp"
+#include "Content/BattleNotices.hpp"
 #include "Content/CdDriveLive.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
@@ -27,6 +28,7 @@
 #include "Effects/ScreenEffectState.hpp"
 #include "Extract/ImageConversion.hpp"
 #include "Field/GameModeLive.hpp"
+#include "Input/Actions.hpp"
 #include "Items/ItemHandle.hpp"
 #include "Legacy/Psx.hpp"
 #include "Legacy/Render/LibGpu.hpp"
@@ -1325,6 +1327,112 @@ TEST_CASE("Command slides and restriction reasons use the same selected row",
   CHECK(fw::MenuItem(f.ctx, 0).unselectable == 1);
   CHECK(f.host.restriction_reason == 1);
   CHECK(f.host.refusals.empty());
+}
+
+namespace {
+using fw::CommandPage;
+using VS::Input::Button;
+
+struct CommandFixture : Fixture {
+  std::array<std::uint16_t, VS::Render::kVariableFontGlyphCount> widths{};
+  std::array<std::uint8_t, 36> steps{};
+  std::array<std::uint8_t, 256> cursor{};
+
+  explicit CommandFixture(bool enhanced) {
+    state.enhanced = enhanced;
+    widths.fill(6);
+    tables.glyph_widths = widths;
+    tables.row_animation_steps = steps;
+    tables.cursor_brightness = cursor;
+    host.settings.menu_flags = 0x3FF;
+    for (auto id : content::kCommandTitles) {
+      host.catalog.strings[std::string(id)] = {{.identity = "A"}};
+    }
+    fw::UpdateMainMenuSelection(ctx, 2);
+    while (state.main_menu_cursor_animation < 0) {
+      fw::UpdateMainMenuSelection(ctx, 0);
+    }
+  }
+
+  void Press(Button button) {
+    host.buttons = {.pressed = button, .repeat = button, .held = button};
+    fw::UpdateMenuOverlay(ctx);
+  }
+};
+}  // namespace
+
+TEST_CASE("Command wrapping follows the visible rows and their pixel positions",
+          "[menu-framework][preset]") {
+  const bool enhanced = GENERATE(false, true);
+  CommandFixture f(enhanced);
+  const int last = enhanced ? 12 : 9;
+  CHECK(f.host.rows.at(last).y == (enhanced ? 210 : 162));
+  CHECK(f.host.rows.at(last + 1).state == fw::RowState::kInactive);
+  f.host.buttons.repeat = Button::Up;
+  fw::UpdateMainMenuSelection(f.ctx, 0);
+  CHECK(f.state.submenu_states[0] == last);
+  REQUIRE_FALSE(f.host.sprites.empty());
+  CHECK(f.host.sprites.back().geometry.packed_position ==
+        fw::PackXy(180, enhanced ? 202 : 154));
+  f.Press(Button::Down);
+  CHECK(f.state.submenu_states[0] == 0);
+  CHECK(f.host.refusals.empty());
+}
+
+TEST_CASE("Enhanced commands never load event overlays or change unlocks",
+          "[menu-framework][preset]") {
+  CommandFixture f(true);
+  const auto page = GENERATE(CommandPage::kConfig, CommandPage::kMods);
+  f.Press(Button::Up);
+  f.Press(Button::Up);
+  if (page == CommandPage::kConfig) f.Press(Button::Up);
+  const auto entry = f.state.submenu_states[0];
+  f.Press(Button::Circle);
+  CHECK(f.state.main_menu.panel.page == page);
+  CHECK(f.host.rows[2].native_text_slot != 0);
+  f.Press(Button::Cross);
+  CHECK(f.state.main_menu.panel.page == CommandPage::kRoot);
+  CHECK(f.state.submenu_states[0] == entry);
+  CHECK(f.host.overlay_begins.empty());
+  CHECK(f.host.submenus_run.empty());
+  CHECK(f.host.refusals.empty());
+}
+
+TEST_CASE("Both exits require a fresh direction and confirmation after No",
+          "[menu-framework][preset]") {
+  CommandFixture f(true);
+  const bool desktop = GENERATE(false, true);
+  f.Press(Button::Up);
+  f.Press(Button::Circle);
+  REQUIRE(f.state.main_menu.panel.page == CommandPage::kExit);
+  if (desktop) f.Press(Button::Down);
+  f.Press(Button::Circle);
+  const auto& panel = f.state.main_menu.panel;
+  CHECK(panel.page ==
+        (desktop ? CommandPage::kConfirmDesktop : CommandPage::kConfirmTitle));
+  f.host.buttons = {.repeat = Button::Down, .held = Button::Down};
+  fw::UpdateMenuOverlay(f.ctx);
+  f.Press(Button::Circle);
+  REQUIRE(panel.page == CommandPage::kExit);
+  f.Press(Button::Circle);
+  f.Press(Button::Down);
+  f.Press(Button::Circle);
+  CHECK(panel.page == (desktop ? CommandPage::kLeaveForDesktop
+                               : CommandPage::kLeaveForTitle));
+  CHECK(f.host.overlay_begins.empty());
+  CHECK(f.host.refusals.empty());
+}
+
+TEST_CASE("An overlay still loading cannot open an Enhanced exit prompt",
+          "[menu-framework][preset]") {
+  CommandFixture f(true);
+  f.Press(Button::Up);
+  f.state.control.loading = 1;
+  f.host.overlay_result = OverlayLoadResult::kPending;
+  f.Press(Button::Circle);
+  CHECK(f.state.main_menu.panel.page == CommandPage::kRoot);
+  CHECK(f.state.control.loading == 1);
+  CHECK(f.host.sounds.back() == fw::MenuSound::kInvalid);
 }
 
 TEST_CASE("Native row labels reject unknown strings and unbound values",

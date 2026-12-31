@@ -38,6 +38,11 @@ a feature for player controls and `config\enhancements.json`. A switch applies a
 restart; a consumer that refuses it keeps the previous mode. Widescreen
 ([#90](https://github.com/JEschete/VS-NativePort/issues/90)) stays at most in preparation until the owner approves it.
 
+The [launcher experiment](https://github.com/JEschete/VS-NativePort/issues/753)
+uses one build. Vanilla is the default and hides the additional commands.
+Enhanced adds Config, Mods and Exit; choosing it does not approve any planned
+feature or replace individual live controls.
+
 ### Phase 3: Go wild
 
 | Sub-phase | Scope |

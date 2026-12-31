@@ -55,7 +55,8 @@ setup.
    optional **winget** installation of `Gyan.FFmpeg`. Installing software is
    optional and may require Windows approval. After installing, click **Detect**.
    Not every FFmpeg build can be used; see [Which FFmpeg to use](#which-ffmpeg-to-use).
-6. Press **Play**. First-time setup extracts disc files, converts the intro and
+6. Choose **Vanilla** (default) or **Enhanced** under **Game mode**, then
+   press **Play**. First-time setup extracts disc files, converts the intro and
    streamed audio, imports music/sound banks, and checks the outputs before
    launching the game. This can take several minutes. The launcher and the
    conversion console show the current step. Leave the console open; closing
@@ -67,6 +68,18 @@ setup.
    the assets once more.
    Assets from the earlier unverified-checksum launcher require one preparation
    update; previous assets are removed only after the replacement is activated.
+
+## Game mode
+
+Both modes use the same game, assets and saves. The launcher remembers your
+choice. **Vanilla** keeps the original command menu and leaves your Enhanced
+preferences untouched. Running `VS.Desktop.exe` directly defaults to Vanilla.
+
+**Enhanced** adds **Config**, **Mods** and **Exit** below **Quick Manual**.
+Config and Mods are empty in this experiment. **Exit** lets you choose
+**Title Screen** or **Desktop**, then asks for confirmation with **No**
+selected. **Yes** discards unsaved progress; it does not create a save.
+Press Cross to go back.
 
 ## Which FFmpeg to use
 

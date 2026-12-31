@@ -470,6 +470,7 @@ struct RunSettings {
   int frame_tick_step = 0;
   bool devices = true;
   bool gpu_validation = false;
+  bool enhanced = false;
   Capture capture;
   InputScript script;
   std::vector<DebugZoneJump> zone_jumps;
@@ -509,6 +510,10 @@ RunSettings ParseRunSettings(int argc, char** argv) {
   settings.development_switches = ParseDevelopmentSwitches(argc, argv);
   for (int i = 1; i < argc; ++i) {
     const std::string_view option = argv[i];
+    if (option == "--enhanced") {
+      settings.enhanced = true;
+      continue;
+    }
     if (option == "--fixed-frame-ticks") {
       constexpr unsigned kMaxFrameTickStep = 262;
       if (i + 1 == argc) {
@@ -691,7 +696,7 @@ class HostEnhancements {
           kProbeFeature.id, {"off", "on", "broken"}, probe_.Applier());
       if (!attached) throw std::logic_error(attached.error());
     }
-    if (!run.enhancement_config) return;
+    if (!run.enhanced || !run.enhancement_config) return;
     const auto problems = Platform::LoadEnhancementPreferences(
         settings_, *run.enhancement_config);
     if (trace_ != nullptr) {
@@ -714,6 +719,18 @@ class HostEnhancements {
   }
 
   void Mark(PresentedFrame& frame) const { probe_.Mark(frame); }
+
+  nlohmann::json ActiveModes() const {
+    auto modes = nlohmann::json::object();
+    for (const auto& feature : Platform::PhaseTwoEnhancements()) {
+      const auto mode = settings_.Mode(feature.id);
+      if (!mode.empty()) modes[feature.id] = mode;
+    }
+    if (!settings_.IsBase(kProbeFeature.id)) {
+      modes[kProbeFeature.id] = settings_.Mode(kProbeFeature.id);
+    }
+    return modes;
+  }
 
  private:
   void Request(const DevelopmentSwitch& request, u64 tick) {
@@ -813,6 +830,7 @@ bool RunLogicalTick(Game::GameApp& game, Input::InputSystem& input,
                       Input::DescribeButtons(pad.pressed));
   }
   game.Tick(pad, true);
+  if (game.Finished()) return false;
   if (trace != nullptr) {
     if (trace_frames) {
       const auto state = Game::InspectGameplay();
@@ -841,7 +859,18 @@ bool RunLogicalTick(Game::GameApp& game, Input::InputSystem& input,
   return shown;
 }
 
-int RunGame(const RunSettings& settings, Game::GameplayTrace* trace) {
+void RecordSessionExit(Game::GameplayTrace& trace, const Game::GameApp& game,
+                       u64 skipped_presentations) {
+  const auto mode = game.CurrentMode();
+  trace.Event("host.exit",
+              {{"ticks", game.Ticks()},
+               {"skipped_presentations", skipped_presentations},
+               {"game_finished", game.Finished()},
+               {"mode", mode ? Boot::ModeName(*mode) : "none"}},
+              game.Ticks());
+}
+
+void ConfigureGameRun(const RunSettings& settings, Game::GameplayTrace* trace) {
   ConfigureEffectPathTrace(settings, trace);
   Core::StepFrameCounterTicks(settings.frame_tick_step);
   if (settings.frame_tick_step != 0) {
@@ -851,7 +880,11 @@ int RunGame(const RunSettings& settings, Game::GameplayTrace* trace) {
   VS::Core::LogInfo("boot", "run: tick limit={}, speed={}, scripted presses={}",
                     settings.max_ticks, settings.speed,
                     settings.script.presses.size());
+}
 
+int RunGame(const RunSettings& settings, HostEnhancements& enhancements,
+            Game::GameplayTrace* trace) {
+  ConfigureGameRun(settings, trace);
   Platform::App app;
   if (auto r = app.Init({}); !r) {
     ReportStartupFailure("Window initialization failed", r.error(), nullptr);
@@ -886,8 +919,8 @@ int RunGame(const RunSettings& settings, Game::GameplayTrace* trace) {
     input.SetDevicesEnabled(false);
     VS::Core::LogInfo("input", "--scripted: keyboard and gamepad ignored");
   }
-  Game::GameApp game({settings.save_directory});
-  HostEnhancements enhancements(settings, trace);
+  Game::GameApp game({.save_directory = settings.save_directory,
+                      .enhanced = settings.enhanced});
   Platform::ProgressWatchdog watchdog(settings.max_ticks != 0);
   Core::FrameClock clock;
   double last = app.NowSeconds();
@@ -917,7 +950,9 @@ int RunGame(const RunSettings& settings, Game::GameplayTrace* trace) {
       }
       shown = RunLogicalTick(game, input, watchdog, settings, zone_jumps,
                              enhancements, trace, frame);
+      if (game.Finished()) break;
     }
+    if (game.Finished()) break;
     if (ticks == 0) {
       shown = UpdatePresentedFrame(frame);
       enhancements.Mark(frame);
@@ -932,20 +967,51 @@ int RunGame(const RunSettings& settings, Game::GameplayTrace* trace) {
       break;
     }
   }
-  if (trace != nullptr) {
-    const auto mode = game.CurrentMode();
-    trace->Event("host.exit",
-                 {{"ticks", game.Ticks()},
-                  {"skipped_presentations", skipped_presentations},
-                  {"game_finished", game.Finished()},
-                  {"mode", mode ? Boot::ModeName(*mode) : "none"}},
-                 game.Ticks());
-  }
+  if (trace != nullptr) RecordSessionExit(*trace, game, skipped_presentations);
   return 0;
 }
 
-int RunDesktop(int argc, char** argv, Game::GameplayTrace* trace) {
+void RecordSessionStart(Game::GameplayTrace& trace,
+                        const Game::TraceOptions& options,
+                        const RunSettings& settings,
+                        const HostEnhancements& enhancements) {
+  const auto directory = Platform::ExecutableDir();
+  const auto source = Game::TraceSourceProvenance(directory);
+  const auto preset = settings.enhanced ? "enhanced" : "vanilla";
+  const auto modes = enhancements.ActiveModes();
+  Game::WriteTraceManifest(
+      trace.Directory(),
+      {{"schema", 1},
+       {"host", "desktop"},
+       {"detailed_logging", true},
+       {"verification_log", options.verification_log},
+       {"frame_logging", trace.FramesEnabled()},
+       {"gpu_validation_requested", settings.gpu_validation},
+       {"preset", preset},
+       {"enhancements", modes},
+       {"build", __DATE__ " " __TIME__},
+       {"revision", source.at("revision")},
+       {"worktree", source.at("worktree")},
+       {"source_status", source.at("status")},
+       {"arguments", settings.arguments},
+       {"compatibility_log", (directory / "vs-native.log").string()}});
+  Core::LogInfo("diagnostics", "detailed logs: {}", trace.Directory().string());
+  Core::LogInfo("enhancement", "preset={} enhancements={}", preset,
+                modes.dump());
+  trace.Event("host.start", {{"detailed_logging", true},
+                             {"preset", preset},
+                             {"enhancements", modes}});
+}
+
+int RunDesktop(int argc, char** argv, Game::GameplayTrace* trace,
+               const Game::TraceOptions& options) {
   Platform::InstallCrashHandler();
+  const auto settings = ParseRunSettings(argc, argv);
+  HostEnhancements enhancements(settings, trace);
+  enhancements.ApplyAt(0);
+  if (trace != nullptr) {
+    RecordSessionStart(*trace, options, settings, enhancements);
+  }
   std::unique_ptr<Content::Disc> disc;
   if (auto disc_path = LocateDisc(argc, argv)) {
     if (auto opened = Content::Disc::Open(*disc_path)) {
@@ -994,7 +1060,7 @@ int RunDesktop(int argc, char** argv, Game::GameplayTrace* trace) {
     trace->Event("content.data",
                  {{"data_root", Platform::PathText(fs::absolute(*data_root))}});
   }
-  return RunGame(ParseRunSettings(argc, argv), trace);
+  return RunGame(settings, enhancements, trace);
 }
 
 }  // namespace
@@ -1015,32 +1081,11 @@ int main(int argc, char** argv) try {
     trace = std::make_unique<Game::GameplayTrace>(
         directory / "game-logs", "desktop", directory / "vs-native.log",
         trace_options);
-    const auto source = Game::TraceSourceProvenance(directory);
-    Game::WriteTraceManifest(
-        trace->Directory(),
-        {{"schema", 1},
-         {"host", "desktop"},
-         {"detailed_logging", true},
-         {"verification_log", trace_options.verification_log},
-         {"frame_logging", trace->FramesEnabled()},
-         {"gpu_validation_requested",
-          Render::ChooseGpuValidation(argc, argv, kGpuValidationDefault)},
-         {"build", __DATE__ " " __TIME__},
-         {"revision", source.at("revision")},
-         {"worktree", source.at("worktree")},
-         {"source_status", source.at("status")},
-         {"arguments", std::vector<std::string>(argv, argv + argc)},
-         {"compatibility_log", (directory / "vs-native.log").string()}});
   }
   int result = 1;
   try {
     if (ConfigureLogging(argc, argv, trace.get())) {
-      if (trace != nullptr) {
-        VS::Core::LogInfo("diagnostics", "detailed logs: {}",
-                          trace->Directory().string());
-        trace->Event("host.start", {{"detailed_logging", true}});
-      }
-      result = RunDesktop(argc, argv, trace.get());
+      result = RunDesktop(argc, argv, trace.get(), trace_options);
     }
   } catch (const std::exception& error) {
     VS::Core::LogError("boot", "{}", error.what());

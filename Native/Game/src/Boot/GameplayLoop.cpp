@@ -536,7 +536,11 @@ bool RunGameplayRoom(GameplayLoopState& state, GameplayLoopHost& host) {
   }
   host.SetMenuRequestQueued(false);
   do {
-    static_cast<void>(RunGameplayFrame(state, host));
+    if (RunGameplayFrame(state, host)) {
+      const auto exit = host.TakeMenuExit();
+      if (exit == MenuExit::kTitle) host.ResetToTitle();
+      if (exit != MenuExit::kNone) return false;
+    }
   } while (!IsRoomExitComplete(host));
   host.UnloadCurrentRoom();
   return true;

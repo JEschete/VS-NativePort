@@ -91,25 +91,12 @@ cd VS-NativePort
 
 ### Tester ZIP (no build tools required)
 
-The Windows tester package includes `VS.Launcher.exe`, the Release game and
-extractor, app-local MSVC/runtime DLLs, dependency checks and license notices.
-See [TESTER_RELEASE.md](TESTER_RELEASE.md) for the complete first-run flow.
-The launcher has disc (`.cue`, `.bin` or `.chd`), save-folder and FFmpeg pickers,
-a Play button, a download link and an optional winget installation action. The
-disc is checked before setup. Unsupported editions/layouts fail explicitly.
-First-launch saves default beside the executable; disc/FFmpeg fields are blank.
-Only that user's own local settings are restored on later launches.
-
-Play prepares assets in `assets` beside the executable (or in an explicit
-`--state-dir`). It runs the existing C++ `extract` (including movie/streams) and
-`audio` bank stages, then checks the manifest/output files and writes a
-versioned completion inventory. Later plays check source identity and all
-inventoried file sizes before reuse. This is the current extraction pipeline,
-not the deferred all-format native conversion described in section 5.
-Replaced asset sets are deleted after successful activation; staging leftovers
-are cleaned at the next launch. Saves default to the local `saves` directory;
-selected external folders remain supported through `--save-dir`. The launcher
-migrates legacy AppData state once; see [TESTER_RELEASE.md](TESTER_RELEASE.md).
+The Windows tester ZIP includes `VS.Launcher.exe`, Release Desktop and Extract,
+runtime DLLs, dependency checks and licenses. Vanilla and Enhanced share one
+installation, prepared `assets` and `saves`. Both folders default beside the
+launcher; `--state-dir` and `--save-dir` override those locations.
+See [TESTER_RELEASE.md](TESTER_RELEASE.md) for setup, upgrades, file ownership
+and the game mode selector.
 
 Build Release, then create the local ZIP:
 
@@ -571,7 +558,8 @@ build\Release\VS.Desktop.exe
 | `--verify-all` | Desktop and Combat Lab: hash every required original source/dependency, ignoring cached size/time stamps. Use after tools that preserve file timestamps, or when checking source integrity. |
 | `--save-dir <dir>` | Override the native save directory. Use a dedicated ignored directory for tests; the default is `saves` beside the executable. |
 | `--input-config <file>` | Read key and gamepad bindings from this file instead of `config\input.json` beside the executable. See [Controls](#controls). |
-| `--enhancement-config <file>` | Phase 2 settings; default `config\enhancements.json`, none with `--scripted`. Debug: `--dev-enhancement <t:feature:mode,...>`. |
+| `--enhanced` | Opt into the Enhanced command menu for this run. Without it Desktop starts Vanilla, independent of the launcher selection. |
+| `--enhancement-config <file>` | Enhanced preferences; default `config\enhancements.json`, none with `--scripted`. Vanilla does not read or rewrite them. Debug: `--dev-enhancement <t:feature:mode,...>`. |
 | `--frames <n>` | Stop after `n` logical ticks (NTSC fields: 60000/1001, approximately 59.94 per second). |
 | `--capture <dir> --at <t1,first:last,...>` | Write `frame_<t>.bmp` at individual ticks or every tick in positive inclusive ranges, e.g. `--at 100,200:500`. Ranges are stored without expanding the command line or allocating one entry per tick. A selected tick with no display image records the host's black presentation instead of silently omitting the frame. For continuous comparisons use `--speed 1`; large selections produce one BMP per selected tick, so bound the run and preserve verified lossless video before removing redundant frames. |
 | `--press <t:Buttons,...>` | Scripted presses, each held 3 ticks, e.g. `3400:Down,3500:Circle` (names: Up Down Left Right Cross Circle Square Triangle L1 R1 L2 R2 L3 R3 Start Select, joined with `+`). |
@@ -646,6 +634,13 @@ successful gameplay round trip.
 Debug keeps `session.log` and `events.jsonl` in `build\Debug\Desktop\game-logs\<run>\`, mirroring the current text log to
 `vs-native.log`. Console output is Warn/Error only. Tick and lifecycle/warning/error boundaries flush buffered
 logs even without frames. See [Logging](COMBAT_LAB.md#logging).
+Desktop records `preset` (`vanilla` or `enhanced`) and effective `enhancements`
+in the Debug `manifest.json`, `host.start` event and startup log. An empty
+object means no option is active. Later changes use `enhancement.apply`.
+Keep selected comparison screenshots locally in the gitignored
+`images\<issue>-<topic>\<date>\<revision-and-build>\<route>\` folder. Use
+zero-padded tick names and retain the preset and source revision (including
+dirty state) with each capture. Never commit or upload game imagery.
 `[tick=N]` is the logical tick (0 at startup), not wall time.
 For a local native-mix recording, set `VS_AUDIO_CAPTURE` to an absolute file path before launching.
 The file is raw **48,000 Hz, two-channel f32le** PCM submitted to SDL; it excludes the independently bound

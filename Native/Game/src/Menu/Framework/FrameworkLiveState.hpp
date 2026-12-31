@@ -33,6 +33,7 @@ namespace VS::Menu::Framework {
 // them; the menu hosts, the battle flow and the diagnostics read and write
 // them here.
 [[nodiscard]] State& SessionState();
+[[nodiscard]] bool LiveFileScreenActive();
 
 // A list the host allocated or adopted, and its entry count.
 struct TrackedItems {

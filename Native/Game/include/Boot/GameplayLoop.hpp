@@ -17,6 +17,8 @@ namespace VS::Boot {
 using FieldControlMode = Field::FieldControlMode;
 using ScreenTransitionStep = Field::TransitionStep;
 
+enum class MenuExit { kNone, kTitle, kDesktop };
+
 // VS::Battle::actionFlowMode while the control mode is kBattleAction.
 enum class BattleActionFlow : std::int32_t {
   kIdle = 0,
@@ -270,6 +272,8 @@ class GameplayLoopHost {
   virtual void RunActorAiUpdateStages() = 0;
   virtual void UpdateActorNavigationOverrides() = 0;
   virtual void PresentFrame() = 0;
+  // Consume a confirmed request only once the field frame has closed.
+  [[nodiscard]] virtual MenuExit TakeMenuExit() = 0;
 };
 
 // One frame of 146C.c:7558's inner loop. Returns false when the controller
@@ -278,7 +282,8 @@ bool RunGameplayFrame(GameplayLoopState& state, GameplayLoopHost& host);
 // True once a room or zone exit has fully faded out.
 [[nodiscard]] bool IsRoomExitComplete(const GameplayLoopHost& host);
 // Loads the pending room, runs frames until it is left, then unloads it.
-// A refused load resets to title before any frame and returns false.
+// A refused load or a menu exit leaves cleanup to the session and returns
+// false.
 [[nodiscard]] bool RunGameplayRoom(GameplayLoopState& state,
                                    GameplayLoopHost& host);
 // Loads the pending zone and runs rooms until a zone exit, then releases it.

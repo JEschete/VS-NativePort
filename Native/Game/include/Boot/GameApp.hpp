@@ -12,6 +12,7 @@ namespace VS::Game {
 
 struct Services {
   std::optional<std::filesystem::path> save_directory = std::nullopt;
+  bool enhanced = false;
 };
 
 // Runs the game's session (VS::Boot::RunLiveGame: Boot -> Title -> Gameplay,

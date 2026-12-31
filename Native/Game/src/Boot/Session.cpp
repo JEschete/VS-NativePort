@@ -12,6 +12,7 @@ void ResetSessionFlags(SessionState& state) {
   state.title_visits = 0;
   state.soft_reset = {};
   state.gameplay_active = false;
+  state.return_to_title_menu = false;
 }
 
 // The session's extent: ends it on every exit from RunSession, including an

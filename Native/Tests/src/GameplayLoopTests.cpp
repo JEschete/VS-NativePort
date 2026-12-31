@@ -7,6 +7,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "Boot/GameplayLoop.hpp"
 #include "Input/Pad.hpp"
@@ -48,6 +49,7 @@ class RecordingLoopHost final : public VS::Boot::GameplayLoopHost {
 
   // Query results.
   int entry_mode = kNormalEntry;
+  VS::Boot::MenuExit menu_exit = VS::Boot::MenuExit::kNone;
   FieldControlMode control_mode = FieldControlMode::kExploration;
   std::int32_t action_flow = 0;
   ScreenTransitionStep transition_step = ScreenTransitionStep::kIdle;
@@ -431,6 +433,7 @@ class RecordingLoopHost final : public VS::Boot::GameplayLoopHost {
       transition_alpha = kOpaque;
     }
   }
+  VS::Boot::MenuExit TakeMenuExit() override { return menu_exit; }
 };
 
 bool RunFrame(RecordingLoopHost& host) {
@@ -1137,6 +1140,21 @@ TEST_CASE("Gameplay room refusal resets before running a frame or teardown",
   host.room_exits = {ScreenTransitionStep::kZoneExit};
   CHECK_FALSE(VS::Boot::RunGameplayRoom(state, host));
   CHECK(host.calls == std::vector<std::string>{"room-load", "reset-title"});
+}
+
+TEST_CASE("A menu exit completes the field frame before leaving the session",
+          "[boot-gameplay-loop][preset]") {
+  using VS::Boot::MenuExit;
+  RecordingLoopHost host;
+  GameplayLoopState state;
+  host.menu_exit = GENERATE(MenuExit::kTitle, MenuExit::kDesktop);
+  host.room_exits = {ScreenTransitionStep::kZoneExit};
+  CHECK_FALSE(VS::Boot::RunGameplayZone(state, host));
+  CHECK(host.Count("present") == 1);
+  CHECK(host.calls.back() ==
+        (host.menu_exit == MenuExit::kTitle ? "reset-title" : "present"));
+  CHECK(host.Count("room-unload") == 0);
+  CHECK(host.Count("zone-release") == 0);
 }
 
 TEST_CASE("Gameplay load refusal exits the zone and outer loop",
