@@ -76,7 +76,7 @@ Ticks are logical game ticks (1/60 s). Unknown options and invalid values are er
 | `--trace-frames` | Opt in to per-tick input, actor and scene snapshots. Ordinary play does not collect them. |
 | `--verification-log` | Use the lighter verification log profile, including every frame. See [Logging](#logging). |
 | `--player-observations` | Keep full per-tick observation frames for the external test player. Normally passed by its runner. |
-| `--fixed-frame-ticks <1..262>` | Advance the frame-counter clock by a fixed step per read, so repeated runs match. |
+| `--fixed-frame-ticks <1..262>` | Override the deterministic AI work step (default 7). |
 | `--trace-effect-paths <first:last>` | Log effect and particle paths for an inclusive tick range. Needs `--speed 1`. |
 | `--gpu-validation` / `--no-gpu-validation` | Request or refuse SDL GPU validation layers; the last wins. Default: on in Debug, off in Release. The manifest records the request and the state SDL reported. |
 

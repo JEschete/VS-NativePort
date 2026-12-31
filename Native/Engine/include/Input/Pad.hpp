@@ -55,6 +55,8 @@ class InputSystem {
   InputSystem& operator=(const InputSystem&) = delete;
 
   void HandleEvent(const SDL_Event& ev);  // hot-plug
+  void Suspend();
+  void Resume();
   // Samples devices and advances one game tick. `tickSpeed` mirrors
   // vs_gametime_tickspeed.
   const PadState& Update(u32 tick_speed = 1);
@@ -85,12 +87,16 @@ class InputSystem {
   void CloseGamepad();
   u32 SampleKeyboard() const;
   u32 SampleGamepad(Sticks& sticks) const;
+  u32 SampleDevices(Sticks& sticks) const;
 
   SDL_Gamepad* m_pad_ = nullptr;
   Bindings m_bindings_ = DefaultBindings();
   PadState m_state_;
   std::array<u32, std::numeric_limits<u32>::digits> m_held_ticks_{};
   u32 m_injected_ = 0;
+  u32 m_suppressed_ = 0;
+  bool m_block_left_ = false;
+  bool m_block_right_ = false;
   bool m_devices_ = true;
   Rumble m_rumble_request_;
   Rumble m_rumble_;

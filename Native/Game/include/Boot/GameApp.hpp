@@ -8,7 +8,17 @@
 #include "Core/Types.hpp"
 #include "Input/Pad.hpp"
 
+namespace VS::Core {
+class FrameClock;
+}
+namespace VS::Audio {
+class AudioDevice;
+}
+
 namespace VS::Game {
+
+void SetHostPaused(Core::FrameClock& clock, Audio::AudioDevice& audio,
+                   Input::InputSystem& input, bool paused, u64 now_ns);
 
 struct Services {
   std::optional<std::filesystem::path> save_directory = std::nullopt;

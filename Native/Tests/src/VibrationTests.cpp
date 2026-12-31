@@ -11,6 +11,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Audio/AudioDevice.hpp"
+#include "Boot/GameApp.hpp"
+#include "Core/FrameClock.hpp"
 #include "Input/Controller.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Input/Pad.hpp"
@@ -268,6 +271,32 @@ TEST_CASE("Live registered actuator bytes reach actual SDL rumble output",
   CheckLast(fixture.commands, 65535, 0);
   fixture.Apply(0, 0);
   CheckLast(fixture.commands, 0, 0);
+}
+
+TEST_CASE("Suspended interactive gameplay ignores a background gamepad hold",
+          "[input][vibration][cadence]") {
+  RumbleFixture fixture;
+  const std::unique_ptr<SDL_Joystick, decltype(&SDL_CloseJoystick)> joystick(
+      SDL_OpenJoystick(fixture.device.id), SDL_CloseJoystick);
+  VS::Audio::AudioDevice audio;
+  VS::Core::FrameClock clock;
+  fixture.Apply(1, 255);
+  VS::Game::SetHostPaused(clock, audio, fixture.input, true, 0);
+  CheckLast(fixture.commands, 0, 0);
+  HoldCrossAndRight(joystick.get());
+  PumpInputEvents(fixture.input);
+  CHECK(clock.AdvanceTo(1'000'000'000) == 0);
+  VS::Game::SetHostPaused(clock, audio, fixture.input, false, 1'000'000'000);
+  CHECK(Tick(fixture.input).held == 0);
+  CHECK(fixture.input.State().sticks.lx == VS::Input::Sticks::kCenter);
+  CHECK(Tick(fixture.input).pressed == 0);
+  REQUIRE(SDL_SetJoystickVirtualButton(joystick.get(), SDL_GAMEPAD_BUTTON_SOUTH,
+                                       false));
+  PumpInputEvents(fixture.input);
+  CHECK(Tick(fixture.input).held == 0);
+  HoldCrossAndRight(joystick.get());
+  PumpInputEvents(fixture.input);
+  CHECK(Tick(fixture.input).pressed == VS::Input::Cross);
 }
 
 TEST_CASE("Vibration Off and scripted input stop an active SDL effect",

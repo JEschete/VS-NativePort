@@ -13,7 +13,8 @@ namespace VS::Core {
 // Starts a new frame-work measurement and restarts the stepped sequence.
 void ResetFrameTimingBaseline();
 
-// Replays: each read since the baseline advances by `step` units instead of
-// reading the clock, because this value feeds the AI's random state. 0 stops.
+// Both gameplay hosts use the established odd replay step: budget reads
+// also advance the masked actor RNG. Zero is for wall-time diagnostics only.
+inline constexpr int kGameWorkStep = 7;
 void StepFrameCounterTicks(int step);
 }  // namespace VS::Core

@@ -60,6 +60,7 @@ class PlaybackSession {
   // Maintains the audio source without decoding or presenting video.
   std::expected<AudioOutput, std::string> PumpAudio(
       std::uint32_t elapsed_ticks);
+  void ResumeClock();
   void Close();
 
  private:

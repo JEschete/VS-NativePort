@@ -42,6 +42,7 @@ using VS::Core::Math::SVECTOR;
 using VS::Core::Math::VECTOR;
 
 using VS::i32;
+using VS::u64;
 namespace Core = VS::Core;
 namespace tick_timer = VS::Audio::tick_timer;
 
@@ -220,11 +221,37 @@ TEST_CASE("Random::Reset restarts the sequence", "[core][random]") {
 
 TEST_CASE("FrameClock advances at NTSC field rate", "[core][clock]") {
   Core::FrameClock c;
-  CHECK(c.Advance(1.0 / Core::FrameClock::TicksPerSecond + 1e-9) == 1);
-  CHECK(c.Advance(0.0) == 0);
-  CHECK(c.Advance(1.0, 4) == 4);  // stall: capped, backlog dropped
-  CHECK(c.Advance(0.0) == 0);
+  CHECK(c.AdvanceTo(16'683'334) == 1);
+  CHECK(c.AdvanceTo(16'683'334) == 0);
+  CHECK(c.AdvanceTo(1'016'683'334) == 4);  // stall: capped, backlog dropped
+  CHECK(c.AdvanceTo(1'016'683'334) == 0);
   CHECK(c.Ticks() == 5);
+}
+
+TEST_CASE("Display cadence cannot change the exact field count",
+          "[core][clock][cadence]") {
+  constexpr u64 kSecond = 1'000'000'000;
+  for (const u64 hz : {30, 60, 75, 90, 120, 144, 165, 240}) {
+    CAPTURE(hz);
+    Core::FrameClock clock;
+    for (u64 frame = 1; frame <= hz * 1001; ++frame) {
+      clock.AdvanceTo(frame * kSecond / hz);
+    }
+    CHECK(clock.Ticks() == 60'000);
+  }
+}
+
+TEST_CASE("Focus suspension preserves the unfinished field, not wall time",
+          "[core][clock][cadence]") {
+  Core::FrameClock clock;
+  CHECK(clock.AdvanceTo(50'049'999) == 2);
+  clock.SetPaused(true, 50'049'999);
+  CHECK(clock.AdvanceTo(2'000'000'000) == 0);
+  clock.SetPaused(false, 3'000'000'000);
+  CHECK(clock.AdvanceTo(3'000'000'000) == 0);
+  CHECK(clock.AdvanceTo(3'000'000'001) == 1);
+  CHECK(clock.Ticks() == 3);
+  CHECK(clock.AdvanceTo(std::numeric_limits<u64>::max()) == 4);
 }
 
 TEST_CASE("Sound tick timer handlers run at 240 Hz and follow the event",

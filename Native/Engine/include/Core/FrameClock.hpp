@@ -15,19 +15,19 @@ class FrameClock {
       static_cast<double>(kTickRateNumerator) / kTickRateDenominator;
   static constexpr u32 kDefaultCatchUpTicks = 4;
 
-  // Feed real elapsed seconds; returns how many logical ticks to run now
-  // (capped).
-  u32 Advance(double elapsed_seconds, u32 max_ticks = kDefaultCatchUpTicks);
+  explicit FrameClock(u64 now_ns = 0) : m_last_ns_(now_ns) {}
+  // Absolute monotonic host samples, never a display frame count.
+  u32 AdvanceTo(u64 now_ns);
+  void SetPaused(bool paused, u64 now_ns);
+  bool Paused() const { return m_paused_; }
 
   u64 Ticks() const { return m_ticks_; }
-  void Reset() {
-    m_ticks_ = 0;
-    m_accumulator_ = 0.0;
-  }
 
  private:
+  u64 m_last_ns_;
   u64 m_ticks_ = 0;
-  double m_accumulator_ = 0.0;
+  u64 m_remainder_ = 0;
+  bool m_paused_ = false;
 };
 
 }  // namespace VS::Core

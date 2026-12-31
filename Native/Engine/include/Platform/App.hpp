@@ -29,6 +29,7 @@ struct WindowDesc {
 // native window handle from here; nothing else calls SDL_Init.
 class App {
  public:
+  static constexpr unsigned kInactivePollMs = 10;
   App() = default;
   ~App();
   App(const App&) = delete;
@@ -43,11 +44,12 @@ class App {
   bool PumpEvents(const std::function<void(const SDL_Event&)>& handler);
 
   SDL_Window* Window() const { return window_; }
-  double NowSeconds() const;
+  bool HasInputFocus() const;
 
  private:
   SDL_Window* window_ = nullptr;
   bool sdl_initialized_ = false;
+  bool focus_lost_ = false;
 };
 
 // Directory containing the running executable.

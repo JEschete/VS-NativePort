@@ -65,8 +65,13 @@ void App::Shutdown() {
 
 bool App::PumpEvents(const std::function<void(const SDL_Event&)>& handler) {
   bool running = true;
+  focus_lost_ = false;
   SDL_Event ev;
   while (SDL_PollEvent(&ev)) {
+    if (ev.type == SDL_EVENT_WINDOW_FOCUS_LOST ||
+        ev.type == SDL_EVENT_WINDOW_MINIMIZED) {
+      focus_lost_ = true;
+    }
     if (ev.type == SDL_EVENT_QUIT ||
         ev.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) {
       running = false;
@@ -78,9 +83,11 @@ bool App::PumpEvents(const std::function<void(const SDL_Event&)>& handler) {
   return running;
 }
 
-double App::NowSeconds() const {
-  return static_cast<double>(SDL_GetPerformanceCounter()) /
-         static_cast<double>(SDL_GetPerformanceFrequency());
+bool App::HasInputFocus() const {
+  const auto flags = SDL_GetWindowFlags(window_);
+  // A loss and gain can be delivered by the same pump after a long stall.
+  return !focus_lost_ && (flags & SDL_WINDOW_INPUT_FOCUS) != 0 &&
+         (flags & SDL_WINDOW_MINIMIZED) == 0;
 }
 
 std::filesystem::path ExecutableDir() {

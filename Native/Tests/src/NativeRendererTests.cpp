@@ -26,10 +26,12 @@
 #include "Content/ItemCatalog.hpp"
 #include "Content/NativeImage.hpp"
 #include "Content/NativeText.hpp"
+#include "Core/FrameClock.hpp"
 #include "Core/Sha256.hpp"
 #include "Effects/ScreenDistortion/ScreenOverlays.hpp"
 #include "Effects/ScreenDistortion/ScreenOverlaysLive.hpp"
 #include "Effects/ScreenEffectState.hpp"
+#include "Input/Pad.hpp"
 #include "Legacy/Render/LibGpu.hpp"
 #include "Platform/Enhancements.hpp"
 #include "Platform/GameFiber.hpp"
@@ -1834,6 +1836,53 @@ TEST_CASE("Native GPU live switches keep output and history on failed apply",
   CHECK(refused[0].error.has_value());
   CHECK(target == valid);
   CHECK(settings.Mode(kNativeResizeProbe.id) == "on");
+  CHECK(Required(renderer.HistoryEpoch(target)) == 4);
+}
+
+namespace {
+void ApplyResizeAt(platform::EnhancementSettings& settings, unsigned tick) {
+  if (tick < 19 || tick > 21) return;
+  RequireSuccess(settings.Request(kNativeResizeProbe.id,
+                                  tick == 20 ? "off" : "on",
+                                  platform::EnhancementSource::kDevelopment));
+  const auto changes = settings.ApplyPending();
+  REQUIRE(changes.size() == 1);
+  REQUIRE_FALSE(changes.front().error);
+}
+
+std::vector<unsigned> RepeatAcrossSwitches(
+    platform::EnhancementSettings& settings) {
+  VS::Core::FrameClock clock;
+  VS::Input::InputSystem input;
+  std::vector<unsigned> repeats;
+  unsigned tick = 0;
+  std::uint64_t now = 0;
+  constexpr std::array<std::uint64_t, 10> kIntervals{5,  22, 8,  15, 25,
+                                                     12, 13, 20, 9,  7};
+  for (unsigned frame = 0; frame < 4 * kIntervals.size(); ++frame) {
+    now += kIntervals.at(frame % kIntervals.size()) * 1'000'000;
+    const auto count = clock.AdvanceTo(now);
+    for (unsigned index = 0; index < count; ++index) {
+      ApplyResizeAt(settings, ++tick);
+      input.Step(VS::Input::Down, 1);
+      if (input.State().repeat != 0) repeats.push_back(tick);
+    }
+  }
+  CHECK(tick == 32);
+  return repeats;
+}
+}  // namespace
+
+TEST_CASE("Changing live targets across a pending repeat keeps logical time",
+          "[native-renderer][gpu][cadence]") {
+  GpuFixture fixture;
+  auto& renderer = fixture.renderer;
+  auto target = Required(renderer.CreateTarget({{8, 8}, {8, 8}}));
+  platform::EnhancementSettings settings(true,
+                                         std::span(&kNativeResizeProbe, 1));
+  AttachResize(settings, renderer, target);
+  CHECK(RepeatAcrossSwitches(settings) ==
+        std::vector<unsigned>{1, 20, 24, 28, 32});
   CHECK(Required(renderer.HistoryEpoch(target)) == 4);
 }
 

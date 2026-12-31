@@ -563,8 +563,8 @@ build\Release\VS.Desktop.exe
 | `--frames <n>` | Stop after `n` logical ticks (NTSC fields: 60000/1001, approximately 59.94 per second). |
 | `--capture <dir> --at <t1,first:last,...>` | Write `frame_<t>.bmp` at individual ticks or every tick in positive inclusive ranges, e.g. `--at 100,200:500`. Ranges are stored without expanding the command line or allocating one entry per tick. A selected tick with no display image records the host's black presentation instead of silently omitting the frame. For continuous comparisons use `--speed 1`; large selections produce one BMP per selected tick, so bound the run and preserve verified lossless video before removing redundant frames. |
 | `--press <t:Buttons,...>` | Scripted presses, each held 3 ticks, e.g. `3400:Down,3500:Circle` (names: Up Down Left Right Cross Circle Square Triangle L1 R1 L2 R2 L3 R3 Start Select, joined with `+`). |
-| `--scripted` | Ignore keyboard and gamepad (only `--press` input). |
-| `--fixed-frame-ticks <n>` | Desktop/Combat Lab: advance each AI-budget counter read by `n` (1-262); omit for the clock. Logical ticks and async loading are unchanged. |
+| `--scripted` | Only `--press` input; unlike interactive play, runs while unfocused. |
+| `--fixed-frame-ticks <n>` | Override the [AI work step](MODERNIZATION.md#game-and-display-clocks) (1-262, default 7). Does not change game speed. |
 | `--speed <n>` | Run `n` logical ticks per real tick (e.g. 8 to reach the title attract scenes, about tick 5300, quickly). |
 | `--debug-zone-jump <t:zone:room:x:z>` | Repeatable: after 30 stable control ticks, runs original destination entry events without changing gameplay state; reports use `debug-zone-jump*.json`. |
 | `--log-level <level>` | Engine severity: `trace` (Debug default), `debug`, `info`, `warn`, `error`, `off`. Invalid/missing values fail startup. Structured frames are independent. |

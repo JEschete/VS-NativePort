@@ -30,6 +30,7 @@ class AudioDevice {
   AudioDevice& operator=(const AudioDevice&) = delete;
 
   std::expected<void, std::string> Open();
+  std::expected<void, std::string> SetPaused(bool paused);
   void Close();
 
   void Submit(std::span<const float> interleaved_frames);
@@ -70,6 +71,7 @@ class AudioDevice {
   void DrainCapture();
   const bool m_realtime_;
   bool m_lost_ = false;
+  bool m_paused_ = false;
   SDL_AudioStream* m_stream_ = nullptr;
   u32 m_device_ = 0;  // SDL_AudioDeviceID
   SDL_IOStream* m_capture_ = nullptr;

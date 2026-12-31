@@ -120,15 +120,25 @@ not mistaken for complete instrumentation or used to change normal test gates.
 
 Recording a new baseline is a deliberate, reviewable act, because its diff is the behavior someone chose to give up.
 
-### Why replays step the frame counter
+### Game and display clocks
 
-Two identical runs of the same scenario used to diverge within about two seconds. `Core_ElapsedFrameCounterTicks` reads the real
-clock, and `lastBudgetTick` feeds that value into the AI's random state in `Battle_Ai_NextActorRandomMasked`.
-On the PS1 this was a hardware counter. With `--fixed-frame-ticks 7`, each read since the frame began advances by 7 units instead,
-and two runs match on every field of all 2,400 frames. Normal play is unchanged.
+[Timing isolation](https://github.com/JEschete/VS-NativePort/issues/95) is baseline behavior in both presets.
 
-The step is deliberately not zero: a constant would freeze the AI's random state and quietly test less behavior. It is odd because
-the AI masks that state with a power of two. Replays do not exercise the path that stops AI work when a real frame runs long.
+| Consumer | Clock and ownership |
+|---|---|
+| Desktop and Combat Lab | `FrameClock` converts absolute SDL nanoseconds into whole 60000/1001 Hz fields with an integer remainder. Pay at most four fields after a stall, dropping excess wall time rather than skipping simulation steps. Only the explicit test speed multiplier runs extra ticks. |
+| Input, movement, physics, battle windows, scripts, animation, root motion, puzzles | Sample the pad once per logical tick. Resume the game fiber once; retain the game's own multi-field pacing. A presentation without a tick consumes no input or RNG and advances no timers. |
+| AI budget and randomness | Each read advances the wrapping counter by 7 units from the last logical wait, also in normal play. `lastBudgetTick` feeds masked actor random draws: the odd nonzero replay step preserves variation without importing CPU or GPU time. `--fixed-frame-ticks` overrides only this work cost. |
+| Music and video | The sequencer derives rational timer events from completed fields. Realtime mixing and movie audio follow device demand; video follows consumed samples, or logical movie ticks without realtime playback. Device loss rebases to realtime fallback. |
+| Interactive focus | Suspend the fiber, motors and audio output on focus loss or minimization. Continue pumping events. Resume at the retained fractional field without charging inactive time to the simulation, movie stall detector or fallback clock. Ignore newly held background buttons until release. Scripted runs ignore window focus. |
+
+Apply live switches before the next logical input sample, never inside a draw. Desktop retains only the last completed
+movie pixels, selected native handle or clear for repeat presentations. Replace it after a tick; never present a handle
+after session teardown. A failed target change must preserve the old output and history epoch. For
+[#89](https://github.com/JEschete/VS-NativePort/issues/89), interpolate only between compatible completed snapshots;
+invalidate that pair on a successful mode change, target/epoch discontinuity, focus break, dropped backlog, scene cut,
+movie, clear or session reset. Show the current frame until another compatible sample exists. Never write interpolated
+values back to game state, captures of logical ticks or framebuffer feedback.
 
 ## Known gaps
 

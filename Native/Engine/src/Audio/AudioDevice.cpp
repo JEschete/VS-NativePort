@@ -36,6 +36,11 @@ std::expected<void, std::string> AudioDevice::Open() {
     return std::unexpected(std::string("SDL_OpenAudioDevice failed: ") +
                            SDL_GetError());
   }
+  if (m_paused_ && !SDL_PauseAudioDevice(m_device_)) {
+    const std::string error = SDL_GetError();
+    Close();
+    return std::unexpected("pausing replacement audio device: " + error);
+  }
   m_stream_ = SDL_CreateAudioStream(&spec, &spec);
   if (!m_stream_) {
     const std::string error = SDL_GetError();
@@ -83,6 +88,16 @@ std::expected<void, std::string> AudioDevice::Open() {
   return {};
 }
 
+std::expected<void, std::string> AudioDevice::SetPaused(bool paused) {
+  if (m_device_ != 0 && !(paused ? SDL_PauseAudioDevice(m_device_)
+                                 : SDL_ResumeAudioDevice(m_device_))) {
+    return std::unexpected(std::string("audio focus change: ") +
+                           SDL_GetError());
+  }
+  m_paused_ = paused;
+  return {};
+}
+
 void AudioDevice::Close() {
   if (primaryDevice == this) VS::Audio::StopXaStream();
   if (m_stream_) {
@@ -104,6 +119,7 @@ void AudioDevice::Close() {
   m_capture_overflow_ = false;
   m_callback_failed_ = false;
   m_lost_ = false;
+  m_paused_ = false;
   if (m_device_ != 0) {
     SDL_CloseAudioDevice(m_device_);
     m_device_ = 0;
@@ -128,8 +144,11 @@ void AudioDevice::HandleEvent(const SDL_Event& event) {
 }
 
 void AudioDevice::Reopen() {
+  const bool paused = m_paused_;
   Close();
+  m_paused_ = paused;
   if (auto opened = Open(); !opened) {
+    m_paused_ = paused;
     m_lost_ = true;
     VS::Core::LogWarn("audio",
                       "{} (continuing without audio until a playback device "

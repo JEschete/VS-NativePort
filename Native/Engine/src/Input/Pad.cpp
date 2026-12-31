@@ -11,6 +11,7 @@
 #include "Core/Log.hpp"
 #include "Input/Actions.hpp"
 #include "Input/Bindings.hpp"
+#include "Input/Controller.hpp"
 
 namespace VS::Input {
 
@@ -40,6 +41,10 @@ constexpr std::array<SDL_GamepadButton, kGamepadButtonCount> kGamepadButtons{
 u8 AxisToByte(Sint16 value) {
   return static_cast<u8>((static_cast<i32>(value) + kAxisCenter) >>
                          kAxisByteShift);
+}
+
+bool Deflected(u8 x, u8 y) {
+  return MapStickDeadZone(x) != 0 || MapStickDeadZone(y) != 0;
 }
 
 }  // namespace
@@ -177,21 +182,46 @@ u32 InputSystem::SampleGamepad(Sticks& sticks) const {
   return ResolveGamepad(m_bindings_, snapshot).PadWord();
 }
 
-const PadState& InputSystem::Update(u32 tick_speed) {
+void InputSystem::Suspend() {
+  m_rumble_request_ = {};
   UpdateActuators();
-  Sticks sticks;
-  u32 raw = m_devices_ ? (SampleKeyboard() | SampleGamepad(sticks)) : 0;
-  raw |= m_injected_;
-  m_state_.analog = m_pad_ != nullptr && m_devices_;
-  m_state_.sticks = sticks;
-  if (m_state_.analog) {
+}
+
+u32 InputSystem::SampleDevices(Sticks& sticks) const {
+  if (!m_devices_) return 0;
+  u32 raw = SampleKeyboard() | SampleGamepad(sticks);
+  if (m_pad_) {
     // Original analog-mode behaviour: left stick acts as the d-pad.
     if (sticks.lx < kDpadLowThreshold) raw |= Left;
     if (sticks.lx >= kDpadHighThreshold) raw |= Right;
     if (sticks.ly < kDpadLowThreshold) raw |= Up;
     if (sticks.ly >= kDpadHighThreshold) raw |= Down;
   }
-  Step(raw, tick_speed);
+  return raw;
+}
+
+void InputSystem::Resume() {
+  // Suppress only the background hold, not a new press before the next tick.
+  Sticks sticks;
+  m_suppressed_ = SampleDevices(sticks) & ~m_state_.held;
+  m_block_left_ = Deflected(sticks.lx, sticks.ly) &&
+                  !Deflected(m_state_.sticks.lx, m_state_.sticks.ly);
+  m_block_right_ = Deflected(sticks.rx, sticks.ry) &&
+                   !Deflected(m_state_.sticks.rx, m_state_.sticks.ry);
+}
+
+const PadState& InputSystem::Update(u32 tick_speed) {
+  UpdateActuators();
+  Sticks sticks;
+  const u32 raw = SampleDevices(sticks);
+  m_state_.analog = m_pad_ != nullptr && m_devices_;
+  m_block_left_ = m_block_left_ && Deflected(sticks.lx, sticks.ly);
+  m_block_right_ = m_block_right_ && Deflected(sticks.rx, sticks.ry);
+  if (m_block_left_) sticks.lx = sticks.ly = Sticks::kCenter;
+  if (m_block_right_) sticks.rx = sticks.ry = Sticks::kCenter;
+  m_state_.sticks = sticks;
+  m_suppressed_ &= raw;
+  Step((raw & ~m_suppressed_) | m_injected_, tick_speed);
   return m_state_;
 }
 

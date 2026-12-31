@@ -9,6 +9,7 @@ namespace VS::Movie::Intro {
 void StartLive();
 void StopLive();
 void StopLiveAfterAudioTail();
+void ResumeLiveClock();
 int PlayLive();
 [[nodiscard]] VideoFrameView CurrentVideoFrame();
 

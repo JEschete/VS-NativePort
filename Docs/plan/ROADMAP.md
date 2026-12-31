@@ -43,6 +43,10 @@ uses one build. Vanilla is the default and hides the additional commands.
 Enhanced adds Config, Mods and Exit; choosing it does not approve any planned
 feature or replace individual live controls.
 
+[Simulation timing](../MODERNIZATION.md#game-and-display-clocks) is shared by
+both presets, not a switch. Presentation controls belong under Config; Mods
+is for changes to gameplay or interaction.
+
 ### Phase 3: Go wild
 
 | Sub-phase | Scope |

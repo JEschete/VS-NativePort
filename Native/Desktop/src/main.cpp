@@ -467,7 +467,7 @@ std::vector<DevelopmentSwitch> ParseDevelopmentSwitches(int argc, char** argv) {
 struct RunSettings {
   u64 max_ticks = 0;
   u32 speed = 1;
-  int frame_tick_step = 0;
+  int frame_tick_step = Core::kGameWorkStep;
   bool devices = true;
   bool gpu_validation = false;
   bool enhanced = false;
@@ -783,8 +783,14 @@ class HostEnhancements {
 // Reads the player's key and gamepad bindings. A rejected file leaves the
 // defaults in force; the player hears why from the log, or from a warning in a
 // build without one.
-void LoadInputBindings(Input::InputSystem& input, const fs::path& path,
+void LoadInputBindings(Input::InputSystem& input, const RunSettings& settings,
                        Game::GameplayTrace* trace, SDL_Window* window) {
+  if (!settings.devices) {
+    input.SetDevicesEnabled(false);
+    VS::Core::LogInfo("input", "--scripted: keyboard and gamepad ignored");
+    return;
+  }
+  const auto& path = settings.input_config;
   auto loaded = Input::LoadBindingsFile(path);
   if (trace != nullptr) {
     trace->Event(
@@ -873,37 +879,41 @@ void RecordSessionExit(Game::GameplayTrace& trace, const Game::GameApp& game,
 void ConfigureGameRun(const RunSettings& settings, Game::GameplayTrace* trace) {
   ConfigureEffectPathTrace(settings, trace);
   Core::StepFrameCounterTicks(settings.frame_tick_step);
-  if (settings.frame_tick_step != 0) {
-    Core::LogInfo("boot", "deterministic frame budget: step={}",
-                  settings.frame_tick_step);
-  }
+  Core::LogInfo("boot", "deterministic frame budget: step={}",
+                settings.frame_tick_step);
   VS::Core::LogInfo("boot", "run: tick limit={}, speed={}, scripted presses={}",
                     settings.max_ticks, settings.speed,
                     settings.script.presses.size());
 }
 
-int RunGame(const RunSettings& settings, HostEnhancements& enhancements,
-            Game::GameplayTrace* trace) {
-  ConfigureGameRun(settings, trace);
-  Platform::App app;
+bool OpenDisplay(Platform::App& app, Render::Device& gpu,
+                 const RunSettings& settings, Game::GameplayTrace* trace) {
   if (auto r = app.Init({}); !r) {
     ReportStartupFailure("Window initialization failed", r.error(), nullptr);
-    return 1;
+    return false;
   }
-  Render::Device gpu;
   if (auto r = gpu.Init(app.Window(), settings.gpu_validation); !r) {
     ReportStartupFailure("Graphics initialization failed", r.error(),
                          app.Window());
-    return 1;
+    return false;
   }
-  const Render::ScopedNativeRenderer native_scope(gpu.Native());
-  Render::FieldText field_text(gpu.Native());
   if (trace != nullptr) {
     trace->Event("render.gpu",
                  {{"backend", gpu.BackendName()},
                   {"validation", Render::GpuValidationName(gpu.Validation())}});
   }
   settings.capture.WriteManifest(gpu, settings.arguments);
+  return true;
+}
+
+int RunGame(const RunSettings& settings, HostEnhancements& enhancements,
+            Game::GameplayTrace* trace) {
+  ConfigureGameRun(settings, trace);
+  Platform::App app;
+  Render::Device gpu;
+  if (!OpenDisplay(app, gpu, settings, trace)) return 1;
+  const Render::ScopedNativeRenderer native_scope(gpu.Native());
+  Render::FieldText field_text(gpu.Native());
   Audio::AudioDevice audio(settings.speed == 1);
   if (auto r = audio.Open(); !r) {
     VS::Core::LogWarn("boot", "{} (continuing without audio)", r.error());
@@ -913,18 +923,13 @@ int RunGame(const RunSettings& settings, HostEnhancements& enhancements,
   } movie_scope;
 
   Input::InputSystem input;
-  if (settings.devices) {
-    LoadInputBindings(input, settings.input_config, trace, app.Window());
-  } else {
-    input.SetDevicesEnabled(false);
-    VS::Core::LogInfo("input", "--scripted: keyboard and gamepad ignored");
-  }
+  LoadInputBindings(input, settings, trace, app.Window());
   Game::GameApp game({.save_directory = settings.save_directory,
                       .enhanced = settings.enhanced});
   Platform::ProgressWatchdog watchdog(settings.max_ticks != 0);
-  Core::FrameClock clock;
-  double last = app.NowSeconds();
+  Core::FrameClock clock(SDL_GetTicksNS());
   PresentedFrame frame;
+  bool shown = false;
   u64 skipped_presentations = 0;
   std::vector<DebugZoneJump> zone_jumps = settings.zone_jumps;
 
@@ -932,31 +937,38 @@ int RunGame(const RunSettings& settings, HostEnhancements& enhancements,
     audio.HandleEvent(event);
     input.HandleEvent(event);
   };
+  const auto pump = [&] {
+    if (!app.PumpEvents(handle_event)) return false;
+    if (settings.devices) {
+      Game::SetHostPaused(clock, audio, input, !app.HasInputFocus(),
+                          SDL_GetTicksNS());
+    }
+    return true;
+  };
   bool running = true;
-  while (running && app.PumpEvents(handle_event)) {
-    const double now = app.NowSeconds();
-    const u32 ticks = clock.Advance(now - last) * settings.speed;
-    last = now;
-    bool shown = false;
+  while (running && pump()) {
+    if (clock.Paused()) {
+      watchdog.Pulse(game.Ticks());
+      SDL_Delay(Platform::App::kInactivePollMs);
+      continue;
+    }
+    const u32 ticks = clock.AdvanceTo(SDL_GetTicksNS()) * settings.speed;
     for (u32 index = 0; index < ticks && (settings.max_ticks == 0 ||
                                           game.Ticks() < settings.max_ticks);
          ++index) {
       // The PS1 samples the pad every vertical blank. Catch-up and accelerated
       // batches pump events before each tick so a short press or release is
       // sampled on the next tick rather than at the end of the whole batch.
-      if (index != 0 && !app.PumpEvents(handle_event)) {
-        running = false;
-        break;
+      if (index != 0) {
+        running = pump();
+        if (!running || clock.Paused()) break;
       }
       shown = RunLogicalTick(game, input, watchdog, settings, zone_jumps,
                              enhancements, trace, frame);
       if (game.Finished()) break;
     }
-    if (game.Finished()) break;
-    if (ticks == 0) {
-      shown = UpdatePresentedFrame(frame);
-      enhancements.Mark(frame);
-    }
+    if (!running || game.Finished()) break;
+    if (clock.Paused()) continue;
     if (frame.Present(gpu, shown) ==
         Render::Presentation::kTemporarilyUnavailable) {
       ++skipped_presentations;

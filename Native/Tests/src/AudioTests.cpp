@@ -2347,6 +2347,22 @@ void CheckCloseIsFinal(AudioDeviceFixture& output) {
 }
 }  // namespace
 
+TEST_CASE("A replacement device stays suspended until focus returns",
+          "[audio][device][loss][cadence]") {
+  AudioDeviceFixture output;
+  REQUIRE(output.device.SetPaused(true));
+  const auto removed = SDL_GetAudioStreamDevice(output.source.get());
+  output.device.HandleEvent(
+      AudioDeviceEvent(SDL_EVENT_AUDIO_DEVICE_REMOVED, removed));
+  output.source.reset(output.device.OpenSource(37800, 1));
+  REQUIRE(output.source != nullptr);
+  const auto replacement = SDL_GetAudioStreamDevice(output.source.get());
+  REQUIRE(replacement != removed);
+  CHECK(SDL_AudioDevicePaused(replacement));
+  REQUIRE(output.device.SetPaused(false));
+  CHECK_FALSE(SDL_AudioDevicePaused(replacement));
+}
+
 TEST_CASE("A removed output reopens and keeps the voice engine playing",
           "[audio][device][loss]") {
   AudioFixture fixture;

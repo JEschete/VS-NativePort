@@ -17,6 +17,7 @@
 
 #include "Audio/AudioDevice.hpp"
 #include "Battle/Encounter.hpp"
+#include "Boot/GameApp.hpp"
 #include "Boot/SessionLive.hpp"
 #include "CombatLab/Canvas.hpp"
 #include "CombatLab/CharacterInspector.hpp"
@@ -89,7 +90,7 @@ struct Options {
   std::uint64_t door_limit = 0;
   std::vector<ScriptPress> presses;
   std::optional<Render::EffectPathTraceRange> effect_paths;
-  int frame_tick_step = 0;
+  int frame_tick_step = Core::kGameWorkStep;
   std::optional<int> inspect_actor;
   std::size_t inspect_palette = 0;
   fs::path character_export;
@@ -684,16 +685,22 @@ class LiveSession {
     }
   }
 
-  int Run(Platform::App& app, Render::Device& gpu) {
+  int Run(Platform::App& app, Render::Device& gpu, Audio::AudioDevice& audio) {
     window_ = app.Window();
     UpdateWindowTitle();
-    Core::FrameClock clock;
-    previous_ = app.NowSeconds();
+    Core::FrameClock clock(SDL_GetTicksNS());
     const auto handle_event = [this](const SDL_Event& event) { Handle(event); };
     while (app.PumpEvents(handle_event)) {
-      const double now = app.NowSeconds();
-      const auto count = clock.Advance(now - previous_) * options_.speed;
-      previous_ = now;
+      if (options_.devices) {
+        Game::SetHostPaused(clock, audio, input_, !app.HasInputFocus(),
+                            SDL_GetTicksNS());
+      }
+      if (clock.Paused()) {
+        watchdog_.Pulse(ticks_);
+        SDL_Delay(Platform::App::kInactivePollMs);
+        continue;
+      }
+      const auto count = clock.AdvanceTo(SDL_GetTicksNS()) * options_.speed;
       for (unsigned index = 0; index < count; ++index) {
         if (Finished()) break;
         if (paused_ && !step_) {
@@ -775,7 +782,6 @@ class LiveSession {
   bool paused_before_help_ = false;
   std::size_t condition_ = 0;
   std::string adjustment_message_ = "PRECONDITIONS ONLY - USE ITEMS NORMALLY";
-  double previous_ = 0;
   PhaseTiming simulation_timing_;
   PhaseTiming inspection_timing_;
   PhaseTiming trace_timing_;
@@ -1401,9 +1407,7 @@ void ConfigureSession(const Options& options) {
     Game::Save::ConfigureDirectory(Platform::ExecutableDir() / "combat-lab" /
                                    "saves");
   }
-  if (options.frame_tick_step != 0) {
-    VS::Core::StepFrameCounterTicks(options.frame_tick_step);
-  }
+  VS::Core::StepFrameCounterTicks(options.frame_tick_step);
 }
 
 // Reads the player's bindings, refusing the keys LiveSession::Handle keeps for
@@ -1517,7 +1521,7 @@ int Run(int argc, char** argv) {
       ~FileMenuScope() { Game::Save::ShutdownFileMenus(); }
     } file_menu_scope;
     trace.Event("startup.stage", {{"stage", "session.ready"}});
-    return session.Run(app, gpu);
+    return session.Run(app, gpu, audio);
   } catch (const std::exception& error) {
     trace.Event("fatal", {{"message", error.what()}});
     VS::Core::LogError("combat-lab", "{}", error.what());

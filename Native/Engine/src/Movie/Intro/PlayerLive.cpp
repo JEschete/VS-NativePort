@@ -43,6 +43,9 @@ class LiveHost final : public Host {
     frame_ = {};
     session_.reset();
   }
+  void ResumeClock() {
+    if (session_) session_->ResumeClock();
+  }
   void DrawFrame(std::int32_t elapsed_ticks, PicturePage) override {
     if (!session_) return;
     auto update = session_->Update(static_cast<std::uint32_t>(elapsed_ticks));
@@ -129,6 +132,8 @@ int PlayLive() {
   host.SetPresenting(false);
   return result == PlaybackResult::kSkipped ? 1 : 0;
 }
+
+void ResumeLiveClock() { Instance().ResumeClock(); }
 
 VideoFrameView CurrentVideoFrame() { return Instance().CurrentVideoFrame(); }
 

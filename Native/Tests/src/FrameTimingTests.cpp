@@ -4,11 +4,28 @@
 
 #include "Content/ModuleData.hpp"
 #include "Core/FrameTiming.hpp"
+#include "Platform/LogicalTicks.hpp"
 
 namespace {
 constexpr int kCounterModulus = 65536;
 constexpr int kMaximumReplayStep = 262;
 }  // namespace
+
+TEST_CASE("Host work reads cross the AI budget identically every field",
+          "[core][clock][frame-budget]") {
+  constexpr int kBattleBudget = 490;
+  VS::Core::StepFrameCounterTicks(VS::Core::kGameWorkStep);
+  for (int field = 0; field < 3; ++field) {
+    VS::Platform::WaitTicks();
+    int last = 0;
+    for (int read = 0; read < 70; ++read) {
+      last = VS::Core::ElapsedFrameCounterTicks();
+    }
+    CHECK(last == kBattleBudget);
+    CHECK(VS::Core::ElapsedFrameCounterTicks() > kBattleBudget);
+  }
+  VS::Core::StepFrameCounterTicks(0);
+}
 
 TEST_CASE("A stepped frame counter wraps at sixteen bits like the root counter",
           "[core][clock][frame-budget]") {

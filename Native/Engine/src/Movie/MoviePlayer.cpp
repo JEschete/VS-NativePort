@@ -768,6 +768,14 @@ VS::Movie::PlaybackSession::PumpAudio(std::uint32_t elapsed_ticks) {
   return output;
 }
 
+void VS::Movie::PlaybackSession::ResumeClock() {
+  if (!m_impl_) return;
+  const u64 now = SDL_GetTicksNS();
+  m_impl_->last_audio_progress_ns = now;
+  m_impl_->realtime_fallback_time_ns = m_impl_->last_presentation_time_ns;
+  m_impl_->realtime_fallback_start_ns = static_cast<i64>(now);
+}
+
 void VS::Movie::PlaybackSession::Close() {
   if (m_impl_ != nullptr) m_impl_->Close();
   m_impl_.reset();

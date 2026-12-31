@@ -3,15 +3,18 @@
 #include <memory>
 #include <stdexcept>
 
+#include "Audio/AudioDevice.hpp"
 #include "Battle/EncounterHooks.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/CompactFont.hpp"
 #include "Content/DataAccess.hpp"
 #include "Content/VariableFont.hpp"
+#include "Core/FrameClock.hpp"
 #include "Core/Log.hpp"
 #include "Input/Controller.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Input/Pad.hpp"
+#include "Movie/IntroPlayerLive.hpp"
 #include "Platform/GameFiber.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Save/NativeMenu.hpp"
@@ -30,6 +33,22 @@ Content::VariableFontAdvances ReadVariableFont() {
   return *font;
 }
 }  // namespace
+
+void SetHostPaused(Core::FrameClock& clock, Audio::AudioDevice& audio,
+                   Input::InputSystem& input, bool paused, u64 now_ns) {
+  if (clock.Paused() == paused) return;
+  if (auto result = audio.SetPaused(paused); !result) {
+    throw std::runtime_error(result.error());
+  }
+  if (paused) {
+    input.Suspend();
+  } else {
+    input.Resume();
+    Movie::Intro::ResumeLiveClock();
+  }
+  clock.SetPaused(paused, now_ns);
+  Core::LogInfo("clock", "focus: {}", paused ? "suspended" : "resumed");
+}
 
 // The session from boot (vs_main_exec), run on the game fiber.
 struct GameApp::Runner {

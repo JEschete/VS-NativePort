@@ -1271,6 +1271,36 @@ TEST_CASE("Movie session rejects a truncated converted asset during startup",
   if (!opened) CHECK_FALSE(opened.error().empty());
 }
 
+namespace {
+void CheckSuspendedMovie(VS::Movie::PlaybackSession& session) {
+  const auto before = session.Update(0);
+  if (!before) FAIL(before.error());
+  SDL_Delay(550);
+  session.ResumeClock();
+  const auto after = session.Update(0);
+  if (!after) FAIL(after.error());
+  CheckRestartedMovieFrame(*after);
+  CHECK(after->presentation_time_ns == before->presentation_time_ns);
+}
+}  // namespace
+
+TEST_CASE("A focus pause longer than the movie stall limit is not audio loss",
+          "[content][movie][audio][disc][cadence]") {
+  const auto root = MovieDataRoot();
+  if (!HasConvertedMovie(root)) SKIP("Converted intro movie is unavailable");
+  Content::DataStore::ScopedOverride restore;
+  REQUIRE(Content::DataStore::OpenShared(root));
+  MovieAudioOutput output;
+  REQUIRE(output.device.SetPaused(true));
+  auto session = VS::Movie::PlaybackSession::Open("MOV/TITLE.STR");
+  if (!session) FAIL(session.error());
+  CheckSuspendedMovie(*session);
+  REQUIRE(output.device.SetPaused(false));
+  auto playing = WaitForAudioClock(*session);
+  if (!playing) FAIL(playing.error());
+  CheckAudioClockFrame(*playing);
+}
+
 TEST_CASE("Movie session follows audio output and recovers after device loss",
           "[content][movie][audio][disc]") {
   const auto root = MovieDataRoot();
