@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <climits>
 #include <cstdint>
 #include <cstdio>
@@ -10,6 +11,7 @@
 #include <expected>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <memory>
 #include <optional>
 #include <span>
@@ -732,7 +734,7 @@ class HostEnhancements {
         });
     if (!guide) throw std::logic_error(guide.error());
     const auto window_mode = settings_.Attach(
-        "window-mode", {"windowed", "fullscreen", "borderless"},
+        "window-mode", Platform::DisplayModes("window-mode"),
         [&app](std::string_view, std::string_view to) {
           using Mode = Platform::WindowMode;
           return app.SetWindowMode(to == "fullscreen"   ? Mode::kFullscreen
@@ -741,11 +743,11 @@ class HostEnhancements {
         });
     if (!window_mode) throw std::logic_error(window_mode.error());
     AttachDisplay(gpu);
-    const auto interpolation =
-        settings_.Attach("frame-interpolation", {"off", "on"},
-                         [&field](std::string_view, std::string_view to) {
-                           return field.SetInterpolation(to == "on");
-                         });
+    const auto interpolation = settings_.Attach(
+        "frame-interpolation", Platform::DisplayModes("frame-interpolation"),
+        [&field](std::string_view, std::string_view to) {
+          return field.SetInterpolation(to == "on");
+        });
     if (!interpolation) throw std::logic_error(interpolation.error());
     const auto loading = settings_.Attach(
         "loading-prefetch", {"off", "on"},
@@ -1100,7 +1102,7 @@ class HostEnhancements {
 
   void AttachDisplay(Render::Device& gpu) {
     auto scale = settings_.Attach(
-        "resolution-scale", {"off", "2x", "3x", "4x", "6x"},
+        "resolution-scale", Platform::DisplayModes("resolution-scale"),
         [&gpu](std::string_view, std::string_view to) {
           const u32 factor =
               to == "off" ? 1U : static_cast<u32>(to.front() - '0');
@@ -1108,7 +1110,7 @@ class HostEnhancements {
         });
     if (!scale) throw std::logic_error(scale.error());
     auto filter = settings_.Attach(
-        "image-filtering", {"off", "auto", "linear"},
+        "image-filtering", Platform::DisplayModes("image-filtering"),
         [&gpu](std::string_view,
                std::string_view to) -> std::expected<void, std::string> {
           gpu.SetImageFilter(to == "off"    ? Render::ImageFilter::kNearest
@@ -1118,7 +1120,7 @@ class HostEnhancements {
         });
     if (!filter) throw std::logic_error(filter.error());
     auto interface_size = settings_.Attach(
-        "interface-scale", {"off", "safe", "compact"},
+        "interface-scale", Platform::DisplayModes("interface-scale"),
         [&gpu](std::string_view, std::string_view to) {
           return gpu.Native().SetInterfaceScale(
               to == "off"    ? Render::InterfaceScale::kOriginal
@@ -1126,13 +1128,13 @@ class HostEnhancements {
                              : Render::InterfaceScale::kCompact);
         });
     if (!interface_size) throw std::logic_error(interface_size.error());
-    auto sync = settings_.Attach("vsync", {"on", "off"},
+    auto sync = settings_.Attach("vsync", Platform::DisplayModes("vsync"),
                                  [&gpu](std::string_view, std::string_view to) {
                                    return gpu.SetVSync(to == "on");
                                  });
     if (!sync) throw std::logic_error(sync.error());
     auto limit = settings_.Attach(
-        "frame-pacing", {"off", "60", "90", "120", "144", "165", "240", "vrr"},
+        "frame-pacing", Platform::DisplayModes("frame-pacing"),
         [this](std::string_view,
                std::string_view to) -> std::expected<void, std::string> {
           if (to == "vrr") return UpdateVariableLimit();
@@ -1454,6 +1456,71 @@ void RecordSessionStart(Game::GameplayTrace& trace,
                              {"enhancements", modes}});
 }
 
+std::expected<void, std::string> OpenGameData(const fs::path& root,
+                                              bool verify_all) {
+  auto opened = Content::DataStore::Open(root);
+  if (opened) opened = Content::DataStore::Get()->RequireCatalog();
+  if (opened) {
+    opened = Content::DataStore::Get()->RequireConversions(
+        verify_all ? Content::SourceVerification::kFull
+                   : Content::SourceVerification::kCached);
+  }
+  return opened;
+}
+
+// Only the worker touches the data store until get() joins it. SDL event
+// handling stays on the video thread; no game tick elapses during setup.
+std::expected<bool, std::string> PrepareGameData(
+    const fs::path& root, bool verify_all, Platform::App& app,
+    Render::Device& gpu, Input::InputSystem& input,
+    HostEnhancements& enhancements, Game::GameplayTrace* trace) {
+  const std::string title = SDL_GetWindowTitle(app.Window());
+  if (!SDL_SetWindowTitle(app.Window(),
+                          "Vagrant Story - Preparing game data...")) {
+    return std::unexpected(SDL_GetError());
+  }
+  if (auto clear = gpu.PresentClear({}); !clear) {
+    return std::unexpected(clear.error());
+  }
+  input.Suspend();
+  auto ready = std::async(std::launch::async, OpenGameData, root, verify_all);
+  constexpr auto kPoll = std::chrono::milliseconds(16);
+  bool running = true;
+  u64 last = SDL_GetTicks();
+  u64 longest = 0;
+  do {
+    const auto now = SDL_GetTicks();
+    longest = std::max(longest, now - last);
+    last = now;
+    if (!app.PumpEvents([&](const SDL_Event& event) {
+          input.HandleEvent(event);
+          enhancements.HandleEvent(event, gpu, false);
+        }) &&
+        running) {
+      running = false;
+      if (!SDL_HideWindow(app.Window())) {
+        Core::LogWarn("boot", "{}", SDL_GetError());
+      }
+    }
+  } while (ready.wait_for(kPoll) != std::future_status::ready);
+  const auto result = ready.get();
+  if (trace) {
+    trace->Event("boot.prepare",
+                 {{"max_pump_gap_ms", longest}, {"closed", !running}});
+  }
+  if (!running) {
+    if (!result) Core::LogError("boot", "{}", result.error());
+    return false;
+  }
+  if (!result) return std::unexpected(result.error());
+  if (!SDL_SetWindowTitle(app.Window(), title.c_str())) {
+    return std::unexpected(SDL_GetError());
+  }
+  input.SetFocused(app.HasInputFocus());
+  input.Resume();
+  return true;
+}
+
 int RunDesktop(int argc, char** argv, Game::GameplayTrace* trace,
                const Game::TraceOptions& options) {
   Platform::InstallCrashHandler();
@@ -1493,27 +1560,17 @@ int RunDesktop(int argc, char** argv, Game::GameplayTrace* trace,
     }
     return 1;
   }
-  // The asset catalog (#47) names every file the game reads by id; data
-  // prepared before it existed has none.
-  auto opened = Content::DataStore::Open(*data_root);
-  if (opened) opened = Content::DataStore::Get()->RequireCatalog();
-  if (opened) {
-    const bool verify_all =
-        std::any_of(argv + 1, argv + argc, [](const char* argument) {
-          return std::string_view(argument) == "--verify-all";
-        });
-    opened = Content::DataStore::Get()->RequireConversions(
-        verify_all ? Content::SourceVerification::kFull
-                   : Content::SourceVerification::kCached);
-  }
+  const bool verify_all =
+      std::any_of(argv + 1, argv + argc, [](const char* argument) {
+        return std::string_view(argument) == "--verify-all";
+      });
+  const auto opened = PrepareGameData(*data_root, verify_all, app, gpu, input,
+                                      enhancements, trace);
   if (!opened) {
-    VS::Core::LogError("boot", "{}", opened.error());
-    if constexpr (!kEnableDetailedGameLogging) {
-      SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Game data unavailable",
-                               opened.error().c_str(), nullptr);
-    }
+    ReportStartupFailure("Game data unavailable", opened.error(), app.Window());
     return 1;
   }
+  if (!*opened) return 0;
   if (trace != nullptr) {
     trace->Event("content.data",
                  {{"data_root", Platform::PathText(fs::absolute(*data_root))}});

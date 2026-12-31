@@ -1476,6 +1476,22 @@ void OpenDisplayConfig(CommandFixture& f,
 }
 }  // namespace
 
+TEST_CASE("Enhanced command information follows the scrolling selection",
+          "[menu-framework][preset][command-help]") {
+  VS::Platform::EnhancementSettings settings(false);
+  VS::Platform::EnhancementControls controls{settings};
+  CommandFixture f(true);
+  OpenDisplayConfig(f, controls);
+  do {
+    f.host.compact_draws.clear();
+    f.Press(Button::Down);
+    CAPTURE(f.state.main_menu.panel.choice);
+    CHECK(f.host.refusals.empty());
+    REQUIRE_FALSE(f.host.compact_draws.empty());
+    CHECK(f.host.compact_draws.back().text == "INFORMATION");
+  } while (f.state.main_menu.panel.choice != 0);
+}
+
 TEST_CASE("Enhanced Config queues individual display changes",
           "[menu-framework][preset][pacing]") {
   VS::Platform::EnhancementSettings settings(false);

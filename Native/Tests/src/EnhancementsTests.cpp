@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
@@ -119,6 +120,57 @@ void WriteText(const fs::path& path, std::string_view text) {
 }
 
 }  // namespace
+
+TEST_CASE("Launcher display choices can be applied by Desktop on first launch",
+          "[enhancements][display-preferences]") {
+  ScratchPreferences prefs;
+  auto rows = Platform::LoadDisplayPreferences(prefs.File());
+  if (!rows) FAIL(rows.error());
+  CHECK_FALSE(fs::exists(prefs.File()));
+  EnhancementSettings desktop(false);
+  Consumer display;
+  for (auto& row : *rows) {
+    REQUIRE(desktop.Attach(row.id, Platform::DisplayModes(row.id),
+                           display.Applier()));
+    row.selected = row.choices.size() - 1;
+  }
+  REQUIRE(Platform::SaveDisplayPreferences(prefs.File(), *rows));
+  CHECK(Platform::LoadEnhancementPreferences(desktop, prefs.File()).empty());
+  CHECK(desktop.ApplyPending().size() == rows->size());
+  for (const auto& row : *rows) {
+    CHECK(desktop.Mode(row.id) == row.choices.back().mode);
+  }
+}
+
+TEST_CASE("Launcher display saves preserve unrelated options",
+          "[enhancements][display-preferences]") {
+  ScratchPreferences prefs;
+  WriteText(
+      prefs.File(),
+      R"({"version":1,"features":{"free-look":"on","window-mode":"fullscreen","hud-layout":"on"}})");
+  auto rows = Platform::LoadDisplayPreferences(prefs.File());
+  if (!rows) FAIL(rows.error());
+  const auto window =
+      std::ranges::find(*rows, "window-mode", &Platform::DisplaySetting::id);
+  if (window == rows->end()) FAIL("missing window mode");
+  CHECK(window->choices[window->selected].mode == "fullscreen");
+  window->selected = 0;
+  REQUIRE(Platform::SaveDisplayPreferences(prefs.File(), *rows));
+  const auto text = ReadText(prefs.File());
+  CHECK(text.contains(R"("free-look": "on")"));
+  CHECK(text.contains(R"("hud-layout": "on")"));
+  CHECK(text.contains(R"("window-mode": "windowed")"));
+}
+
+TEST_CASE("Launcher refuses damage after opening the display dialog",
+          "[enhancements][display-preferences]") {
+  ScratchPreferences prefs;
+  auto rows = Platform::LoadDisplayPreferences(prefs.File());
+  if (!rows) FAIL(rows.error());
+  WriteText(prefs.File(), "{broken");
+  CHECK_FALSE(Platform::SaveDisplayPreferences(prefs.File(), *rows));
+  CHECK(ReadText(prefs.File()) == "{broken");
+}
 
 TEST_CASE("An enhancement switches off, on, off and on without a restart",
           "[enhancements]") {

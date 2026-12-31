@@ -97,7 +97,8 @@ enum Control {
   kTransfer,
   kPresetLabel,
   kVanilla,
-  kEnhanced
+  kEnhanced,
+  kDisplaySettings
 };
 enum class Job { kNone, kVerify, kPlay, kUpdate, kTransfer };
 
@@ -114,7 +115,7 @@ struct Slot {
   bool in_footer = false;
   int right_gap = 0;
 };
-constexpr std::array<Slot, 23> kSlots{{
+constexpr std::array<Slot, 24> kSlots{{
     {kCue, Span::kStretch, 45, 154, 169, 26},
     {kCueBrowse, Span::kFromRight, 0, 149, 112, 36},
     {kDiscState, Span::kStretch, 44, 197, 232, 24},
@@ -133,6 +134,7 @@ constexpr std::array<Slot, 23> kSlots{{
     {kPresetLabel, Span::kFixed, 44, 14, 104, 26, true},
     {kVanilla, Span::kFixed, 156, 14, 104, 26, true},
     {kEnhanced, Span::kFixed, 268, 14, 136, 26, true},
+    {kDisplaySettings, Span::kFromRight, 0, 10, 176, 32, true},
     {kFooterTitle, Span::kStretch, 44, 54, 260, 25, true},
     {kFooterDetail, Span::kStretch, 44, 83, 260, 38, true},
     {kPlay, Span::kFromRight, 0, 59, 176, 48, true},
@@ -340,6 +342,7 @@ struct App {
     }
     InvalidateRect(Find(kVanilla), nullptr, TRUE);
     InvalidateRect(Find(kEnhanced), nullptr, TRUE);
+    ShowWindow(Find(kDisplaySettings), enhanced ? SW_SHOWNA : SW_HIDE);
   }
 
   void AddPresets(bool enhanced) {
@@ -400,6 +403,7 @@ struct App {
     Add(kInstall, L"BUTTON", L"Install with winget", button, true);
     Add(kDownload, L"BUTTON", L"Download", button, true);
     Add(kDetails, L"BUTTON", L"Disc details", button, true);
+    Add(kDisplaySettings, L"BUTTON", L"Display &settings...", button, true);
     AddPresets(settings.enhanced);
     Add(kFooterTitle, L"STATIC", L"Verify your disc to begin",
         SS_LEFT | WS_GROUP);
@@ -1018,11 +1022,17 @@ struct App {
       }
       return;
     }
-    if (notification != BN_CLICKED) return;
+    if (notification == BN_CLICKED) Click(id);
+  }
+
+  void Click(int id) {
     switch (id) {
       case kVanilla:
       case kEnhanced:
         SavePreset(id == kEnhanced);
+        break;
+      case kDisplaySettings:
+        if (enhanced_preset && !Busy()) EditDisplaySettings(window, state);
         break;
       case kCueBrowse:
         Browse(kCue, Picker::kFile, L"*.cue;*.chd;*.bin");

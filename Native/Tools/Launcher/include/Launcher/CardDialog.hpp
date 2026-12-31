@@ -18,4 +18,6 @@ std::optional<Game::Save::CardTransfer> ChooseCardTransfer(
     HWND owner, const std::filesystem::path& saves,
     const std::filesystem::path& state);
 
+void EditDisplaySettings(HWND owner, const std::filesystem::path& state);
+
 }  // namespace VS::Launcher

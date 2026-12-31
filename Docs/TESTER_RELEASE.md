@@ -75,10 +75,19 @@ Both modes use the same game, assets and saves. The launcher remembers your
 choice. **Vanilla** keeps the original command menu and leaves your Enhanced
 preferences untouched. Running `VS.Desktop.exe` directly defaults to Vanilla.
 
+Select **Enhanced > Display settings...** in the launcher to set the window
+mode, Texture Scaling, filter, UI size, VSync, frame limit and frame rate
+before the first **Play**. Save and in-game Config use the same preferences.
+Cancel leaves them unchanged. Selecting Vanilla hides this button without
+resetting the profile. The game window remains responsive while it prepares
+the data. Closing it during preparation skips the game and lets the current
+read finish before the launcher becomes available again.
+
 **Enhanced** adds **Config**, **Mods** and **Exit** below **Quick Manual**.
 In **Config**, use Up/Down to choose a row and Left/Right or Circle to
 change it. Changes apply immediately and the launcher profile remembers
-them. **Mods** contains optional changes to how the game controls.
+them. **Mods** contains optional changes to how the game controls. The
+information panel explains the highlighted command or setting.
 
 **Mods > Background pad** lets the game continue with a controller when
 the window is unfocused. Keyboard and mouse remain foreground-only. The
@@ -97,8 +106,9 @@ mouse gestures. See the [keyboard and mouse table](CONTROLS.md#keyboard-and-mous
 - **Room prefetch** starts Off. On prepares the destination's room and
   zone data during the normal exit animation. Changing it affects the next
   transition, not a load already in progress.
-- **Card transfer** starts Off. See [Transfer saves](#transfer-saves).
-- **Resolution** starts at 1x. Try 2x, 3x, 4x or 6x to render geometry at
+- **Card transfer** starts Off. Enable it to copy saves between native slots
+  and USA memory cards under **Data > Load**. See [Transfer saves](#transfer-saves).
+- **Texture Scaling** starts at 1x. Try 2x, 3x, 4x or 6x to render geometry at
   higher internal resolution. At 6x the field is 1920 by 1440 and uses
   36 times as many pixels. Reduce the scale if performance drops. The
   picture remains 4:3 and original textures and movie frames are unchanged.

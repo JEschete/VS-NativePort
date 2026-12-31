@@ -21,6 +21,7 @@
 #include "Content/BattleNotices.hpp"
 #include "Content/MenuImages.hpp"
 #include "Content/NativeText.hpp"
+#include "Content/VariableFont.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Input/Bindings.hpp"
@@ -899,11 +900,15 @@ constexpr std::uint32_t kMainMenuEntryBits = 0x3FF;
 struct ExtraCommand {
   CommandPage page;
   std::string_view label;
+  std::string_view help;
 };
 constexpr std::array<ExtraCommand, 3> kExtraCommands{{
-    {CommandPage::kConfig, "CONFIG"},
-    {CommandPage::kMods, "MODS"},
-    {CommandPage::kExit, "EXIT"},
+    {CommandPage::kConfig, "CONFIG",
+     "Adjust the display,\nHUD, loading and\nsave options."},
+    {CommandPage::kMods, "MODS",
+     "Customize controls,\ncamera movement and\nmouse input."},
+    {CommandPage::kExit, "EXIT",
+     "Return to the title\nor quit the game.\nSave first."},
 }};
 constexpr int kCommandCount = kMainMenuEntries + kExtraCommands.size();
 constexpr std::uint32_t kCommandBits = (1U << kCommandCount) - 1;
@@ -1183,34 +1188,106 @@ void SlidePanelRow(Context& ctx, int line, int x, std::string_view label,
   row.selected = selected;
 }
 
-constexpr std::array<std::string_view, 14> kConfigFeatures{{
-    "vsync",
-    "frame-pacing",
-    "loading-prefetch",
-    "card-import-export",
-    "resolution-scale",
-    "image-filtering",
-    "interface-scale",
-    "hud-layout",
-    "edit-hud",
-    "controller-notices",
-    "device-prompts",
-    "control-help",
-    "window-mode",
-    "frame-interpolation",
+// The stock full-width information box covers the last command rows.
+// Keep this one beside the list and outside the editable HUD.
+void CommandInfo(Context& ctx, std::string_view help, bool narrow = false) {
+  constexpr int kLeft = 6, kTop = 64, kLine = 13, kHeader = 15;
+  constexpr int kWidth = 138, kSmall = 102, kPadding = 6;
+  constexpr std::uint32_t kDark = 0x200B04, kBlue = 0x602000, kTeal = 0x706010;
+  const int width = narrow ? kSmall : kWidth;
+  const int height =
+      kPadding + kLine * (1 + static_cast<int>(std::ranges::count(help, '\n')));
+  Render::FontStyle style;
+  Render::SetMenuFontStyle(style, kRowFontPaletteBase);
+  int x = kLeft + kPadding;
+  int y = kTop + kHeader + kPadding / 2;
+  for (const char letter : help) {
+    if (letter == '\n') {
+      x = kLeft + kPadding;
+      y += kLine;
+      continue;
+    }
+    const auto glyph = Content::VariableFontCell(std::string_view(&letter, 1));
+    if (!glyph || x + Render::VariableWidthGlyphAdvance(
+                          style, ctx.tables.glyph_widths, *glyph) >
+                      kLeft + width) {
+      ctx.host.Refuse("Command help outside the information panel");
+      return;
+    }
+    x = DrawRowCell(ctx, style, *glyph, x, y);
+  }
+  ctx.host.DrawCompactText(kOverlayFront, "INFORMATION",
+                           PackXy(kLeft + kPadding, kTop + kPadding / 2),
+                           Render::kCompactTextGray);
+  ctx.host.DrawGeometry(
+      kRowShadowLayer,
+      std::array{Panel({kLeft, kTop, width, kHeader}, kDark, kTeal),
+                 Panel({kLeft, kTop + kHeader, width, height}, kDark, kBlue)});
+}
+
+struct SettingRow {
+  std::string_view id;
+  std::string_view help;
+};
+constexpr std::array<SettingRow, 14> kConfigFeatures{{
+    {"vsync",
+     "Match the display to\nreduce tearing. Turn\noff for unlocked FPS."},
+    {"frame-pacing",
+     "Limit display FPS.\nVRR caps just below\nrefresh. Game speed\ndoes not "
+     "change."},
+    {"loading-prefetch",
+     "Prepare the next room\nduring a fade to\nreduce loading time."},
+    {"card-import-export",
+     "Copy saves between\nnative slots and US\n.srm or .mcd cards\nin Data. "
+     "Empty slots\nonly."},
+    {"resolution-scale",
+     "Render the scene at\na higher pixel count.\nDoes not change the\nwindow "
+     "or artwork."},
+    {"image-filtering",
+     "Nearest keeps pixels\nsharp. Linear blends\nthem. Auto blends "
+     "at\nfractional sizes."},
+    {"interface-scale",
+     "Inset the menus, HUD\nand text without\ncropping the scene."},
+    {"hud-layout",
+     "Use your saved HUD\nor the original one.\nNeither erases edits."},
+    {"edit-hud",
+     "Move and resize HUD\ngroups. Adjust grid,\nsnapping and labels."},
+    {"controller-notices",
+     "Show a brief notice\nwhen a controller\nconnects or leaves."},
+    {"device-prompts",
+     "Show the controls for\nyour active device\nand current bindings."},
+    {"control-help", "Show the shortcut to\na three-page guide\nin Config."},
+    {"window-mode",
+     "Play in a window,\nexclusive fullscreen\nor borderless mode."},
+    {"frame-interpolation",
+     "Smooth adds pictures\nbetween field frames.\nOriginal keeps the\nnative "
+     "cadence."},
 }};
-constexpr std::array<std::string_view, 8> kModFeatures{{
-    "control-remapping",
-    "edit-controls",
-    "background-input",
-    "stick-dead-zone",
-    "free-look",
-    "camera-speed",
-    "camera-invert",
-    "mouse-controls",
+constexpr std::array<SettingRow, 8> kModFeatures{{
+    {"control-remapping",
+     "Use your saved custom\nbindings or return to\nthe original layout."},
+    {"edit-controls",
+     "Assign keys and pad\nbuttons. Conflicts\ncan be swapped."},
+    {"background-input",
+     "Keep playing by pad\nwhile another window\nhas focus. Keyboard\nand "
+     "mouse stay off."},
+    {"stick-dead-zone",
+     "Ignore small stick\nmovements to reduce\ndrift. Recenter both\nsticks "
+     "after a change."},
+    {"free-look",
+     "Modern lets you turn\nand tilt freely with\nthe right stick.\nL3 zooms "
+     "out, R3 in."},
+    {"camera-speed",
+     "Adjust how quickly\nthe camera turns and\ntilts with Modern\ncontrols or "
+     "mouse."},
+    {"camera-invert",
+     "Reverse horizontal,\nvertical or both\ncamera directions."},
+    {"mouse-controls",
+     "WASD moves. Space\njumps. Drag right to\norbit, left to turn.\nHold both "
+     "to move."},
 }};
 
-std::span<const std::string_view> Features(CommandPage page) {
+std::span<const SettingRow> Features(CommandPage page) {
   if (page == CommandPage::kMods) return kModFeatures;
   return kConfigFeatures;
 }
@@ -1256,7 +1333,9 @@ std::string ModLabel(std::string_view id, std::string_view mode) {
 std::string ConfigLabel(const Platform::EnhancementSettings& settings,
                         std::string_view id) {
   const auto mode = settings.Mode(id);
-  if (std::ranges::contains(kModFeatures, id)) return ModLabel(id, mode);
+  if (std::ranges::contains(kModFeatures, id, &SettingRow::id)) {
+    return ModLabel(id, mode);
+  }
   if (id == "edit-hud") return "Edit HUD";
   if (id == "hud-layout") {
     return mode == "on" ? "HUD layout: Custom" : "HUD layout: Original";
@@ -1286,7 +1365,7 @@ std::string ConfigLabel(const Platform::EnhancementSettings& settings,
     return mode == "on" ? "Card transfer: On" : "Card transfer: Off";
   }
   if (id == "resolution-scale") {
-    return std::format("Resolution: {}", mode == "off" ? "1x" : mode);
+    return std::format("Texture Scaling: {}", mode == "off" ? "1x" : mode);
   }
   if (id == "interface-scale") {
     return mode == "off"    ? "UI size: Original"
@@ -1371,9 +1450,9 @@ void ConfigRows(Context& ctx, const Platform::EnhancementControls& controls,
                                     static_cast<int>(features.size()));
   const auto visible = features.subspan(
       first, std::min<std::size_t>(kVisibleSettings, features.size() - first));
-  for (const auto id : visible) {
+  for (const auto& feature : visible) {
     SettingsRow(ctx, opening, row++, kConfigWidth,
-                ConfigLabel(controls.settings, id));
+                ConfigLabel(controls.settings, feature.id));
   }
   if (row < kConfigFirst + kVisibleSettings) {
     SettingsRow(ctx, opening, row, kBackWidth, "BACK");
@@ -1580,6 +1659,15 @@ void UpdateBindings(Context& ctx, Platform::EnhancementControls& controls) {
     }
   }
   BindingRows(ctx, controls, false);
+  constexpr std::array<std::string_view, kBindingsBack + 1> kHelp{{
+      "Choose keyboard\nor controller.",
+      "Choose a game\naction to edit.",
+      "Pick the key or\npad button to\nassign.",
+      "Save this key\nor swap the two\nbindings shown.",
+      "Restore original\nbindings after\nconfirmation.",
+      "Return to Mods\nwithout saving\na pending edit.",
+  }};
+  CommandInfo(ctx, kHelp.at(panel.choice), true);
   SelectSetting(ctx, kBindingsBack);
 }
 
@@ -1644,7 +1732,8 @@ void UpdateHudEditor(Context& ctx, Platform::EnhancementControls& controls) {
     return;
   }
   ctx.host.PlaySound(MenuSound::kLeave);
-  const auto edit = std::ranges::find(kConfigFeatures, "edit-hud");
+  const auto edit =
+      std::ranges::find(kConfigFeatures, "edit-hud", &SettingRow::id);
   OpenCommandPanel(ctx, CommandPage::kConfig,
                    static_cast<int>(edit - kConfigFeatures.begin()));
 }
@@ -1673,7 +1762,7 @@ void UpdateConfig(Context& ctx, const Settings& settings,
     ctx.host.PlaySound(MenuSound::kChange);
   } else if (choice != back &&
              (select || (pressed & (kPadLLeft | kPadLRight)))) {
-    const auto id = features[choice];
+    const auto id = features[choice].id;
     if (id == "edit-hud") {
       if (!Battle::LiveHudEditor().Begin()) {
         controls.notice = "Check hud-layout.json.";
@@ -1700,6 +1789,10 @@ void UpdateConfig(Context& ctx, const Settings& settings,
     ChangeConfig(ctx, controls, id, (pressed & kPadLLeft) != 0);
   }
   ConfigRows(ctx, controls, false);
+  CommandInfo(
+      ctx, choice == back
+               ? "Return to the main\nmenu. Changes are\nsaved automatically."
+               : features[choice].help);
   SelectSetting(ctx, back);
 }
 
@@ -1747,7 +1840,8 @@ void UpdateCommandPanel(Context& ctx, const Settings& settings) {
     if ((buttons.pressed & (kPadRDown | kPadRUp | kPadRLeft | kPadRRight)) !=
         0) {
       ctx.host.PlaySound(MenuSound::kLeave);
-      const auto guide = std::ranges::find(kConfigFeatures, "control-help");
+      const auto guide =
+          std::ranges::find(kConfigFeatures, "control-help", &SettingRow::id);
       OpenCommandPanel(ctx, CommandPage::kConfig,
                        static_cast<int>(guide - kConfigFeatures.begin()));
     } else if ((buttons.pressed & (kPadLLeft | kPadLRight)) != 0) {
@@ -1803,6 +1897,15 @@ void UpdateCommandPanel(Context& ctx, const Settings& settings) {
   if (!back_only) MenuItem(ctx, first + 1 - panel.choice).selected = 0;
   auto& row = MenuItem(ctx, first + panel.choice);
   row.selected = 1;
+  if (page == CommandPage::kExit) {
+    CommandInfo(ctx, panel.choice == 0
+                         ? "End this session and\nshow the title menu."
+                         : "Close the game and\nreturn to Windows.");
+  } else if (confirm) {
+    CommandInfo(ctx, panel.choice == 0
+                         ? "Go back without\nlosing progress."
+                         : "Leave without saving\nyour latest progress.");
+  }
   PointAtCommand(ctx, row);
 }
 
@@ -1856,6 +1959,9 @@ int SelectMainMenuEntry(Context& ctx, std::uint32_t enabled) {
   }
   MenuRow& row = MenuItem(ctx, static_cast<int>(selected));
   row.selected = 1;
+  if (selected >= kMainMenuEntries) {
+    CommandInfo(ctx, kExtraCommands.at(selected - kMainMenuEntries).help);
+  }
   PointAtCommand(ctx, row);
   if (row.unselectable != 0) {
     ExplainRestriction(ctx, selected, buttons.held);

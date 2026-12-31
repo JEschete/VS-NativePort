@@ -9,9 +9,12 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <utility>
+#include <vector>
 
 #include "Content/DataStore.hpp"
 #include "Platform/App.hpp"
+#include "Platform/Enhancements.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Launcher {
@@ -119,6 +122,20 @@ void FillSlots(HWND combo, const auto& slots, bool source) {
   SendMessageW(combo, CB_SETCURSEL, static_cast<WPARAM>(index), 0);
 }
 
+HWND AddField(HWND window, const Field& field) {
+  RECT rect{field.x, field.y, field.x + field.width, field.y + field.height};
+  MapDialogRect(window, &rect);
+  const auto control = CreateWindowExW(
+      0, field.type, field.text, WS_VISIBLE | WS_CHILD | field.style, rect.left,
+      rect.top, rect.right - rect.left, rect.bottom - rect.top, window,
+      reinterpret_cast<HMENU>(static_cast<INT_PTR>(field.id)),
+      GetModuleHandleW(nullptr), nullptr);
+  if (!control) throw std::runtime_error("Cannot create dialog control.");
+  const auto font = SendMessageW(window, WM_GETFONT, 0, 0);
+  SendMessageW(control, WM_SETFONT, static_cast<WPARAM>(font), FALSE);
+  return control;
+}
+
 struct CardDialog {
   HWND window = nullptr;
   Game::Save::CardTransfer request{};
@@ -132,21 +149,7 @@ struct CardDialog {
 
   void Build() {
     SetWindowTextW(window, kTitle);
-    const auto font = SendMessageW(window, WM_GETFONT, 0, 0);
-    for (const auto& field : kFields) {
-      RECT rect{field.x, field.y, field.x + field.width,
-                field.y + field.height};
-      MapDialogRect(window, &rect);
-      const auto control = CreateWindowExW(
-          0, field.type, field.text, WS_VISIBLE | WS_CHILD | field.style,
-          rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
-          window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(field.id)),
-          GetModuleHandleW(nullptr), nullptr);
-      if (!control) {
-        throw std::runtime_error("Cannot create transfer controls.");
-      }
-      SendMessageW(control, WM_SETFONT, static_cast<WPARAM>(font), FALSE);
-    }
+    for (const auto& field : kFields) AddField(window, field);
     SetDlgItemTextW(window, kSavePath, request.saves.c_str());
     SetDlgItemTextW(window, kAssetPath, request.data.c_str());
     CheckRadioButton(window, kImport, kExport, kImport);
@@ -334,7 +337,125 @@ INT_PTR CALLBACK CardProcedure(HWND window, UINT message, WPARAM wparam,
   }
   return FALSE;
 }
+
+constexpr auto kDisplayTitle = L"Enhanced display settings";
+struct DisplayDialog {
+  fs::path file;
+  std::vector<Platform::DisplaySetting> settings;
+  static constexpr int kFirstChoice = 201;
+
+  void Build(HWND window) const {
+    SetWindowTextW(window, kDisplayTitle);
+    constexpr Field kLabel{-1, L"STATIC", L"", SS_CENTERIMAGE, 12, 10, 108, 15};
+    constexpr Field kChoice{kFirstChoice, L"COMBOBOX", L"", kCombo,
+                            124,          10,          178, 128};
+    constexpr int kPitch = 22;
+    int row = 0;
+    for (const auto& setting : settings) {
+      auto label = kLabel;
+      auto choice = kChoice;
+      const std::wstring title(setting.label.begin(), setting.label.end());
+      label.text = title.c_str();
+      label.y += row * kPitch;
+      choice.y += row * kPitch;
+      choice.id += row;
+      AddField(window, label);
+      const auto combo = AddField(window, choice);
+      for (const auto& item : setting.choices) {
+        const std::wstring text(item.label.begin(), item.label.end());
+        if (SendMessageW(combo, CB_ADDSTRING, 0,
+                         reinterpret_cast<LPARAM>(text.c_str())) < 0) {
+          throw std::runtime_error("Cannot display a setting.");
+        }
+      }
+      if (SendMessageW(combo, CB_SETCURSEL, setting.selected, 0) == CB_ERR) {
+        throw std::runtime_error("Cannot select saved display mode.");
+      }
+      ++row;
+    }
+    constexpr std::array<Field, 3> kFooter{{
+        {-1, L"STATIC",
+         L"Also available in Config. Texture Scaling affects rendering, not "
+         L"desktop resolution. Turn off VSync to unlock FPS.",
+         0, 12, 166, 290, 28},
+        {IDOK, L"BUTTON", L"Save", WS_TABSTOP | BS_DEFPUSHBUTTON, 146, 199, 75,
+         18},
+        {IDCANCEL, L"BUTTON", L"Cancel", WS_TABSTOP, 227, 199, 75, 18},
+    }};
+    for (const auto& field : kFooter) AddField(window, field);
+  }
+
+  void Save(HWND window) {
+    int id = kFirstChoice;
+    for (auto& setting : settings) {
+      const auto selected =
+          SendDlgItemMessageW(window, id++, CB_GETCURSEL, 0, 0);
+      if (selected == CB_ERR) {
+        throw std::runtime_error("Select a value for each setting.");
+      }
+      setting.selected = static_cast<std::size_t>(selected);
+    }
+    if (auto saved = Platform::SaveDisplayPreferences(file, settings); !saved) {
+      throw std::runtime_error(saved.error());
+    }
+    EndDialog(window, IDOK);
+  }
+};
+
+INT_PTR CALLBACK DisplayProcedure(HWND window, UINT message, WPARAM wparam,
+                                  LPARAM lparam) {
+  try {
+    if (message == WM_INITDIALOG) {
+      SetWindowLongPtrW(window, DWLP_USER, lparam);
+      reinterpret_cast<DisplayDialog*>(lparam)->Build(window);
+      SetFocus(GetDlgItem(window, DisplayDialog::kFirstChoice));
+      return FALSE;
+    }
+    if (message == WM_COMMAND) {
+      if (LOWORD(wparam) == IDCANCEL) {
+        EndDialog(window, IDCANCEL);
+        return TRUE;
+      }
+      if (LOWORD(wparam) == IDOK) {
+        auto* dialog = reinterpret_cast<DisplayDialog*>(
+            GetWindowLongPtrW(window, DWLP_USER));
+        if (dialog) dialog->Save(window);
+        return TRUE;
+      }
+    }
+  } catch (const std::exception& error) {
+    MessageBoxW(window, Platform::Utf8Path(error.what()).c_str(), kDisplayTitle,
+                MB_OK | MB_ICONERROR);
+    if (message == WM_INITDIALOG) EndDialog(window, IDCANCEL);
+    return TRUE;
+  }
+  return FALSE;
+}
 }  // namespace
+
+void EditDisplaySettings(HWND owner, const fs::path& state) {
+  constexpr DialogTemplate kDialog{{WS_POPUP | WS_CAPTION | WS_SYSMENU |
+                                        DS_MODALFRAME | DS_CENTER | DS_SETFONT,
+                                    0, 0, 0, 0, 314, 228},
+                                   0,
+                                   0,
+                                   0,
+                                   9,
+                                   L"Segoe UI"};
+  const auto file = state / "config" / "enhancements.json";
+  auto settings = Platform::LoadDisplayPreferences(file);
+  if (!settings) {
+    throw std::runtime_error("Display settings not changed. Check " +
+                             Platform::PathText(file) + ": " +
+                             settings.error());
+  }
+  DisplayDialog dialog{file, *std::move(settings)};
+  if (DialogBoxIndirectParamW(GetModuleHandleW(nullptr), &kDialog.header, owner,
+                              DisplayProcedure,
+                              reinterpret_cast<LPARAM>(&dialog)) <= 0) {
+    throw std::runtime_error("Cannot open display settings.");
+  }
+}
 
 fs::path PickPath(HWND owner, Picker mode, const wchar_t* pattern,
                   const wchar_t* title) {

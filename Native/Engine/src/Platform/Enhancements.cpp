@@ -35,6 +35,45 @@ constexpr int kJsonIndent = 2;
 constexpr std::size_t kMaximumFileBytes = std::size_t{64} * 1024;
 constexpr std::streamsize kReadChunkBytes = 4096;
 
+constexpr DisplayChoice kWindow[]{
+    {"windowed", "Windowed"},
+    {"fullscreen", "Fullscreen"},
+    {"borderless", "Borderless fullscreen"},
+};
+constexpr DisplayChoice kScale[]{
+    {"off", "1x (original)"},
+    {"2x", "2x"},
+    {"3x", "3x"},
+    {"4x", "4x"},
+    {"6x", "6x"},
+};
+constexpr DisplayChoice kFilter[]{
+    {"off", "Nearest"},
+    {"auto", "Auto"},
+    {"linear", "Linear"},
+};
+constexpr DisplayChoice kInterface[]{
+    {"off", "Original"},
+    {"safe", "Safe"},
+    {"compact", "Compact"},
+};
+constexpr DisplayChoice kSync[]{{"on", "On"}, {"off", "Off"}};
+constexpr DisplayChoice kPacing[]{
+    {"off", "No extra cap"}, {"60", "60 FPS"},   {"90", "90 FPS"},
+    {"120", "120 FPS"},      {"144", "144 FPS"}, {"165", "165 FPS"},
+    {"240", "240 FPS"},      {"vrr", "VRR cap"},
+};
+constexpr DisplayChoice kCadence[]{{"off", "Original"}, {"on", "Smooth"}};
+constexpr DisplaySetting kDisplay[]{
+    {"window-mode", "Window", kWindow},
+    {"resolution-scale", "Texture Scaling", kScale},
+    {"image-filtering", "Filter", kFilter},
+    {"interface-scale", "UI size", kInterface},
+    {"vsync", "VSync", kSync},
+    {"frame-pacing", "Frame limit", kPacing},
+    {"frame-interpolation", "Frame rate", kCadence},
+};
+
 constexpr EnhancementFeature Improvement(
     std::string_view id, std::uint16_t issue,
     EnhancementAvailability availability = EnhancementAvailability::kPlanned) {
@@ -293,39 +332,100 @@ std::span<const std::string> EnhancementSettings::PlayerModes(
   return entries_[*index].modes;
 }
 
-std::vector<std::string> EnhancementSettings::RequestPreferences(
-    std::string_view text) {
-  std::vector<std::string> problems;
+namespace {
+std::expected<Json, std::string> ParsePreferences(std::string_view text) {
   Json root;
   try {
     root = Json::parse(text);
   } catch (const Json::exception& error) {
-    problems.push_back(std::format("not valid JSON: {}", error.what()));
-    return problems;
+    return std::unexpected(std::format("not valid JSON: {}", error.what()));
   }
   if (!root.is_object()) {
-    problems.emplace_back("not a JSON object");
-    return problems;
+    return std::unexpected("not a JSON object");
   }
   const auto version = root.find("version");
   if (version == root.end() || !version->is_number_integer() ||
       version->get<std::int64_t>() != kPreferencesVersion) {
-    problems.push_back(
+    return std::unexpected(
         std::format("\"version\" must be {}", kPreferencesVersion));
-    return problems;
   }
   const auto features = root.find("features");
   if (features == root.end() || !features->is_object()) {
-    problems.emplace_back("\"features\" must map feature names to modes");
-    return problems;
+    return std::unexpected("\"features\" must map feature names to modes");
   }
+  return root;
+}
+
+std::expected<Json, std::string> ReadDisplayProfile(
+    const std::filesystem::path& path) {
+  std::error_code error;
+  if (!std::filesystem::exists(path, error)) {
+    if (error) return std::unexpected(error.message());
+    return Json{{"version", kPreferencesVersion}, {"features", Json::object()}};
+  }
+  auto text = ReadPreferencesText(path);
+  if (!text) return std::unexpected(text.error());
+  auto root = ParsePreferences(*text);
+  if (!root) return root;
+  for (const auto& [id, mode] : root->at("features").items()) {
+    if (!mode.is_string()) {
+      return std::unexpected(std::format("Invalid mode for {}", id));
+    }
+    const auto option = std::ranges::find(kDisplay, id, &DisplaySetting::id);
+    if (option != std::end(kDisplay) &&
+        !std::ranges::contains(option->choices,
+                               mode.get_ref<const std::string&>(),
+                               &DisplayChoice::mode)) {
+      return std::unexpected(std::format("Invalid display mode for {}", id));
+    }
+  }
+  return root;
+}
+}  // namespace
+
+std::vector<std::string> DisplayModes(std::string_view id) {
+  const auto option = std::ranges::find(kDisplay, id, &DisplaySetting::id);
+  if (option == std::end(kDisplay)) {
+    throw std::logic_error("Unknown display setting");
+  }
+  std::vector<std::string> modes;
+  for (const auto& choice : option->choices) modes.emplace_back(choice.mode);
+  return modes;
+}
+
+std::expected<std::vector<DisplaySetting>, std::string> LoadDisplayPreferences(
+    const std::filesystem::path& path) {
+  auto root = ReadDisplayProfile(path);
+  if (!root) return std::unexpected(root.error());
+  const auto& features = root->at("features");
+  std::vector<DisplaySetting> settings(std::begin(kDisplay),
+                                       std::end(kDisplay));
+  for (auto& setting : settings) {
+    const auto saved = features.find(setting.id);
+    if (saved == features.end()) continue;
+    const auto choice =
+        std::ranges::find(setting.choices, saved->get_ref<const std::string&>(),
+                          &DisplayChoice::mode);
+    setting.selected =
+        static_cast<std::size_t>(choice - setting.choices.begin());
+  }
+  return settings;
+}
+
+std::vector<std::string> EnhancementSettings::RequestPreferences(
+    std::string_view text) {
+  auto parsed = ParsePreferences(text);
+  if (!parsed) return {parsed.error()};
+  const auto& root = *parsed;
+  const auto& features = root.at("features");
+  std::vector<std::string> problems;
   for (const auto& item : root.items()) {
     if (item.key() != "version" && item.key() != "features") {
       problems.push_back(
           std::format("unknown setting \"{}\" ignored", item.key()));
     }
   }
-  for (const auto& [id, mode] : features->items()) {
+  for (const auto& [id, mode] : features.items()) {
     if (!mode.is_string()) {
       problems.push_back(
           std::format("\"{}\" ignored: its mode is not text", id));
@@ -381,8 +481,12 @@ std::vector<std::string> LoadEnhancementPreferences(
   return problems;
 }
 
-std::expected<void, std::string> SaveEnhancementPreferences(
-    const EnhancementSettings& settings, const std::filesystem::path& path) {
+namespace {
+std::expected<void, std::string> WritePreferences(
+    const std::filesystem::path& path, const std::string& text) {
+  if (text.size() > kMaximumFileBytes) {
+    return std::unexpected("Preferences file too large");
+  }
   if (path.has_parent_path()) {
     std::error_code error;
     std::filesystem::create_directories(path.parent_path(), error);
@@ -391,7 +495,31 @@ std::expected<void, std::string> SaveEnhancementPreferences(
           std::format("cannot create its folder: {}", error.message()));
     }
   }
-  return WriteFileAtomically(path, settings.FormatPreferences());
+  return WriteFileAtomically(path, text);
+}
+}  // namespace
+
+std::expected<void, std::string> SaveEnhancementPreferences(
+    const EnhancementSettings& settings, const std::filesystem::path& path) {
+  return WritePreferences(path, settings.FormatPreferences());
+}
+
+std::expected<void, std::string> SaveDisplayPreferences(
+    const std::filesystem::path& path,
+    std::span<const DisplaySetting> settings) {
+  auto root = ReadDisplayProfile(path);
+  if (!root) return std::unexpected(root.error());
+  for (const auto& setting : settings) {
+    const auto option =
+        std::ranges::find(kDisplay, setting.id, &DisplaySetting::id);
+    if (option == std::end(kDisplay) ||
+        setting.selected >= option->choices.size()) {
+      return std::unexpected("Invalid display selection");
+    }
+    root->at("features")[std::string(option->id)] =
+        option->choices[setting.selected].mode;
+  }
+  return WritePreferences(path, root->dump(kJsonIndent) + "\n");
 }
 
 }  // namespace VS::Platform

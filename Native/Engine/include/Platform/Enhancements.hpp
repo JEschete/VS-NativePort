@@ -151,6 +151,26 @@ struct EnhancementControls {
   Input::BindingProfile* bindings = nullptr;
 };
 
+struct DisplayChoice {
+  std::string_view mode;
+  std::string_view label;
+};
+
+struct DisplaySetting {
+  std::string_view id;
+  std::string_view label;
+  std::span<const DisplayChoice> choices;
+  std::size_t selected = 0;
+};
+
+// Desktop and the pre-launch editor share the same mode IDs and base values.
+[[nodiscard]] std::vector<std::string> DisplayModes(std::string_view id);
+[[nodiscard]] std::expected<std::vector<DisplaySetting>, std::string>
+LoadDisplayPreferences(const std::filesystem::path& path);
+[[nodiscard]] std::expected<void, std::string> SaveDisplayPreferences(
+    const std::filesystem::path& path,
+    std::span<const DisplaySetting> settings);
+
 // Requests the preferences saved at `path`, logging its problems on the
 // "enhancement" channel. A missing file leaves every feature at its base.
 std::vector<std::string> LoadEnhancementPreferences(
