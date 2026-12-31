@@ -95,7 +95,8 @@ void SetLiveVignetteEnabled(int enabled) {
 
 void DrawLiveVignette() {
   if (!Render::SubmitFieldOverlay(Render::OverlayLayer::kVignette,
-                                  DrawVignette())) {
+                                  DrawVignette(),
+                                  Render::OverlaySpace::kScene)) {
     Core::LogWarn("effects", "vignette refused by the field scene");
   }
 }

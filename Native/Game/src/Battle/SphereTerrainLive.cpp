@@ -57,7 +57,8 @@ class LiveCanvas final : public VS::Battle::SphereTerrainCanvas {
                                {static_cast<std::int16_t>(end), row},
                                static_cast<unsigned>(y / 2) << kGreenShift,
                                VS::Render::BlendMode::kAdd);
-    if (!VS::Render::SubmitSceneOverlay(depth, std::span(&line, 1))) {
+    if (!VS::Render::SubmitSceneOverlay(depth, std::span(&line, 1),
+                                        VS::Render::OverlaySpace::kScene)) {
       Refuse("terrain line outside field capacity");
     }
   }

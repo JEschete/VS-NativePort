@@ -49,7 +49,10 @@ const Render::InterfaceArt* Artwork() {
 }
 
 bool Emit(int depth, const Render::DrawPolygon& draw) {
-  if (Render::SubmitSceneOverlay(depth, std::span(&draw, 1))) return true;
+  if (Render::SubmitSceneOverlay(depth, std::span(&draw, 1),
+                                 Render::OverlaySpace::kScene)) {
+    return true;
+  }
   Refuse("field scene refused marker geometry");
   return false;
 }

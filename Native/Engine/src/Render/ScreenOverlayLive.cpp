@@ -100,12 +100,14 @@ class LiveTransitionTarget final : public ScreenTransitionTarget {
  public:
   void DrawFade(const ScreenTransitionFade& fade) override {
     if (!SubmitFieldOverlay(OverlayLayer::kTransition,
-                            std::array{TransitionFade(fade)})) {
+                            std::array{TransitionFade(fade)},
+                            OverlaySpace::kScene)) {
       ReportRefusal("field scene refused the transition fade");
     }
   }
   void DrawWipe(const ScreenTransitionWipe& wipe) override {
-    if (!SubmitFieldOverlay(OverlayLayer::kTransition, TransitionWipe(wipe))) {
+    if (!SubmitFieldOverlay(OverlayLayer::kTransition, TransitionWipe(wipe),
+                            OverlaySpace::kScene)) {
       ReportRefusal("field scene refused the transition wipe");
     }
   }

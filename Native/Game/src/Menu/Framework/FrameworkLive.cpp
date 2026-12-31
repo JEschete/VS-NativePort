@@ -1226,7 +1226,8 @@ class LiveHost final : public Host {
       corner.u = static_cast<std::uint16_t>(corner.x);
       corner.v = static_cast<std::uint16_t>(corner.y);
     }
-    if (!Render::SubmitSceneOverlay(depth, std::span(&draw, 1))) {
+    if (!Render::SubmitSceneOverlay(depth, std::span(&draw, 1),
+                                    Render::OverlaySpace::kScene)) {
       Refuse("field refused menu background");
     }
   }

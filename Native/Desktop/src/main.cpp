@@ -851,6 +851,15 @@ class HostEnhancements {
           return {};
         });
     if (!filter) throw std::logic_error(filter.error());
+    auto interface_size = settings_.Attach(
+        "interface-scale", {"off", "safe", "compact"},
+        [&gpu](std::string_view, std::string_view to) {
+          return gpu.Native().SetInterfaceScale(
+              to == "off"    ? Render::InterfaceScale::kOriginal
+              : to == "safe" ? Render::InterfaceScale::kSafe
+                             : Render::InterfaceScale::kCompact);
+        });
+    if (!interface_size) throw std::logic_error(interface_size.error());
     auto sync = settings_.Attach("vsync", {"on", "off"},
                                  [&gpu](std::string_view, std::string_view to) {
                                    return gpu.SetVSync(to == "on");

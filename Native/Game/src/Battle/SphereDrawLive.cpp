@@ -262,8 +262,8 @@ void DrawCursor(const Render::InterfaceArt& art,
                     .packed_position = static_cast<int>(sprite.xy),
                     .packed_size = static_cast<int>(sprite.wh)});
   }
-  if (!Render::SubmitSceneOverlay(kCursorDepth,
-                                  std::span(draws).first(count))) {
+  if (!Render::SubmitSceneOverlay(kCursorDepth, std::span(draws).first(count),
+                                  Render::OverlaySpace::kScene)) {
     Refuse("position cursor outside field capacity");
   }
 }
@@ -274,7 +274,8 @@ void SubmitSphereWireLine(const TargetWirePoint& start,
                           int intensity) {
   const auto line = DrawSphereWireLine(start, end, color, intensity);
   if (line &&
-      !Render::SubmitSceneOverlay(line->depth, std::span(&line->geometry, 1))) {
+      !Render::SubmitSceneOverlay(line->depth, std::span(&line->geometry, 1),
+                                  Render::OverlaySpace::kScene)) {
     Refuse("wire line outside field capacity");
   }
 }

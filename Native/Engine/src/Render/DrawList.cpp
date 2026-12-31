@@ -84,7 +84,7 @@ bool ValidPicture(const DrawMaterial& style) {
 }  // namespace
 
 std::optional<std::size_t> FrameDrawList::SubmitField(
-    const DrawPolygon& polygon, std::size_t slot) {
+    const DrawPolygon& polygon, std::size_t slot, OverlaySpace space) {
   if (!open_ || drawn_) {
     Refuse("no writable frame", slot);
     return std::nullopt;
@@ -118,7 +118,7 @@ std::optional<std::size_t> FrameDrawList::SubmitField(
     return std::nullopt;
   }
   const auto index = items_.size();
-  items_.push_back({polygon, slot});
+  items_.push_back({polygon, slot, space});
   return index;
 }
 
@@ -180,7 +180,7 @@ void TraceFieldPrimitive(const DrawPolygon& draw, std::uint64_t id) {
 }
 }  // namespace
 
-void FrameDrawList::Draw(const std::function<void(const DrawPolygon&)>& emit) {
+void FrameDrawList::Draw(const Emit& emit, const Emit& emit_interface) {
   if (!open_ || drawn_ || !emit) {
     throw std::logic_error("invalid field submission");
   }
@@ -195,7 +195,10 @@ void FrameDrawList::Draw(const std::function<void(const DrawPolygon&)>& emit) {
     const auto& item = items_[index];
     VisitFieldLayersAbove(item.slot);
     TraceFieldPrimitive(item.polygon, TraceId(index));
-    emit(item.polygon);
+    const auto& draw = item.space == OverlaySpace::kInterface && emit_interface
+                           ? emit_interface
+                           : emit;
+    draw(item.polygon);
   }
   VisitFieldLayersAbove(std::nullopt);
   drawn_ = true;
@@ -269,7 +272,8 @@ bool SubmitFieldSprites(std::span<const DrawPolygon> sprites,
 }
 
 namespace {
-bool SubmitOverlayAt(std::size_t slot, std::span<const DrawPolygon> polygons) {
+bool SubmitOverlayAt(std::size_t slot, std::span<const DrawPolygon> polygons,
+                     OverlaySpace space) {
   auto& list = GameFrameDrawList();
   if (polygons.empty() || polygons.size() > RemainingFieldDraws()) {
     return false;
@@ -289,15 +293,16 @@ bool SubmitOverlayAt(std::size_t slot, std::span<const DrawPolygon> polygons) {
     }
   }
   for (const auto& polygon : polygons) {
-    if (!list.SubmitField(polygon, slot)) return false;
+    if (!list.SubmitField(polygon, slot, space)) return false;
   }
   return true;
 }
 }  // namespace
 
 bool SubmitFieldOverlay(OverlayLayer layer,
-                        std::span<const DrawPolygon> polygons) {
-  return SubmitOverlayAt(std::to_underlying(layer), polygons);
+                        std::span<const DrawPolygon> polygons,
+                        OverlaySpace space) {
+  return SubmitOverlayAt(std::to_underlying(layer), polygons, space);
 }
 
 std::optional<OverlayLayer> SceneOverlayLayer(std::int32_t depth) {
@@ -307,9 +312,10 @@ std::optional<OverlayLayer> SceneOverlayLayer(std::int32_t depth) {
 }
 
 bool SubmitSceneOverlay(std::int32_t depth,
-                        std::span<const DrawPolygon> polygons) {
+                        std::span<const DrawPolygon> polygons,
+                        OverlaySpace space) {
   const auto slot = FieldSlot(depth);
-  return slot && SubmitOverlayAt(*slot, polygons);
+  return slot && SubmitOverlayAt(*slot, polygons, space);
 }
 
 bool ModifyFieldDraws(std::size_t first, std::size_t end,

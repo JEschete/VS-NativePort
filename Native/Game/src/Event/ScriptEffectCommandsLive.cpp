@@ -258,7 +258,7 @@ void DrawLiveScanlineOverlay() {
                                VS::Render::viewportHeight, canvas);
   if (!canvas.lines.empty() &&
       !Render::SubmitFieldOverlay(Render::OverlayLayer::kMenuFront,
-                                  canvas.lines)) {
+                                  canvas.lines, Render::OverlaySpace::kScene)) {
     Core::Errorf("event", "field refused the scanline overlay");
   }
 }

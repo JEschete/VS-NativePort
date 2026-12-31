@@ -141,8 +141,9 @@ void UpdateLiveGimImages() {
     const auto order = GimLayerOrder(liveImage->set, layer);
     const bool submitted =
         order.scene
-            ? SubmitSceneOverlay(order.depth, draws)
-            : SubmitFieldOverlay(static_cast<OverlayLayer>(order.depth), draws);
+            ? SubmitSceneOverlay(order.depth, draws, OverlaySpace::kScene)
+            : SubmitFieldOverlay(static_cast<OverlayLayer>(order.depth), draws,
+                                 OverlaySpace::kScene);
     if (!submitted) Report(GimRefusal::kNoCapacity);
   }
 }

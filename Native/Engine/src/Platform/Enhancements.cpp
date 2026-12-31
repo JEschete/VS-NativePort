@@ -77,7 +77,7 @@ constexpr std::array kPhaseTwo{
     Mod("container-access", 111),
     Improvement("equipment-compare", 112),
     Improvement("card-import-export", 113, EnhancementAvailability::kApproved),
-    Improvement("interface-scale", 114),
+    Improvement("interface-scale", 114, EnhancementAvailability::kApproved),
 };
 
 constexpr bool Approved(std::string_view id) {

@@ -1178,13 +1178,14 @@ void SlidePanelRow(Context& ctx, int line, int x, std::string_view label,
   row.selected = selected;
 }
 
-constexpr std::array<std::string_view, 6> kConfigFeatures{{
+constexpr std::array<std::string_view, 7> kConfigFeatures{{
     "vsync",
     "frame-pacing",
     "loading-prefetch",
     "card-import-export",
     "resolution-scale",
     "image-filtering",
+    "interface-scale",
 }};
 constexpr int kConfigBack = static_cast<int>(kConfigFeatures.size());
 constexpr int kConfigFirst = kPanelMessageRow + 1;
@@ -1203,6 +1204,11 @@ std::string ConfigLabel(const Platform::EnhancementSettings& settings,
   }
   if (id == "resolution-scale") {
     return std::format("Resolution: {}", mode == "off" ? "1x" : mode);
+  }
+  if (id == "interface-scale") {
+    return mode == "off"    ? "UI size: Original"
+           : mode == "safe" ? "UI size: Safe"
+                            : "UI size: Compact";
   }
   if (id == "image-filtering") {
     return mode == "off"    ? "Filter: Nearest"

@@ -58,6 +58,8 @@ struct NativeTargetDescription {
   bool operator==(const NativeTargetDescription&) const = default;
 };
 
+enum class InterfaceScale : std::uint8_t { kOriginal, kSafe, kCompact };
+
 struct NativeTextureUpload {
   NativeExtent size{};
   std::span<const std::uint32_t> rgba{};
@@ -150,6 +152,8 @@ class NativeRenderer {
   std::expected<void, std::string> SetResolutionScale(std::uint32_t scale);
   [[nodiscard]] std::uint32_t ResolutionScale() const noexcept;
   [[nodiscard]] NativeRect PhysicalRect(NativeRect base) const;
+  std::expected<void, std::string> SetInterfaceScale(InterfaceScale scale);
+  [[nodiscard]] NativeRect InterfaceViewport(NativeRect field) const;
 
   std::expected<NativeTextureHandle, std::string> CreateTexture(
       const NativeTextureUpload& upload);
@@ -168,6 +172,8 @@ class NativeRenderer {
 
   std::expected<void, std::string> BeginFrame(
       NativeTargetHandle target, const NativeFrameOptions& options = {});
+  // Subsequent submissions use this viewport and scissor until changed.
+  std::expected<void, std::string> SetDrawViewport(NativeRect view);
   // Two integral vertices describe an inclusive untextured line. Three or
   // four describe a triangle or a quad.
   std::expected<void, std::string> Submit(

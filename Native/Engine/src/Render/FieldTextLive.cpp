@@ -66,6 +66,15 @@ NativeRect Physical(NativeRect rect, unsigned scale) {
           rect.height * scale};
 }
 
+NativeRect InterfaceClip(NativeRect clip, NativeRect view) {
+  const auto left = clip.x * view.width / kWidth;
+  const auto top = (clip.y - kMargin) * view.height / kHeight;
+  const auto right = ((clip.x + clip.width) * view.width + kWidth - 1) / kWidth;
+  const auto bottom =
+      ((clip.y - kMargin + clip.height) * view.height + kHeight - 1) / kHeight;
+  return {view.x + left, view.y + top, right - left, bottom - top};
+}
+
 NativeQuad CaptureUVs(NativeQuad vertices, unsigned scale) {
   for (auto& vertex : vertices) {
     vertex.u *= static_cast<float>(scale);
@@ -195,6 +204,7 @@ struct Geometry {
   NativeQuad vertices;
   std::size_t count;
   NativeRect clip;
+  OverlaySpace space = OverlaySpace::kScene;
   std::optional<Picture> picture = std::nullopt;
   bool average_picture = false;
 };
@@ -273,9 +283,22 @@ void DrawFeedback(Resources& assets, NativeTargetHandle target,
   if (feedback.history) {
     DrawHistory(gpu, material, *feedback.history, key, scale);
   } else if (!feedback.rows.empty()) {
+    // Panel dimming must sample the same pixels that it darkens. The
+    // snapshot starts at the active field, not at the target's top border.
+    const auto field = Physical(kView, scale);
+    const auto ui = gpu.InterfaceViewport(field);
+    if (ui != field) Checked(gpu.SetDrawViewport(ui));
     for (auto it = feedback.rows.rbegin(); it != feedback.rows.rend(); ++it) {
-      Checked(gpu.Submit(material, CaptureUVs(*it, scale), key));
+      auto row = *it;
+      for (auto& vertex : row) {
+        vertex.u = static_cast<float>(ui.x - field.x) +
+                   vertex.u * static_cast<float>(ui.width) / kWidth;
+        vertex.v = static_cast<float>(ui.y - field.y) +
+                   vertex.v * static_cast<float>(ui.height) / kHeight;
+      }
+      Checked(gpu.Submit(material, row, key));
     }
+    if (ui != field) Checked(gpu.SetDrawViewport(field));
   } else {
     auto vertices =
         SpriteVertices({feedback.x, 0, feedback.width, kHeight},
@@ -389,7 +412,8 @@ class Layers {
     }
   }
 
-  void Add(const DrawPolygon& polygon, FieldGeometry& assets, Dithering mode) {
+  void Add(const DrawPolygon& polygon, FieldGeometry& assets, Dithering mode,
+           OverlaySpace space) {
     if (polygon.material.picture &&
         polygon.material.picture->source == Picture::kShadeRow) {
       AddShadeRow(polygon);
@@ -402,8 +426,8 @@ class Layers {
     Append(
         polygon, assets, dither,
         {static_cast<unsigned>(area.x), static_cast<unsigned>(area.y + kMargin),
-         static_cast<unsigned>(area.width),
-         static_cast<unsigned>(area.height)});
+         static_cast<unsigned>(area.width), static_cast<unsigned>(area.height)},
+        space);
   }
 
   void Immediate(const DrawPolygon& polygon, FieldGeometry& assets) {
@@ -412,17 +436,19 @@ class Layers {
       AddShadeRow(polygon);
       return;
     }
-    Append(polygon, assets, FieldDither(polygon.material, false), kView);
+    Append(polygon, assets, FieldDither(polygon.material, false), kView,
+           OverlaySpace::kInterface);
   }
 
   void Append(const DrawPolygon& polygon, FieldGeometry& assets, bool dither,
-              NativeRect clip) {
+              NativeRect clip, OverlaySpace space) {
     const auto& source = polygon.material;
     Geometry draw{.material = source.picture ? NativeMaterialHandle::kNone
                                              : assets.Bind(source, dither),
                   .vertices = {},
                   .count = polygon.corner_count,
                   .clip = clip,
+                  .space = source.picture ? OverlaySpace::kScene : space,
                   .average_picture = source.semi_transparent};
     if (source.picture) draw.picture = source.picture->source;
     const int origin = source.picture ? source.picture->origin_x : 0;
@@ -504,6 +530,7 @@ class Layers {
     const auto materials = PrepareMaterials(assets, previous, font);
     const auto scale = TargetScale(gpu, target);
     const auto view = Physical(kView, scale);
+    const auto interface_view = gpu.InterfaceViewport(view);
     Checked(gpu.BeginFrame(
         target,
         {.viewport = view, .clip = view, .transparent_clear = isolated_}));
@@ -519,13 +546,23 @@ class Layers {
       Checked(gpu.Submit(background->material, background->vertices, key));
       ++key.sequence;
     }
+    auto active_view = view;
     for (const auto& draw : draws_) {
+      const auto* geometry = std::get_if<Geometry>(&draw);
+      const bool ui = geometry ? geometry->space == OverlaySpace::kInterface
+                               : !std::holds_alternative<Feedback>(draw);
+      const auto next_view = ui ? interface_view : view;
+      if (next_view != active_view) {
+        Checked(gpu.SetDrawViewport(next_view));
+        active_view = next_view;
+      }
       if (const auto* text = std::get_if<FadingText>(&draw)) {
         DrawFadingText(gpu, materials.overlays.at(next++), *text, key);
       } else if (const auto* feedback = std::get_if<Feedback>(&draw)) {
         DrawFeedback(assets, target, previous, *feedback, key);
-      } else if (const auto* item = std::get_if<Geometry>(&draw)) {
-        const auto clip = Physical(item->clip, scale);
+      } else if (const auto* item = geometry) {
+        const auto clip = ui ? InterfaceClip(item->clip, interface_view)
+                             : Physical(item->clip, scale);
         if (item->picture == Picture::kActive) {
           const auto material =
               assets.Snapshot(target, target,
@@ -1011,7 +1048,8 @@ void VisitFieldLayersAbove(std::optional<std::size_t> layer) {
   }
 }
 
-void VisitFieldPolygon(const DrawPolygon& polygon) {
+namespace {
+void VisitPolygon(const DrawPolygon& polygon, OverlaySpace space) {
   if (!session || !session->composing ||
       (!polygon.HasValidCornerCount() && !IsFieldLine(polygon))) {
     throw std::logic_error("invalid geometry or missing field target");
@@ -1024,7 +1062,16 @@ void VisitFieldPolygon(const DrawPolygon& polygon) {
       !session->CanSampleDisplayed()) {
     return;
   }
-  session->layers->Add(polygon, session->geometry, *session->composing);
+  session->layers->Add(polygon, session->geometry, *session->composing, space);
+}
+
+void VisitInterfacePolygon(const DrawPolygon& polygon) {
+  VisitPolygon(polygon, OverlaySpace::kInterface);
+}
+}  // namespace
+
+void VisitFieldPolygon(const DrawPolygon& polygon) {
+  VisitPolygon(polygon, OverlaySpace::kScene);
 }
 
 bool BlendWaitingText(FadingText text) {
@@ -1050,7 +1097,7 @@ void ComposeFieldText(int drawing, Dithering dither) {
       drawing,
       [] {
         GameFrameTextureCopies().Apply();
-        GameFrameDrawList().Draw(VisitFieldPolygon);
+        GameFrameDrawList().Draw(VisitFieldPolygon, VisitInterfacePolygon);
       },
       dither);
 }
@@ -1074,7 +1121,7 @@ void ComposeFieldText(int drawing, const std::function<void()>& emit,
     session->layers = std::make_unique<Layers>();
   }
   emit();
-  for (const auto& glyph : session->overlay) VisitFieldPolygon(glyph);
+  for (const auto& glyph : session->overlay) VisitInterfacePolygon(glyph);
   session->Finish(index);
 }
 }  // namespace VS::Render

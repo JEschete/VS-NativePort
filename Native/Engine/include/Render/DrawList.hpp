@@ -30,7 +30,8 @@ class FrameDrawList {
   [[nodiscard]] bool Contains(std::size_t layer) const noexcept {
     return open_ && layer < layers_;
   }
-  void Draw(const std::function<void(const DrawPolygon&)>& emit);
+  using Emit = std::function<void(const DrawPolygon&)>;
+  void Draw(const Emit& emit, const Emit& emit_interface = {});
   void WarpFieldItems(const ScreenPointWarp& warp);
   // Ends the frame. Returns the number of live items never drawn (logged),
   // after logging any refused submissions.
@@ -44,8 +45,9 @@ class FrameDrawList {
     return trace_base_ + index + 1;
   }
   [[nodiscard]] std::size_t RefusedCount() const noexcept { return refused_; }
-  std::optional<std::size_t> SubmitField(const DrawPolygon& polygon,
-                                         std::size_t slot);
+  std::optional<std::size_t> SubmitField(
+      const DrawPolygon& polygon, std::size_t slot,
+      OverlaySpace space = OverlaySpace::kScene);
 
   // Post-passes visit [first, end) in submission order, before depth sorting.
   template <class Fn>
@@ -60,6 +62,7 @@ class FrameDrawList {
   struct Item {
     DrawPolygon polygon;
     std::size_t slot;
+    OverlaySpace space;
   };
 
   void Reset();

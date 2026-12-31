@@ -409,6 +409,7 @@ void CarryPicture(SDL_GPUCommandBuffer* command, const TargetResource& source,
 struct Draw {
   NativeMaterialHandle material = NativeMaterialHandle::kNone;
   NativeSortKey key{};
+  NativeRect viewport{};
   NativeRect clip{};
   std::array<NativeVertex, kQuadCorners> vertices{};
   std::size_t count = 0;
@@ -625,6 +626,7 @@ struct NativeRenderer::Impl {
   std::optional<PendingFrame> frame{};
   SelectedFrame presentation{};
   std::uint32_t resolution_scale = 1;
+  InterfaceScale interface_scale = InterfaceScale::kOriginal;
   std::uint64_t serial = 0;
 
   std::expected<void, std::string> Ready() const {
@@ -677,9 +679,9 @@ struct NativeRenderer::Impl {
     std::vector<GpuVertex> result;
     result.reserve(pending.draws.size() * kQuadIndices.size());
     const auto logical = targets.at(pending.target).description.logical;
-    const bool unit_scale = logical.width == pending.viewport.width &&
-                            logical.height == pending.viewport.height;
     for (const auto& draw : pending.draws) {
+      const bool unit_scale = logical.width == draw.viewport.width &&
+                              logical.height == draw.viewport.height;
       const auto& material = materials.at(draw.material);
       if (draw.count == kLineEndpoints) {
         const auto bounds = LineBounds(draw);
@@ -719,7 +721,16 @@ struct NativeRenderer::Impl {
     }
     auto* pass = SDL_BeginGPURenderPass(command, &color, 1, nullptr);
     if (pass == nullptr) return nullptr;
-    const auto& viewport = pending.viewport;
+    SDL_BindGPUGraphicsPipeline(pass, pipeline.get());
+    SetViewport(command, pass, target, pending.viewport);
+    const SDL_GPUBufferBinding binding{.buffer = vertices.get(), .offset = 0};
+    if (vertices) SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
+    return pass;
+  }
+
+  static void SetViewport(SDL_GPUCommandBuffer* command,
+                          SDL_GPURenderPass* pass, const TargetResource& target,
+                          NativeRect viewport) {
     const SDL_GPUViewport view{.x = static_cast<float>(viewport.x),
                                .y = static_cast<float>(viewport.y),
                                .w = static_cast<float>(viewport.width),
@@ -727,7 +738,6 @@ struct NativeRenderer::Impl {
                                .min_depth = 0,
                                .max_depth = 1};
     SDL_SetGPUViewport(pass, &view);
-    SDL_BindGPUGraphicsPipeline(pass, pipeline.get());
     const std::array<float, 4> dimensions{
         static_cast<float>(target.description.logical.width),
         static_cast<float>(target.description.logical.height),
@@ -735,9 +745,6 @@ struct NativeRenderer::Impl {
         static_cast<float>(viewport.height)};
     SDL_PushGPUVertexUniformData(command, 0, dimensions.data(),
                                  sizeof(dimensions));
-    const SDL_GPUBufferBinding binding{.buffer = vertices.get(), .offset = 0};
-    if (vertices) SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
-    return pass;
   }
 
   void DrawItem(SDL_GPUCommandBuffer* command, SDL_GPURenderPass* pass,
@@ -883,6 +890,7 @@ void NativeRenderer::Shutdown() noexcept {
   impl_->pipeline.reset();
   impl_->device = nullptr;
   impl_->resolution_scale = 1;
+  impl_->interface_scale = InterfaceScale::kOriginal;
   impl_->vertex_capacity = 0;
 }
 
@@ -1020,6 +1028,28 @@ NativeRect NativeRenderer::PhysicalRect(NativeRect base) const {
           base.height * scale};
 }
 
+std::expected<void, std::string> NativeRenderer::SetInterfaceScale(
+    InterfaceScale scale) {
+  if (auto idle = impl_->Idle(); !idle) {
+    return idle;
+  }
+  impl_->interface_scale = scale;
+  return {};
+}
+
+NativeRect NativeRenderer::InterfaceViewport(NativeRect field) const {
+  if (impl_->interface_scale == InterfaceScale::kOriginal) return field;
+  const auto inset = [this](std::uint32_t size) {
+    constexpr unsigned kSafeInset = 32, kCompactInset = 16;
+    return impl_->interface_scale == InterfaceScale::kSafe
+               ? size / kSafeInset
+               : size / kCompactInset;
+  };
+  const auto x = inset(field.width);
+  const auto y = inset(field.height);
+  return {field.x + x, field.y + y, field.width - 2 * x, field.height - 2 * y};
+}
+
 std::expected<void, std::string> NativeRenderer::SetResolutionScale(
     std::uint32_t scale) {
   if (auto idle = impl_->Idle(); !idle) {
@@ -1125,6 +1155,21 @@ std::expected<void, std::string> NativeRenderer::BeginFrame(
   return {};
 }
 
+std::expected<void, std::string> NativeRenderer::SetDrawViewport(
+    NativeRect view) {
+  if (auto ready = impl_->Ready(); !ready) {
+    return ready;
+  }
+  if (!impl_->frame) return std::unexpected("draw viewport requires a frame");
+  auto& frame = *impl_->frame;
+  const auto size = impl_->targets.at(frame.target).description.pixels;
+  if (!Contains(size, view)) {
+    return std::unexpected("draw viewport outside target");
+  }
+  frame.viewport = frame.clip = view;
+  return {};
+}
+
 std::expected<void, std::string> NativeRenderer::Submit(
     NativeMaterialHandle handle, std::span<const NativeVertex> vertices,
     NativeSortKey order, std::optional<NativeRect> clip) {
@@ -1164,6 +1209,7 @@ std::expected<void, std::string> NativeRenderer::Submit(
   }
   Draw draw{.material = handle,
             .key = order,
+            .viewport = impl_->frame->viewport,
             .clip = region,
             .count = vertices.size()};
   std::ranges::copy(vertices, draw.vertices.begin());
@@ -1270,6 +1316,10 @@ std::expected<NativeFrameReceipt, std::string> NativeRenderer::EndFrame() {
   }
   std::uint32_t first = 0;
   for (const auto& draw : frame.draws) {
+    if (frame.viewport != draw.viewport) {
+      frame.viewport = draw.viewport;
+      impl_->SetViewport(command, pass, target, frame.viewport);
+    }
     const auto drawn =
         impl_->DrawTriangles(command, pass, target, frame, draw, first);
     if (!drawn) {

@@ -716,6 +716,62 @@ struct FieldFixture {
 };
 }  // namespace
 
+namespace {
+void DrawClippedMenu(render::FieldText& field) {
+  auto& list = render::GameFrameDrawList();
+  field.Begin();
+  REQUIRE(list.OpenField());
+  REQUIRE(render::SubmitFieldDraw(
+      render::SolidRectangle({0, 0, 320, 224}, 0xFF00), 0));
+  auto ui = render::SolidRectangle({0, 0, 320, 224}, 0xFF);
+  ui.clip = render::ScreenRect{160, 0, 160, 224};
+  REQUIRE(render::SubmitFieldOverlay(render::OverlayLayer::kMenuRow,
+                                     std::span(&ui, 1)));
+  render::ComposeFieldText(0);
+  REQUIRE(list.Close() == 0);
+  field.Begin();
+  render::ComposeFieldText(1, [] {});
+}
+}  // namespace
+
+TEST_CASE("Interface safe areas move overlay clips without cropping the world",
+          "[native-renderer][gpu][interface-scale]") {
+  FieldFixture fixture;
+  auto& gpu = fixture.gpu.renderer;
+  render::FieldText field(gpu);
+  const unsigned scale = GENERATE(1U, 3U);
+  RequireSuccess(gpu.SetResolutionScale(scale));
+  RequireSuccess(gpu.SetInterfaceScale(render::InterfaceScale::kSafe));
+  DrawClippedMenu(field);
+  const auto image = fixture.Displayed();
+  CHECK(FieldFixture::LogicalPixel(image, 159, 16) == 0xFF00FF00U);
+  CHECK(FieldFixture::LogicalPixel(image, 160, 16) == 0xFF0000FFU);
+  CHECK(FieldFixture::LogicalPixel(image, 309, 224) == 0xFF0000FFU);
+  CHECK(FieldFixture::LogicalPixel(image, 310, 224) == 0xFF00FF00U);
+  CHECK(FieldFixture::LogicalPixel(image, 309, 225) == 0xFF00FF00U);
+}
+
+TEST_CASE("The immediate save picker restores its full-size layout on Off",
+          "[native-renderer][gpu][interface-scale]") {
+  FieldFixture fixture;
+  auto& gpu = fixture.gpu.renderer;
+  render::FieldText field(gpu);
+  render::BeginImmediateDisplay();
+  const auto panel = render::SolidRectangle({0, 0, 320, 224}, 0xFF);
+  using Size = render::InterfaceScale;
+  for (const auto mode :
+       {Size::kOriginal, Size::kCompact, Size::kOriginal, Size::kSafe}) {
+    RequireSuccess(gpu.SetInterfaceScale(mode));
+    REQUIRE(render::DrawImmediate(std::span(&panel, 1)));
+    render::SwapImmediateDisplay();
+    const auto image = fixture.Displayed();
+    CHECK((Pixel(image, 0, 8) == 0xFF0000FFU) == (mode == Size::kOriginal));
+    CHECK((Pixel(image, 10, 15) == 0xFF0000FFU) == (mode != Size::kCompact));
+    CHECK(Pixel(image, 20, 22) == 0xFF0000FFU);
+  }
+  render::EndImmediateDisplay();
+}
+
 TEST_CASE(
     "Immediate displays shade the active row and retain the last swapped "
     "picture",

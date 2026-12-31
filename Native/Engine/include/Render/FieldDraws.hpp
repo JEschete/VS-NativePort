@@ -73,10 +73,13 @@ enum class OverlayLayer : std::size_t {
   kEquipmentLabel = 20,
 };
 [[nodiscard]] std::optional<OverlayLayer> SceneOverlayLayer(std::int32_t depth);
-[[nodiscard]] bool SubmitFieldOverlay(OverlayLayer layer,
-                                      std::span<const DrawPolygon> polygons);
-[[nodiscard]] bool SubmitSceneOverlay(std::int32_t depth,
-                                      std::span<const DrawPolygon> polygons);
+enum class OverlaySpace : std::uint8_t { kScene, kInterface };
+[[nodiscard]] bool SubmitFieldOverlay(
+    OverlayLayer layer, std::span<const DrawPolygon> polygons,
+    OverlaySpace space = OverlaySpace::kInterface);
+[[nodiscard]] bool SubmitSceneOverlay(
+    std::int32_t depth, std::span<const DrawPolygon> polygons,
+    OverlaySpace space = OverlaySpace::kInterface);
 [[nodiscard]] bool ModifyFieldDraws(
     std::size_t first, std::size_t end,
     const std::function<void(DrawPolygon&)>& modify);

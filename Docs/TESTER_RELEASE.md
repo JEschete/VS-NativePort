@@ -100,6 +100,10 @@ them. **Mods** is empty.
   **Auto** uses Nearest at whole-number enlargement and smooths fractional
   resizing or downscaling. **Linear** always smooths resizing. These options
   do not change the original art or internal resolution.
+- **UI size** starts at **Original**. **Safe** gives menus, text and the HUD
+  extra space at the edges. **Compact** leaves a larger margin. Use 2x
+  resolution or higher for finer text at reduced sizes. Neither mode zooms
+  or crops the room or changes the script.
 
 **Exit** lets you choose
 **Title Screen** or **Desktop**, then asks for confirmation with **No**
