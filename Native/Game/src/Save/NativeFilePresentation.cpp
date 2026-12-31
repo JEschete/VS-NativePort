@@ -23,6 +23,7 @@
 #include "Content/VariableLabel.hpp"
 #include "Core/Text/TextCode.hpp"
 #include "Field/LocationCatalogLive.hpp"
+#include "Input/Pad.hpp"
 #include "Menu/FilesLive.hpp"
 #include "Menu/FilesLiveState.hpp"
 #include "Render/UiLayout.hpp"
@@ -229,10 +230,12 @@ class Frontend {
         glyph = character - 'a' + kGlyphLowercase;
       } else if (character >= '0' && character <= '9') {
         glyph = character - '0';
-      } else if (character == '.') {
-        const auto dot = Content::VariableFontCell(".");
-        if (!dot) throw std::logic_error("Missing file name punctuation");
-        glyph = *dot;
+      } else if (character == '.' || character == '-' || character == '+' ||
+                 character == '/') {
+        const auto mark = Content::VariableFontCell(
+            std::string(1, static_cast<char>(character)));
+        if (!mark) throw std::logic_error("Missing file legend punctuation");
+        glyph = *mark;
       }
       position.x = Glyph(glyph, position, clut);
     }
@@ -365,7 +368,29 @@ void Card(const Frontend& frontend, const NativeFileScreen& screen,
   }
 }
 
+void BoundControls(const Frontend& frontend, bool card_available) {
+  using enum Input::Action;
+  const auto legend = [card_available](bool compact) {
+    const auto key = [compact](Input::Action action) {
+      return compact ? Input::CompactPrompt(action)
+                     : std::string(Input::PromptName(action));
+    };
+    auto text = std::format("{}/{} Select   {} Confirm   {} Back", key(kUp),
+                            key(kDown), key(kCircle), key(kCross));
+    if (card_available) text += std::format("   {} Card", key(kSquare));
+    return text;
+  };
+  constexpr Point kOrigin{8, kControlsTop};
+  constexpr std::size_t kMaxLetters = 50;
+  const auto text = legend(false);
+  frontend.Ascii(text.size() > kMaxLetters ? legend(true) : text, kOrigin);
+}
+
 void Controls(const Frontend& frontend, bool card_available) {
+  if (Input::DevicePromptsEnabled()) {
+    BoundControls(frontend, card_available);
+    return;
+  }
   constexpr Point kUp{16, kControlsTop}, kDown{28, kControlsTop};
   constexpr Point kSelect{42, kControlsTop}, kConfirm{114, kControlsTop};
   constexpr Point kCircle{100, kControlsTop}, kCross{188, kControlsTop};

@@ -24,6 +24,7 @@
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Input/Bindings.hpp"
+#include "Input/Pad.hpp"
 #include "Menu/Framework/CategoryIcons.hpp"
 #include "Menu/VariableText.hpp"
 #include "Platform/Enhancements.hpp"
@@ -1182,7 +1183,7 @@ void SlidePanelRow(Context& ctx, int line, int x, std::string_view label,
   row.selected = selected;
 }
 
-constexpr std::array<std::string_view, 13> kConfigFeatures{{
+constexpr std::array<std::string_view, 14> kConfigFeatures{{
     "vsync",
     "frame-pacing",
     "loading-prefetch",
@@ -1193,6 +1194,7 @@ constexpr std::array<std::string_view, 13> kConfigFeatures{{
     "hud-layout",
     "edit-hud",
     "controller-notices",
+    "device-prompts",
     "control-help",
     "window-mode",
     "frame-interpolation",
@@ -1262,6 +1264,9 @@ std::string ConfigLabel(const Platform::EnhancementSettings& settings,
   if (id == "controller-notices") {
     return mode == "on" ? "Pad notices: On" : "Pad notices: Off";
   }
+  if (id == "device-prompts") {
+    return mode == "on" ? "Prompts: Active" : "Prompts: Original";
+  }
   if (id == "vsync") return mode == "on" ? "VSync: On" : "VSync: Off";
   if (id == "control-help") {
     return mode == "on" ? "Button guide: On" : "Button guide: Off";
@@ -1320,6 +1325,37 @@ void SettingsRow(Context& ctx, bool opening, int index, int width,
   }
 }
 
+// Only the host's control legends use action names as placeholders.
+std::string FormatLegend(std::string_view text, bool compact) {
+  std::string result;
+  constexpr std::string_view kWord =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  while (!text.empty()) {
+    const auto end = text.find_first_not_of(kWord);
+    const auto word = text.substr(0, end);
+    if (const auto action = Input::ParseAction(word)) {
+      const auto name = Input::PromptName(*action);
+      constexpr std::size_t kLimit = 8;
+      result += compact || name.size() > kLimit ? Input::CompactPrompt(*action)
+                                                : std::string(name);
+    } else {
+      result += word;
+    }
+    if (end == text.npos) break;
+    result += text[end];
+    text.remove_prefix(end + 1);
+  }
+  return result;
+}
+
+std::string BoundLegend(std::string_view text) {
+  if (!Input::DevicePromptsEnabled()) return std::string(text);
+  constexpr std::size_t kMaxLetters = 38;
+  auto label = FormatLegend(text, false);
+  if (label.size() > kMaxLetters) return FormatLegend(text, true);
+  return label;
+}
+
 void ConfigRows(Context& ctx, const Platform::EnhancementControls& controls,
                 bool opening) {
   const auto page = ctx.state.main_menu.panel.page;
@@ -1329,7 +1365,7 @@ void ConfigRows(Context& ctx, const Platform::EnhancementControls& controls,
           ? "Left / Right to change."
           : "Square: Button guide";
   SettingsRow(ctx, opening, kPanelMessageRow, kScreenWidth - kPanelX,
-              controls.notice.empty() ? help : controls.notice);
+              controls.notice.empty() ? BoundLegend(help) : controls.notice);
   int row = kConfigFirst;
   const auto first = SettingsOffset(ctx.state.main_menu.panel.choice,
                                     static_cast<int>(features.size()));
@@ -1388,16 +1424,38 @@ constexpr std::array<std::array<std::string_view, 10>, 3> kGuidePages{{
       "Manual: Square + Up / Down", "turns a whole page"}},
 }};
 
-void ShowGuide(Context& ctx, int page) {
+void ShowGuide(Context& ctx, int page, bool opening = true) {
   constexpr int kGuideX = 80;
-  ctx.state.main_menu.panel = {.page = CommandPage::kGuide, .choice = page};
-  std::ranges::fill(ctx.host.Rows(), MenuRow{});
-  const auto& lines = kGuidePages.at(page);
-  int row = 0;
-  for (const auto text : lines) {
-    SlidePanelRow(ctx, row++, kGuideX, text);
+  if (opening) {
+    ctx.state.main_menu.panel = {.page = CommandPage::kGuide, .choice = page};
+    std::ranges::fill(ctx.host.Rows(), MenuRow{});
   }
-  SlidePanelRow(ctx, row, kGuideX, "Left / Right: Page    Cross: Back", true);
+  auto lines = kGuidePages.at(page);
+  if (page == 0 && ctx.state.controls && Input::DevicePromptsEnabled()) {
+    constexpr int kTurn = 6, kLook = 7;
+    if (!ctx.state.controls->settings.IsBase("free-look")) {
+      if (Input::PromptName(Input::Action::kL3) != "-" &&
+          Input::PromptName(Input::Action::kR3) != "-") {
+        lines[kTurn] = "L1 / R1: Turn   L3 / R3: Zoom";
+      }
+      lines[kLook] = "Start: First person";
+    } else if (Input::PromptName(Input::Action::kR3) == "-") {
+      lines[kLook] = "Start: First person";
+    }
+  }
+  int row = 0;
+  const auto line = [&](std::string_view text, bool selected) {
+    const auto label = BoundLegend(text);
+    if (opening) {
+      SlidePanelRow(ctx, row, kGuideX, label, selected);
+    } else {
+      SettingsRow(ctx, false, row, kScreenWidth - kGuideX, label);
+      MenuItem(ctx, row).selected = selected;
+    }
+    ++row;
+  };
+  for (const auto text : lines) line(text, false);
+  line("Left / Right: Page    Cross: Back", true);
 }
 
 void OpenCommandPanel(Context& ctx, CommandPage page, int selected = 0);
@@ -1436,9 +1494,10 @@ void BindingRows(Context& ctx, const Platform::EnhancementControls& controls,
   const auto row = [&](int i, std::string_view text) {
     SettingsRow(ctx, opening, kConfigFirst + i, kWidth, text);
   };
-  SettingsRow(
-      ctx, opening, kPanelMessageRow, kScreenWidth - kPanelX,
-      controls.notice.empty() ? "Left / Right to choose." : controls.notice);
+  SettingsRow(ctx, opening, kPanelMessageRow, kScreenWidth - kPanelX,
+              controls.notice.empty() ? BoundLegend("Left / Right to choose.")
+              : panel.reset_pending   ? BoundLegend(controls.notice)
+                                      : controls.notice);
   row(kDeviceRow, panel.gamepad ? "Device: Controller" : "Device: Keyboard");
   row(kActionRow, std::format("{}: {}", Input::ActionName(action),
                               current.empty() ? "None" : current));
@@ -1519,8 +1578,8 @@ void UpdateBindings(Context& ctx, Platform::EnhancementControls& controls) {
     } else if (select && !horizontal) {
       ApplyBinding(ctx, controls);
     }
-    BindingRows(ctx, controls, false);
   }
+  BindingRows(ctx, controls, false);
   SelectSetting(ctx, kBindingsBack);
 }
 
@@ -1538,10 +1597,11 @@ void HudLegend(Context& ctx, const Battle::HudEditor& editor,
                         .x = (kScreenWidth - kLegendWidth) / 2,
                         .y = y + index * kEnhancedRowSpacing,
                         .w = kLegendWidth},
-                       text);
+                       BoundLegend(text));
   };
   line(editor.Heading());
-  line("L1/R1: Item   D-pad or drag to move");
+  line(Input::DevicePromptsEnabled() ? "L1/R1: Item   Move or drag"
+                                     : "L1/R1: Item   D-pad or drag to move");
   line(std::format("L2/R2: Scale   Triangle: Labels {}",
                    layout.labels ? "On" : "Off"));
   line(std::format("Square: Grid {}   Select: {}",
@@ -1695,6 +1755,8 @@ void UpdateCommandPanel(Context& ctx, const Settings& settings) {
       ShowGuide(ctx, StepChoice(panel.choice,
                                 static_cast<int>(kGuidePages.size()) - 1,
                                 (buttons.pressed & kPadLLeft) != 0));
+    } else if (Input::DevicePromptsEnabled()) {
+      ShowGuide(ctx, panel.choice, false);
     }
     return;
   }
@@ -3677,9 +3739,18 @@ void DrawTabNavigation(Context& ctx, int mode) {
   std::uint32_t left = kTabArrowLeft;
   std::uint32_t right = kTabArrowRight;
   if (mode != 0) {
-    for (std::size_t i = 0; i < kTabControls.size(); ++i) {
-      ctx.host.DrawCompactText(kOverlayFront, kTabControls[i],
-                               kTabControlPositions[i], color);
+    if (Input::DevicePromptsEnabled()) {
+      ctx.host.DrawCompactText(kOverlayFront,
+                               Input::CompactPrompt(Input::Action::kL1),
+                               kTabControlPositions[1], color);
+      ctx.host.DrawCompactText(kOverlayFront,
+                               Input::CompactPrompt(Input::Action::kR1),
+                               kTabControlPositions.back(), color);
+    } else {
+      for (std::size_t i = 0; i < kTabControls.size(); ++i) {
+        ctx.host.DrawCompactText(kOverlayFront, kTabControls[i],
+                                 kTabControlPositions[i], color);
+      }
     }
     left = kControlArrowLeft;
     right = kControlArrowRight;

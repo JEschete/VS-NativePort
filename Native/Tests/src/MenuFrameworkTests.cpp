@@ -30,6 +30,7 @@
 #include "Extract/ImageConversion.hpp"
 #include "Field/GameModeLive.hpp"
 #include "Input/Actions.hpp"
+#include "Input/Pad.hpp"
 #include "Items/ItemHandle.hpp"
 #include "Legacy/Psx.hpp"
 #include "Legacy/Render/LibGpu.hpp"
@@ -1459,7 +1460,7 @@ void OpenDisplayConfig(CommandFixture& f,
                                    {"off", "safe", "compact"}, accept));
   for (const auto* feature :
        {"frame-interpolation", "loading-prefetch", "card-import-export",
-        "control-help", "controller-notices"}) {
+        "control-help", "controller-notices", "device-prompts"}) {
     REQUIRE(controls.settings.Attach(feature, {"off", "on"}, accept));
   }
   REQUIRE(controls.settings.Attach("image-filtering", {"off", "auto", "linear"},
@@ -1542,6 +1543,36 @@ TEST_CASE("The optional button guide wraps and returns without a submenu load",
   CHECK(settings.IsBase("control-help"));
 }
 
+TEST_CASE(
+    "Guide and tab controls follow the effective keyboard without reopening",
+    "[menu-framework][device-prompts]") {
+  VS::Platform::EnhancementSettings settings(false);
+  VS::Platform::EnhancementControls controls{settings};
+  VS::Input::InputSystem input;
+  VS::Input::BindingProfile profile(input.CurrentBindings(), {});
+  CommandFixture f(true);
+  OpenDisplayConfig(f, controls);
+  input.EnableDevicePrompts(true);
+  for (int i = 0; i < 4; ++i) f.Press(Button::Up);
+  ChangeSetting(f, settings, Button::Right);
+  f.Press(Button::Square);
+  const auto jump = f.state.row_text.at(3).label;
+  REQUIRE(jump);
+  const auto heading = f.state.row_text.front().label;
+  input.SetBindings(profile.Effective(false, true));
+  f.Press(Button::L1);
+  CHECK(f.state.row_text.at(3).label != jump);
+  CHECK(f.state.row_text.front().label == heading);
+  fw::DrawTabNavigation(f.ctx, 1);
+  REQUIRE_FALSE(f.host.compact_draws.empty());
+  CHECK(f.host.compact_draws.back().text == "R");
+  input.EnableDevicePrompts(false);
+  f.host.compact_draws.clear();
+  fw::DrawTabNavigation(f.ctx, 1);
+  REQUIRE(f.host.compact_draws.size() == 4);
+  CHECK(f.host.compact_draws.at(2).text == "1");
+}
+
 TEST_CASE("Original cadence and window mode restore independently of the cap",
           "[menu-framework][preset][pacing]") {
   VS::Platform::EnhancementSettings settings(false);
@@ -1579,7 +1610,7 @@ TEST_CASE("Room prefetch is independent of display modes and wraps to Back",
   CHECK(settings.Mode("loading-prefetch") == "on");
   CHECK(settings.IsBase("vsync"));
   CHECK(settings.IsBase("frame-pacing"));
-  for (int i = 0; i < 12; ++i) f.Press(Button::Down);
+  for (int i = 0; i < 13; ++i) f.Press(Button::Down);
   CHECK(f.state.main_menu.panel.choice == 0);
   f.Press(Button::Up);
   f.Press(Button::Circle);

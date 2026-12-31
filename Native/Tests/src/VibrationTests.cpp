@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -322,6 +323,77 @@ TEST_CASE("Changing a live binding waits for release and preserves fresh taps",
     CHECK(button(false) == 0);
     CHECK(button(true) == (enabled ? VS::Input::Square : VS::Input::Cross));
   }
+}
+
+TEST_CASE("Active prompts follow mapped input, not drift or a standby pad",
+          "[input][device-prompts][gamepad-handover]") {
+  using VS::Input::Action;
+  using VS::Input::BindingProfile;
+  RumbleFixture fixture;
+  auto& input = fixture.input;
+  input.EnableDevicePrompts(true);
+  const auto id = fixture.device.id;
+  const std::unique_ptr<SDL_Joystick, decltype(&SDL_CloseJoystick)> joystick(
+      SDL_OpenJoystick(id), SDL_CloseJoystick);
+  REQUIRE(joystick != nullptr);
+  const BindingProfile profile(input.CurrentBindings(), {});
+  input.SetBindings(profile.Effective(false, true));
+  SDL_Event event{};
+  event.type = SDL_EVENT_KEY_DOWN;
+  event.key.scancode = SDL_SCANCODE_Z;
+  input.HandleEvent(event);
+  CHECK(PromptName(Action::kSquare) == "Space");
+  event = {};
+  event.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+  event.gbutton.which = id + 1;
+  input.HandleEvent(event);
+  REQUIRE(
+      SDL_SetJoystickVirtualAxis(joystick.get(), SDL_GAMEPAD_AXIS_LEFTX, 80));
+  PumpInputEvents(input);
+  CHECK(PromptName(Action::kCircle) == "F");
+  HoldCrossAndRight(joystick.get());
+  PumpInputEvents(input);
+  CHECK(PromptName(Action::kCross) == "A");
+  fixture.device.Detach();
+  PumpInputEvents(input);
+  CHECK(PromptName(Action::kCross) == "E");
+}
+
+namespace {
+void CheckControllerFamily(RumbleFixture& fixture, std::string_view type,
+                           std::string_view south, std::string_view trigger) {
+  using VS::Input::Action;
+  const auto id = fixture.device.id;
+  const std::unique_ptr<char, decltype(&SDL_free)> mapping(
+      SDL_GetGamepadMappingForID(id), SDL_free);
+  REQUIRE(mapping != nullptr);
+  const std::string original(mapping.get());
+  const auto mapped = original.substr(0, original.find(',')) +
+                      ",Test,type:" + std::string(type) +
+                      ",a:b0,b:b1,x:b2,y:b3,";
+  REQUIRE(SDL_SetGamepadMapping(id, mapped.c_str()));
+  PumpInputEvents(fixture.input);
+  CHECK(PromptName(Action::kSquare) == south);
+  CHECK(PromptName(Action::kL2) == trigger);
+  REQUIRE(SDL_SetGamepadMapping(id, original.c_str()));
+}
+}  // namespace
+
+TEST_CASE("Controller prompts use the active SDL labels after a swap",
+          "[input][device-prompts][remap]") {
+  using VS::Input::Action;
+  RumbleFixture fixture;
+  auto& input = fixture.input;
+  input.EnableDevicePrompts(true);
+  VS::Input::BindingProfile profile(input.CurrentBindings(), {});
+  REQUIRE(profile.Assign(Action::kSquare, true, "South"));
+  input.SetBindings(profile.Custom());
+  CHECK(PromptName(Action::kSquare) == "A");
+  CHECK(PromptName(Action::kCross) == "X");
+  CheckControllerFamily(fixture, "ps5", "Cross", "L2");
+  CheckControllerFamily(fixture, "switchpro", "B", "ZL");
+  input.EnableDevicePrompts(false);
+  CHECK(PromptName(Action::kSquare) == "Square");
 }
 
 TEST_CASE("Background play requires the opted-in pad and never reads keys",

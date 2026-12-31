@@ -91,6 +91,8 @@ class InputSystem {
   std::string GamepadName() const;
   void EnableControllerNotices(bool enabled);
   [[nodiscard]] std::string_view ControllerNotice() const;
+  void EnableDevicePrompts(bool enabled);
+  [[nodiscard]] std::string_view Prompt(Action action) const;
 
   // Pure edge/repeat derivation (unit tested); `raw` is the sampled held mask.
   void Step(u32 raw, u32 tick_speed);
@@ -115,6 +117,8 @@ class InputSystem {
   void ResetEdges();
   void BlockHeld();
   void HandleMouse(const SDL_Event& event);
+  void TrackDevice(const SDL_Event& event);
+  bool m_using_pad_ = false;
   MouseInput m_mouse_;
   bool m_left_ = false;
   bool m_right_ = false;
@@ -151,4 +155,7 @@ class InputSystem {
   bool m_rumble_error_ = false;
 };
 
+[[nodiscard]] bool DevicePromptsEnabled() noexcept;
+[[nodiscard]] std::string_view PromptName(Action action);
+[[nodiscard]] std::string CompactPrompt(Action action);
 }  // namespace VS::Input

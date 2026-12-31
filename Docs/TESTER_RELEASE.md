@@ -110,6 +110,8 @@ mouse gestures. See the [keyboard and mouse table](CONTROLS.md#keyboard-and-mous
   extra space at the edges. **Compact** leaves a larger margin. Use 2x
   resolution or higher for finer text at reduced sizes. Neither mode zooms
   or crops the room or changes the script.
+- **Prompts** starts at **Original**. Choose **Active** to follow the
+  [current keyboard or controller bindings](CONTROLS.md#button-prompts-enhanced).
 - **Button guide** adds an optional reference in Config. Press Square to
   read the [original combinations](CONTROLS.md) and Left/Right to turn pages.
 - **Pad notices** briefly shows changes to the active controller. Reconnect

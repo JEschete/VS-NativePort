@@ -2,33 +2,39 @@
 
 ## Current state
 
-`main` includes the [preset and exit controls](https://github.com/JEschete/VS-NativePort/issues/753#issuecomment-8239609322)
-and the [scaled dialogue correction](https://github.com/JEschete/VS-NativePort/issues/755#issuecomment-8245852809). The published
-[0.1.0 Public Playtest](https://github.com/JEschete/VS-NativePort/releases/tag/0.1.0) is unchanged.
-Vanilla remains the default. Enhanced exposes Config, Mods and confirmed Exit.
+`main` at `7f32d65d7` is the base for the last item in the owner's controls
+batch, [active prompts](https://github.com/JEschete/VS-NativePort/issues/100).
+Vanilla remains the direct-launch default. Enhanced preferences stay dormant
+in Vanilla. The published [0.1.0 playtest](https://github.com/JEschete/VS-NativePort/releases/tag/0.1.0)
+is unchanged.
 
-`786aa3745` adds [interface safe areas](https://github.com/JEschete/VS-NativePort/issues/114#issuecomment-8246218772)
-to [timing isolation](https://github.com/JEschete/VS-NativePort/issues/95#issuecomment-8240427590),
-[frame delivery](https://github.com/JEschete/VS-NativePort/issues/94#issuecomment-8241412535),
-[room prefetch](https://github.com/JEschete/VS-NativePort/issues/96#issuecomment-8242362667),
-[physical chain input](https://github.com/JEschete/VS-NativePort/issues/106#issuecomment-8243034273),
-[in-game transfers](https://github.com/JEschete/VS-NativePort/issues/113#issuecomment-8243555671),
-[internal rendering scale](https://github.com/JEschete/VS-NativePort/issues/91#issuecomment-8244056840)
-and [display filtering](https://github.com/JEschete/VS-NativePort/issues/93#issuecomment-8244376395).
-Enhanced Config includes UI size, filtering, resolution, card transfers, prefetch,
-VSync and frame limits. The VRR cap does not detect physical VRR.
-[Interpolation](https://github.com/JEschete/VS-NativePort/issues/89) is a separate, default-Off Config setting.
-It moves matching room and model vertices between compatible snapshots, not movies, text or effects.
-Logical captures and framebuffer feedback still use the original field.
+See [tester settings](TESTER_RELEASE.md#game-mode) and [controls](CONTROLS.md).
+Config owns [window and cadence](https://github.com/JEschete/VS-NativePort/issues/757#issuecomment-8257152023),
+the [button guide](https://github.com/JEschete/VS-NativePort/issues/99#issuecomment-8257521270),
+[pad notices](https://github.com/JEschete/VS-NativePort/issues/104#issuecomment-8258773701),
+prompts and the [field-only HUD editor](https://github.com/JEschete/VS-NativePort/issues/756#issuecomment-8261214694).
+Mods owns [remapping](https://github.com/JEschete/VS-NativePort/issues/98#issuecomment-8257988031),
+[background input](https://github.com/JEschete/VS-NativePort/issues/105#issuecomment-8259228961),
+[stick response](https://github.com/JEschete/VS-NativePort/issues/101#issuecomment-8259693795),
+[Modern camera](https://github.com/JEschete/VS-NativePort/issues/102#issuecomment-8260278870)
+and [WASD + mouse](https://github.com/JEschete/VS-NativePort/issues/103#issuecomment-8262389863).
+An edited custom keyboard takes priority over WASD. Zoom between presets
+is a view adjustment, not a new save value.
 
 ## Next step
 
-The [owner's ordered batch](https://github.com/JEschete/VS-NativePort/issues/95#issuecomment-8239586938)
-ends with interpolation. Await the next playthrough report or authorized scope. Keep presentation controls
-under Config and preserve the [availability gate](https://github.com/JEschete/VS-NativePort/issues/605).
-Do not enable widescreen or increase gameplay speed.
+Owner playtest: check turn and pitch speed, stick response, zoom, mouse
+gestures, prompt readability and HUD placement in exploration and combat.
+Keep [individual gates](https://github.com/JEschete/VS-NativePort/issues/605).
+No widescreen, simulation speed change or new public release is authorized.
 
 ## Open limits
+
+Controller legends depend on SDL's mapping. Menu clicks confirm the selected
+command rather than hit-testing rows. The VRR cap does not detect physical
+VRR. [Smooth](https://github.com/JEschete/VS-NativePort/issues/89#issuecomment-8248197213)
+interpolates compatible room and actor geometry, not movies, text or effects.
+Logical captures and framebuffer feedback use the original field.
 
 The independent [Debug installation fixture](https://github.com/JEschete/VS-NativePort/issues/754)
 is not a preset change. Dullahan and reflected-kill checks used assisted room entry.

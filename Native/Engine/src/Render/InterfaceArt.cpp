@@ -1,5 +1,6 @@
 #include "Render/InterfaceArt.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -8,11 +9,15 @@
 #include <utility>
 #include <vector>
 
+#include "Content/CompactFont.hpp"
 #include "Content/NativeImage.hpp"
 #include "Content/SystemImages.hpp"
+#include "Content/VariableFont.hpp"
 #include "Core/Math/ScalarMath.hpp"
+#include "Input/Pad.hpp"
 #include "Render/FieldDraws.hpp"
 #include "Render/GameFont.hpp"
+#include "Render/GameFontLive.hpp"
 #include "Render/TextureInstance.hpp"
 
 namespace VS::Render {
@@ -88,6 +93,194 @@ std::expected<InterfaceArt, std::string> InterfaceArt::Create(
   return art;
 }
 
+namespace {
+constexpr std::size_t kFaces = 4;
+constexpr std::size_t kFirstFace = 0xAE;
+constexpr std::size_t kCell = kVariableFontCellSize;
+constexpr std::size_t kBadge = 16;
+using Input::Action;
+constexpr std::array kButtons{
+    Action::kTriangle, Action::kSquare, Action::kCircle,
+    Action::kCross,    Action::kL1,     Action::kR1,
+    Action::kL2,       Action::kR2,     Action::kStart,
+};
+using PromptCell = std::array<std::uint8_t, kCell * kCell>;
+
+std::size_t GlyphOffset(std::size_t glyph, std::size_t pitch) {
+  return (glyph / kVariableFontGlyphsPerRow * pitch +
+          glyph % kVariableFontGlyphsPerRow) *
+         kCell;
+}
+
+// Face-button art and shoulder art occupy successive rows; Start is separate.
+std::size_t BadgeOffset(std::size_t index, std::size_t pitch) {
+  constexpr std::size_t kStartX = 176, kStartY = 112, kButtonY = 128;
+  if (kButtons.at(index) == Action::kStart) return kStartY * pitch + kStartX;
+  return (kButtonY + index / kFaces * kBadge) * pitch + index % kFaces * kBadge;
+}
+
+PromptCell KeyCell(const Content::NativeImage& font, std::string_view key) {
+  constexpr std::size_t kAdvance = 6, kMaxLetters = 3;
+  if (key.empty() || key.size() > kMaxLetters) {
+    throw std::logic_error("Invalid button prompt width");
+  }
+  constexpr auto kNarrow = kCell / kMaxLetters;
+  const auto width = key.size() == kMaxLetters ? kNarrow : kAdvance;
+  auto left = (kCell - width * key.size()) / 2;
+  PromptCell pixels{};
+  for (const char letter : key) {
+    const auto glyph = Content::VariableFontCell(std::string_view(&letter, 1));
+    if (!glyph) throw std::logic_error("Unsupported button prompt glyph");
+    const auto offset = GlyphOffset(*glyph, font.width);
+    for (std::size_t y = 0; y < kCell; ++y) {
+      for (std::size_t x = 0; x < width; ++x) {
+        const auto u =
+            width == kAdvance ? x : (x * kAdvance + kNarrow / 2) / kNarrow;
+        pixels.at(y * kCell + left + x) =
+            font.indices.at(offset + y * font.width + u);
+      }
+    }
+    left += width;
+  }
+  return pixels;
+}
+
+// The shortcut diamonds have only nine pixels of vertical separation. Use
+// the wider HUD capitals for single keys and the text cells for abbreviations.
+void PaintKey(Content::NativeImage& badges, std::size_t center,
+              const PromptCell& pixels, std::string_view key) {
+  constexpr std::array<std::size_t, 7> kRows{3, 4, 5, 6, 7, 8, 10};
+  constexpr std::array<std::uint8_t, 16> kInk{1, 1,  1,  1,  2,  3,  5,  6,
+                                              8, 10, 10, 12, 12, 12, 12, 12};
+  constexpr std::uint8_t kHighlight = 8, kShadow = 1;
+  const auto* font = LiveCompactFont();
+  const auto* letter =
+      font && key.size() == 1 && key.front() >= 'A' && key.front() <= 'Z'
+          ? &font->glyphs.at(key.front() - ' ')
+          : nullptr;
+  constexpr int kTop = 2;
+  if (letter && (!letter->visible || letter->width <= 0 ||
+                 letter->height < kTop + static_cast<int>(kRows.size()))) {
+    letter = nullptr;
+  }
+  const auto width =
+      letter ? std::min(kCell, static_cast<std::size_t>(letter->width))
+      : key.size() == 1 ? kCell / 2
+                        : kCell;
+  const auto start =
+      center - (kRows.size() / 2 + 1) * badges.width - width / 2 - 1;
+  for (std::size_t y = 0; y < kRows.size() + 2; ++y) {
+    for (std::size_t x = 0; x < width + 2; ++x) {
+      auto value = x == 0 || y == 0 ? kHighlight : kShadow;
+      if (y > 0 && y <= kRows.size() && x > 0 && x <= width) {
+        const auto ink =
+            letter
+                ? badges.indices.at((letter->y + kTop + y - 1) * badges.width +
+                                    letter->x + x - 1)
+                : pixels.at(kRows.at(y - 1) * kCell + (kCell - width) / 2 + x -
+                            1);
+        value = kInk.at(ink);
+      }
+      badges.indices.at(start + y * badges.width + x) = value;
+    }
+  }
+}
+
+void PaintDirections(Content::NativeImage& badges,
+                     const Content::NativeImage& glyphs) {
+  constexpr std::array kDirections{Action::kUp, Action::kLeft, Action::kRight,
+                                   Action::kDown};
+  if (std::ranges::all_of(kDirections, [](Action action) {
+        return Input::PromptName(action) == Input::ActionName(action);
+      })) {
+    return;
+  }
+  constexpr std::size_t kU = 184, kV = 160, kSize = 30;
+  constexpr std::array<ImageOrigin, 4> kCenters{
+      {{15, 5}, {7, 14}, {23, 14}, {15, 23}}};
+  const auto start = kV * badges.width + kU;
+  for (std::size_t y = 0; y < kSize; ++y) {
+    std::fill_n(&badges.indices.at(start + y * badges.width), kSize, 0);
+  }
+  for (std::size_t i = 0; i < kDirections.size(); ++i) {
+    const auto key = Input::CompactPrompt(kDirections.at(i));
+    const auto center = kCenters.at(i);
+    PaintKey(badges, start + std::size_t{center.v} * badges.width + center.u,
+             KeyCell(glyphs, key), key);
+  }
+}
+
+void PaintBadge(Content::NativeImage& badges, const Content::NativeImage& hud,
+                std::size_t index, std::size_t source, const PromptCell& pixels,
+                std::string_view label) {
+  const auto dest = BadgeOffset(index, hud.width);
+  const bool key = source == kButtons.size();
+  const auto from = key ? 0 : BadgeOffset(source, hud.width);
+  for (std::size_t y = 0; y < kBadge; ++y) {
+    for (std::size_t x = 0; x < kBadge; ++x) {
+      const auto offset = y * hud.width + x;
+      badges.indices.at(dest + offset) =
+          key ? 0 : hud.indices.at(from + offset);
+    }
+  }
+  if (key) {
+    PaintKey(badges, dest + (hud.width + 1) * (kBadge / 2), pixels, label);
+  }
+}
+
+std::shared_ptr<const TextureInstance> PromptSheet(Content::NativeImage image) {
+  auto texture = TextureInstance::Create(
+      std::make_shared<Content::NativeImage>(std::move(image)));
+  if (!texture) throw std::runtime_error(texture.error());
+  return std::make_shared<TextureInstance>(*std::move(texture));
+}
+}  // namespace
+
+void InterfaceArt::ApplyDevicePrompts(Content::NativeImage& glyphs) {
+  auto& sheet = sheets_.at(std::to_underlying(InterfaceSheet::kVariable));
+  const auto& artwork = sheets_.at(std::to_underlying(InterfaceSheet::kHud));
+  constexpr auto kRows = kVariableFontGlyphCount / kVariableFontGlyphsPerRow;
+  constexpr std::size_t kHudWidth = 214, kHudHeight = 190;
+  if (!sheet || !artwork || glyphs.width < kVariableFontGlyphsPerRow * kCell ||
+      glyphs.height < kRows * kCell || artwork->Image().width < kHudWidth ||
+      artwork->Image().height < kHudHeight ||
+      glyphs.indices.size() != std::size_t{glyphs.width} * glyphs.height) {
+    throw std::logic_error("Incomplete prompt artwork");
+  }
+  const auto& hud = artwork->Image();
+  auto badges = hud;
+  PaintDirections(badges, glyphs);
+  const auto original = glyphs.indices;
+  for (std::size_t index = 0; index < kButtons.size(); ++index) {
+    const auto action = kButtons.at(index);
+    const auto name = Input::PromptName(action);
+    const auto symbol = std::ranges::find(kButtons, name, Input::ActionName);
+    const auto source = static_cast<std::size_t>(symbol - kButtons.begin());
+    const auto key = Input::CompactPrompt(action);
+    auto pixels = KeyCell(glyphs, key);
+    PaintBadge(badges, hud, index, source, pixels, key);
+    if (index >= kFaces) continue;
+    if (source < kFaces) {
+      const auto offset = GlyphOffset(kFirstFace + source, glyphs.width);
+      for (std::size_t y = 0; y < kCell; ++y) {
+        std::copy_n(&original.at(offset + y * glyphs.width), kCell,
+                    &pixels.at(y * kCell));
+      }
+    }
+    for (const auto bank : {0U, kVariableFontGlyphsPerTable}) {
+      const auto dest = GlyphOffset(bank + kFirstFace + index, glyphs.width);
+      for (std::size_t y = 0; y < kCell; ++y) {
+        std::copy_n(&pixels.at(y * kCell), kCell,
+                    &glyphs.indices.at(dest + y * glyphs.width));
+      }
+    }
+  }
+  auto copy = glyphs;
+  copy.palettes = sheet->Image().palettes;
+  sheet = PromptSheet(std::move(copy));
+  badges_ = PromptSheet(std::move(badges));
+}
+
 void TintRectangle(DrawPolygon& draw, std::uint32_t color) {
   for (auto& corner : draw.corners) {
     corner.red = static_cast<std::uint8_t>(color);
@@ -113,7 +306,10 @@ DrawPolygon SolidRectangle(ScreenRect area, std::uint32_t color) {
 NativeTextureMaterial InterfaceArt::Material(InterfaceSheet sheet,
                                              InterfacePalette palette,
                                              BlendMode blend) const {
-  const auto& texture = sheets_.at(std::to_underlying(sheet));
+  const auto& texture = badges_ && sheet == InterfaceSheet::kHud &&
+                                palette == InterfacePalette::kBadge
+                            ? badges_
+                            : sheets_.at(std::to_underlying(sheet));
   if (!texture) throw std::logic_error("interface artwork is not bound");
   return {texture, std::to_underlying(palette), blend};
 }

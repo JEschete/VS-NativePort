@@ -24,6 +24,7 @@
 
 #include "Content/NativeImage.hpp"
 #include "Core/Log.hpp"
+#include "Input/Pad.hpp"
 #include "Platform/LogicalTicks.hpp"
 #include "Render/DrawList.hpp"
 #include "Render/FieldDraws.hpp"
@@ -148,6 +149,8 @@ struct Font {
     pending_coverage.reset();
   }
 };
+
+using PromptLabels = std::array<std::string_view, Input::kActionCount>;
 
 struct Run {
   TextLayout layout;
@@ -754,6 +757,11 @@ struct FieldText::Impl {
   std::uint64_t epoch = 0;
   NativeRect interface_view{};
   InterfaceArt art;
+  std::optional<InterfaceArt> original_art;
+  std::shared_ptr<Font> original_font;
+  PromptLabels labels{};
+  std::optional<Content::NativeImage> glyph_sheet;
+  void RefreshPrompts();
   NativeExtent pixels = kTarget;
   bool visible = true;
   bool standalone = false;
@@ -1004,6 +1012,7 @@ void FieldText::SetVisible(bool enabled) {
 void FieldText::Begin() {
   if (impl_->standalone) impl_->ReleaseTargets();
   impl_->ClearFrame();
+  impl_->RefreshPrompts();
   impl_->building = true;
 }
 
@@ -1104,17 +1113,16 @@ FieldText* LiveFieldText() noexcept {
 void FieldText::BindInterface(const Content::BattleImages& images) {
   if (impl_->building) throw std::logic_error("interface changed mid-frame");
   impl_->art = Checked(InterfaceArt::Create(images));
+  impl_->original_art = impl_->art;
+  impl_->labels = {};
 }
 
 const InterfaceArt& FieldText::Art() const { return impl_->art; }
 
-void FieldText::BindFont(const Content::NativeImage& glyphs,
-                         const Content::NativeImage& colors) {
-  if (impl_->building) throw std::logic_error("field font changed mid-frame");
-  Checked(Content::ValidateImage(glyphs));
-  Checked(Content::ValidateImage(colors));
-  auto next = std::make_shared<Font>(impl_->gpu);
-  auto atlas = glyphs;
+namespace {
+std::shared_ptr<Font> MakeFieldFont(NativeRenderer& gpu,
+                                    Content::NativeImage atlas) {
+  auto next = std::make_shared<Font>(gpu);
   // Only index zero leaves the destination untouched. A nonzero index
   // whose expansion is black still covers the previous picture.
   std::vector<std::uint16_t> coverage(kGlyphPixelExpansion.begin(),
@@ -1123,10 +1131,9 @@ void FieldText::BindFont(const Content::NativeImage& glyphs,
   constexpr std::uint16_t kCoveredBlack = 0x8000;
   std::replace(coverage.begin() + 1, coverage.end(), std::uint16_t{0},
                kCoveredBlack);
-  atlas.palettes = colors.palettes;
   for (std::size_t slot = 0; slot < kPalettes; ++slot) {
     const auto texture =
-        next->assets.textures.emplace_back(Checked(impl_->gpu.CreateTexture(
+        next->assets.textures.emplace_back(Checked(gpu.CreateTexture(
             atlas, static_cast<std::uint32_t>(kPaletteStart + slot))));
     next->rows.at(slot) =
         next->assets.Material({.texture = texture,
@@ -1138,7 +1145,41 @@ void FieldText::BindFont(const Content::NativeImage& glyphs,
   atlas.palettes.clear();
   atlas.palettes.push_back(std::move(coverage));
   next->pending_coverage = std::move(atlas);
-  impl_->font = std::move(next);
+  return next;
+}
+}  // namespace
+
+void FieldText::BindFont(const Content::NativeImage& glyphs,
+                         const Content::NativeImage& colors) {
+  if (impl_->building) throw std::logic_error("field font changed mid-frame");
+  Checked(Content::ValidateImage(glyphs));
+  Checked(Content::ValidateImage(colors));
+  auto atlas = glyphs;
+  atlas.palettes = colors.palettes;
+  auto next = MakeFieldFont(impl_->gpu, atlas);
+  impl_->glyph_sheet = std::move(atlas);
+  impl_->font = impl_->original_font = std::move(next);
+  impl_->labels = {};
+  if (impl_->original_art) impl_->art = *impl_->original_art;
+}
+
+void FieldText::Impl::RefreshPrompts() {
+  if (!original_art || !glyph_sheet) return;
+  PromptLabels active{};
+  if (Input::DevicePromptsEnabled()) {
+    std::ranges::transform(Input::kActions, active.begin(), Input::PromptName);
+  }
+  if (active == labels) return;
+  auto revised = *original_art;
+  auto next = original_font;
+  if (Input::DevicePromptsEnabled()) {
+    auto atlas = *glyph_sheet;
+    revised.ApplyDevicePrompts(atlas);
+    next = MakeFieldFont(gpu, std::move(atlas));
+  }
+  art = std::move(revised);
+  font = std::move(next);
+  labels = active;
 }
 void QueueRowGlyphs(std::size_t boundary, const TextLayout& text, int x, int y,
                     RowFade fade) {

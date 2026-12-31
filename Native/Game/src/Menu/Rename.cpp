@@ -15,6 +15,7 @@
 
 #include "Content/GameTextCodec.hpp"
 #include "Content/NativeText.hpp"
+#include "Input/Pad.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/FieldDraws.hpp"
 
@@ -366,12 +367,21 @@ void DrawNameNavigation(Context& ctx) {
   }
   state.nav_icon_pulse = false;
   const int nudge = state.nav_icon_animation >> kNavNudgeShift;
-  ctx.host.DrawCompactText("1", kLeftNavOne, color);
-  ctx.host.DrawCompactText("L", kLeftNavLetter, color);
+  if (Input::DevicePromptsEnabled()) {
+    ctx.host.DrawCompactText(Input::CompactPrompt(Input::Action::kL1),
+                             kLeftNavLetter, color);
+    ctx.host.DrawCompactText(Input::CompactPrompt(Input::Action::kR1),
+                             kRightNavLetter, color);
+  } else {
+    ctx.host.DrawCompactText("1", kLeftNavOne, color);
+    ctx.host.DrawCompactText("L", kLeftNavLetter, color);
+  }
   EmitSprite(ctx, PackXy(kLeftNavIconX - nudge, kNavIconY),
              {.palette = palette, .uv = kLeftNavUv});
-  ctx.host.DrawCompactText("1", kRightNavOne, color);
-  ctx.host.DrawCompactText("R", kRightNavLetter, color);
+  if (!Input::DevicePromptsEnabled()) {
+    ctx.host.DrawCompactText("1", kRightNavOne, color);
+    ctx.host.DrawCompactText("R", kRightNavLetter, color);
+  }
   EmitSprite(ctx, PackXy(nudge + kRightNavIconX, kNavIconY),
              {.palette = palette, .uv = kRightNavUv});
   ctx.host.DrawGeometry(kOverlayFront,

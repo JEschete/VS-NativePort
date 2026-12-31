@@ -779,6 +779,7 @@ class HostEnhancements {
   HostEnhancements(const HostEnhancements&) = delete;
   HostEnhancements& operator=(const HostEnhancements&) = delete;
   ~HostEnhancements() {
+    input_.EnableDevicePrompts(false);
     if (SDL_GetWindowRelativeMouseMode(window_) &&
         !SDL_SetWindowRelativeMouseMode(window_, false)) {
       SDL_LogWarn(SDL_LOG_CATEGORY_INPUT, "Mouse release: %s", SDL_GetError());
@@ -1030,6 +1031,13 @@ class HostEnhancements {
   }
 
   void AttachInput() {
+    const auto prompts =
+        settings_.Attach("device-prompts", {"off", "on"},
+                         [this](std::string_view, std::string_view to) {
+                           input_.EnableDevicePrompts(to == "on");
+                           return std::expected<void, std::string>{};
+                         });
+    if (!prompts) throw std::logic_error(prompts.error());
     const auto zone = settings_.Attach(
         "stick-dead-zone", {"off", "10", "15", "20", "25", "30"},
         [this](std::string_view,

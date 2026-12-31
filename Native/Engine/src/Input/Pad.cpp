@@ -30,6 +30,7 @@ constexpr u8 kDpadHighThreshold = 241;
 constexpr u32 kRumbleDurationMs = 250;
 constexpr u64 kRumbleRefreshMs = 100;
 constexpr Rumble kStillMotors{};
+const InputSystem* promptSource = nullptr;
 constexpr auto* kBackgroundHint = SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS;
 
 bool RestoreBackgroundHint(
@@ -196,6 +197,7 @@ u32 ParseButtons(std::string_view names) {
 
 InputSystem::InputSystem() : m_edges_(std::make_unique<PhysicalEdges>()) {}
 InputSystem::~InputSystem() {
+  EnableDevicePrompts(false);
   CloseGamepad();
   if (m_background_pad_ && !RestoreBackgroundHint(m_previous_hint_)) {
     SDL_LogWarn(SDL_LOG_CATEGORY_INPUT, "SDL background hint restore failed");
@@ -276,6 +278,7 @@ void InputSystem::SetFocused(bool focused) {
 void InputSystem::SetDevicesEnabled(bool enabled) {
   if (m_devices_ == enabled) return;
   m_devices_ = enabled;
+  if (!enabled) m_using_pad_ = false;
   if (!enabled) SetMouseContext(MouseContext::kOff);
   ResetEdges();
 }
@@ -306,6 +309,7 @@ bool InputSystem::OpenGamepad(u32 instance_id) {
   }
   VS::Core::LogInfo("input", "gamepad connected: {}", GamepadName());
   if (m_devices_) {
+    m_using_pad_ = true;
     Notify(m_seen_pad_ ? "CONTROLLER RECONNECTED" : "CONTROLLER CONNECTED");
     m_seen_pad_ = true;
   }
@@ -314,6 +318,7 @@ bool InputSystem::OpenGamepad(u32 instance_id) {
 }
 
 void InputSystem::CloseGamepad() {
+  m_using_pad_ = false;
   if (m_pad_) {
     if (m_rumble_ != kStillMotors && !SDL_RumbleGamepad(m_pad_, 0, 0, 0)) {
       SDL_LogWarn(SDL_LOG_CATEGORY_INPUT, "stopping gamepad rumble: %s",
@@ -383,6 +388,7 @@ void InputSystem::HandleMouse(const SDL_Event& event) {
 }
 
 void InputSystem::HandleEvent(const SDL_Event& ev) {
+  if (m_devices_ && !m_suspended_ && !ShouldPause()) TrackDevice(ev);
   HandleMouse(ev);
   if (ev.type == SDL_EVENT_WINDOW_FOCUS_LOST ||
       ev.type == SDL_EVENT_WINDOW_MINIMIZED) {
@@ -418,6 +424,157 @@ void InputSystem::HandleEvent(const SDL_Event& ev) {
       m_edges_->held = held;
     }
   }
+}
+
+void InputSystem::TrackDevice(const SDL_Event& event) {
+  if (m_focused_ && event.type == SDL_EVENT_KEY_DOWN && !event.key.repeat) {
+    const auto key = static_cast<Key>(event.key.scancode);
+    for (const auto& keys : m_bindings_.keys) {
+      if (std::ranges::contains(keys, key)) m_using_pad_ = false;
+    }
+  } else if (m_focused_ && m_mouse_.context != MouseContext::kOff &&
+             (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN ||
+              event.type == SDL_EVENT_MOUSE_WHEEL)) {
+    m_using_pad_ = false;
+  } else if (m_pad_ && event.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN &&
+             event.gbutton.which == SDL_GetGamepadID(m_pad_)) {
+    m_using_pad_ = true;
+  } else if (m_pad_ && event.type == SDL_EVENT_GAMEPAD_AXIS_MOTION &&
+             event.gaxis.which == SDL_GetGamepadID(m_pad_)) {
+    const auto& axis = event.gaxis;
+    const bool trigger = axis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ||
+                         axis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
+    if (trigger ? axis.value > m_bindings_.trigger_threshold
+                : MapStickDeadZone(
+                      StickBytes(axis.value, 0, m_dead_zone_).first) != 0) {
+      m_using_pad_ = true;
+    }
+  }
+}
+
+namespace {
+std::string_view PadLabel(SDL_Gamepad* pad, GamepadControl control) {
+  const auto type = SDL_GetGamepadType(pad);
+  const bool ps = type == SDL_GAMEPAD_TYPE_PS3 ||
+                  type == SDL_GAMEPAD_TYPE_PS4 || type == SDL_GAMEPAD_TYPE_PS5;
+  const bool nintendo = type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO ||
+                        type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR;
+  switch (control) {
+    case GamepadControl::kLeftShoulder:
+      return ps ? "L1" : nintendo ? "L" : "LB";
+    case GamepadControl::kRightShoulder:
+      return ps ? "R1" : nintendo ? "R" : "RB";
+    case GamepadControl::kLeftTrigger:
+      return ps ? "L2" : nintendo ? "ZL" : "LT";
+    case GamepadControl::kRightTrigger:
+      return ps ? "R2" : nintendo ? "ZR" : "RT";
+    case GamepadControl::kLeftStick:
+      return ps ? "L3" : "LS";
+    case GamepadControl::kRightStick:
+      return ps ? "R3" : "RS";
+    case GamepadControl::kBack:
+      if (type == SDL_GAMEPAD_TYPE_PS4) return "Share";
+      if (type == SDL_GAMEPAD_TYPE_PS5) return "Create";
+      if (type == SDL_GAMEPAD_TYPE_XBOXONE) return "View";
+      return ps ? "Select" : nintendo ? "-" : "Back";
+    case GamepadControl::kStart:
+      if (type == SDL_GAMEPAD_TYPE_PS4 || type == SDL_GAMEPAD_TYPE_PS5) {
+        return "Options";
+      }
+      if (type == SDL_GAMEPAD_TYPE_XBOXONE) return "Menu";
+      return nintendo ? "+" : "Start";
+    case GamepadControl::kDpadUp:
+      return "Up";
+    case GamepadControl::kDpadDown:
+      return "Down";
+    case GamepadControl::kDpadLeft:
+      return "Left";
+    case GamepadControl::kDpadRight:
+      return "Right";
+    default:
+      break;
+  }
+  const auto button = kGamepadButtons.at(static_cast<usize>(control));
+  switch (SDL_GetGamepadButtonLabel(pad, button)) {
+    case SDL_GAMEPAD_BUTTON_LABEL_A:
+      return "A";
+    case SDL_GAMEPAD_BUTTON_LABEL_B:
+      return "B";
+    case SDL_GAMEPAD_BUTTON_LABEL_X:
+      return "X";
+    case SDL_GAMEPAD_BUTTON_LABEL_Y:
+      return "Y";
+    case SDL_GAMEPAD_BUTTON_LABEL_CROSS:
+      return "Cross";
+    case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE:
+      return "Circle";
+    case SDL_GAMEPAD_BUTTON_LABEL_SQUARE:
+      return "Square";
+    case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE:
+      return "Triangle";
+    default:
+      return GamepadControlName(control);
+  }
+}
+}  // namespace
+
+std::string_view InputSystem::Prompt(Action action) const {
+  const auto index = static_cast<usize>(action);
+  if (m_using_pad_ && m_pad_) {
+    const auto& controls = m_bindings_.gamepad.at(index);
+    return controls.empty() ? "-" : PadLabel(m_pad_, controls.front());
+  }
+  const auto& keys = m_bindings_.keys.at(index);
+  if (keys.empty()) return "-";
+  const auto name = KeyName(keys.front());
+  if (name == "Return") return "Enter";
+  if (name == "Backspace") return "Bksp";
+  if (name == "LeftShift") return "Shift";
+  if (name == "LeftCtrl") return "Ctrl";
+  if (name == "RightShift") return "RShift";
+  if (name == "RightCtrl") return "RCtrl";
+  return name;
+}
+
+void InputSystem::EnableDevicePrompts(bool enabled) {
+  if (enabled) {
+    promptSource = this;
+  } else if (promptSource == this) {
+    promptSource = nullptr;
+  }
+}
+
+bool DevicePromptsEnabled() noexcept { return promptSource != nullptr; }
+
+std::string_view PromptName(Action action) {
+  return promptSource ? promptSource->Prompt(action) : ActionName(action);
+}
+
+std::string CompactPrompt(Action action) {
+  const auto name = PromptName(action);
+  constexpr std::pair<std::string_view, std::string_view> kShort[]{
+      {"Shift", "SH"},        {"Ctrl", "CT"},           {"Tab", "TB"},
+      {"Cross", "X"},         {"Square", "SQ"},         {"Triangle", "TR"},
+      {"Circle", "O"},        {"Right", "RG"},          {"Left", "LF"},
+      {"Down", "DN"},         {"Bksp", "BK"},           {"PageUp", "PU"},
+      {"PageDown", "PD"},     {"RCtrl", "RC"},          {"RShift", "RS"},
+      {"LeftAlt", "LA"},      {"RightAlt", "RA"},       {"LeftBracket", "LB"},
+      {"RightBracket", "RB"}, {"Backslash", "BS"},      {"KeypadPlus", "KP"},
+      {"KeypadPeriod", "KT"}, {"KeypadMultiply", "KX"}, {"KeypadMinus", "KM"},
+      {"KeypadDivide", "KD"}, {"KeypadEnter", "KE"}};
+  for (const auto& [full, short_name] : kShort) {
+    if (name == full) return std::string(short_name);
+  }
+  constexpr std::string_view kKeypad = "Keypad";
+  if (name.starts_with(kKeypad)) {
+    return "K" + std::string(name.substr(kKeypad.size()));
+  }
+  if (name.starts_with("F")) return std::string(name);
+  std::string result(name.substr(0, 2));
+  for (auto& c : result) {
+    if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+  }
+  return result;
 }
 
 void InputSystem::UpdateActuators() {

@@ -14,6 +14,7 @@
 namespace VS::Content {
 struct BattleImages;
 struct CompactFont;
+struct NativeImage;
 }  // namespace VS::Content
 
 namespace VS::Render {
@@ -71,6 +72,7 @@ class InterfaceArt {
  public:
   [[nodiscard]] static std::expected<InterfaceArt, std::string> Create(
       const Content::BattleImages& images);
+  void ApplyDevicePrompts(Content::NativeImage& glyphs);
   [[nodiscard]] NativeTextureMaterial Material(
       InterfaceSheet sheet, InterfacePalette palette,
       BlendMode blend = BlendMode::kAverage) const;
@@ -84,6 +86,7 @@ class InterfaceArt {
  private:
   static constexpr std::size_t kSheetCount = 4;
   std::array<std::shared_ptr<const TextureInstance>, kSheetCount> sheets_{};
+  std::shared_ptr<const TextureInstance> badges_;
 };
 
 [[nodiscard]] DrawPolygon SolidRectangle(ScreenRect area, std::uint32_t color);

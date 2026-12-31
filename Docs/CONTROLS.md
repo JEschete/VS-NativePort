@@ -21,6 +21,22 @@ Cross returns. This does not replace Quick Manual.
 R3 and L3 have no default keyboard key. In original analog mode a large
 right-stick deflection can also signal R3. The left stick moves Ashley.
 
+## Button prompts (Enhanced)
+
+Choose **Config > Prompts > Active** to show the primary binding for the
+keyboard or active controller. Use a mapped key or the controller to
+switch. Menu clicks and wheel input use the keyboard legend. The button
+guide, HUD editor, file picker and button icons follow the effective layout,
+including custom swaps. The binding editor still names the logical action
+you are changing. The original Quick Manual's illustrations and prose
+describe the original controller. **Original** restores the original
+symbols without changing your bindings.
+
+Small icons abbreviate keys: **SP** is Space, **TB** is Tab, **SH** is
+Shift, **CT** is Ctrl, **EN** is Enter and **BK** is Backspace. A dash
+indicates an unbound action. Other aliases still work. Controller labels
+depend on what the driver reports to SDL, not the case or adapter brand.
+
 ## Custom bindings (Enhanced)
 
 In **Mods > Edit controls**, move Up/Down between **Device**, the logical

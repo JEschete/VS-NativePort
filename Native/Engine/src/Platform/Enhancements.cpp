@@ -67,7 +67,7 @@ constexpr std::array kPhaseTwo{
     Improvement("loading-prefetch", 96, EnhancementAvailability::kApproved),
     Mod("control-remapping", 98, EnhancementAvailability::kApproved),
     Improvement("control-help", 99, EnhancementAvailability::kApproved),
-    Improvement("device-prompts", 100),
+    Improvement("device-prompts", 100, EnhancementAvailability::kApproved),
     Mod("stick-dead-zone", 101, EnhancementAvailability::kApproved),
     Mod("free-look", 102, EnhancementAvailability::kApproved),
     Mod("camera-speed", 102, EnhancementAvailability::kApproved),

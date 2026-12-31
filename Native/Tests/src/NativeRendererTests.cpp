@@ -21,11 +21,13 @@
 #include <catch2/matchers/catch_matchers.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include "Battle/HudRenderingLiveFixture.hpp"
 #include "CombatLab/Canvas.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Content/NativeImage.hpp"
 #include "Content/NativeText.hpp"
+#include "Content/VariableFont.hpp"
 #include "Core/FrameClock.hpp"
 #include "Core/Sha256.hpp"
 #include "Effects/ScreenDistortion/ScreenOverlays.hpp"
@@ -1554,6 +1556,63 @@ TEST_CASE("Field text reaches the displayed target below later UI fragments",
     CHECK(gpu.Resources().targets == 0);
   }
   CheckReleased(gpu);
+}
+
+namespace {
+std::size_t PromptOffset(std::size_t cell, const content::NativeImage& font) {
+  return (cell / 21 * font.width + cell % 21) * 12;
+}
+
+content::BattleImages PromptImages() {
+  auto images = hud_rendering_fixture::Artwork();
+  auto& font = images.images.at(
+      static_cast<std::size_t>(content::SystemImage::kPrimaryFont));
+  const auto key = content::VariableFontCell("C");
+  if (!key) FAIL("missing C glyph");
+  font.indices.at(PromptOffset(*key, font)) = 1;
+  font.indices.at(PromptOffset(*key, font) + std::size_t{3} * font.width) = 12;
+  font.palettes.at(9).at(1) = 0x03E0;
+  font.palettes.at(9).at(2) = 0x001F;
+  return images;
+}
+}  // namespace
+
+TEST_CASE("Prompt cells follow the active binding in glyph and row draws",
+          "[native-renderer][gpu][device-prompts]") {
+  FieldFixture fixture;
+  render::FieldText field(fixture.gpu.renderer);
+  const auto images = PromptImages();
+  const auto& font = images.Get(content::SystemImage::kPrimaryFont);
+  const auto circle = content::VariableFontCell("{btn:circle}");
+  if (!circle) FAIL("missing Circle glyph");
+  const auto offset = PromptOffset(*circle, font);
+  field.BindInterface(images);
+  field.BindFont(font, font);
+  VS::Input::InputSystem input;
+  const auto sample = render::VariableGlyphSample({}, *circle);
+  if (!sample) FAIL("missing Circle sample");
+  for (const bool active : {true, false, true}) {
+    input.EnableDevicePrompts(active);
+    field.Begin();
+    const auto atlas = field.Art().Material(sample->sheet, sample->palette);
+    CHECK(atlas.texture->Image().indices.at(offset + 3) == (active ? 1 : 2));
+    const auto badges = field.Art().Material(render::InterfaceSheet::kHud,
+                                             render::InterfacePalette::kBadge);
+    constexpr std::size_t kInkOffset = 133 * 256 + 37;
+    const auto& hud = images.Get(content::SystemImage::kHud);
+    CHECK(badges.texture->Image().indices.at(kInkOffset) ==
+          (active ? 12 : hud.indices.at(kInkOffset)));
+    render::TextLayout layout;
+    layout.glyphs.push_back(
+        {{sample->uv & 255, sample->uv >> 8, 12, 12, 12}, 0, 0, 12, 12, 1});
+    render::QueueInformationGlyphs(fixture.kBoundary, layout, 20, 4,
+                                   {0, 4, 128});
+    fixture.Present(field);
+    CHECK(Pixel(fixture.Displayed(), 23, 12) ==
+          (active ? 0xFF00FF00U : 0xFF0000FFU));
+    field.Reset();
+  }
+  CHECK(font.indices.at(offset) == 2);
 }
 
 TEST_CASE("Immediate file overlays reach the field buffer awaiting display",
