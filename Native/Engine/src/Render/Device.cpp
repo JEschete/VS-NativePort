@@ -12,14 +12,20 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
+#include "Content/CompactFont.hpp"
 #include "Core/Log.hpp"
+#include "Render/GameFont.hpp"
 #include "Render/NativeRenderer.hpp"
+#include "Render/NativeScene.hpp"
+#include "Render/UiLayout.hpp"
 
 namespace VS::Render {
 
 namespace {
+constexpr NativeExtent kNoticeSize{180, 20};
 
 #ifdef _DEBUG
 constexpr bool kGpuValidationByDefault = true;
@@ -230,7 +236,50 @@ std::expected<void, std::string> Device::SetVSync(bool enabled) {
   return {};
 }
 
+void Device::ClearNotice() noexcept {
+  m_notice_.reset();
+  m_notice_target_ = NativeTargetHandle::kNone;
+  m_notice_text_.clear();
+}
+
+void Device::SetNotice(std::string_view text) {
+  if (text == m_notice_text_) return;
+  if (text.empty()) {
+    ClearNotice();
+    return;
+  }
+  auto font = Content::LoadLiveCompactFont();
+  if (!font) throw std::runtime_error(font.error());
+  auto scene = std::make_unique<NativeScene>(Native());
+  const auto target = scene->Target({kNoticeSize, kNoticeSize});
+  const auto material = scene->Material(
+      {.texture = scene->Texture(font->atlas), .raw_texture = true});
+  constexpr NativeColor kBackground{8, 32, 64};
+  constexpr int kBaseline = 6;
+  const auto glyphs =
+      LayoutCompactText(font->metrics, "$" + std::string(text),
+                        PackScreenWord(kNoticeSize.width / 2, kBaseline));
+  scene->Begin(target, {.clear = kBackground});
+  for (const auto& glyph : glyphs) {
+    const auto position = glyph.sprite.packed_position;
+    const auto size = static_cast<u32>(glyph.sprite.packed_size);
+    const NativeRect source{
+        static_cast<u32>(glyph.uv) & UINT8_MAX, static_cast<u32>(glyph.uv >> 8),
+        size & kPackedWordLowMask, size >> kPackedWordHighShift};
+    scene->Draw(
+        material,
+        SpriteVertices(source, static_cast<i16>(position),
+                       position >> kPackedWordHighShift, kInterfaceNeutral),
+        {});
+  }
+  scene->Finish();
+  m_notice_ = std::move(scene);
+  m_notice_target_ = target;
+  m_notice_text_ = text;
+}
+
 void Device::Shutdown() {
+  ClearNotice();
   m_filter_ = ImageFilter::kNearest;
   m_native_.reset();
   if (m_device_) {
@@ -415,7 +464,32 @@ struct Device::SdlCommands final : PresentationCommands {
   }
 
   bool Cancel() override { return SDL_CancelGPUCommandBuffer(command); }
-  bool Submit() override { return SDL_SubmitGPUCommandBuffer(command); }
+  bool Submit() override {
+    if (swapchain && device.m_notice_) {
+      const auto scale = device.Native().ResolutionScale();
+      constexpr u32 kReferenceHeight = 300;
+      constexpr u32 kInsetDivisor = 24;
+      const auto width =
+          std::min(sw, kNoticeSize.width * std::max(1U, sh / kReferenceHeight));
+      const auto height = std::min(
+          sh, std::max(1U, width * kNoticeSize.height / kNoticeSize.width));
+      SDL_GPUBlitInfo info{};
+      info.source.texture =
+          device.Native().PresentationTexture(device.m_notice_target_);
+      info.source.w = kNoticeSize.width * scale;
+      info.source.h = kNoticeSize.height * scale;
+      info.destination.texture = swapchain;
+      info.destination.x = (sw - width) / 2;
+      info.destination.y =
+          sh - height - std::min(sh - height, sh / kInsetDivisor);
+      info.destination.w = width;
+      info.destination.h = height;
+      info.load_op = SDL_GPU_LOADOP_LOAD;
+      info.filter = SDL_GPU_FILTER_NEAREST;
+      SDL_BlitGPUTexture(command, &info);
+    }
+    return SDL_SubmitGPUCommandBuffer(command);
+  }
 
   Device& device;
   SDL_GPUTextureRegion source{};

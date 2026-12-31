@@ -440,6 +440,46 @@ TEST_CASE("Unclaimed displays cannot accept an immediate swapchain",
   CHECK_FALSE(device.SetVSync(false));
 }
 
+namespace {
+void CheckNoticeMargins(const render::NativePixels& pixels) {
+  const auto background = pixels.rgba.front();
+  CHECK(std::ranges::count_if(pixels.rgba, [background](auto color) {
+          return color != background;
+        }) > 100);
+  for (std::size_t y = 0; y < pixels.size.height; ++y) {
+    CHECK(Pixel(pixels, 0, y) == background);
+    CHECK(Pixel(pixels, pixels.size.width - 1, y) == background);
+  }
+}
+}  // namespace
+
+TEST_CASE("Controller notices draw separate complete banners and release them",
+          "[controller-notices][gpu][extract]") {
+  content::DataStore::ScopedOverride restore;
+  if (!content::DataStore::OpenShared("Native\\data")) {
+    SKIP("Extracted Native/data is unavailable");
+  }
+  VS::test_support::NativeVideo video;
+  const std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
+      SDL_CreateWindow("Notice test", 640, 480, SDL_WINDOW_HIDDEN),
+      SDL_DestroyWindow);
+  REQUIRE(window != nullptr);
+  render::Device device;
+  RequireSuccess(device.Init(window.get(), false));
+  auto& gpu = device.Native();
+  const auto before = gpu.Resources();
+  for (const auto* message :
+       {"CONTROLLER DISCONNECTED", "CONTROLLER RECONNECTED",
+        "CONTROLLER SWITCHED"}) {
+    device.SetNotice(message);
+    CheckNoticeMargins(Required(gpu.Readback(device.NoticeTarget())));
+  }
+  device.SetNotice({});
+  CHECK(gpu.Resources().targets == before.targets);
+  CHECK(gpu.Resources().materials == before.materials);
+  CHECK(gpu.Resources().textures == before.textures);
+}
+
 TEST_CASE("Native GPU targets draw base pixels without a compatibility surface",
           "[native-renderer][gpu]") {
   GpuFixture fixture;

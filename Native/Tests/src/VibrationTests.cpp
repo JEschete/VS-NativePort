@@ -416,6 +416,35 @@ TEST_CASE("Closing and removing a gamepad stop its active rumble",
   CheckLast(commands, 65535, 65535);
 }
 
+TEST_CASE(
+    "Notices track only the active controller and preserve custom controls",
+    "[input][gamepad-handover][controller-notices]") {
+  RumbleFixture fixture;
+  auto& input = fixture.input;
+  VS::Input::BindingProfile profile(input.CurrentBindings(), {});
+  REQUIRE(profile.Assign(VS::Input::Action::kCircle, true, "South"));
+  input.SetBindings(profile.Custom());
+  CHECK(input.ControllerNotice().empty());
+  input.EnableControllerNotices(true);
+  fixture.device.Detach();
+  PumpInputEvents(input);
+  CHECK(input.ControllerNotice() == "CONTROLLER DISCONNECTED");
+  VirtualGamepad next(fixture.commands);
+  PumpInputEvents(input);
+  CHECK(input.ControllerNotice() == "CONTROLLER RECONNECTED");
+  const std::unique_ptr<SDL_Joystick, decltype(&SDL_CloseJoystick)> joystick(
+      SDL_OpenJoystick(next.id), SDL_CloseJoystick);
+  HoldCrossAndRight(joystick.get());
+  PumpInputEvents(input);
+  CHECK(Tick(input).pressed == (VS::Input::Circle | VS::Input::Right));
+  for (int tick = 0; tick < 150; ++tick) Tick(input);
+  CHECK(input.ControllerNotice().empty());
+  input.EnableControllerNotices(false);
+  next.Detach();
+  PumpInputEvents(input);
+  CHECK(input.ControllerNotice().empty());
+}
+
 TEST_CASE("Gamepad removal adopts an already connected pad without another add",
           "[input][gamepad-handover]") {
   std::vector<Command> replacement_commands;
@@ -427,12 +456,14 @@ TEST_CASE("Gamepad removal adopts an already connected pad without another add",
   HoldCrossAndRight(joystick.get());
   PumpInputEvents(fixture.input);
   const auto& original = Tick(fixture.input);
+  fixture.input.EnableControllerNotices(true);
   CHECK(original.held == 0);
   CHECK(original.sticks.lx == VS::Input::Sticks::kCenter);
 
   fixture.device.Detach();
   PumpInputEvents(fixture.input);
   CheckAdoptedInput(fixture.input);
+  CHECK(fixture.input.ControllerNotice() == "CONTROLLER SWITCHED");
   replacement.Detach();
   PumpInputEvents(fixture.input);
   CheckDisconnectedInput(fixture.input);

@@ -67,6 +67,8 @@ class InputSystem {
   const PadState& State() const { return m_state_; }
   bool HasGamepad() const { return m_pad_ != nullptr; }
   std::string GamepadName() const;
+  void EnableControllerNotices(bool enabled);
+  [[nodiscard]] std::string_view ControllerNotice() const;
 
   // Pure edge/repeat derivation (unit tested); `raw` is the sampled held mask.
   void Step(u32 raw, u32 tick_speed);
@@ -88,6 +90,11 @@ class InputSystem {
  private:
   struct PhysicalEdges;
   void ResetEdges();
+  void Notify(std::string_view message);
+  bool m_notices_ = false;
+  bool m_seen_pad_ = false;
+  u32 m_notice_ticks_ = 0;
+  std::string_view m_notice_{};
   bool OpenGamepad(u32 instance_id);
   void UpdateActuators();
   void CloseGamepad();

@@ -1180,7 +1180,7 @@ void SlidePanelRow(Context& ctx, int line, int x, std::string_view label,
   row.selected = selected;
 }
 
-constexpr std::array<std::string_view, 10> kConfigFeatures{{
+constexpr std::array<std::string_view, 11> kConfigFeatures{{
     "vsync",
     "frame-pacing",
     "loading-prefetch",
@@ -1188,6 +1188,7 @@ constexpr std::array<std::string_view, 10> kConfigFeatures{{
     "resolution-scale",
     "image-filtering",
     "interface-scale",
+    "controller-notices",
     "control-help",
     "window-mode",
     "frame-interpolation",
@@ -1204,10 +1205,19 @@ std::span<const std::string_view> Features(CommandPage page) {
 
 constexpr int kConfigFirst = kPanelMessageRow + 1;
 constexpr int kConfigWidth = 156;
+constexpr int kVisibleSettings = 11;
+
+int SettingsOffset(int choice, int count) {
+  return std::clamp(choice + 1 - kVisibleSettings, 0,
+                    std::max(0, count + 1 - kVisibleSettings));
+}
 
 std::string ConfigLabel(const Platform::EnhancementSettings& settings,
                         std::string_view id) {
   const auto mode = settings.Mode(id);
+  if (id == "controller-notices") {
+    return mode == "on" ? "Pad notices: On" : "Pad notices: Off";
+  }
   if (id == "edit-controls") return "Edit controls";
   if (id == "control-remapping") {
     return mode == "on" ? "Controls: Custom" : "Controls: Original";
@@ -1281,11 +1291,17 @@ void ConfigRows(Context& ctx, const Platform::EnhancementControls& controls,
   SettingsRow(ctx, opening, kPanelMessageRow, kScreenWidth - kPanelX,
               controls.notice.empty() ? help : controls.notice);
   int row = kConfigFirst;
-  for (const auto id : features) {
+  const auto first = SettingsOffset(ctx.state.main_menu.panel.choice,
+                                    static_cast<int>(features.size()));
+  const auto visible = features.subspan(
+      first, std::min<std::size_t>(kVisibleSettings, features.size() - first));
+  for (const auto id : visible) {
     SettingsRow(ctx, opening, row++, kConfigWidth,
                 ConfigLabel(controls.settings, id));
   }
-  SettingsRow(ctx, opening, row, kBackWidth, "BACK");
+  if (row < kConfigFirst + kVisibleSettings) {
+    SettingsRow(ctx, opening, row, kBackWidth, "BACK");
+  }
 }
 
 template <typename Index>
@@ -1347,7 +1363,9 @@ void ShowGuide(Context& ctx, int page) {
 void OpenCommandPanel(Context& ctx, CommandPage page, int selected = 0);
 
 void SelectSetting(Context& ctx, int last) {
-  const int selected = ctx.state.main_menu.panel.choice;
+  const int choice = ctx.state.main_menu.panel.choice;
+  const int selected = choice - SettingsOffset(choice, last);
+  last = std::min(last, kVisibleSettings - 1);
   for (int i = 0; i <= last; ++i) {
     MenuItem(ctx, kConfigFirst + i).selected = selected == i;
   }

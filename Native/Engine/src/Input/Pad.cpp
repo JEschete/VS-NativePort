@@ -197,6 +197,23 @@ void InputSystem::SetDevicesEnabled(bool enabled) {
   ResetEdges();
 }
 
+void InputSystem::Notify(std::string_view message) {
+  if (!m_notices_) return;
+  constexpr u32 kNoticeFields = 150;
+  m_notice_ticks_ = kNoticeFields;
+  m_notice_ = message;
+}
+
+void InputSystem::EnableControllerNotices(bool enabled) {
+  m_notices_ = enabled;
+  m_notice_ticks_ = 0;
+  Notify(m_devices_ && m_pad_ ? "CONTROLLER CONNECTED" : "NO CONTROLLER");
+}
+
+std::string_view InputSystem::ControllerNotice() const {
+  return m_notice_ticks_ ? m_notice_ : std::string_view{};
+}
+
 bool InputSystem::OpenGamepad(u32 instance_id) {
   m_pad_ = SDL_OpenGamepad(instance_id);
   if (!m_pad_) {
@@ -205,6 +222,10 @@ bool InputSystem::OpenGamepad(u32 instance_id) {
     return false;
   }
   VS::Core::LogInfo("input", "gamepad connected: {}", GamepadName());
+  if (m_devices_) {
+    Notify(m_seen_pad_ ? "CONTROLLER RECONNECTED" : "CONTROLLER CONNECTED");
+    m_seen_pad_ = true;
+  }
   ResetEdges();
   return true;
 }
@@ -231,6 +252,7 @@ void InputSystem::HandleEvent(const SDL_Event& ev) {
     VS::Core::LogInfo("input", "gamepad disconnected: {}", GamepadName());
     CloseGamepad();
     ResetEdges();
+    if (m_devices_) Notify("CONTROLLER DISCONNECTED");
     int count = 0;
     const std::unique_ptr<SDL_JoystickID, decltype(&SDL_free)> devices(
         SDL_GetGamepads(&count), SDL_free);
@@ -239,7 +261,10 @@ void InputSystem::HandleEvent(const SDL_Event& ev) {
       return;
     }
     for (int index = 0; index < count; ++index) {
-      if (OpenGamepad(devices.get()[index])) break;
+      if (OpenGamepad(devices.get()[index])) {
+        if (m_devices_) Notify("CONTROLLER SWITCHED");
+        break;
+      }
     }
   } else if (m_devices_ && !m_suspended_ && m_edges_->Apply(ev, m_pad_)) {
     const u32 held = m_edges_->Mapped(m_bindings_);
@@ -339,6 +364,7 @@ const PadState& InputSystem::Update(u32 tick_speed) {
 }
 
 const PadState& InputSystem::UpdateThrough(u64 field_end_ns, u32 tick_speed) {
+  if (m_notice_ticks_ != 0) --m_notice_ticks_;
   UpdateActuators();
   Sticks sticks;
   u32 raw = SampleDevices(sticks);

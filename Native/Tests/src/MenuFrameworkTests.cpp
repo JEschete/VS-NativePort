@@ -1457,8 +1457,9 @@ void OpenDisplayConfig(CommandFixture& f,
   REQUIRE(controls.settings.Attach("resolution-scale", {"off", "2x"}, accept));
   REQUIRE(controls.settings.Attach("interface-scale",
                                    {"off", "safe", "compact"}, accept));
-  for (const auto* feature : {"frame-interpolation", "loading-prefetch",
-                              "card-import-export", "control-help"}) {
+  for (const auto* feature :
+       {"frame-interpolation", "loading-prefetch", "card-import-export",
+        "control-help", "controller-notices"}) {
     REQUIRE(controls.settings.Attach(feature, {"off", "on"}, accept));
   }
   REQUIRE(controls.settings.Attach("image-filtering", {"off", "auto", "linear"},
@@ -1488,6 +1489,23 @@ TEST_CASE("Enhanced Config queues individual display changes",
   f.Press(Button::Left);
   REQUIRE(settings.ApplyPending().size() == 1);
   CHECK(settings.Mode("frame-pacing") == "120");
+}
+
+TEST_CASE("Config scrolls Back into view without creating an off-screen row",
+          "[menu-framework][preset][controller-notices]") {
+  VS::Platform::EnhancementSettings settings(false);
+  VS::Platform::EnhancementControls controls{settings};
+  CommandFixture f(true);
+  OpenDisplayConfig(f, controls);
+  const auto& bottom = f.host.rows.at(12);
+  const auto width = bottom.w;
+  f.Press(Button::Up);
+  CHECK(bottom.selected != 0);
+  CHECK(bottom.w < width);
+  CHECK(f.host.rows.at(13).state == fw::RowState::kInactive);
+  f.Press(Button::Down);
+  CHECK(bottom.w == width);
+  CHECK(f.state.main_menu.panel.choice == 0);
 }
 
 namespace {
@@ -1561,7 +1579,7 @@ TEST_CASE("Room prefetch is independent of display modes and wraps to Back",
   CHECK(settings.Mode("loading-prefetch") == "on");
   CHECK(settings.IsBase("vsync"));
   CHECK(settings.IsBase("frame-pacing"));
-  for (int i = 0; i < 9; ++i) f.Press(Button::Down);
+  for (int i = 0; i < 10; ++i) f.Press(Button::Down);
   CHECK(f.state.main_menu.panel.choice == 0);
   f.Press(Button::Up);
   f.Press(Button::Circle);

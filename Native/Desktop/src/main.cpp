@@ -239,15 +239,15 @@ struct Capture {
   }
 
   void WriteNative(u64 tick, Render::NativeTargetHandle target,
-                   bool intermediate = false) const {
+                   std::string_view kind = "frame") const {
     if (dir.empty() || !Selects(tick)) return;
     const auto pixels = ReadNativeFrame(target);
     Write(tick, pixels.rgba, static_cast<i32>(pixels.size.width),
-          static_cast<i32>(pixels.size.height), intermediate);
+          static_cast<i32>(pixels.size.height), kind);
   }
 
   void Write(u64 tick, const std::vector<u32>& rgba, i32 w, i32 h,
-             bool intermediate = false) const {
+             std::string_view kind = "frame") const {
     if (dir.empty() || !Selects(tick)) {
       return;
     }
@@ -257,8 +257,7 @@ struct Capture {
                               const_cast<u32*>(rgba.data()),
                               w * static_cast<i32>(sizeof(u32))),
         SDL_DestroySurface);
-    const fs::path file = dir / ((intermediate ? "presented_" : "frame_") +
-                                 std::to_string(tick) + ".bmp");
+    const fs::path file = dir / std::format("{}_{}.bmp", kind, tick);
     if (!surface || !SDL_SaveBMP(surface.get(), file.string().c_str())) {
       VS::Core::LogError("capture", "{}: {}", file.string(), SDL_GetError());
     } else {
@@ -826,12 +825,18 @@ class HostEnhancements {
     }
     const bool sampled =
         intermediate.native && intermediate.native != base.native;
+    gpu.SetNotice(input_.ControllerNotice());
     const auto result = (sampled ? intermediate : base).Present(gpu, shown);
     if (result != Render::Presentation::kTemporarilyUnavailable) {
       Presented(tick, sampled);
       if (sampled && intermediate.native && sampled_tick_ != tick) {
-        capture.WriteNative(tick, *intermediate.native, true);
+        capture.WriteNative(tick, *intermediate.native, "presented");
         sampled_tick_ = tick;
+      }
+      if (gpu.NoticeTarget() != Render::NativeTargetHandle::kNone &&
+          notice_tick_ != tick) {
+        capture.WriteNative(tick, gpu.NoticeTarget(), "notice");
+        notice_tick_ = tick;
       }
     }
     return result;
@@ -890,6 +895,13 @@ class HostEnhancements {
   }
 
   void AttachInput() {
+    const auto notices =
+        settings_.Attach("controller-notices", {"off", "on"},
+                         [this](std::string_view, std::string_view to) {
+                           input_.EnableControllerNotices(to == "on");
+                           return std::expected<void, std::string>{};
+                         });
+    if (!notices) throw std::logic_error(notices.error());
     const auto file = preferences_
                           ? preferences_->parent_path() / "input-custom.json"
                           : fs::path{};
@@ -1030,6 +1042,7 @@ class HostEnhancements {
   u64 intervals_ = 0;
   u64 intermediates_ = 0;
   u64 sampled_tick_ = 0;
+  u64 notice_tick_ = 0;
   PresentationProbe probe_;
   std::span<const DevelopmentSwitch> switches_;
   Game::GameplayTrace* trace_ = nullptr;

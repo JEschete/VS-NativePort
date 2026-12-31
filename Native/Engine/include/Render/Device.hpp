@@ -16,6 +16,7 @@ struct SDL_Window;
 struct SDL_GPUTransferBuffer;
 
 namespace VS::Render {
+class NativeScene;
 
 // The swapchain clear color PresentClear draws (#454).
 struct SwapchainClearColor {
@@ -104,6 +105,10 @@ class Device {
   std::expected<void, std::string> Init(SDL_Window* window, bool validation);
   std::expected<void, std::string> SetVSync(bool enabled);
   void SetImageFilter(ImageFilter filter) noexcept { m_filter_ = filter; }
+  void SetNotice(std::string_view text);
+  [[nodiscard]] NativeTargetHandle NoticeTarget() const {
+    return m_notice_target_;
+  }
   // Supply the full source and destination. Only the final display blit
   // is filtered, never native geometry, atlas data or framebuffer history.
   [[nodiscard]] PresentationLayout LayoutFor(NativeExtent source,
@@ -130,6 +135,7 @@ class Device {
 
  private:
   struct SdlCommands;
+  void ClearNotice() noexcept;
   std::expected<void, std::string> EnsureFrameTexture(i32 width, i32 height,
                                                       u32 bytes);
 
@@ -142,6 +148,9 @@ class Device {
   GpuValidation m_validation_ = GpuValidation::kOff;
   ImageFilter m_filter_ = ImageFilter::kNearest;
   std::unique_ptr<NativeRenderer> m_native_;
+  std::unique_ptr<NativeScene> m_notice_;
+  NativeTargetHandle m_notice_target_ = NativeTargetHandle::kNone;
+  std::string m_notice_text_;
 };
 
 // Host boundary: failures unwind to the host's diagnostic and nonzero exit.

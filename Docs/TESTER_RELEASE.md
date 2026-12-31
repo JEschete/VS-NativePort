@@ -106,6 +106,9 @@ them. **Mods** contains optional changes to how the game controls.
   or crops the room or changes the script.
 - **Button guide** adds an optional reference in Config. Press Square to
   read the [original combinations](CONTROLS.md) and Left/Right to turn pages.
+- **Pad notices** briefly shows changes to the active controller. Reconnect
+  and automatic handover keep your bindings even with notices Off. Scroll
+  through Config with Up/Down to reach the last settings and Back.
 - **Window** starts **Windowed**. **Fullscreen** requests an exclusive mode
   at desktop resolution. **Borderless** fills the desktop without an exclusive
   mode. Both preserve the game's aspect ratio.
