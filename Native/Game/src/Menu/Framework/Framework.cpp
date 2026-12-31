@@ -1246,7 +1246,7 @@ struct SettingRow {
   std::string_view id;
   std::string_view help;
 };
-constexpr std::array<SettingRow, 15> kConfigFeatures{{
+constexpr std::array<SettingRow, 16> kConfigFeatures{{
     {"vsync",
      "Match the display to\nreduce tearing. Turn\noff for unlocked FPS."},
     {"frame-pacing",
@@ -1263,6 +1263,9 @@ constexpr std::array<SettingRow, 15> kConfigFeatures{{
     {"resolution-scale",
      "Render the scene at\na higher pixel count.\nDoes not change the\nwindow "
      "or artwork."},
+    {"room-detail",
+     "High keeps the full\nroom textures even\nat a distance. Try\nOriginal if "
+     "fine\npatterns shimmer."},
     {"image-filtering",
      "Nearest keeps pixels\nsharp. Linear blends\nthem. Auto blends "
      "at\nfractional sizes."},
@@ -1389,6 +1392,9 @@ std::string ConfigLabel(const Platform::EnhancementSettings& settings,
   }
   if (id == "resolution-scale") {
     return std::format("Texture Scaling: {}", mode == "off" ? "1x" : mode);
+  }
+  if (id == "room-detail") {
+    return mode == "high" ? "Room detail: High" : "Room detail: Original";
   }
   if (id == "interface-scale") {
     return mode == "off"    ? "UI size: Original"

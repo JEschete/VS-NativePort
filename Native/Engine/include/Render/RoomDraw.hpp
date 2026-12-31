@@ -84,6 +84,7 @@ struct RoomClipState {
   std::int32_t far_depth = static_cast<std::int32_t>(kRoomFarDepth);
   std::uint32_t lod_depth = kRoomDefaultLodDepth;
   RoomScreenBounds screen{0, 0, kRoomViewportWidth, kRoomViewportHeight};
+  bool full_detail = false;
 };
 
 // A rotation and translation in the GTE's Q12 convention.

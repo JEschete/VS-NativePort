@@ -47,6 +47,7 @@
 #include "Render/EffectPathTrace.hpp"
 #include "Render/FieldText.hpp"
 #include "Render/NativeRenderer.hpp"
+#include "Render/RoomDrawLive.hpp"
 #include "Save/NativeMenu.hpp"
 
 namespace fs = std::filesystem;
@@ -795,6 +796,7 @@ class HostEnhancements {
     VS::Field::LiveCameraControls() = {};
     VS::Field::ResetModernZoom();
     VS::Field::SetLiveRoomPrefetch(false);
+    Render::LiveRoomClipState().full_detail = false;
     Game::Save::EnableCardTransfers(false);
   }
 
@@ -1131,6 +1133,14 @@ class HostEnhancements {
           return gpu.Native().SetResolutionScale(factor);
         });
     if (!scale) throw std::logic_error(scale.error());
+    const auto detail = settings_.Attach(
+        "room-detail", Platform::DisplayModes("room-detail"),
+        [](std::string_view,
+           std::string_view to) -> std::expected<void, std::string> {
+          Render::LiveRoomClipState().full_detail = to == "high";
+          return {};
+        });
+    if (!detail) throw std::logic_error(detail.error());
     auto filter = settings_.Attach(
         "image-filtering", Platform::DisplayModes("image-filtering"),
         [&gpu](std::string_view,

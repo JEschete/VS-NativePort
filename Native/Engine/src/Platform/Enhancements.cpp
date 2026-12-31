@@ -47,6 +47,7 @@ constexpr DisplayChoice kScale[]{
     {"4x", "4x"},
     {"6x", "6x"},
 };
+constexpr DisplayChoice kRoomDetail[]{{"off", "Original"}, {"high", "High"}};
 constexpr DisplayChoice kFilter[]{
     {"off", "Nearest"},
     {"auto", "Auto"},
@@ -74,6 +75,7 @@ constexpr DisplaySetting kDisplay[]{
     {"window-mode", "Window", kWindow},
     {"aspect-ratio", "Aspect ratio", kAspect},
     {"resolution-scale", "Texture Scaling", kScale},
+    {"room-detail", "Room detail", kRoomDetail},
     {"image-filtering", "Filter", kFilter},
     {"interface-scale", "UI size", kInterface},
     {"vsync", "VSync", kSync},
@@ -106,6 +108,7 @@ constexpr std::array kPhaseTwo{
     Improvement("frame-interpolation", 89, EnhancementAvailability::kApproved),
     Improvement("widescreen", 90, EnhancementAvailability::kApproved),
     Improvement("resolution-scale", 91, EnhancementAvailability::kApproved),
+    Improvement("room-detail", 761, EnhancementAvailability::kApproved),
     Improvement("aspect-ratio", 92, EnhancementAvailability::kApproved),
     Improvement("image-filtering", 93, EnhancementAvailability::kApproved),
     Improvement("vsync", 94, EnhancementAvailability::kApproved),

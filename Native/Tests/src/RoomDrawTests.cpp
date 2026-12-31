@@ -1055,6 +1055,30 @@ TEST_CASE("Room batches retain subdivision clipping and texture LOD",
   CHECK(clipped.packets.empty());
 }
 
+TEST_CASE("High room detail retains full UVs without changing camera clipping",
+          "[render][room-batch][room-detail]") {
+  auto transformer = TestTransformer();
+  transformer.LoadView(IdentityView(2048));
+  const auto batch = Batch();
+  Render::RoomClipState clip{.full_detail = true};
+  Render::SetRoomTextureLodDepth(clip, 512);
+  RecordingQueue high;
+  REQUIRE(DrawBatch(batch, 0, clip, transformer, high).emitted == 2);
+  const auto& triangle = high.packets.front().words;
+  CHECK(triangle[3] == 0x12342010);
+  CHECK(triangle[6] == 0x00154030);
+  Render::SetRoomTextureLodDepth(clip, 256);
+  clip.full_detail = false;
+  RecordingQueue original;
+  REQUIRE(DrawBatch(batch, 0, clip, transformer, original).emitted == 2);
+  CHECK(original.packets.front().words[6] == 0x00142018);
+  CHECK(original.packets.front().depth == high.packets.front().depth);
+  clip.full_detail = true;
+  Render::SetRoomPolygonFarClip(clip, 512);
+  RecordingQueue clipped;
+  CHECK(DrawBatch(batch, 0, clip, transformer, clipped).emitted == 0);
+}
+
 TEST_CASE(
     "Room geometry skips hidden, disabled, third-person and unfaced groups",
     "[render][room]") {

@@ -343,13 +343,23 @@ struct DisplayDialog {
   fs::path file;
   std::vector<Platform::DisplaySetting> settings;
   static constexpr int kFirstChoice = 201;
+  static constexpr int kPitch = 22;
+
+  int FooterTop() const {
+    constexpr int kTop = 12;
+    return kTop + static_cast<int>(settings.size()) * kPitch;
+  }
+
+  SHORT Height() const {
+    constexpr int kFooterHeight = 62;
+    return static_cast<SHORT>(FooterTop() + kFooterHeight);
+  }
 
   void Build(HWND window) const {
     SetWindowTextW(window, kDisplayTitle);
     constexpr Field kLabel{-1, L"STATIC", L"", SS_CENTERIMAGE, 12, 10, 108, 15};
     constexpr Field kChoice{kFirstChoice, L"COMBOBOX", L"", kCombo,
                             124,          10,          178, 128};
-    constexpr int kPitch = 22;
     int row = 0;
     for (const auto& setting : settings) {
       auto label = kLabel;
@@ -377,12 +387,15 @@ struct DisplayDialog {
         {-1, L"STATIC",
          L"Also available in Config. Texture Scaling affects rendering, not "
          L"desktop resolution. Turn off VSync to unlock FPS.",
-         0, 12, 188, 290, 28},
-        {IDOK, L"BUTTON", L"Save", WS_TABSTOP | BS_DEFPUSHBUTTON, 146, 221, 75,
+         0, 12, 0, 290, 28},
+        {IDOK, L"BUTTON", L"Save", WS_TABSTOP | BS_DEFPUSHBUTTON, 146, 33, 75,
          18},
-        {IDCANCEL, L"BUTTON", L"Cancel", WS_TABSTOP, 227, 221, 75, 18},
+        {IDCANCEL, L"BUTTON", L"Cancel", WS_TABSTOP, 227, 33, 75, 18},
     }};
-    for (const auto& field : kFooter) AddField(window, field);
+    for (auto field : kFooter) {
+      field.y += FooterTop();
+      AddField(window, field);
+    }
   }
 
   void Save(HWND window) {
@@ -434,14 +447,6 @@ INT_PTR CALLBACK DisplayProcedure(HWND window, UINT message, WPARAM wparam,
 }  // namespace
 
 void EditDisplaySettings(HWND owner, const fs::path& state) {
-  constexpr DialogTemplate kDialog{{WS_POPUP | WS_CAPTION | WS_SYSMENU |
-                                        DS_MODALFRAME | DS_CENTER | DS_SETFONT,
-                                    0, 0, 0, 0, 314, 250},
-                                   0,
-                                   0,
-                                   0,
-                                   9,
-                                   L"Segoe UI"};
   const auto file = state / "config" / "enhancements.json";
   auto settings = Platform::LoadDisplayPreferences(file);
   if (!settings) {
@@ -450,7 +455,15 @@ void EditDisplaySettings(HWND owner, const fs::path& state) {
                              settings.error());
   }
   DisplayDialog dialog{file, *std::move(settings)};
-  if (DialogBoxIndirectParamW(GetModuleHandleW(nullptr), &kDialog.header, owner,
+  const DialogTemplate layout{{WS_POPUP | WS_CAPTION | WS_SYSMENU |
+                                   DS_MODALFRAME | DS_CENTER | DS_SETFONT,
+                               0, 0, 0, 0, 314, dialog.Height()},
+                              0,
+                              0,
+                              0,
+                              9,
+                              L"Segoe UI"};
+  if (DialogBoxIndirectParamW(GetModuleHandleW(nullptr), &layout.header, owner,
                               DisplayProcedure,
                               reinterpret_cast<LPARAM>(&dialog)) <= 0) {
     throw std::runtime_error("Cannot open display settings.");

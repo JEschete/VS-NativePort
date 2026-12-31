@@ -492,7 +492,8 @@ RoomPolygonResult RoomPolygonEmitter::Queue(const Content::RoomPolygon& record,
   if (!depth) {
     return {};
   }
-  return Write(polygon, material, *depth >= clip_.lod_depth);
+  return Write(polygon, material,
+               !clip_.full_detail && *depth >= clip_.lod_depth);
 }
 
 // Hidden or disabled, third-person only while `mode` bit 0 is set, or facing

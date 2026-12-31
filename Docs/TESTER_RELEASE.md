@@ -76,7 +76,7 @@ choice. **Vanilla** keeps the original command menu and leaves your Enhanced
 preferences untouched. Running `VS.Desktop.exe` directly defaults to Vanilla.
 
 Select **Enhanced > Display settings...** in the launcher to set the window
-mode, aspect ratio, Texture Scaling, filter, UI size, VSync, frame limit and frame rate
+mode, aspect ratio, Texture Scaling, room detail, filter, UI size, VSync, frame limit and frame rate
 before the first **Play**. Save and in-game Config use the same preferences.
 Cancel leaves them unchanged. Selecting Vanilla hides this button without
 resetting the profile. The game window remains responsive while it prepares
@@ -117,6 +117,10 @@ mouse gestures. See the [keyboard and mouse table](CONTROLS.md#keyboard-and-mous
   higher internal resolution. At 6x the field is 1920 by 1440 and uses
   36 times as many pixels. Reduce the scale if performance drops. The
   original textures and movie frames are unchanged.
+- **Room detail** starts at **Original**. **High** keeps the full room textures
+  at a distance instead of switching to smaller copies. It does not add new
+  artwork or change which walls are visible. If fine patterns shimmer in
+  motion, try higher Texture Scaling or switch back to **Original**.
 - **Filter** controls the final image. **Nearest** keeps hard pixel edges.
   **Auto** uses Nearest at whole-number enlargement and smooths fractional
   resizing or downscaling. **Linear** always smooths resizing. These options

@@ -1454,8 +1454,9 @@ void OpenDisplayConfig(CommandFixture& f,
   auto accept = [](std::string_view, std::string_view) {
     return std::expected<void, std::string>{};
   };
-  for (const auto* id : {"vsync", "resolution-scale", "aspect-ratio",
-                         "interface-scale", "image-filtering", "window-mode"}) {
+  for (const auto* id :
+       {"vsync", "resolution-scale", "aspect-ratio", "room-detail",
+        "interface-scale", "image-filtering", "window-mode"}) {
     REQUIRE(
         controls.settings.Attach(id, VS::Platform::DisplayModes(id), accept));
   }
@@ -1623,7 +1624,7 @@ TEST_CASE("Room prefetch is independent of display modes and wraps to Back",
   CHECK(settings.Mode("loading-prefetch") == "on");
   CHECK(settings.IsBase("vsync"));
   CHECK(settings.IsBase("frame-pacing"));
-  for (int i = 0; i < 14; ++i) f.Press(Button::Down);
+  for (int i = 0; i < 15; ++i) f.Press(Button::Down);
   CHECK(f.state.main_menu.panel.choice == 0);
   f.Press(Button::Up);
   f.Press(Button::Circle);
