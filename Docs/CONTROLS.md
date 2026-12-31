@@ -40,6 +40,11 @@ aliases remain available. All controller actions and keyboard actions
 except the two stick clicks must remain bound. Invalid custom files are
 not overwritten. Vanilla and Combat Lab keep their own original bindings.
 
+**Mods > Dead zone** sets both sticks to Original or a circular threshold
+from 10% to 30%. Choose the smallest value that keeps a resting stick still.
+Center both sticks after changing this. The setting changes the response,
+not Ashley's walk or run speed.
+
 ## Shortcuts while exploring
 
 When Ashley is ready and a menu is not already pending, **hold L2 first**.

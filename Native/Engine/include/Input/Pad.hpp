@@ -91,6 +91,7 @@ class InputSystem {
   // The keys and gamepad controls the devices are read through from the next
   // Update on (DefaultBindings until a host sets others).
   void SetBindings(Bindings bindings);
+  [[nodiscard]] std::expected<void, std::string> SetStickDeadZone(u32 percent);
   const Bindings& CurrentBindings() const { return m_bindings_; }
 
  private:
@@ -122,6 +123,7 @@ class InputSystem {
   u32 m_suppressed_ = 0;
   bool m_block_left_ = false;
   bool m_block_right_ = false;
+  u32 m_dead_zone_ = 0;
   bool m_devices_ = true;
   Rumble m_rumble_request_;
   Rumble m_rumble_;

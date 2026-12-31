@@ -372,6 +372,46 @@ TEST_CASE("A focus break gates the existing hold but a resize does not",
   CHECK(input.State().released == (VS::Input::Cross | VS::Input::Right));
 }
 
+namespace {
+void SetStickAxes(SDL_Joystick* joystick, Sint16 x, Sint16 y) {
+  REQUIRE(SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFTX, x));
+  REQUIRE(SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFTY, y));
+  REQUIRE(SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_RIGHTX, x));
+}
+
+void CheckTravel(const auto& sample) {
+  CHECK(sample(3000, 3000).lx == VS::Input::Sticks::kCenter);
+  CHECK(sample(4000, 4000).ly > 192);
+  CHECK(sample(-32768, 0).lx == 0);
+  CHECK(sample(32767, 0).rx == 255);
+}
+}  // namespace
+
+TEST_CASE(
+    "Radial stick settings preserve the original response and full travel",
+    "[input][stick-response]") {
+  RumbleFixture fixture;
+  auto& input = fixture.input;
+  const std::unique_ptr<SDL_Joystick, decltype(&SDL_CloseJoystick)> joystick(
+      SDL_OpenJoystick(fixture.device.id), SDL_CloseJoystick);
+  REQUIRE(joystick != nullptr);
+  const auto sample = [&](Sint16 x, Sint16 y) {
+    SetStickAxes(joystick.get(), x, y);
+    PumpInputEvents(input);
+    return Tick(input).sticks;
+  };
+  const auto original = sample(8192, 0);
+  CHECK(VS::Input::MapStickDeadZone(original.lx) == 0);
+  for (const unsigned zone : {15U, 0U, 15U}) {
+    REQUIRE(input.SetStickDeadZone(zone));
+    sample(0, 0);
+    const auto response = sample(8192, 0);
+    CHECK(response.rx == response.lx);
+    CHECK((VS::Input::MapStickDeadZone(response.lx) > 0) == (zone != 0));
+  }
+  CheckTravel(sample);
+}
+
 TEST_CASE("A short virtual pad tap is sampled once through its binding",
           "[input][gamepad-handover][chain-input]") {
   RumbleFixture fixture;

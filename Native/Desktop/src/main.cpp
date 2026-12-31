@@ -895,6 +895,15 @@ class HostEnhancements {
   }
 
   void AttachInput() {
+    const auto zone = settings_.Attach(
+        "stick-dead-zone", {"off", "10", "15", "20", "25", "30"},
+        [this](std::string_view,
+               std::string_view to) -> std::expected<void, std::string> {
+          const auto percent = to == "off" ? 0 : ParseTick(to);
+          if (!percent) return std::unexpected("Unknown stick dead zone");
+          return input_.SetStickDeadZone(static_cast<u32>(*percent));
+        });
+    if (!zone) throw std::logic_error(zone.error());
     const auto background =
         settings_.Attach("background-input", {"off", "on"},
                          [this](std::string_view, std::string_view to) {

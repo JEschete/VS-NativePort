@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <deque>
 #include <limits>
 #include <memory>
@@ -51,6 +52,28 @@ constexpr std::array<SDL_GamepadButton, kGamepadButtonCount> kGamepadButtons{
 u8 AxisToByte(Sint16 value) {
   return static_cast<u8>((static_cast<i32>(value) + kAxisCenter) >>
                          kAxisByteShift);
+}
+
+// Encode the live part of a radial stick back into the native consumers'
+// ranges (0..63 and 193..255). Applying a second dead zone would lose travel.
+u8 LiveAxis(double value) {
+  constexpr int kBoundary = 64;
+  const auto amount = static_cast<int>(std::round(value * kBoundary));
+  if (amount == 0) return Sticks::kCenter;
+  const int edge = amount < 0 ? -kBoundary : kBoundary;
+  return static_cast<u8>(
+      std::clamp<int>(Sticks::kCenter + edge + amount, 0, UINT8_MAX));
+}
+
+std::pair<u8, u8> StickBytes(Sint16 x, Sint16 y, u32 percent) {
+  if (percent == 0) return {AxisToByte(x), AxisToByte(y)};
+  constexpr double kPercent = 100.0;
+  const double zone = kAxisCenter * (percent / kPercent);
+  const auto radius = std::hypot(x, y);
+  if (radius <= zone) return {Sticks::kCenter, Sticks::kCenter};
+  const double reach =
+      (std::min<double>(radius, kAxisCenter) - zone) / (kAxisCenter - zone);
+  return {LiveAxis(x / radius * reach), LiveAxis(y / radius * reach)};
 }
 
 bool Deflected(u8 x, u8 y) {
@@ -205,6 +228,16 @@ void InputSystem::BlockHeld() {
   m_suppressed_ = SampleDevices(sticks);
   m_block_left_ = Deflected(sticks.lx, sticks.ly);
   m_block_right_ = Deflected(sticks.rx, sticks.ry);
+}
+
+std::expected<void, std::string> InputSystem::SetStickDeadZone(u32 percent) {
+  constexpr u32 kMaximum = 30;
+  if (percent > kMaximum) return std::unexpected("Invalid stick dead zone");
+  if (m_dead_zone_ != percent) {
+    m_dead_zone_ = percent;
+    BlockHeld();
+  }
+  return {};
 }
 
 std::expected<void, std::string> InputSystem::AllowBackgroundPad(bool enabled) {
@@ -374,10 +407,13 @@ u32 InputSystem::SampleGamepad(Sticks& sticks) const {
     return 0;
   }
   const auto snapshot = ReadGamepad(m_pad_);
-  sticks.lx = AxisToByte(SDL_GetGamepadAxis(m_pad_, SDL_GAMEPAD_AXIS_LEFTX));
-  sticks.ly = AxisToByte(SDL_GetGamepadAxis(m_pad_, SDL_GAMEPAD_AXIS_LEFTY));
-  sticks.rx = AxisToByte(SDL_GetGamepadAxis(m_pad_, SDL_GAMEPAD_AXIS_RIGHTX));
-  sticks.ry = AxisToByte(SDL_GetGamepadAxis(m_pad_, SDL_GAMEPAD_AXIS_RIGHTY));
+  const auto sample = [this](SDL_GamepadAxis x, SDL_GamepadAxis y) {
+    return StickBytes(SDL_GetGamepadAxis(m_pad_, x),
+                      SDL_GetGamepadAxis(m_pad_, y), m_dead_zone_);
+  };
+  const auto left = sample(SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY);
+  const auto right = sample(SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY);
+  sticks = {left.first, left.second, right.first, right.second};
   return ResolveGamepad(m_bindings_, snapshot).PadWord();
 }
 

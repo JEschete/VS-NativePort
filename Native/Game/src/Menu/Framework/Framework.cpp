@@ -1193,10 +1193,11 @@ constexpr std::array<std::string_view, 11> kConfigFeatures{{
     "window-mode",
     "frame-interpolation",
 }};
-constexpr std::array<std::string_view, 3> kModFeatures{{
+constexpr std::array<std::string_view, 4> kModFeatures{{
     "control-remapping",
     "edit-controls",
     "background-input",
+    "stick-dead-zone",
 }};
 
 std::span<const std::string_view> Features(CommandPage page) {
@@ -1220,6 +1221,10 @@ std::string ConfigLabel(const Platform::EnhancementSettings& settings,
     return mode == "on" ? "Pad notices: On" : "Pad notices: Off";
   }
   if (id == "edit-controls") return "Edit controls";
+  if (id == "stick-dead-zone") {
+    return mode == "off" ? "Dead zone: Original"
+                         : std::format("Dead zone: {}%", mode);
+  }
   if (id == "background-input") {
     return mode == "on" ? "Background pad: On" : "Background pad: Off";
   }

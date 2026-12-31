@@ -68,7 +68,7 @@ constexpr std::array kPhaseTwo{
     Mod("control-remapping", 98, EnhancementAvailability::kApproved),
     Improvement("control-help", 99, EnhancementAvailability::kApproved),
     Improvement("device-prompts", 100),
-    Mod("stick-dead-zone", 101),
+    Mod("stick-dead-zone", 101, EnhancementAvailability::kApproved),
     Mod("free-look", 102),
     Mod("mouse-controls", 103),
     Improvement("controller-notices", 104, EnhancementAvailability::kApproved),
