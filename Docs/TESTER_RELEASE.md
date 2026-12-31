@@ -76,7 +76,20 @@ choice. **Vanilla** keeps the original command menu and leaves your Enhanced
 preferences untouched. Running `VS.Desktop.exe` directly defaults to Vanilla.
 
 **Enhanced** adds **Config**, **Mods** and **Exit** below **Quick Manual**.
-Config and Mods are empty in this experiment. **Exit** lets you choose
+In **Config**, use Up/Down to choose a row and Left/Right or Circle to
+change it. Changes apply immediately and the launcher profile remembers
+them. **Mods** is empty.
+
+- **VSync** starts On. Off requests immediate presentation; some displays
+  do not support it and tearing is possible without variable refresh.
+- **Frame limit** starts at Display (no software cap). Turn VSync Off for
+  Unlocked, or choose 60, 90, 120, 144, 165 or 240 FPS. For variable refresh,
+  enable VRR in the OS, graphics driver and display. With VSync Off, choose
+  **VRR cap** to stay 3 FPS below the monitor's nominal refresh rate, or
+  leave it unlocked. The cap follows the window between displays. It does not turn VRR on
+  for you, accelerate gameplay or add interpolated frames.
+
+**Exit** lets you choose
 **Title Screen** or **Desktop**, then asks for confirmation with **No**
 selected. **Yes** discards unsaved progress; it does not create a save.
 Press Cross to go back.

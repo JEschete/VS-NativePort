@@ -514,9 +514,11 @@ int RunLiveSessionLoop(SessionEntry title, SessionEntry battle) {
 
 SessionState& LiveSessionState() noexcept { return liveState; }
 
-void SetLiveEnhancedMenu(bool enabled) {
+void SetLiveEnhancedMenu(bool enabled,
+                         Platform::EnhancementControls* controls) {
   auto& menu = Menu::Framework::SessionState();
   menu.enhanced = enabled;
+  menu.controls = enabled ? controls : nullptr;
   menu.main_menu.panel = {};
 }
 

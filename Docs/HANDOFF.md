@@ -7,14 +7,15 @@ The [preset and exit experiment](https://github.com/JEschete/VS-NativePort/issue
 through `4a012617b` is separate. Phase 2 work builds on that branch, not a new package.
 Vanilla is the default. Enhanced exposes Config, Mods and confirmed Exit.
 
-`phase2/95-simulation-clock` establishes the shared
-[timing contract](MODERNIZATION.md#game-and-display-clocks) for
-[#95](https://github.com/JEschete/VS-NativePort/issues/95).
+`phase2/94-frame-delivery` builds on [timing isolation](https://github.com/JEschete/VS-NativePort/issues/95#issuecomment-8240427590)
+through `98aecc1aa`. [Enhanced Config](https://github.com/JEschete/VS-NativePort/issues/94)
+controls VSync and frame limits; the VRR cap does not detect physical VRR.
+Higher presentation rates repeat completed images until interpolation is available.
 
 ## Next step
 
 Follow the [owner's order](https://github.com/JEschete/VS-NativePort/issues/95#issuecomment-8239586938),
-one item at a time. Frame delivery follows timing. Keep presentation controls
+one item at a time. Profile loading and transitions after frame delivery. Keep presentation controls
 under Config and preserve the [availability gate](https://github.com/JEschete/VS-NativePort/issues/605).
 Do not enable widescreen or increase gameplay speed.
 

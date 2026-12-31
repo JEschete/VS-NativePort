@@ -242,6 +242,27 @@ TEST_CASE("No source switches a planned feature", "[enhancements]") {
   CHECK(consumer.calls.empty());
 }
 
+TEST_CASE(
+    "Display controls expose only attached player modes and keep failed "
+    "choices out of saves",
+    "[enhancements][pacing]") {
+  EnhancementSettings settings(true, kFixtures);
+  Consumer consumer;
+  CHECK(settings.PlayerModes("vsync").empty());
+  REQUIRE(
+      settings.Attach("vsync", {"on", "off", "broken"}, consumer.Applier()));
+  REQUIRE(settings.Attach("probe", {"off", "on"}, consumer.Applier()));
+  CHECK(settings.PlayerModes("probe").empty());
+  CHECK(settings.PlayerModes("vsync").size() == 3);
+  CHECK(Switch(settings, "vsync", "off", EnhancementSource::kPlayer) ==
+        "vsync on>off");
+  const auto saved = settings.FormatPreferences();
+  consumer.refuse = "broken";
+  CHECK(Switch(settings, "vsync", "broken", EnhancementSource::kPlayer)
+            .contains("failed: refused"));
+  CHECK(settings.FormatPreferences() == saved);
+}
+
 TEST_CASE("Stale saved options leave widescreen at its base",
           "[enhancements]") {
   EnhancementSettings settings(true, kFixtures);

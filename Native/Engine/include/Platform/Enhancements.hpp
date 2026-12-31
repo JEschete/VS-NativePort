@@ -56,7 +56,7 @@ struct EnhancementFeature {
   EnhancementAvailability availability = EnhancementAvailability::kPlanned;
 };
 
-// The Phase 2 features of #88, one per switchable ticket.
+// The Phase 2 features of #88, one per independently switchable option.
 std::span<const EnhancementFeature> PhaseTwoEnhancements();
 
 std::string_view EnhancementSourceName(EnhancementSource source);
@@ -105,6 +105,8 @@ class EnhancementSettings {
 
   // The mode in force; empty for an unknown feature or one with no consumer.
   [[nodiscard]] std::string_view Mode(std::string_view id) const;
+  [[nodiscard]] std::span<const std::string> PlayerModes(
+      std::string_view id) const;
   // False only while the feature's consumer holds a mode other than its base.
   [[nodiscard]] bool IsBase(std::string_view id) const;
 
@@ -137,6 +139,11 @@ class EnhancementSettings {
   bool development_ = false;
   std::vector<Entry> entries_;
   std::vector<Pending> pending_;
+};
+
+struct EnhancementControls {
+  EnhancementSettings& settings;
+  std::string_view notice{};
 };
 
 // Requests the preferences saved at `path`, logging its problems on the

@@ -24,6 +24,7 @@
 #include "Core/Math/ScalarMath.hpp"
 #include "Menu/Framework/CategoryIcons.hpp"
 #include "Menu/VariableText.hpp"
+#include "Platform/Enhancements.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/FieldDraws.hpp"
 #include "Render/FieldText.hpp"
@@ -60,7 +61,9 @@ constexpr auto kMessageEnd = kChunkHeaderBytes + kInformationMessageCopyBytes;
 // The pad bits the menus read (PADLup, PADLdown, PADRup, PADRright,
 // PADRdown).
 constexpr std::uint32_t kPadLUp = 0x1000;
+constexpr std::uint32_t kPadLRight = 0x2000;
 constexpr std::uint32_t kPadLDown = 0x4000;
+constexpr std::uint32_t kPadLLeft = 0x8000;
 constexpr std::uint32_t kPadRUp = 0x10;
 constexpr std::uint32_t kPadRRight = 0x20;
 constexpr std::uint32_t kPadRDown = 0x40;
@@ -1175,12 +1178,113 @@ void SlidePanelRow(Context& ctx, int line, int x, std::string_view label,
   row.selected = selected;
 }
 
+constexpr std::array<std::string_view, 2> kConfigFeatures{{
+    "vsync",
+    "frame-pacing",
+}};
+constexpr int kConfigBack = static_cast<int>(kConfigFeatures.size());
+constexpr int kConfigFirst = kPanelMessageRow + 1;
+constexpr int kConfigWidth = 156;
+
+std::string ConfigLabel(const Platform::EnhancementSettings& settings,
+                        int index) {
+  const auto mode = settings.Mode(kConfigFeatures.at(index));
+  if (index == 0) return mode == "on" ? "VSync: On" : "VSync: Off";
+  if (mode == "vrr") return "Frame limit: VRR cap";
+  if (mode == "off") {
+    return settings.Mode("vsync") == "on" ? "Frame limit: Display"
+                                          : "Frame limit: Unlocked";
+  }
+  return std::format("Frame limit: {} FPS", mode);
+}
+
+void ConfigRows(Context& ctx, const Platform::EnhancementControls& controls,
+                bool opening) {
+  const auto line = [&](int index, int width, std::string_view label) {
+    const int x = kScreenWidth - width;
+    if (opening) {
+      SlidePanelRow(ctx, index, x, label, index == kConfigFirst);
+      return;
+    }
+    const auto& current = ctx.state.row_text.at(index).label;
+    if (!current || current->id != label) {
+      PlaceNativeCommand(ctx,
+                         {.row = index,
+                          .x = x,
+                          .y = kFirstRowY + index * kEnhancedRowSpacing,
+                          .w = width},
+                         label);
+    }
+  };
+  line(kPanelMessageRow, kScreenWidth - kPanelX,
+       controls.notice.empty() ? "Left / Right to change." : controls.notice);
+  for (int i = 0; i < kConfigBack; ++i) {
+    line(kConfigFirst + i, kConfigWidth, ConfigLabel(controls.settings, i));
+  }
+  line(kConfigFirst + kConfigBack, kBackWidth, "BACK");
+}
+
+void ChangeConfig(Context& ctx, Platform::EnhancementControls& controls,
+                  int choice, bool backwards) {
+  auto& settings = controls.settings;
+  const auto feature = kConfigFeatures.at(choice);
+  const auto modes = settings.PlayerModes(feature);
+  const auto current = std::ranges::find(modes, settings.Mode(feature));
+  if (current == modes.end()) {
+    controls.notice = "Setting unavailable.";
+    ctx.host.PlaySound(MenuSound::kInvalid);
+    return;
+  }
+  const auto offset = static_cast<std::size_t>(current - modes.begin());
+  const auto next =
+      (offset + (backwards ? modes.size() - 1 : 1)) % modes.size();
+  const auto queued = settings.Request(feature, modes[next],
+                                       Platform::EnhancementSource::kPlayer);
+  if (!queued) {
+    Core::LogWarn("enhancement", "{}", queued.error());
+    controls.notice = "Setting unavailable.";
+    ctx.host.PlaySound(MenuSound::kInvalid);
+    return;
+  }
+  ctx.host.PlaySound(MenuSound::kChange);
+}
+
+void UpdateConfig(Context& ctx, const Settings& settings,
+                  Platform::EnhancementControls& controls) {
+  auto& choice = ctx.state.main_menu.panel.choice;
+  const auto pressed = ctx.host.Input().pressed;
+  const bool select = (pressed & kPadRRight) != 0;
+  if ((pressed & (kPadRUp | kPadRDown)) != 0 ||
+      (select && choice == kConfigBack)) {
+    ctx.host.PlaySound(MenuSound::kLeave);
+    PrepareMainMenu(ctx, 1, settings);
+    return;
+  }
+  if ((pressed & (kPadLUp | kPadLDown)) != 0) {
+    choice =
+        (choice + ((pressed & kPadLUp) ? kConfigBack : 1)) % (kConfigBack + 1);
+    ctx.host.PlaySound(MenuSound::kChange);
+  } else if (choice != kConfigBack &&
+             (select || (pressed & (kPadLLeft | kPadLRight)))) {
+    ChangeConfig(ctx, controls, choice, (pressed & kPadLLeft) != 0);
+  }
+  ConfigRows(ctx, controls, false);
+  for (int i = 0; i <= kConfigBack; ++i) {
+    MenuItem(ctx, kConfigFirst + i).selected = choice == i;
+  }
+  PointAtCommand(ctx, MenuItem(ctx, kConfigFirst + choice));
+}
+
 void OpenCommandPanel(Context& ctx, CommandPage page, int selected = 0) {
   const auto text = CommandPanelText(page);
   ctx.state.main_menu.panel = {.page = page, .choice = selected};
   std::ranges::fill(ctx.host.Rows(), MenuRow{});
   SetCommandLabel(ctx, MenuCommand::kMenu);
   SlidePanelRow(ctx, 0, kEntryTitleX, text.title, true);
+  if (page == CommandPage::kConfig && ctx.state.controls) {
+    ConfigRows(ctx, *ctx.state.controls, true);
+    return;
+  }
   SlidePanelRow(ctx, kPanelMessageRow, kPanelX, text.message);
   if (ConfirmingExit(page)) {
     SlidePanelRow(ctx, kPanelMessageRow + 1, kPanelX,
@@ -1206,6 +1310,10 @@ void UpdateCommandPanel(Context& ctx, const Settings& settings) {
   const auto buttons = ctx.host.Input();
   SetCommandLabel(ctx, MenuCommand::kMenu);
   if (!AreMenuRowsIdle(ctx)) return;
+  if (page == CommandPage::kConfig && ctx.state.controls) {
+    UpdateConfig(ctx, settings, *ctx.state.controls);
+    return;
+  }
   if ((buttons.pressed & (kPadRUp | kPadRDown)) != 0 ||
       ((buttons.pressed & kPadRRight) != 0 &&
        (back_only || (confirm && panel.choice == 0)))) {

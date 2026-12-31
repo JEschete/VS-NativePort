@@ -384,6 +384,39 @@ TEST_CASE(
   if (source == FrameSource::kImage) CHECK(probe.mapped == canvas);
 }
 
+TEST_CASE("Frame limits track absolute deadlines and recover from late frames",
+          "[presentation][pacing]") {
+  render::FramePacer pacer;
+  CHECK(pacer.Delay(1) == 0);
+  pacer.SetLimit(120);
+  CHECK(pacer.Delay(0) == 0);
+  CHECK(pacer.Delay(2'000'000) == 6'333'333);
+  CHECK(pacer.Delay(17'000'000) == 0);
+  CHECK(pacer.Delay(18'000'000) == 6'999'999);
+  CHECK(pacer.Delay(500'000'000) == 0);
+  CHECK(pacer.Delay(501'000'000) == 7'333'333);
+  pacer.SetLimit(0);
+  CHECK(pacer.Delay(501'000'001) == 0);
+}
+
+TEST_CASE("VRR caps follow display refresh and keep the last valid schedule",
+          "[presentation][pacing]") {
+  render::FramePacer pacer;
+  CHECK(pacer.SetVariableLimit(119.88f) == 117U);
+  CHECK(pacer.SetVariableLimit(144.0f) == 141U);
+  CHECK(pacer.Delay(0) == 0);
+  CHECK_FALSE(pacer.SetVariableLimit(0));
+  CHECK(pacer.Delay(1'000'000) == 6'092'198);
+  CHECK(pacer.SetVariableLimit(59.94f) == 57U);
+  CHECK(pacer.Delay(1'000'001) == 0);
+}
+
+TEST_CASE("Unclaimed displays cannot accept an immediate swapchain",
+          "[presentation][pacing]") {
+  render::Device device;
+  CHECK_FALSE(device.SetVSync(false));
+}
+
 TEST_CASE("Native GPU targets draw base pixels without a compatibility surface",
           "[native-renderer][gpu]") {
   GpuFixture fixture;

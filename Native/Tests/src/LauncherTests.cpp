@@ -797,7 +797,12 @@ TEST_CASE("Only an explicit Enhanced selection changes the game command line",
     settings = Launcher::LoadSettings(fixture.root);
     if (!settings) FAIL(settings.error());
     auto expected = vanilla;
-    if (enhanced) expected.emplace_back("--enhanced");
+    if (enhanced) {
+      expected.emplace_back("--enhanced");
+      expected.emplace_back("--enhancement-config");
+      expected.push_back(VS::Platform::PathText(fixture.root / "config" /
+                                                "enhancements.json"));
+    }
     CHECK(Launcher::GameArguments(fixture.root, data, *settings) == expected);
   }
 }

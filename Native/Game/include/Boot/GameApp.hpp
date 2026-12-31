@@ -14,6 +14,9 @@ class FrameClock;
 namespace VS::Audio {
 class AudioDevice;
 }
+namespace VS::Platform {
+struct EnhancementControls;
+}
 
 namespace VS::Game {
 
@@ -23,6 +26,7 @@ void SetHostPaused(Core::FrameClock& clock, Audio::AudioDevice& audio,
 struct Services {
   std::optional<std::filesystem::path> save_directory = std::nullopt;
   bool enhanced = false;
+  Platform::EnhancementControls* controls = nullptr;
 };
 
 // Runs the game's session (VS::Boot::RunLiveGame: Boot -> Title -> Gameplay,

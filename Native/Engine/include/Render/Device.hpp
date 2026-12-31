@@ -32,6 +32,18 @@ struct SwapchainClearColor {
 enum class Presentation : std::uint8_t { kPresented, kTemporarilyUnavailable };
 using PresentationResult = std::expected<Presentation, std::string>;
 
+// A software presentation ceiling, independent of the simulation clock.
+class FramePacer {
+ public:
+  void SetLimit(u32 fps);
+  std::expected<u32, std::string> SetVariableLimit(float refresh_hz);
+  [[nodiscard]] u64 Delay(u64 now_ns);
+
+ private:
+  u64 interval_ns_ = 0;
+  u64 next_ns_ = 0;
+};
+
 // One command buffer per presentation. A successful acquisition need not
 // supply a texture (for example, when minimized).
 class PresentationCommands {
@@ -88,6 +100,7 @@ class Device {
 
   // `validation` requests SDL GPU debug mode; Validation() reports the result.
   std::expected<void, std::string> Init(SDL_Window* window, bool validation);
+  std::expected<void, std::string> SetVSync(bool enabled);
   void Shutdown();
 
   [[nodiscard]] PresentationResult PresentClear(

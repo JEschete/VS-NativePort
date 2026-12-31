@@ -73,13 +73,13 @@ GameApp::GameApp(Services services) : m_services_(services) {
     throw std::runtime_error("Required module data initialization failed");
   }
   m_runner_ = std::make_unique<Runner>();
-  Boot::SetLiveEnhancedMenu(services.enhanced);
+  Boot::SetLiveEnhancedMenu(services.enhanced, services.controls);
 }
 
 GameApp::~GameApp() {
   // Unwind the game first: its frames' destructors still use the session.
   m_runner_.reset();
-  Boot::SetLiveEnhancedMenu(false);
+  Boot::SetLiveEnhancedMenu(false, nullptr);
   Save::ShutdownFileMenus();
   VS::Boot::ResetGameplayInspection();
   Input::ResetLivePadLinks();

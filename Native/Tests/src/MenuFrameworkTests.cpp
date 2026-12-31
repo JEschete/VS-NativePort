@@ -2,6 +2,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <limits>
 #include <optional>
@@ -43,6 +44,7 @@
 #include "Menu/MenuSessionRestore.hpp"
 #include "Menu/RenameLive.hpp"
 #include "Menu/Status/DetailTransitionsLive.hpp"
+#include "Platform/Enhancements.hpp"
 #include "Render/FieldDraws.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/Sprites.hpp"
@@ -1443,6 +1445,44 @@ TEST_CASE("Enhanced commands never load event overlays or change unlocks",
   CHECK(f.host.overlay_begins.empty());
   CHECK(f.host.submenus_run.empty());
   CHECK(f.host.refusals.empty());
+}
+
+namespace {
+void OpenDisplayConfig(CommandFixture& f,
+                       VS::Platform::EnhancementControls& controls) {
+  auto accept = [](std::string_view, std::string_view) {
+    return std::expected<void, std::string>{};
+  };
+  REQUIRE(controls.settings.Attach("vsync", {"on", "off"}, accept));
+  REQUIRE(
+      controls.settings.Attach("frame-pacing", {"off", "60", "120"}, accept));
+  f.state.controls = &controls;
+  for (int i = 0; i < 3; ++i) f.Press(Button::Up);
+  f.Press(Button::Circle);
+  REQUIRE(f.state.main_menu.panel.page == CommandPage::kConfig);
+}
+}  // namespace
+
+TEST_CASE("Enhanced Config queues individual changes and wraps to Back",
+          "[menu-framework][preset][pacing]") {
+  VS::Platform::EnhancementSettings settings(false);
+  VS::Platform::EnhancementControls controls{settings};
+  CommandFixture f(true);
+  OpenDisplayConfig(f, controls);
+  f.Press(Button::Right);
+  CHECK(settings.Mode("vsync") == "on");
+  REQUIRE(settings.ApplyPending().size() == 1);
+  CHECK(settings.Mode("vsync") == "off");
+  f.Press(Button::Down);
+  f.Press(Button::Left);
+  REQUIRE(settings.ApplyPending().size() == 1);
+  CHECK(settings.Mode("frame-pacing") == "120");
+  f.Press(Button::Down);
+  f.Press(Button::Down);
+  CHECK(f.state.main_menu.panel.choice == 0);
+  f.Press(Button::Up);
+  f.Press(Button::Circle);
+  CHECK(f.state.main_menu.panel.page == CommandPage::kRoot);
 }
 
 TEST_CASE("Both exits require a fresh direction and confirmation after No",

@@ -45,7 +45,9 @@ feature or replace individual live controls.
 
 [Simulation timing](../MODERNIZATION.md#game-and-display-clocks) is shared by
 both presets, not a switch. Presentation controls belong under Config; Mods
-is for changes to gameplay or interaction.
+is for changes to gameplay or interaction. [VSync and the presentation
+limit](https://github.com/JEschete/VS-NativePort/issues/94) are separately
+approved Enhanced controls.
 
 ### Phase 3: Go wild
 

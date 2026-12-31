@@ -898,7 +898,12 @@ std::vector<std::string> GameArguments(const fs::path& installation,
   std::vector<std::string> arguments{PathText(DesktopPath(installation)),
                                      "--data", PathText(data), "--save-dir",
                                      PathText(settings.saves)};
-  if (settings.enhanced) arguments.emplace_back("--enhanced");
+  if (settings.enhanced) {
+    arguments.emplace_back("--enhanced");
+    arguments.emplace_back("--enhancement-config");
+    arguments.push_back(
+        PathText(data.parent_path() / "config" / "enhancements.json"));
+  }
   return arguments;
 }
 }  // namespace VS::Launcher

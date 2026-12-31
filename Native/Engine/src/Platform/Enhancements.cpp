@@ -35,12 +35,13 @@ constexpr int kJsonIndent = 2;
 constexpr std::size_t kMaximumFileBytes = std::size_t{64} * 1024;
 constexpr std::streamsize kReadChunkBytes = 4096;
 
-constexpr EnhancementFeature Improvement(std::string_view id,
-                                         std::uint16_t issue) {
+constexpr EnhancementFeature Improvement(
+    std::string_view id, std::uint16_t issue,
+    EnhancementAvailability availability = EnhancementAvailability::kPlanned) {
   return {.id = id,
           .issue = issue,
           .category = EnhancementCategory::kImprovement,
-          .availability = EnhancementAvailability::kPlanned};
+          .availability = availability};
 }
 
 constexpr EnhancementFeature Mod(std::string_view id, std::uint16_t issue) {
@@ -58,7 +59,8 @@ constexpr std::array kPhaseTwo{
     Improvement("resolution-scale", 91),
     Improvement("aspect-ratio", 92),
     Improvement("image-filtering", 93),
-    Improvement("frame-pacing", 94),
+    Improvement("vsync", 94, EnhancementAvailability::kApproved),
+    Improvement("frame-pacing", 94, EnhancementAvailability::kApproved),
     Improvement("loading-prefetch", 96),
     Mod("control-remapping", 98),
     Improvement("control-help", 99),
@@ -274,6 +276,15 @@ std::string_view EnhancementSettings::Mode(std::string_view id) const {
 bool EnhancementSettings::IsBase(std::string_view id) const {
   const auto index = IndexOf(id);
   return !index || entries_[*index].mode == 0;
+}
+
+std::span<const std::string> EnhancementSettings::PlayerModes(
+    std::string_view id) const {
+  const auto index = IndexOf(id);
+  if (!index || !Admits(entries_[*index], EnhancementSource::kPlayer)) {
+    return {};
+  }
+  return entries_[*index].modes;
 }
 
 std::vector<std::string> EnhancementSettings::RequestPreferences(

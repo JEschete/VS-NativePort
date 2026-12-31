@@ -22,6 +22,10 @@
 #include "Render/GameFont.hpp"
 #include "Render/InterfaceArt.hpp"
 
+namespace VS::Platform {
+struct EnhancementControls;
+}
+
 namespace VS::Content {
 struct NativeImage;
 struct NativeTextCatalog;
@@ -379,6 +383,7 @@ struct RowTextState {
 // The framework's variables.
 struct State {
   bool enhanced = false;
+  Platform::EnhancementControls* controls = nullptr;
   std::array<RowTextState, kRowCount> row_text{};
   std::int32_t equipment_row = 0;
   std::int32_t equipment_page = 0;

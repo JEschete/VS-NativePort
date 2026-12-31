@@ -133,6 +133,38 @@ std::string_view GpuValidationName(GpuValidation validation) {
   return "unreported";
 }
 
+void FramePacer::SetLimit(u32 fps) {
+  constexpr u64 kSecond = 1'000'000'000;
+  interval_ns_ = fps == 0 ? 0 : kSecond / fps;
+  next_ns_ = 0;
+}
+
+std::expected<u32, std::string> FramePacer::SetVariableLimit(float refresh_hz) {
+  // Leave headroom below the display ceiling; this is not VRR detection.
+  constexpr u32 kHeadroom = 3;
+  constexpr float kMinimumRefresh = 30.0f;
+  if (!std::isfinite(refresh_hz) || refresh_hz < kMinimumRefresh ||
+      refresh_hz >= static_cast<float>(std::numeric_limits<u32>::max())) {
+    return std::unexpected("No usable display refresh rate for the VRR cap");
+  }
+  const auto fps = static_cast<u32>(std::round(refresh_hz)) - kHeadroom;
+  SetLimit(fps);
+  return fps;
+}
+
+u64 FramePacer::Delay(u64 now_ns) {
+  if (interval_ns_ == 0) return 0;
+  // Anchor at the deadline, not the last wakeup. A missed interval starts
+  // a fresh schedule instead of a burst of catch-up presentations.
+  if (next_ns_ == 0 ||
+      (now_ns > next_ns_ && now_ns - next_ns_ >= interval_ns_)) {
+    next_ns_ = now_ns;
+  }
+  const auto delay = next_ns_ > now_ns ? next_ns_ - now_ns : 0;
+  next_ns_ += interval_ns_;
+  return delay;
+}
+
 Device::Device() = default;
 Device::Device(PresentationCommands& commands) : commands_(&commands) {}
 Device::~Device() { Shutdown(); }
@@ -177,6 +209,23 @@ std::expected<void, std::string> Device::Init(SDL_Window* window,
     const auto error = initialized.error();
     Shutdown();
     return std::unexpected(error);
+  }
+  return {};
+}
+
+std::expected<void, std::string> Device::SetVSync(bool enabled) {
+  if (!m_device_ || !m_window_) {
+    return std::unexpected("No active display");
+  }
+  const auto mode =
+      enabled ? SDL_GPU_PRESENTMODE_VSYNC : SDL_GPU_PRESENTMODE_IMMEDIATE;
+  if (!SDL_WindowSupportsGPUPresentMode(m_device_, m_window_, mode)) {
+    return std::unexpected("The display does not support that VSync mode");
+  }
+  if (!SDL_SetGPUSwapchainParameters(m_device_, m_window_,
+                                     SDL_GPU_SWAPCHAINCOMPOSITION_SDR, mode)) {
+    return std::unexpected(std::string("VSync change failed: ") +
+                           SDL_GetError());
   }
   return {};
 }

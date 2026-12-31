@@ -687,8 +687,11 @@ class PresentationProbe {
 // of a logical tick, before that tick's input and game update.
 class HostEnhancements {
  public:
-  HostEnhancements(const RunSettings& run, Game::GameplayTrace* trace)
+  HostEnhancements(const RunSettings& run, Game::GameplayTrace* trace,
+                   Render::Device& gpu, SDL_Window* window)
       : settings_(kDevelopmentEnhancements, std::span(&kProbeFeature, 1)),
+        window_(window),
+        preferences_(run.enhancement_config),
         switches_(run.development_switches),
         trace_(trace) {
     if constexpr (kDevelopmentEnhancements) {
@@ -696,12 +699,18 @@ class HostEnhancements {
           kProbeFeature.id, {"off", "on", "broken"}, probe_.Applier());
       if (!attached) throw std::logic_error(attached.error());
     }
-    if (!run.enhanced || !run.enhancement_config) return;
-    const auto problems = Platform::LoadEnhancementPreferences(
-        settings_, *run.enhancement_config);
+    if (!run.enhanced) return;
+    AttachDisplay(gpu);
+    if (!preferences_) return;
+    const auto problems =
+        Platform::LoadEnhancementPreferences(settings_, *preferences_);
+    if (!problems.empty()) {
+      controls_.notice = "Check saved settings.";
+      protect_preferences_ = true;
+    }
     if (trace_ != nullptr) {
       trace_->Event("enhancement.preferences",
-                    {{"path", Platform::PathText(*run.enhancement_config)},
+                    {{"path", Platform::PathText(*preferences_)},
                      {"problems", problems}});
     }
   }
@@ -715,7 +724,57 @@ class HostEnhancements {
     }
     for (const auto& change : settings_.ApplyPending()) {
       Report(change, tick);
+      if (change.error) {
+        controls_.notice = "Could not apply setting.";
+        if (change.source == Platform::EnhancementSource::kPreferences) {
+          protect_preferences_ = true;
+        }
+      } else if (change.source == Platform::EnhancementSource::kPlayer) {
+        Save();
+      }
     }
+  }
+
+  Platform::EnhancementControls& Controls() { return controls_; }
+
+  void HandleEvent(const SDL_Event& event) {
+    if (event.type != SDL_EVENT_WINDOW_DISPLAY_CHANGED &&
+        event.type != SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED) {
+      return;
+    }
+    if (settings_.Mode("frame-pacing") != "vrr") return;
+    if (auto result = UpdateVariableLimit(); !result) {
+      controls_.notice = "Kept previous VRR cap.";
+      Core::LogWarn("enhancement", "{}", result.error());
+    }
+  }
+
+  void WaitForFrame() {
+    if (const auto delay = pacer_.Delay(SDL_GetTicksNS()); delay != 0) {
+      SDL_DelayPrecise(delay);
+    }
+  }
+
+  void Presented(u64 tick) {
+    if (!trace_) return;
+    const auto now = SDL_GetTicksNS();
+    if (start_ns_ == 0) {
+      start_ns_ = previous_ns_ = now;
+      return;
+    }
+    longest_ns_ = std::max(longest_ns_, now - previous_ns_);
+    previous_ns_ = now;
+    ++intervals_;
+    constexpr u64 kSecond = 1'000'000'000;
+    if (now - start_ns_ < kSecond) return;
+    trace_->Event("host.presentation",
+                  {{"intervals", intervals_},
+                   {"elapsed_ns", now - start_ns_},
+                   {"longest_ns", longest_ns_},
+                   {"enhancements", ActiveModes()}},
+                  tick);
+    start_ns_ = now;
+    intervals_ = longest_ns_ = 0;
   }
 
   void Mark(PresentedFrame& frame) const { probe_.Mark(frame); }
@@ -733,6 +792,53 @@ class HostEnhancements {
   }
 
  private:
+  std::expected<void, std::string> UpdateVariableLimit() {
+    const auto display = SDL_GetDisplayForWindow(window_);
+    const auto* mode = display ? SDL_GetCurrentDisplayMode(display) : nullptr;
+    if (!mode) {
+      return std::unexpected(std::string("Display mode: ") + SDL_GetError());
+    }
+    const auto rate = pacer_.SetVariableLimit(mode->refresh_rate);
+    if (!rate) return std::unexpected(rate.error());
+    Core::LogInfo("enhancement", "VRR cap {} FPS for {} Hz", *rate,
+                  mode->refresh_rate);
+    return {};
+  }
+
+  void AttachDisplay(Render::Device& gpu) {
+    auto sync = settings_.Attach("vsync", {"on", "off"},
+                                 [&gpu](std::string_view, std::string_view to) {
+                                   return gpu.SetVSync(to == "on");
+                                 });
+    if (!sync) throw std::logic_error(sync.error());
+    auto limit = settings_.Attach(
+        "frame-pacing", {"off", "60", "90", "120", "144", "165", "240", "vrr"},
+        [this](std::string_view,
+               std::string_view to) -> std::expected<void, std::string> {
+          if (to == "vrr") return UpdateVariableLimit();
+          const auto rate = to == "off" ? 0 : ParseTick(to);
+          if (!rate) return std::unexpected("Unknown frame limit");
+          pacer_.SetLimit(static_cast<u32>(*rate));
+          return {};
+        });
+    if (!limit) throw std::logic_error(limit.error());
+  }
+
+  void Save() {
+    if (protect_preferences_) {
+      controls_.notice = "Check file. Not saved.";
+      return;
+    }
+    controls_.notice = {};
+    if (!preferences_) return;
+    if (const auto saved =
+            Platform::SaveEnhancementPreferences(settings_, *preferences_);
+        !saved) {
+      controls_.notice = "Changed but not saved.";
+      Core::LogWarn("enhancement", "saving preferences: {}", saved.error());
+    }
+  }
+
   void Request(const DevelopmentSwitch& request, u64 tick) {
     const auto queued =
         settings_.Request(request.feature, request.mode,
@@ -759,6 +865,7 @@ class HostEnhancements {
                     change.id, change.from, change.to, source, change.from,
                     *change.error);
     } else {
+      start_ns_ = intervals_ = longest_ns_ = 0;
       Core::LogInfo("enhancement", "{} {} -> {} ({})", change.id, change.from,
                     change.to, source);
     }
@@ -775,6 +882,15 @@ class HostEnhancements {
   }
 
   Platform::EnhancementSettings settings_;
+  SDL_Window* window_;
+  Platform::EnhancementControls controls_{settings_};
+  std::optional<fs::path> preferences_;
+  bool protect_preferences_ = false;
+  Render::FramePacer pacer_;
+  u64 start_ns_ = 0;
+  u64 previous_ns_ = 0;
+  u64 longest_ns_ = 0;
+  u64 intervals_ = 0;
   PresentationProbe probe_;
   std::span<const DevelopmentSwitch> switches_;
   Game::GameplayTrace* trace_ = nullptr;
@@ -907,11 +1023,9 @@ bool OpenDisplay(Platform::App& app, Render::Device& gpu,
 }
 
 int RunGame(const RunSettings& settings, HostEnhancements& enhancements,
-            Game::GameplayTrace* trace) {
+            Game::GameplayTrace* trace, Platform::App& app,
+            Render::Device& gpu) {
   ConfigureGameRun(settings, trace);
-  Platform::App app;
-  Render::Device gpu;
-  if (!OpenDisplay(app, gpu, settings, trace)) return 1;
   const Render::ScopedNativeRenderer native_scope(gpu.Native());
   Render::FieldText field_text(gpu.Native());
   Audio::AudioDevice audio(settings.speed == 1);
@@ -925,7 +1039,8 @@ int RunGame(const RunSettings& settings, HostEnhancements& enhancements,
   Input::InputSystem input;
   LoadInputBindings(input, settings, trace, app.Window());
   Game::GameApp game({.save_directory = settings.save_directory,
-                      .enhanced = settings.enhanced});
+                      .enhanced = settings.enhanced,
+                      .controls = &enhancements.Controls()});
   Platform::ProgressWatchdog watchdog(settings.max_ticks != 0);
   Core::FrameClock clock(SDL_GetTicksNS());
   PresentedFrame frame;
@@ -933,9 +1048,11 @@ int RunGame(const RunSettings& settings, HostEnhancements& enhancements,
   u64 skipped_presentations = 0;
   std::vector<DebugZoneJump> zone_jumps = settings.zone_jumps;
 
-  const auto handle_event = [&input, &audio](const SDL_Event& event) {
+  const auto handle_event = [&input, &audio,
+                             &enhancements](const SDL_Event& event) {
     audio.HandleEvent(event);
     input.HandleEvent(event);
+    enhancements.HandleEvent(event);
   };
   const auto pump = [&] {
     if (!app.PumpEvents(handle_event)) return false;
@@ -946,7 +1063,9 @@ int RunGame(const RunSettings& settings, HostEnhancements& enhancements,
     return true;
   };
   bool running = true;
-  while (running && pump()) {
+  while (running) {
+    enhancements.WaitForFrame();
+    if (!pump()) break;
     if (clock.Paused()) {
       watchdog.Pulse(game.Ticks());
       SDL_Delay(Platform::App::kInactivePollMs);
@@ -972,6 +1091,9 @@ int RunGame(const RunSettings& settings, HostEnhancements& enhancements,
     if (frame.Present(gpu, shown) ==
         Render::Presentation::kTemporarilyUnavailable) {
       ++skipped_presentations;
+      SDL_Delay(Platform::App::kInactivePollMs);
+    } else {
+      enhancements.Presented(game.Ticks());
     }
     if (settings.max_ticks != 0 && game.Ticks() >= settings.max_ticks) {
       VS::Core::LogInfo("boot", "stopping after {} ticks (--frames)",
@@ -1019,7 +1141,10 @@ int RunDesktop(int argc, char** argv, Game::GameplayTrace* trace,
                const Game::TraceOptions& options) {
   Platform::InstallCrashHandler();
   const auto settings = ParseRunSettings(argc, argv);
-  HostEnhancements enhancements(settings, trace);
+  Platform::App app;
+  Render::Device gpu;
+  if (!OpenDisplay(app, gpu, settings, trace)) return 1;
+  HostEnhancements enhancements(settings, trace, gpu, app.Window());
   enhancements.ApplyAt(0);
   if (trace != nullptr) {
     RecordSessionStart(*trace, options, settings, enhancements);
@@ -1072,7 +1197,7 @@ int RunDesktop(int argc, char** argv, Game::GameplayTrace* trace,
     trace->Event("content.data",
                  {{"data_root", Platform::PathText(fs::absolute(*data_root))}});
   }
-  return RunGame(settings, enhancements, trace);
+  return RunGame(settings, enhancements, trace, app, gpu);
 }
 
 }  // namespace
