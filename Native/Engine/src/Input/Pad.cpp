@@ -518,11 +518,15 @@ std::string_view PadLabel(SDL_Gamepad* pad, GamepadControl control) {
 }
 }  // namespace
 
+std::string_view InputSystem::ButtonLabel(GamepadControl control) const {
+  return m_pad_ ? PadLabel(m_pad_, control) : GamepadControlName(control);
+}
+
 std::string_view InputSystem::Prompt(Action action) const {
   const auto index = static_cast<usize>(action);
-  if (m_using_pad_ && m_pad_) {
+  if (UsingGamepad()) {
     const auto& controls = m_bindings_.gamepad.at(index);
-    return controls.empty() ? "-" : PadLabel(m_pad_, controls.front());
+    return controls.empty() ? "-" : ButtonLabel(controls.front());
   }
   const auto& keys = m_bindings_.keys.at(index);
   if (keys.empty()) return "-";

@@ -1631,6 +1631,80 @@ TEST_CASE("Room prefetch is independent of display modes and wraps to Back",
   CHECK(f.state.main_menu.panel.page == CommandPage::kRoot);
 }
 
+namespace {
+struct BindingFixture : CommandFixture {
+  VS::Input::BindingProfile profile{VS::Input::DefaultBindings(), {}};
+  VS::Platform::EnhancementSettings settings{false};
+  VS::Platform::EnhancementControls controls{settings, {}, &profile};
+
+  BindingFixture() : CommandFixture(true) {
+    for (auto id : {"control-remapping", "mouse-controls", "free-look"}) {
+      REQUIRE(settings.Attach(id, {"off", "on"},
+                              [](std::string_view, std::string_view) {
+                                return std::expected<void, std::string>{};
+                              }));
+      REQUIRE(
+          settings.Request(id, "on", VS::Platform::EnhancementSource::kPlayer));
+    }
+    REQUIRE(settings.ApplyPending().size() == 3);
+    state.controls = &controls;
+    Press(Button::Up);
+    Press(Button::Up);
+    Press(Button::Circle);
+    Press(Button::Down);
+    Press(Button::Circle);
+    REQUIRE(state.main_menu.panel.page == CommandPage::kBindings);
+  }
+};
+}  // namespace
+
+TEST_CASE("Action list selects Jump directly, previews a WASD swap and cancels",
+          "[menu-framework][remap]") {
+  BindingFixture f;
+  for (int i = 0; i < 7; ++i) f.Press(Button::Down);
+  CHECK(f.host.rows.at(9).selected != 0);
+  f.Press(Button::Circle);
+  auto& panel = f.state.main_menu.panel;
+  REQUIRE(panel.candidate == "Space");
+  f.Press(Button::Left);
+  CHECK(panel.candidate == "Tab");
+  f.Press(Button::Cross);
+  CHECK(panel.candidate.empty());
+  CHECK_FALSE(f.profile.TakeChange());
+  f.Press(Button::Circle);
+  f.Press(Button::Left);
+  f.Press(Button::Circle);
+  CHECK(f.profile.Custom().Primary(VS::Input::Action::kTriangle, false) ==
+        "Space");
+  CHECK(f.profile.Custom().Primary(VS::Input::Action::kSquare, false) == "Tab");
+  CHECK(f.host.refusals.empty());
+}
+
+TEST_CASE("Controller actions scroll, swap and require reset confirmation",
+          "[menu-framework][remap]") {
+  BindingFixture f;
+  f.Press(Button::Right);
+  for (int i = 0; i < 6; ++i) f.Press(Button::Down);
+  f.Press(Button::Circle);
+  REQUIRE(f.state.main_menu.panel.candidate == "East");
+  f.Press(Button::Left);
+  f.Press(Button::Circle);
+  const auto& pad = f.profile.Custom();
+  CHECK(pad.Primary(VS::Input::Action::kCross, true) == "East");
+  for (int i = 0; i < 11; ++i) f.Press(Button::Down);
+  CHECK(f.host.rows.at(12).selected != 0);
+  f.Press(Button::Circle);
+  f.Press(Button::Cross);
+  CHECK(pad != f.profile.Original());
+  f.Press(Button::Circle);
+  f.Press(Button::Circle);
+  CHECK(pad == f.profile.Original());
+  f.Press(Button::Down);
+  f.Press(Button::Down);
+  CHECK(f.state.main_menu.panel.choice == 0);
+  CHECK(f.host.refusals.empty());
+}
+
 TEST_CASE("Both exits require a fresh direction and confirmation after No",
           "[menu-framework][preset]") {
   CommandFixture f(true);

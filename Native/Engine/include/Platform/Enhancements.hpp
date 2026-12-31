@@ -31,7 +31,8 @@
 
 namespace VS::Input {
 class BindingProfile;
-}
+class InputSystem;
+}  // namespace VS::Input
 
 namespace VS::Platform {
 
@@ -149,6 +150,7 @@ struct EnhancementControls {
   EnhancementSettings& settings;
   std::string_view notice{};
   Input::BindingProfile* bindings = nullptr;
+  const Input::InputSystem* input = nullptr;
 };
 
 struct DisplayChoice {

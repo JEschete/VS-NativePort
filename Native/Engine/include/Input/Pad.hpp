@@ -88,6 +88,8 @@ class InputSystem {
   const PadState& UpdateThrough(u64 field_end_ns, u32 tick_speed = 1);
   const PadState& State() const { return m_state_; }
   bool HasGamepad() const { return m_pad_ != nullptr; }
+  bool UsingGamepad() const { return m_using_pad_ && HasGamepad(); }
+  [[nodiscard]] std::string_view ButtonLabel(GamepadControl control) const;
   std::string GamepadName() const;
   void EnableControllerNotices(bool enabled);
   [[nodiscard]] std::string_view ControllerNotice() const;

@@ -300,7 +300,7 @@ TEST_CASE(
       .push_back(static_cast<Input::Key>(SDL_SCANCODE_SPACE));
   const auto file = scratch.root / "input-custom.json";
   Input::BindingProfile profile(base, file);
-  CHECK(profile.Owner(false, "X") == Action::kCross);
+  CHECK(profile.Custom().Owner(false, "X") == Action::kCross);
   REQUIRE(profile.Assign(Action::kSquare, false, "X"));
   REQUIRE(profile.Assign(Action::kCircle, true, "South"));
   const Input::BindingProfile loaded(base, file);
@@ -345,6 +345,26 @@ TEST_CASE("Desktop bindings remove the S conflict and retain pad swaps",
   CHECK(PressControl(keys, GamepadControl::kSouth).Contains(Action::kCircle));
   CHECK(Input::ParseBindings(Input::FormatBindings(keys)) == keys);
   CHECK(profile.Effective(false, false) == Input::DefaultBindings());
+}
+
+TEST_CASE("Editing the WASD layout swaps its displayed keys and keeps aliases",
+          "[input-bindings][remap]") {
+  ScratchDirectory scratch;
+  const auto file = scratch.root / "input-custom.json";
+  const auto base = Input::DefaultBindings();
+  Input::BindingProfile profile(base, file);
+  REQUIRE(profile.Assign(Action::kCircle, true, "South", true));
+  CHECK(profile.Custom().keys == base.keys);
+  const auto layout = profile.Effective(true, true);
+  CHECK(layout.Owner(false, "Tab") == Action::kTriangle);
+  REQUIRE(profile.Assign(Action::kSquare, false, "Tab", true));
+  const Input::BindingProfile loaded(base, file);
+  const auto edited = loaded.Effective(true, true);
+  CHECK(edited.Primary(Action::kSquare, false) == "Tab");
+  CHECK(edited.Primary(Action::kTriangle, false) == "Space");
+  CHECK(edited.Owner(false, "Z") == Action::kSquare);
+  CHECK(edited.Primary(Action::kUp, false) == "W");
+  CHECK(edited.gamepad == layout.gamepad);
 }
 
 TEST_CASE("A missing bindings file is created with the defaults",

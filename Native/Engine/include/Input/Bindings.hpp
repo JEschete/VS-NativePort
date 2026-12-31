@@ -72,6 +72,10 @@ struct Bindings {
   // A trigger holds its action while its axis (0..32767) exceeds this.
   std::int16_t trigger_threshold = kDefaultTriggerThreshold;
 
+  [[nodiscard]] std::optional<Action> Owner(bool pad,
+                                            std::string_view input) const;
+  [[nodiscard]] std::string_view Primary(Action action, bool pad) const;
+
   friend bool operator==(const Bindings&, const Bindings&) = default;
 };
 
@@ -131,11 +135,9 @@ class BindingProfile {
   [[nodiscard]] std::expected<void, std::string> Validate() const;
   [[nodiscard]] std::expected<void, std::string> Assign(Action action,
                                                         bool gamepad,
-                                                        std::string_view input);
+                                                        std::string_view input,
+                                                        bool desktop = false);
   [[nodiscard]] std::expected<void, std::string> Reset();
-  [[nodiscard]] std::optional<Action> Owner(bool gamepad,
-                                            std::string_view input) const;
-  [[nodiscard]] std::string_view Primary(Action action, bool gamepad) const;
   [[nodiscard]] bool TakeChange();
 
  private:

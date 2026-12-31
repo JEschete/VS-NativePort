@@ -27,8 +27,8 @@ Choose **Config > Prompts > Active** to show the primary binding for the
 keyboard or active controller. Use a mapped key or the controller to
 switch. Menu clicks and wheel input use the keyboard legend. The button
 guide, HUD editor, file picker and button icons follow the effective layout,
-including custom swaps. The binding editor still names the logical action
-you are changing. The original Quick Manual's illustrations and prose
+including custom swaps. The editor shows the device you selected, even
+when navigating with a different one. The original Quick Manual's illustrations and prose
 describe the original controller. **Original** restores the original
 symbols without changing your bindings.
 
@@ -39,14 +39,14 @@ depend on what the driver reports to SDL, not the case or adapter brand.
 
 ## Custom bindings (Enhanced)
 
-In **Mods > Edit controls**, move Up/Down between **Device**, the logical
-action and **New**. Use Left/Right to change the highlighted value. Hold
-Left/Right to scroll through physical inputs. The action row shows the
-current primary key or pad control. Select **Apply binding** with Circle.
-When a control already belongs to another action, the command names the
-swap instead. Nothing is assigned until you confirm. Cross discards the
-pending selection. To restore your original file, select **Reset to original**
-and confirm a second time.
+In **Mods > Edit controls**, use Left/Right on **Device** to choose keyboard
+or controller. Scroll with Up/Down to see each action and its active inputs,
+primary first. With WASD enabled, for example, **Jump** shows **Space / Z**.
+
+Select an action with Circle to preview the **Custom** layout. Hold Left/Right
+to browse inputs. Circle saves the displayed change or confirms the named
+swap; Cross cancels. An unbound action needs a free key. **Reset to original**
+restores both devices after a second confirmation.
 
 Set **Mods > Controls** to **Custom** to use the edits or **Original** to
 return to the file bindings. A held input must be released before its new
@@ -82,7 +82,9 @@ when changing modes or starting another session.
 Turn on **Mods > WASD + mouse**. This is separate from the controller
 camera. The original keyboard returns when you turn it off. If you selected
 Custom and edited the keyboard, your custom keyboard wins over the WASD
-preset. Pad-only edits do not prevent WASD.
+preset. Your first keyboard edit with WASD on starts from those assignments;
+the saved layout then keeps them even if you turn WASD off. Pad-only edits
+do not prevent WASD.
 
 | Input | Action |
 |---|---|

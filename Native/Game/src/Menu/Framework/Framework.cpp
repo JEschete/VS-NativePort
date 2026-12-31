@@ -1424,12 +1424,14 @@ void SettingsRow(Context& ctx, bool opening, int index, int width,
   }
   const auto& current = ctx.state.row_text.at(index).label;
   if (!current || current->id != label) {
-    PlaceNativeCommand(ctx,
-                       {.row = index,
-                        .x = x,
-                        .y = kFirstRowY + index * kEnhancedRowSpacing,
-                        .w = width},
-                       label);
+    PlaceNativeCommand(
+        ctx,
+        {.row = index,
+         .x = x,
+         .y = kFirstRowY + index * kEnhancedRowSpacing,
+         .w = width,
+         .background_width = index == 0 ? kEntryTitleBackground : 0},
+        label);
   }
 }
 
@@ -1578,75 +1580,171 @@ void SelectSetting(Context& ctx, int last) {
   PointAtCommand(ctx, MenuItem(ctx, kConfigFirst + selected));
 }
 
-enum BindingRow {
-  kDeviceRow,
-  kActionRow,
-  kInputRow,
-  kApplyRow,
-  kResetRow,
-  kBindingsBack
-};
+constexpr int kDeviceRow = 0;
+constexpr int kFirstBinding = kDeviceRow + 1;
+constexpr int kResetRow = kFirstBinding + static_cast<int>(Input::kActionCount);
+constexpr int kBindingsBack = kResetRow + 1;
+
+Input::Action BindingAction(int row) {
+  return Input::kActions.at(row - kFirstBinding);
+}
+
+std::string_view BindingName(Input::Action action, bool modern) {
+  using enum Input::Action;
+  switch (action) {
+    case kUp:
+      return "Move up";
+    case kDown:
+      return "Move down";
+    case kLeft:
+      return "Move left";
+    case kRight:
+      return "Move right";
+    case kCross:
+      return "Interact / Back";
+    case kCircle:
+      return "Attack / Confirm";
+    case kSquare:
+      return "Jump";
+    case kTriangle:
+      return "Open commands";
+    case kL1:
+      return "Turn camera left";
+    case kR1:
+      return "Turn camera right";
+    case kL2:
+      return "Hold shortcuts";
+    case kR2:
+      return "Hold to walk";
+    case kL3:
+      return modern ? "Zoom out" : "Zoom out (Modern)";
+    case kR3:
+      return modern ? "Zoom in" : "First person";
+    case kStart:
+      return "First person / Start";
+    case kSelect:
+      return "Toggle zoom";
+  }
+  throw std::logic_error("Unknown binding action");
+}
+
+std::string BindingLabel(const CommandPanel& panel, int row,
+                         const Input::Bindings& layout,
+                         const Platform::EnhancementControls& controls) {
+  if (row == kDeviceRow) {
+    return panel.gamepad ? "Device: Controller" : "Device: Keyboard";
+  }
+  if (row == kResetRow) {
+    return panel.reset_pending ? "Confirm reset?" : "Reset to original";
+  }
+  if (row == kBindingsBack) return "BACK";
+  const auto action = BindingAction(row);
+  const auto index = static_cast<std::size_t>(action);
+  const auto name = BindingName(action, !controls.settings.IsBase("free-look"));
+  const auto pad_name = [&](Input::GamepadControl control) {
+    return controls.input ? controls.input->ButtonLabel(control)
+                          : Input::GamepadControlName(control);
+  };
+  if (row == panel.choice && !panel.candidate.empty()) {
+    const auto pad = panel.gamepad ? Input::ParseGamepadControl(panel.candidate)
+                                   : std::nullopt;
+    return std::format("{}: < {} >", name,
+                       pad ? pad_name(*pad) : panel.candidate);
+  }
+  std::string assigned;
+  const auto add = [&](std::string_view value) {
+    if (!assigned.empty()) assigned += " / ";
+    assigned += value;
+  };
+  if (panel.gamepad) {
+    for (auto button : layout.gamepad.at(index)) add(pad_name(button));
+  } else {
+    for (auto key : layout.keys.at(index)) {
+      const auto key_name = Input::KeyName(key);
+      add(key_name == "Escape" ? "Esc" : key_name);
+    }
+  }
+  return std::format("{}: {}", name, assigned.empty() ? "Unbound" : assigned);
+}
+
+std::string BindingMessage(const CommandPanel& panel,
+                           const Platform::EnhancementControls& controls,
+                           const Input::Bindings& layout) {
+  if (!controls.notice.empty()) {
+    return panel.reset_pending ? BoundLegend(controls.notice)
+                               : std::string(controls.notice);
+  }
+  if (!panel.candidate.empty()) {
+    const auto owner = layout.Owner(panel.gamepad, panel.candidate);
+    const auto action = BindingAction(panel.choice);
+    if (owner && *owner != action) {
+      if (layout.Primary(action, panel.gamepad).empty()) {
+        return "Already in use. Pick a free key.";
+      }
+      return std::format(
+          "Swap with {}?",
+          BindingName(*owner, !controls.settings.IsBase("free-look")));
+    }
+    return BoundLegend("Circle: Save   Cross: Cancel");
+  }
+  if (panel.choice == kDeviceRow) return BoundLegend("Left / Right to change.");
+  if (panel.choice >= kResetRow) {
+    return BoundLegend("Circle: Choose   Cross: Back");
+  }
+  return BoundLegend("Circle: Edit   Cross: Back");
+}
 
 void BindingRows(Context& ctx, const Platform::EnhancementControls& controls,
                  bool opening) {
   const auto& panel = ctx.state.main_menu.panel;
-  const auto& profile = *controls.bindings;
-  const auto action = Input::kActions.at(panel.action);
-  const auto owner = profile.Owner(panel.gamepad, panel.candidate);
-  const auto current = profile.Primary(action, panel.gamepad);
-  const auto apply =
-      owner && *owner != action
-          ? std::format("Swap with {}", Input::ActionName(*owner))
-          : std::string("Apply binding");
-  constexpr int kWidth = 196;
-  const auto row = [&](int i, std::string_view text) {
-    SettingsRow(ctx, opening, kConfigFirst + i, kWidth, text);
+  const bool editing = !panel.candidate.empty();
+  const auto& settings = controls.settings;
+  const bool custom = editing || !settings.IsBase("control-remapping");
+  const auto draw = [&](const Input::Bindings& layout) {
+    constexpr int kWidth = 196;
+    SettingsRow(ctx, opening, 0, kScreenWidth - kEntryTitleX,
+                editing ? (panel.gamepad ? "EDIT CONTROLLER" : "EDIT KEYBOARD")
+                        : (panel.gamepad ? "CONTROLLER" : "KEYBOARD"));
+    SettingsRow(ctx, opening, kPanelMessageRow, kScreenWidth - kPanelX,
+                BindingMessage(panel, controls, layout));
+    const int first = SettingsOffset(panel.choice, kBindingsBack);
+    for (int i = 0; i < kVisibleSettings; ++i) {
+      const int row = first + i;
+      SettingsRow(ctx, opening, kConfigFirst + i,
+                  row == kBindingsBack ? kBackWidth : kWidth,
+                  BindingLabel(panel, row, layout, controls));
+    }
   };
-  SettingsRow(ctx, opening, kPanelMessageRow, kScreenWidth - kPanelX,
-              controls.notice.empty() ? BoundLegend("Left / Right to choose.")
-              : panel.reset_pending   ? BoundLegend(controls.notice)
-                                      : controls.notice);
-  row(kDeviceRow, panel.gamepad ? "Device: Controller" : "Device: Keyboard");
-  row(kActionRow, std::format("{}: {}", Input::ActionName(action),
-                              current.empty() ? "None" : current));
-  row(kInputRow, std::format("New: {}", panel.candidate));
-  row(kApplyRow, apply);
-  row(kResetRow, panel.reset_pending ? "Confirm reset?" : "Reset to original");
-  SettingsRow(ctx, opening, kConfigFirst + kBindingsBack, kBackWidth, "BACK");
-}
-
-void ChooseBinding(CommandPanel& panel, const Input::BindingProfile& profile,
-                   bool backwards) {
-  if (panel.choice == kDeviceRow) {
-    panel.gamepad = !panel.gamepad;
-  } else if (panel.choice == kActionRow) {
-    panel.action =
-        StepChoice(panel.action, Input::kActions.size() - 1, backwards);
+  if (controls.input && !editing) {
+    draw(controls.input->CurrentBindings());
   } else {
-    panel.candidate =
-        Input::StepBinding(panel.gamepad, panel.candidate, backwards);
-    return;
-  }
-  panel.candidate =
-      profile.Primary(Input::kActions.at(panel.action), panel.gamepad);
-  if (panel.candidate.empty()) {
-    panel.candidate = Input::StepBinding(panel.gamepad, {}, false);
+    draw(controls.bindings->Effective(custom,
+                                      !settings.IsBase("mouse-controls")));
   }
 }
 
-void ApplyBinding(Context& ctx, Platform::EnhancementControls& controls) {
+void ConfirmBinding(Context& ctx, Platform::EnhancementControls& controls) {
   auto& panel = ctx.state.main_menu.panel;
   auto& profile = *controls.bindings;
-  if (panel.choice == kResetRow && !panel.reset_pending) {
+  const bool desktop = !controls.settings.IsBase("mouse-controls");
+  const bool reset = panel.choice == kResetRow;
+  if (reset && !panel.reset_pending) {
     panel.reset_pending = true;
     controls.notice = "Circle again to reset.";
     return;
   }
-  const auto action = Input::kActions.at(panel.action);
+  if (!reset && panel.candidate.empty()) {
+    panel.candidate = profile.Effective(true, desktop)
+                          .Primary(BindingAction(panel.choice), panel.gamepad);
+    if (panel.candidate.empty()) {
+      panel.candidate = Input::StepBinding(panel.gamepad, {}, false);
+    }
+    return;
+  }
   const auto result =
-      panel.reset_pending
-          ? profile.Reset()
-          : profile.Assign(action, panel.gamepad, panel.candidate);
+      reset ? profile.Reset()
+            : profile.Assign(BindingAction(panel.choice), panel.gamepad,
+                             panel.candidate, desktop);
   panel.reset_pending = false;
   if (!result) {
     Core::LogWarn("input", "Binding change refused: {}", result.error());
@@ -1654,17 +1752,33 @@ void ApplyBinding(Context& ctx, Platform::EnhancementControls& controls) {
     controls.notice = "Not saved. Check bindings.";
     return;
   }
-  panel.candidate = profile.Primary(action, panel.gamepad);
+  panel.candidate = {};
   controls.notice = controls.settings.IsBase("control-remapping")
                         ? "Saved. Select Custom to use."
                         : "Custom controls saved.";
+}
+
+std::string_view BindingHelp(const CommandPanel& panel) {
+  if (!panel.candidate.empty()) {
+    return "Left / Right:\nchoose input.\nConfirm to save\nor swap in "
+           "the\nCustom layout.";
+  }
+  if (panel.choice == kDeviceRow) return "Choose keyboard\nor controller.";
+  if (panel.choice == kResetRow) {
+    return "Reset both\nCustom layouts\nafter you\nconfirm.";
+  }
+  if (panel.choice == kBindingsBack) return "Return to Mods.";
+  return "Active inputs.\nFirst is the\nprimary. Edit\nthe Custom\nlayout "
+         "here.";
 }
 
 void UpdateBindings(Context& ctx, Platform::EnhancementControls& controls) {
   auto& panel = ctx.state.main_menu.panel;
   const auto buttons = ctx.host.Input();
   const bool select = (buttons.pressed & kPadRRight) != 0;
-  if ((buttons.pressed & (kPadRUp | kPadRDown)) != 0 ||
+  const bool cancel = (buttons.pressed & (kPadRUp | kPadRDown)) != 0;
+  const bool editing = !panel.candidate.empty();
+  if ((cancel && !editing && !panel.reset_pending) ||
       (select && panel.choice == kBindingsBack)) {
     controls.notice = {};
     ctx.host.PlaySound(MenuSound::kLeave);
@@ -1673,30 +1787,26 @@ void UpdateBindings(Context& ctx, Platform::EnhancementControls& controls) {
   }
   const bool vertical = (buttons.pressed & (kPadLUp | kPadLDown)) != 0;
   const bool horizontal = (buttons.repeat & (kPadLLeft | kPadLRight)) != 0;
-  if (vertical || horizontal || select) {
-    ctx.host.PlaySound(MenuSound::kChange);
+  if (cancel || vertical || horizontal || select) {
+    ctx.host.PlaySound(cancel ? MenuSound::kLeave : MenuSound::kChange);
     controls.notice = {};
-    if (vertical || horizontal) panel.reset_pending = false;
-    if (vertical) {
-      panel.choice = StepChoice(panel.choice, static_cast<int>(kBindingsBack),
+    if (cancel || vertical || horizontal) panel.reset_pending = false;
+    if (cancel) {
+      panel.candidate = {};
+    } else if (editing && horizontal) {
+      panel.candidate = Input::StepBinding(panel.gamepad, panel.candidate,
+                                           (buttons.repeat & kPadLLeft) != 0);
+    } else if (!editing && vertical) {
+      panel.choice = StepChoice(panel.choice, kBindingsBack,
                                 (buttons.pressed & kPadLUp) != 0);
-    } else if (panel.choice <= kInputRow) {
-      ChooseBinding(panel, *controls.bindings,
-                    (buttons.repeat & kPadLLeft) != 0);
-    } else if (select && !horizontal) {
-      ApplyBinding(ctx, controls);
+    } else if (panel.choice == kDeviceRow) {
+      panel.gamepad = !panel.gamepad;
+    } else if (select && !horizontal && !vertical) {
+      ConfirmBinding(ctx, controls);
     }
   }
   BindingRows(ctx, controls, false);
-  constexpr std::array<std::string_view, kBindingsBack + 1> kHelp{{
-      "Choose keyboard\nor controller.",
-      "Choose a game\naction to edit.",
-      "Pick the key or\npad button to\nassign.",
-      "Save this key\nor swap the two\nbindings shown.",
-      "Restore original\nbindings after\nconfirmation.",
-      "Return to Mods\nwithout saving\na pending edit.",
-  }};
-  CommandInfo(ctx, kHelp.at(panel.choice), true);
+  CommandInfo(ctx, BindingHelp(panel), true);
   SelectSetting(ctx, kBindingsBack);
 }
 
@@ -1806,11 +1916,10 @@ void UpdateConfig(Context& ctx, const Settings& settings,
     }
     if (id == "edit-controls" && controls.bindings) {
       controls.notice = {};
-      ctx.state.main_menu.panel = {.page = CommandPage::kBindings};
+      ctx.state.main_menu.panel = {
+          .page = CommandPage::kBindings,
+          .gamepad = controls.input && controls.input->UsingGamepad()};
       std::ranges::fill(ctx.host.Rows(), MenuRow{});
-      SlidePanelRow(ctx, 0, kEntryTitleX, "CONTROLS");
-      ctx.state.main_menu.panel.candidate =
-          controls.bindings->Primary(Input::kActions.front(), true);
       BindingRows(ctx, controls, true);
       ctx.host.PlaySound(MenuSound::kSelect);
       return;

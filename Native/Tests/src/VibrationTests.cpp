@@ -374,6 +374,7 @@ void CheckControllerFamily(RumbleFixture& fixture, std::string_view type,
   REQUIRE(SDL_SetGamepadMapping(id, mapped.c_str()));
   PumpInputEvents(fixture.input);
   CHECK(PromptName(Action::kSquare) == south);
+  CHECK(fixture.input.ButtonLabel(VS::Input::GamepadControl::kSouth) == south);
   CHECK(PromptName(Action::kL2) == trigger);
   REQUIRE(SDL_SetGamepadMapping(id, original.c_str()));
 }

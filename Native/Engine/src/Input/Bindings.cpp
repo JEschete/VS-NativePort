@@ -696,9 +696,16 @@ std::expected<void, std::string> BindingProfile::Save(Bindings next) {
   return {};
 }
 
-std::expected<void, std::string> BindingProfile::Assign(
-    Action action, bool gamepad, std::string_view input) {
-  auto next = custom_;
+std::expected<void, std::string> BindingProfile::Assign(Action action,
+                                                        bool gamepad,
+                                                        std::string_view input,
+                                                        bool desktop) {
+  // Start keyboard edits from the displayed layout. A pad-only swap must
+  // never bake the optional WASD preset into the saved keyboard.
+  auto next = Effective(true, desktop && !gamepad);
+  if (next.Primary(action, gamepad) == input && !input.empty()) {
+    return Validate();
+  }
   if (!(gamepad ? AssignPrimary(next.gamepad, action, input)
                 : AssignPrimary(next.keys, action, input))) {
     return std::unexpected("Cannot leave an action unbound");
@@ -711,28 +718,25 @@ std::expected<void, std::string> BindingProfile::Reset() {
 }
 bool BindingProfile::TakeChange() { return std::exchange(changed_, false); }
 
-std::optional<Action> BindingProfile::Owner(bool gamepad,
-                                            std::string_view input) const {
+std::optional<Action> Bindings::Owner(bool pad, std::string_view input) const {
   const auto owns = [input](const auto& list) {
     return std::ranges::any_of(
         list, [input](auto item) { return NameOf(item) == input; });
   };
   for (const auto action : kActions) {
     const auto index = Index(action);
-    if (gamepad ? owns(custom_.gamepad.at(index))
-                : owns(custom_.keys.at(index))) {
+    if (pad ? owns(gamepad.at(index)) : owns(keys.at(index))) {
       return action;
     }
   }
   return std::nullopt;
 }
 
-std::string_view BindingProfile::Primary(Action action, bool gamepad) const {
+std::string_view Bindings::Primary(Action action, bool pad) const {
   const auto first = [](const auto& list) {
     return list.empty() ? std::string_view{} : NameOf(list.front());
   };
-  return gamepad ? first(custom_.gamepad.at(Index(action)))
-                 : first(custom_.keys.at(Index(action)));
+  return pad ? first(gamepad.at(Index(action))) : first(keys.at(Index(action)));
 }
 
 std::string_view StepBinding(bool gamepad, std::string_view name,

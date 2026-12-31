@@ -1081,6 +1081,7 @@ class HostEnhancements {
                           : fs::path{};
     bindings_.emplace(input_.CurrentBindings(), file);
     controls_.bindings = &*bindings_;
+    controls_.input = &input_;
     const auto remap = settings_.Attach(
         "control-remapping", {"off", "on"},
         [this](std::string_view,
