@@ -7,20 +7,21 @@ The [preset and exit experiment](https://github.com/JEschete/VS-NativePort/issue
 through `4a012617b` is separate. Phase 2 work builds on that branch, not a new package.
 Vanilla is the default. Enhanced exposes Config, Mods and confirmed Exit.
 
-`phase2/91-internal-resolution` adds [internal rendering scale](https://github.com/JEschete/VS-NativePort/issues/91)
+`phase2/93-image-filtering` adds [display filtering](https://github.com/JEschete/VS-NativePort/issues/93)
 to [timing isolation](https://github.com/JEschete/VS-NativePort/issues/95#issuecomment-8240427590),
 [frame delivery](https://github.com/JEschete/VS-NativePort/issues/94#issuecomment-8241412535),
 [room prefetch](https://github.com/JEschete/VS-NativePort/issues/96#issuecomment-8242362667)
 [physical chain input](https://github.com/JEschete/VS-NativePort/issues/106#issuecomment-8243034273)
-and [in-game transfers](https://github.com/JEschete/VS-NativePort/issues/113#issuecomment-8243555671)
-through `dfa8d4ba9`. Enhanced Config includes resolution, card transfers, prefetch,
+[in-game transfers](https://github.com/JEschete/VS-NativePort/issues/113#issuecomment-8243555671)
+and [internal rendering scale](https://github.com/JEschete/VS-NativePort/issues/91#issuecomment-8244056840)
+through `fd95b843e`. Enhanced Config includes filtering, resolution, card transfers, prefetch,
 VSync and frame limits. The VRR cap does not detect physical VRR.
 Higher presentation rates repeat completed images until interpolation is available.
 
 ## Next step
 
 Follow the [owner's order](https://github.com/JEschete/VS-NativePort/issues/95#issuecomment-8239586938),
-one item at a time. Filtering follows internal resolution. Keep presentation controls
+one item at a time. Interface readability follows filtering. Keep presentation controls
 under Config and preserve the [availability gate](https://github.com/JEschete/VS-NativePort/issues/605).
 Do not enable widescreen or increase gameplay speed.
 

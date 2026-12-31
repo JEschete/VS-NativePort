@@ -1455,6 +1455,8 @@ void OpenDisplayConfig(CommandFixture& f,
   };
   REQUIRE(controls.settings.Attach("vsync", {"on", "off"}, accept));
   REQUIRE(controls.settings.Attach("resolution-scale", {"off", "2x"}, accept));
+  REQUIRE(controls.settings.Attach("image-filtering", {"off", "auto", "linear"},
+                                   accept));
   REQUIRE(controls.settings.Attach("loading-prefetch", {"off", "on"}, accept));
   REQUIRE(
       controls.settings.Attach("card-import-export", {"off", "on"}, accept));
@@ -1496,7 +1498,7 @@ TEST_CASE("Room prefetch is independent of display modes and wraps to Back",
   CHECK(settings.Mode("loading-prefetch") == "on");
   CHECK(settings.IsBase("vsync"));
   CHECK(settings.IsBase("frame-pacing"));
-  for (int i = 0; i < 4; ++i) f.Press(Button::Down);
+  for (int i = 0; i < 5; ++i) f.Press(Button::Down);
   CHECK(f.state.main_menu.panel.choice == 0);
   f.Press(Button::Up);
   f.Press(Button::Circle);

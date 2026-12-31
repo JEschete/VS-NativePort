@@ -58,7 +58,7 @@ constexpr std::array kPhaseTwo{
     Improvement("widescreen", 90),
     Improvement("resolution-scale", 91, EnhancementAvailability::kApproved),
     Improvement("aspect-ratio", 92),
-    Improvement("image-filtering", 93),
+    Improvement("image-filtering", 93, EnhancementAvailability::kApproved),
     Improvement("vsync", 94, EnhancementAvailability::kApproved),
     Improvement("frame-pacing", 94, EnhancementAvailability::kApproved),
     Improvement("loading-prefetch", 96, EnhancementAvailability::kApproved),

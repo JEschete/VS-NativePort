@@ -841,6 +841,16 @@ class HostEnhancements {
           return gpu.Native().SetResolutionScale(factor);
         });
     if (!scale) throw std::logic_error(scale.error());
+    auto filter = settings_.Attach(
+        "image-filtering", {"off", "auto", "linear"},
+        [&gpu](std::string_view,
+               std::string_view to) -> std::expected<void, std::string> {
+          gpu.SetImageFilter(to == "off"    ? Render::ImageFilter::kNearest
+                             : to == "auto" ? Render::ImageFilter::kAuto
+                                            : Render::ImageFilter::kLinear);
+          return {};
+        });
+    if (!filter) throw std::logic_error(filter.error());
     auto sync = settings_.Attach("vsync", {"on", "off"},
                                  [&gpu](std::string_view, std::string_view to) {
                                    return gpu.SetVSync(to == "on");

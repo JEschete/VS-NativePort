@@ -10,15 +10,12 @@
 #include <vector>
 
 #include "Core/Types.hpp"
+#include "Render/NativeRenderer.hpp"
 
 struct SDL_Window;
-struct SDL_GPUDevice;
-struct SDL_GPUTexture;
 struct SDL_GPUTransferBuffer;
 
 namespace VS::Render {
-class NativeRenderer;
-enum class NativeTargetHandle : std::uint64_t;
 
 // The swapchain clear color PresentClear draws (#454).
 struct SwapchainClearColor {
@@ -30,6 +27,11 @@ struct SwapchainClearColor {
 
 // Both non-error outcomes require a successful command submission.
 enum class Presentation : std::uint8_t { kPresented, kTemporarilyUnavailable };
+enum class ImageFilter : std::uint8_t { kNearest, kAuto, kLinear };
+struct PresentationLayout {
+  NativeRect destination;
+  bool linear;
+};
 using PresentationResult = std::expected<Presentation, std::string>;
 
 // A software presentation ceiling, independent of the simulation clock.
@@ -101,6 +103,12 @@ class Device {
   // `validation` requests SDL GPU debug mode; Validation() reports the result.
   std::expected<void, std::string> Init(SDL_Window* window, bool validation);
   std::expected<void, std::string> SetVSync(bool enabled);
+  void SetImageFilter(ImageFilter filter) noexcept { m_filter_ = filter; }
+  // Supply the full source and destination. Only the final display blit
+  // is filtered, never native geometry, atlas data or framebuffer history.
+  [[nodiscard]] PresentationLayout LayoutFor(NativeExtent source,
+                                             NativeExtent window,
+                                             float aspect) const;
   void Shutdown();
 
   [[nodiscard]] PresentationResult PresentClear(
@@ -132,6 +140,7 @@ class Device {
   SDL_GPUTransferBuffer* m_upload_ = nullptr;
   i32 m_frame_w_ = 0, m_frame_h_ = 0;
   GpuValidation m_validation_ = GpuValidation::kOff;
+  ImageFilter m_filter_ = ImageFilter::kNearest;
   std::unique_ptr<NativeRenderer> m_native_;
 };
 

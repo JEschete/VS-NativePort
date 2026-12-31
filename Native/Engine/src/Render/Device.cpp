@@ -231,6 +231,7 @@ std::expected<void, std::string> Device::SetVSync(bool enabled) {
 }
 
 void Device::Shutdown() {
+  m_filter_ = ImageFilter::kNearest;
   m_native_.reset();
   if (m_device_) {
     if (m_frame_) {
@@ -298,6 +299,27 @@ std::expected<void, std::string> Device::EnsureFrameTexture(i32 width,
   return {};
 }
 
+PresentationLayout Device::LayoutFor(NativeExtent source, NativeExtent window,
+                                     float aspect) const {
+  const auto sw = static_cast<float>(window.width);
+  const auto sh = static_cast<float>(window.height);
+  float w = sw, h = sh;
+  if (w / h > aspect) {
+    w = h * aspect;
+  } else {
+    h = w / aspect;
+  }
+  const NativeRect area{static_cast<u32>((sw - w) / 2),
+                        static_cast<u32>((sh - h) / 2), static_cast<u32>(w),
+                        static_cast<u32>(h)};
+  const bool integral = source.width && source.height &&
+                        area.width % source.width == 0 &&
+                        area.height % source.height == 0;
+  const bool linear = m_filter_ == ImageFilter::kLinear ||
+                      (m_filter_ == ImageFilter::kAuto && !integral);
+  return {area, linear};
+}
+
 struct Device::SdlCommands final : PresentationCommands {
   explicit SdlCommands(Device& owner) : device(owner) {}
 
@@ -362,25 +384,21 @@ struct Device::SdlCommands final : PresentationCommands {
   }
 
   void Blit(float aspect) override {
-    // Letterbox both image sources into the largest rectangle that fits.
-    float w = static_cast<float>(sw), h = static_cast<float>(sh);
-    if (w / h > aspect) {
-      w = h * aspect;
-    } else {
-      h = w / aspect;
-    }
     SDL_GPUBlitInfo blit{};
     blit.source.texture = source.texture;
     blit.source.w = source.w;
     blit.source.h = source.h;
     blit.destination.texture = swapchain;
-    blit.destination.x = static_cast<Uint32>((static_cast<float>(sw) - w) / 2);
-    blit.destination.y = static_cast<Uint32>((static_cast<float>(sh) - h) / 2);
-    blit.destination.w = static_cast<Uint32>(w);
-    blit.destination.h = static_cast<Uint32>(h);
+    const auto layout =
+        device.LayoutFor({source.w, source.h}, {sw, sh}, aspect);
+    blit.destination.x = layout.destination.x;
+    blit.destination.y = layout.destination.y;
+    blit.destination.w = layout.destination.width;
+    blit.destination.h = layout.destination.height;
     blit.load_op = SDL_GPU_LOADOP_CLEAR;
     blit.clear_color = {0, 0, 0, 1};
-    blit.filter = SDL_GPU_FILTER_NEAREST;
+    blit.filter =
+        layout.linear ? SDL_GPU_FILTER_LINEAR : SDL_GPU_FILTER_NEAREST;
     SDL_BlitGPUTexture(command, &blit);
   }
 

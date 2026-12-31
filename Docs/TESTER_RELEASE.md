@@ -96,6 +96,10 @@ them. **Mods** is empty.
   higher internal resolution. At 6x the field is 1920 by 1440 and uses
   36 times as many pixels. Reduce the scale if performance drops. The
   picture remains 4:3 and original textures and movie frames are unchanged.
+- **Filter** controls the final image. **Nearest** keeps hard pixel edges.
+  **Auto** uses Nearest at whole-number enlargement and smooths fractional
+  resizing or downscaling. **Linear** always smooths resizing. These options
+  do not change the original art or internal resolution.
 
 **Exit** lets you choose
 **Title Screen** or **Desktop**, then asks for confirmation with **No**

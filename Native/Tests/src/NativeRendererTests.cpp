@@ -411,6 +411,27 @@ TEST_CASE("VRR caps follow display refresh and keep the last valid schedule",
   CHECK(pacer.Delay(1'000'001) == 0);
 }
 
+TEST_CASE("Auto filter uses the letterboxed image, not the window dimensions",
+          "[presentation][image-filtering]") {
+  render::Device device;
+  auto prepare = [&](unsigned width, unsigned height) {
+    return device.LayoutFor({320, 240}, {width, height},
+                            render::Device::kDefaultDisplayAspect);
+  };
+  CHECK_FALSE(prepare(1920, 1080).linear);
+  device.SetImageFilter(render::ImageFilter::kAuto);
+  const auto integer = prepare(1600, 960);
+  CHECK(integer.destination.x == 160);
+  CHECK(integer.destination.width == 1280);
+  CHECK_FALSE(integer.linear);
+  CHECK(prepare(1920, 1080).linear);
+  CHECK(prepare(160, 120).linear);
+  device.SetImageFilter(render::ImageFilter::kLinear);
+  CHECK(prepare(1280, 960).linear);
+  device.SetImageFilter(render::ImageFilter::kNearest);
+  CHECK_FALSE(prepare(1920, 1080).linear);
+}
+
 TEST_CASE("Unclaimed displays cannot accept an immediate swapchain",
           "[presentation][pacing]") {
   render::Device device;
