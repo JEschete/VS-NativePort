@@ -8,6 +8,8 @@
 
 namespace VS::Game::Save {
 
+struct FileInfo;
+
 enum class TransferDirection { kImport, kExport };
 
 // Both numbers are one-based, as displayed in the two load menus.
@@ -34,4 +36,10 @@ NativeSlots(const std::filesystem::path& saves);
 // Offline only: opens the selected catalogs for the duration of the copy.
 [[nodiscard]] std::expected<void, std::string> TransferSave(
     const CardTransfer& request);
+
+// Live picker: a revalidated native file, the current content store, and
+// only empty destinations. Never installs an offline transfer store.
+[[nodiscard]] std::expected<void, std::string> CopyCardFile(
+    const std::filesystem::path& saves, FileInfo& selection, bool srm,
+    int card_file);
 }  // namespace VS::Game::Save

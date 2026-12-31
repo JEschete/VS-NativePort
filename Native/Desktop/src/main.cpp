@@ -42,6 +42,7 @@
 #include "Render/EffectPathTrace.hpp"
 #include "Render/FieldText.hpp"
 #include "Render/NativeRenderer.hpp"
+#include "Save/NativeMenu.hpp"
 
 namespace fs = std::filesystem;
 using VS::i32;
@@ -710,6 +711,14 @@ class HostEnhancements {
           return {};
         });
     if (!loading) throw std::logic_error(loading.error());
+    const auto cards = settings_.Attach(
+        "card-import-export", {"off", "on"},
+        [](std::string_view,
+           std::string_view to) -> std::expected<void, std::string> {
+          Game::Save::EnableCardTransfers(to == "on");
+          return {};
+        });
+    if (!cards) throw std::logic_error(cards.error());
     if (!preferences_) return;
     const auto problems =
         Platform::LoadEnhancementPreferences(settings_, *preferences_);
@@ -725,7 +734,10 @@ class HostEnhancements {
   }
   HostEnhancements(const HostEnhancements&) = delete;
   HostEnhancements& operator=(const HostEnhancements&) = delete;
-  ~HostEnhancements() { VS::Field::SetLiveRoomPrefetch(false); }
+  ~HostEnhancements() {
+    VS::Field::SetLiveRoomPrefetch(false);
+    Game::Save::EnableCardTransfers(false);
+  }
 
   void ApplyAt(u64 tick) {
     for (; !switches_.empty() && switches_.front().tick <= tick;

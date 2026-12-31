@@ -27,12 +27,14 @@
 #include "Core/Log.hpp"
 #include "Field/ChestInteractionsLive.hpp"
 #include "Field/Gimmicks.hpp"
+#include "Field/RoomLoadingLive.hpp"
 #include "Input/Actions.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Menu/FilesLive.hpp"
 #include "Menu/FilesLiveState.hpp"
 #include "Menu/Sounds.hpp"
 #include "Platform/App.hpp"
+#include "Save/CardTransfer.hpp"
 #include "Save/FileMenu.hpp"
 #include "Save/NativeFilePresentation.hpp"
 #include "Save/NativeFileText.hpp"
@@ -62,6 +64,7 @@ FileMenuLiveResources& DefaultPicker() {
 }
 std::optional<std::filesystem::path> directory;
 std::optional<Files> files;
+bool cardTransfersEnabled = false;
 std::optional<VS::Items::InventoryModel> stagedStorage;
 std::optional<Document> stagedClear;
 
@@ -369,6 +372,27 @@ class LiveFileMenuHost final : public file_menu::FileMenuHost {
   }
   std::expected<void, std::string> OpenConfirmedContainer() override;
   std::expected<void, std::string> ResumeConfirmedSelection() override;
+  bool CardTransfersEnabled() const override {
+    return cardTransfersEnabled && GameplayActive() && !ResumePending() &&
+           !VS::Field::LiveFileReadPending();
+  }
+  std::expected<void, std::string> CopyCard(
+      const file_menu::FileMenu& menu) override {
+    if (!CardTransfersEnabled() || !menu.copy || !files) {
+      Core::LogWarn("card.transfer",
+                    "File picker is not available for transfers");
+      return std::unexpected("Transfer busy");
+    }
+    auto current = ReadConfirmedSelection(SelectedFile(menu));
+    if (!current || current->slot + 1 != menu.copy->slot ||
+        (current->status == FileStatus::kEmpty) != menu.copy->importing) {
+      Core::LogWarn("card.transfer", "Selection changed: {}",
+                    current ? "slot mismatch" : current.error().detail);
+      return std::unexpected("Save changed");
+    }
+    return CopyCardFile(files->Root(), *current, menu.copy->srm,
+                        menu.copy->file);
+  }
 
  private:
   std::span<std::unique_ptr<LiveFilePreview>, kFileRows> Window(
@@ -547,7 +571,10 @@ int RunPicker(PickerEntry entry, int init, FileMenuLiveResources& picker) {
       .accept = (pressed & VS::Input::Circle) != 0,
       .cancel = (pressed & VS::Input::Cross) != 0,
       .up = (buttons.repeat & VS::Input::Up) != 0,
-      .down = (buttons.repeat & VS::Input::Down) != 0};
+      .down = (buttons.repeat & VS::Input::Down) != 0,
+      .card = (pressed & VS::Input::Square) != 0,
+      .change_format = (pressed & (VS::Input::Left | VS::Input::Right)) != 0,
+      .change_answer = (pressed & (VS::Input::Up | VS::Input::Down)) != 0};
   LiveFileMenuHost host(picker);
   const auto result = entry(picker.session, host, init, input);
   if (picker.session.menu.phase == file_menu::FileMenuPhase::kInactive) {
@@ -578,6 +605,8 @@ int InitialTitleSelection() {
   }
   return *present ? 1 : 0;
 }
+
+void EnableCardTransfers(bool enabled) { cardTransfersEnabled = enabled; }
 
 void ConfigureDirectory(std::filesystem::path root) {
   if (ResumePending()) {
@@ -621,10 +650,13 @@ std::optional<NativeFileScreen> FileMenuPresentation(
       .summaries = picker.summaries,
       .selected_row = menu.row,
       .confirmation = menu.phase == file_menu::FileMenuPhase::kConfirm,
-      .affirmative = menu.affirmative};
+      .affirmative = menu.affirmative,
+      .card_available = file_menu::CanCopyCard(menu),
+      .copy = menu.copy ? &*menu.copy : nullptr};
 }
 
 void ShutdownFileMenus() {
+  EnableCardTransfers(false);
   CancelResume();
   ResetFileMenuSession();
   files.reset();

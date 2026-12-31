@@ -150,6 +150,27 @@ builds are not code-signed.
 
 ## Transfer saves
 
+Use **raw 128 KiB USA SLUS-01040 cards** (`.srm` or `.mcd`), not emulator
+save states. Close the emulator and work on a copy of the card.
+
+### In the game
+
+1. In Enhanced, turn **Config > Card transfer** On. It starts Off.
+2. Put your card copy beside the native saves as `transfer.mcd` or
+   `transfer.srm`. Export can also create either file.
+3. Open **Data > Load**. Highlight a saved slot to **export** that checkpoint,
+   or an empty slot to **import**. Press Square for **Card**. This command is
+   available for slots 1–99, not damaged or backup-only slots.
+4. Choose the card with Left/Right and its file (1–5) with Up/Down. Press
+   Circle, check the direction and numbers, then change **No** to **Yes**
+   and confirm. Cross cancels.
+
+The game copies only into empty destinations. Import does not load the result
+or change your current playthrough. Select the new slot normally to load it.
+Turning transfers Off or switching to Vanilla leaves all copies in place.
+
+### In the launcher
+
 Close the game and emulator first. Keep a separate copy of your card.
 In the launcher, select the **game save folder** used by the native game,
 then click **Transfer saves...**. Use the prepared `assets` folder, or
@@ -164,8 +185,7 @@ gameplay session, or replace the gameplay catalog cache.
   name a new one, and select the destination card file. A new file needs
   three free blocks. Card file numbers are not emulator controller ports.
 
-The tool supports raw 128 KiB PS1 cards and USA SLUS-01040 saves, not emulator
-save states. After you confirm the transfer, an occupied destination requires
+After you confirm the transfer, an occupied destination requires
 a separate **Overwrite existing save?** confirmation. **No** is the default
 and returns to slot selection without writing. A changed card keeps a unique
 `.bak` sibling; the previous native slot becomes its `.vssave.bak`. Unrelated

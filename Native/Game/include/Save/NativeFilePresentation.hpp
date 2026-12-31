@@ -16,7 +16,8 @@ struct RoomNavigation;
 
 namespace VS::Menu::Files {
 struct State;
-}
+struct CardCopy;
+}  // namespace VS::Menu::Files
 
 namespace VS::Game::Save {
 class NativeFileTextResources;
@@ -44,6 +45,8 @@ struct NativeFileScreen {
   int selected_row = 0;
   bool confirmation = false;
   bool affirmative = false;
+  bool card_available = false;
+  const Menu::Files::CardCopy* copy = nullptr;
 };
 
 // A file's map completion: the share of `countable` the saved visits reach,

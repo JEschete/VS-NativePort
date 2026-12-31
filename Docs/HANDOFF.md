@@ -7,18 +7,19 @@ The [preset and exit experiment](https://github.com/JEschete/VS-NativePort/issue
 through `4a012617b` is separate. Phase 2 work builds on that branch, not a new package.
 Vanilla is the default. Enhanced exposes Config, Mods and confirmed Exit.
 
-`phase2/106-chain-input` covers [physical chain input](https://github.com/JEschete/VS-NativePort/issues/106)
-on top of [timing isolation](https://github.com/JEschete/VS-NativePort/issues/95#issuecomment-8240427590),
-[frame delivery](https://github.com/JEschete/VS-NativePort/issues/94#issuecomment-8241412535)
-and [room prefetch](https://github.com/JEschete/VS-NativePort/issues/96#issuecomment-8242362667)
-through `0d8850540`. Enhanced Config includes prefetch,
+`phase2/113-save-interop` adds [in-game transfers](https://github.com/JEschete/VS-NativePort/issues/113)
+to [timing isolation](https://github.com/JEschete/VS-NativePort/issues/95#issuecomment-8240427590),
+[frame delivery](https://github.com/JEschete/VS-NativePort/issues/94#issuecomment-8241412535),
+[room prefetch](https://github.com/JEschete/VS-NativePort/issues/96#issuecomment-8242362667)
+and [physical chain input](https://github.com/JEschete/VS-NativePort/issues/106#issuecomment-8243034273)
+through `d371e2396`. Enhanced Config includes card transfers, prefetch,
 VSync and frame limits. The VRR cap does not detect physical VRR.
 Higher presentation rates repeat completed images until interpolation is available.
 
 ## Next step
 
 Follow the [owner's order](https://github.com/JEschete/VS-NativePort/issues/95#issuecomment-8239586938),
-one item at a time. Set card format scope before in-game transfer work. Keep presentation controls
+one item at a time. Internal rendering scale follows transfers. Keep presentation controls
 under Config and preserve the [availability gate](https://github.com/JEschete/VS-NativePort/issues/605).
 Do not enable widescreen or increase gameplay speed.
 
@@ -29,8 +30,8 @@ is not a preset change. Dullahan and reflected-kill checks used assisted room en
 
 The transfer tool supports raw USA `.srm` and `.mcd` cards, not save states
 or every regional or modded edition. Imported saves use natural door spawn.
-The Windows transfer dialogs were not manually exercised. The separate in-game
-`card-import-export` enhancement remains planned.
+The [in-game picker](TESTER_RELEASE.md#in-the-game) cannot overwrite existing
+saves; use the launcher for explicit replacement.
 
 The [roadmap](https://github.com/JEschete/VS-NativePort/issues/217#issuecomment-8207524626)
 waivers still apply: an independent clean Windows package trial and uninterrupted progression

@@ -596,9 +596,8 @@ TEST_CASE("Clear saves have an explicit restart contract without schema3 drift",
   CHECK_FALSE(Save::Decode(wire.dump()));
 }
 
-TEST_CASE("Native saves preserve action identities and upgrade legacy numbers",
-          "[native-snapshot][action-unlock]") {
-  const SaveCatalogRoot store;
+namespace {
+std::vector<std::string> LegacyActionIdentities() {
   const auto* actions = VS::Content::DataStore::Get()->Actions();
   REQUIRE(actions != nullptr);
   REQUIRE(actions->Rule(1) != nullptr);
@@ -607,7 +606,13 @@ TEST_CASE("Native saves preserve action identities and upgrade legacy numbers",
   std::vector<std::string> expected{actions->Rule(1)->id, actions->Rule(7)->id,
                                     actions->Rule(255)->id};
   std::ranges::sort(expected);
-  const Json legacy_ids = {"action/1", "action/7", "action/255"};
+  return expected;
+}
+}  // namespace
+
+TEST_CASE("Native saves preserve action identities",
+          "[native-snapshot][action-unlock]") {
+  const SaveCatalogRoot store;
 
   SECTION("authored native-only action round-trips") {
     auto document = SampleDocument();
@@ -633,7 +638,13 @@ TEST_CASE("Native saves preserve action identities and upgrade legacy numbers",
     Recheck(wire);
     CHECK_FALSE(Save::Decode(wire.dump()));
   }
+}
 
+TEST_CASE("Native saves upgrade legacy action numbers",
+          "[native-snapshot][action-unlock][save-legacy]") {
+  const SaveCatalogRoot store;
+  const auto expected = LegacyActionIdentities();
+  const Json legacy_ids = {"action/1", "action/7", "action/255"};
   SECTION("schema five upgrades stock unlocks") {
     Json wire = EncodedSample();
     wire["version"] = 5;
@@ -1043,7 +1054,7 @@ Json LegacyOrder(const VS::Items::InventoryIndices& r) {
           {"misc", r.misc}};
 }
 
-// The sample document as schema 3 wrote it.
+// The sample document as schemas 3/4 wrote it.
 Json LegacySample(const Save::Document& original) {
   const auto catalog = VS::test_support::AllItemCatalog();
   auto carried = VS::Items::InventoryModel::FromState(
@@ -1059,7 +1070,7 @@ Json LegacySample(const Save::Document& original) {
   const auto encoded = Save::Encode(original);
   if (!encoded) FAIL(encoded.error());
   auto document = Json::parse(*encoded);
-  document["version"] = 3;
+  document["version"] = original.new_game_entry ? 4 : 3;
   auto& state = document["state"];
   state["inventory"] = LegacyContents(records->items);
   state["inventory_order"] = LegacyOrder(records->order);
@@ -1071,18 +1082,28 @@ Json LegacySample(const Save::Document& original) {
 }
 }  // namespace
 
+TEST_CASE(
+    "Schema 4 retains the clear entry when migrating records to native "
+    "identities",
+    "[native-snapshot][save-legacy]") {
+  const SaveCatalogRoot store;
+  auto original = SampleDocument();
+  original.state.learned_actions = LegacyActionIdentities();
+  FillClearEntry(original.new_game_entry.emplace());
+  const auto decoded = Save::Decode(LegacySample(original).dump());
+  if (!decoded) FAIL(decoded.error());
+  REQUIRE(decoded->new_game_entry.has_value());
+  CHECK(Save::SameDocument(original, *decoded) == true);
+  const auto upgraded = Save::Encode(*decoded);
+  if (!upgraded) FAIL(upgraded.error());
+  CHECK(Json::parse(*upgraded).at("version") == 8);
+}
+
 TEST_CASE("Schema 3 saves convert their records through the item catalog",
           "[native-snapshot][save-legacy]") {
   const SaveCatalogRoot store;
   auto original = SampleDocument();
-  const auto* actions = VS::Content::DataStore::Get()->Actions();
-  REQUIRE(actions != nullptr);
-  REQUIRE(actions->Rule(1) != nullptr);
-  REQUIRE(actions->Rule(7) != nullptr);
-  REQUIRE(actions->Rule(255) != nullptr);
-  original.state.learned_actions = {actions->Rule(1)->id, actions->Rule(7)->id,
-                                    actions->Rule(255)->id};
-  std::ranges::sort(original.state.learned_actions);
+  original.state.learned_actions = LegacyActionIdentities();
   auto document = LegacySample(original);
   SECTION("conversion") {
     const auto decoded = Save::Decode(document.dump());

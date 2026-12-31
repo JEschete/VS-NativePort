@@ -82,7 +82,8 @@ approved Enhanced controls.
   M5 still defines the supported fidelity rules and unsupported modes; no competing synthesis backend is authorized.
 - **Q6 Save encoding and migration:** the initial native-only milestone uses versioned JSON with semantic
   Game-owned fields, strict validation and explicit version handling. Engine storage remains payload-agnostic.
-  [Launcher transfers](../TESTER_RELEASE.md#transfer-saves) support raw USA `.srm` and `.mcd` cards.
-  No memory-card-image runtime or native-struct serialization is required.
+  [Transfers](../TESTER_RELEASE.md#transfer-saves) support raw 128 KiB USA `.srm` and `.mcd` cards.
+  [Enhanced Data > Load](https://github.com/JEschete/VS-NativePort/issues/113) copies saved
+  checkpoints to empty destinations only; it never mounts a card as gameplay storage.
 - **Q7 Reference evidence:** select extractable canonical fields and reference checkpoints in M2. Do not assume a
   comparable original-game state hash already exists because the roadmap names it.
