@@ -22,6 +22,7 @@
 #include "Content/NativeText.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
+#include "Input/Bindings.hpp"
 #include "Menu/Framework/CategoryIcons.hpp"
 #include "Menu/VariableText.hpp"
 #include "Platform/Enhancements.hpp"
@@ -1191,14 +1192,26 @@ constexpr std::array<std::string_view, 10> kConfigFeatures{{
     "window-mode",
     "frame-interpolation",
 }};
-constexpr int kConfigBack = static_cast<int>(kConfigFeatures.size());
+constexpr std::array<std::string_view, 2> kModFeatures{{
+    "control-remapping",
+    "edit-controls",
+}};
+
+std::span<const std::string_view> Features(CommandPage page) {
+  if (page == CommandPage::kMods) return kModFeatures;
+  return kConfigFeatures;
+}
+
 constexpr int kConfigFirst = kPanelMessageRow + 1;
 constexpr int kConfigWidth = 156;
 
 std::string ConfigLabel(const Platform::EnhancementSettings& settings,
-                        int index) {
-  const auto id = kConfigFeatures.at(index);
+                        std::string_view id) {
   const auto mode = settings.Mode(id);
+  if (id == "edit-controls") return "Edit controls";
+  if (id == "control-remapping") {
+    return mode == "on" ? "Controls: Custom" : "Controls: Original";
+  }
   if (id == "vsync") return mode == "on" ? "VSync: On" : "VSync: Off";
   if (id == "control-help") {
     return mode == "on" ? "Button guide: On" : "Button guide: Off";
@@ -1238,34 +1251,41 @@ std::string ConfigLabel(const Platform::EnhancementSettings& settings,
   return std::format("Frame limit: {} FPS", mode);
 }
 
+void SettingsRow(Context& ctx, bool opening, int index, int width,
+                 std::string_view label) {
+  const int x = kScreenWidth - width;
+  if (opening) {
+    SlidePanelRow(ctx, index, x, label,
+                  index == kConfigFirst + ctx.state.main_menu.panel.choice);
+    return;
+  }
+  const auto& current = ctx.state.row_text.at(index).label;
+  if (!current || current->id != label) {
+    PlaceNativeCommand(ctx,
+                       {.row = index,
+                        .x = x,
+                        .y = kFirstRowY + index * kEnhancedRowSpacing,
+                        .w = width},
+                       label);
+  }
+}
+
 void ConfigRows(Context& ctx, const Platform::EnhancementControls& controls,
                 bool opening) {
-  const auto line = [&](int index, int width, std::string_view label) {
-    const int x = kScreenWidth - width;
-    if (opening) {
-      SlidePanelRow(ctx, index, x, label,
-                    index == kConfigFirst + ctx.state.main_menu.panel.choice);
-      return;
-    }
-    const auto& current = ctx.state.row_text.at(index).label;
-    if (!current || current->id != label) {
-      PlaceNativeCommand(ctx,
-                         {.row = index,
-                          .x = x,
-                          .y = kFirstRowY + index * kEnhancedRowSpacing,
-                          .w = width},
-                         label);
-    }
-  };
-  const auto help = controls.settings.IsBase("control-help")
-                        ? "Left / Right to change."
-                        : "Square: Button guide";
-  line(kPanelMessageRow, kScreenWidth - kPanelX,
-       controls.notice.empty() ? help : controls.notice);
-  for (int i = 0; i < kConfigBack; ++i) {
-    line(kConfigFirst + i, kConfigWidth, ConfigLabel(controls.settings, i));
+  const auto page = ctx.state.main_menu.panel.page;
+  const auto features = Features(page);
+  const auto help =
+      page == CommandPage::kMods || controls.settings.IsBase("control-help")
+          ? "Left / Right to change."
+          : "Square: Button guide";
+  SettingsRow(ctx, opening, kPanelMessageRow, kScreenWidth - kPanelX,
+              controls.notice.empty() ? help : controls.notice);
+  int row = kConfigFirst;
+  for (const auto id : features) {
+    SettingsRow(ctx, opening, row++, kConfigWidth,
+                ConfigLabel(controls.settings, id));
   }
-  line(kConfigFirst + kConfigBack, kBackWidth, "BACK");
+  SettingsRow(ctx, opening, row, kBackWidth, "BACK");
 }
 
 template <typename Index>
@@ -1275,9 +1295,8 @@ Index StepChoice(Index current, Index last, bool backwards) {
 }
 
 void ChangeConfig(Context& ctx, Platform::EnhancementControls& controls,
-                  int choice, bool backwards) {
+                  std::string_view feature, bool backwards) {
   auto& settings = controls.settings;
-  const auto feature = kConfigFeatures.at(choice);
   const auto modes = settings.PlayerModes(feature);
   const auto current = std::ranges::find(modes, settings.Mode(feature));
   if (current == modes.end()) {
@@ -1325,43 +1344,178 @@ void ShowGuide(Context& ctx, int page) {
   SlidePanelRow(ctx, row, kGuideX, "Left / Right: Page    Cross: Back", true);
 }
 
+void OpenCommandPanel(Context& ctx, CommandPage page, int selected = 0);
+
+void SelectSetting(Context& ctx, int last) {
+  const int selected = ctx.state.main_menu.panel.choice;
+  for (int i = 0; i <= last; ++i) {
+    MenuItem(ctx, kConfigFirst + i).selected = selected == i;
+  }
+  PointAtCommand(ctx, MenuItem(ctx, kConfigFirst + selected));
+}
+
+enum BindingRow {
+  kDeviceRow,
+  kActionRow,
+  kInputRow,
+  kApplyRow,
+  kResetRow,
+  kBindingsBack
+};
+
+void BindingRows(Context& ctx, const Platform::EnhancementControls& controls,
+                 bool opening) {
+  const auto& panel = ctx.state.main_menu.panel;
+  const auto& profile = *controls.bindings;
+  const auto action = Input::kActions.at(panel.action);
+  const auto owner = profile.Owner(panel.gamepad, panel.candidate);
+  const auto current = profile.Primary(action, panel.gamepad);
+  const auto apply =
+      owner && *owner != action
+          ? std::format("Swap with {}", Input::ActionName(*owner))
+          : std::string("Apply binding");
+  constexpr int kWidth = 196;
+  const auto row = [&](int i, std::string_view text) {
+    SettingsRow(ctx, opening, kConfigFirst + i, kWidth, text);
+  };
+  SettingsRow(
+      ctx, opening, kPanelMessageRow, kScreenWidth - kPanelX,
+      controls.notice.empty() ? "Left / Right to choose." : controls.notice);
+  row(kDeviceRow, panel.gamepad ? "Device: Controller" : "Device: Keyboard");
+  row(kActionRow, std::format("{}: {}", Input::ActionName(action),
+                              current.empty() ? "None" : current));
+  row(kInputRow, std::format("New: {}", panel.candidate));
+  row(kApplyRow, apply);
+  row(kResetRow, panel.reset_pending ? "Confirm reset?" : "Reset to original");
+  SettingsRow(ctx, opening, kConfigFirst + kBindingsBack, kBackWidth, "BACK");
+}
+
+void ChooseBinding(CommandPanel& panel, const Input::BindingProfile& profile,
+                   bool backwards) {
+  if (panel.choice == kDeviceRow) {
+    panel.gamepad = !panel.gamepad;
+  } else if (panel.choice == kActionRow) {
+    panel.action =
+        StepChoice(panel.action, Input::kActions.size() - 1, backwards);
+  } else {
+    panel.candidate =
+        Input::StepBinding(panel.gamepad, panel.candidate, backwards);
+    return;
+  }
+  panel.candidate =
+      profile.Primary(Input::kActions.at(panel.action), panel.gamepad);
+  if (panel.candidate.empty()) {
+    panel.candidate = Input::StepBinding(panel.gamepad, {}, false);
+  }
+}
+
+void ApplyBinding(Context& ctx, Platform::EnhancementControls& controls) {
+  auto& panel = ctx.state.main_menu.panel;
+  auto& profile = *controls.bindings;
+  if (panel.choice == kResetRow && !panel.reset_pending) {
+    panel.reset_pending = true;
+    controls.notice = "Circle again to reset.";
+    return;
+  }
+  const auto action = Input::kActions.at(panel.action);
+  const auto result =
+      panel.reset_pending
+          ? profile.Reset()
+          : profile.Assign(action, panel.gamepad, panel.candidate);
+  panel.reset_pending = false;
+  if (!result) {
+    Core::LogWarn("input", "Binding change refused: {}", result.error());
+    ctx.host.PlaySound(MenuSound::kInvalid);
+    controls.notice = "Not saved. Check bindings.";
+    return;
+  }
+  panel.candidate = profile.Primary(action, panel.gamepad);
+  controls.notice = controls.settings.IsBase("control-remapping")
+                        ? "Saved. Select Custom to use."
+                        : "Custom controls saved.";
+}
+
+void UpdateBindings(Context& ctx, Platform::EnhancementControls& controls) {
+  auto& panel = ctx.state.main_menu.panel;
+  const auto buttons = ctx.host.Input();
+  const bool select = (buttons.pressed & kPadRRight) != 0;
+  if ((buttons.pressed & (kPadRUp | kPadRDown)) != 0 ||
+      (select && panel.choice == kBindingsBack)) {
+    controls.notice = {};
+    ctx.host.PlaySound(MenuSound::kLeave);
+    OpenCommandPanel(ctx, CommandPage::kMods, 1);
+    return;
+  }
+  const bool vertical = (buttons.pressed & (kPadLUp | kPadLDown)) != 0;
+  const bool horizontal = (buttons.repeat & (kPadLLeft | kPadLRight)) != 0;
+  if (vertical || horizontal || select) {
+    ctx.host.PlaySound(MenuSound::kChange);
+    controls.notice = {};
+    if (vertical || horizontal) panel.reset_pending = false;
+    if (vertical) {
+      panel.choice = StepChoice(panel.choice, static_cast<int>(kBindingsBack),
+                                (buttons.pressed & kPadLUp) != 0);
+    } else if (panel.choice <= kInputRow) {
+      ChooseBinding(panel, *controls.bindings,
+                    (buttons.repeat & kPadLLeft) != 0);
+    } else if (select && !horizontal) {
+      ApplyBinding(ctx, controls);
+    }
+    BindingRows(ctx, controls, false);
+  }
+  SelectSetting(ctx, kBindingsBack);
+}
+
 void UpdateConfig(Context& ctx, const Settings& settings,
                   Platform::EnhancementControls& controls) {
   auto& choice = ctx.state.main_menu.panel.choice;
+  const auto page = ctx.state.main_menu.panel.page;
+  const auto features = Features(page);
+  const auto back = static_cast<int>(features.size());
   const auto pressed = ctx.host.Input().pressed;
-  if ((pressed & kPadRLeft) != 0 && !controls.settings.IsBase("control-help")) {
+  if (page == CommandPage::kConfig && (pressed & kPadRLeft) != 0 &&
+      !controls.settings.IsBase("control-help")) {
     ctx.host.PlaySound(MenuSound::kSelect);
     ShowGuide(ctx, 0);
     return;
   }
   const bool select = (pressed & kPadRRight) != 0;
-  if ((pressed & (kPadRUp | kPadRDown)) != 0 ||
-      (select && choice == kConfigBack)) {
+  if ((pressed & (kPadRUp | kPadRDown)) != 0 || (select && choice == back)) {
     ctx.host.PlaySound(MenuSound::kLeave);
     PrepareMainMenu(ctx, 1, settings);
     return;
   }
   if ((pressed & (kPadLUp | kPadLDown)) != 0) {
-    choice = StepChoice(choice, kConfigBack, (pressed & kPadLUp) != 0);
+    choice = StepChoice(choice, back, (pressed & kPadLUp) != 0);
     ctx.host.PlaySound(MenuSound::kChange);
-  } else if (choice != kConfigBack &&
+  } else if (choice != back &&
              (select || (pressed & (kPadLLeft | kPadLRight)))) {
-    ChangeConfig(ctx, controls, choice, (pressed & kPadLLeft) != 0);
+    const auto id = features[choice];
+    if (id == "edit-controls" && controls.bindings) {
+      controls.notice = {};
+      ctx.state.main_menu.panel = {.page = CommandPage::kBindings};
+      std::ranges::fill(ctx.host.Rows(), MenuRow{});
+      SlidePanelRow(ctx, 0, kEntryTitleX, "CONTROLS");
+      ctx.state.main_menu.panel.candidate =
+          controls.bindings->Primary(Input::kActions.front(), true);
+      BindingRows(ctx, controls, true);
+      ctx.host.PlaySound(MenuSound::kSelect);
+      return;
+    }
+    ChangeConfig(ctx, controls, id, (pressed & kPadLLeft) != 0);
   }
   ConfigRows(ctx, controls, false);
-  for (int i = 0; i <= kConfigBack; ++i) {
-    MenuItem(ctx, kConfigFirst + i).selected = choice == i;
-  }
-  PointAtCommand(ctx, MenuItem(ctx, kConfigFirst + choice));
+  SelectSetting(ctx, back);
 }
 
-void OpenCommandPanel(Context& ctx, CommandPage page, int selected = 0) {
+void OpenCommandPanel(Context& ctx, CommandPage page, int selected) {
   const auto text = CommandPanelText(page);
   ctx.state.main_menu.panel = {.page = page, .choice = selected};
   std::ranges::fill(ctx.host.Rows(), MenuRow{});
   SetCommandLabel(ctx, MenuCommand::kMenu);
   SlidePanelRow(ctx, 0, kEntryTitleX, text.title, true);
-  if (page == CommandPage::kConfig && ctx.state.controls) {
+  if ((page == CommandPage::kConfig || page == CommandPage::kMods) &&
+      ctx.state.controls) {
     ConfigRows(ctx, *ctx.state.controls, true);
     return;
   }
@@ -1405,7 +1559,13 @@ void UpdateCommandPanel(Context& ctx, const Settings& settings) {
     }
     return;
   }
-  if (page == CommandPage::kConfig && ctx.state.controls) {
+  if (page == CommandPage::kBindings && ctx.state.controls &&
+      ctx.state.controls->bindings) {
+    UpdateBindings(ctx, *ctx.state.controls);
+    return;
+  }
+  if ((page == CommandPage::kConfig || page == CommandPage::kMods) &&
+      ctx.state.controls) {
     UpdateConfig(ctx, settings, *ctx.state.controls);
     return;
   }

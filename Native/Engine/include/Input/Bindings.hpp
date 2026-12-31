@@ -120,4 +120,33 @@ struct LoadedBindings {
 [[nodiscard]] LoadedBindings LoadBindingsFile(
     const std::filesystem::path& path, std::span<const Key> reserved = {});
 
+// A separate Enhanced profile. Editing one primary binding must not discard
+// the original host bindings or additional aliases in a hand-edited file.
+class BindingProfile {
+ public:
+  BindingProfile(Bindings original, std::filesystem::path path);
+  const Bindings& Original() const { return original_; }
+  const Bindings& Custom() const { return custom_; }
+  [[nodiscard]] std::expected<void, std::string> Validate() const;
+  [[nodiscard]] std::expected<void, std::string> Assign(Action action,
+                                                        bool gamepad,
+                                                        std::string_view input);
+  [[nodiscard]] std::expected<void, std::string> Reset();
+  [[nodiscard]] std::optional<Action> Owner(bool gamepad,
+                                            std::string_view input) const;
+  [[nodiscard]] std::string_view Primary(Action action, bool gamepad) const;
+  [[nodiscard]] bool TakeChange();
+
+ private:
+  std::expected<void, std::string> Save(Bindings next);
+  Bindings original_;
+  Bindings custom_;
+  std::filesystem::path path_;
+  std::string error_;
+  bool changed_ = false;
+};
+
+[[nodiscard]] std::string_view StepBinding(bool gamepad, std::string_view name,
+                                           bool backwards);
+
 }  // namespace VS::Input

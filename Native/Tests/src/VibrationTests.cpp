@@ -300,6 +300,30 @@ TEST_CASE("Suspended interactive gameplay ignores a background gamepad hold",
   CHECK(Tick(fixture.input).pressed == VS::Input::Cross);
 }
 
+TEST_CASE("Changing a live binding waits for release and preserves fresh taps",
+          "[input][remap][gamepad-handover]") {
+  RumbleFixture fixture;
+  const std::unique_ptr<SDL_Joystick, decltype(&SDL_CloseJoystick)> joystick(
+      SDL_OpenJoystick(fixture.device.id), SDL_CloseJoystick);
+  REQUIRE(joystick != nullptr);
+  VS::Input::BindingProfile profile(fixture.input.CurrentBindings(), {});
+  REQUIRE(profile.Assign(VS::Input::Action::kSquare, true, "South"));
+  const auto button = [&](bool down) {
+    REQUIRE(SDL_SetJoystickVirtualButton(joystick.get(),
+                                         SDL_GAMEPAD_BUTTON_SOUTH, down));
+    PumpInputEvents(fixture.input);
+    return Tick(fixture.input).pressed;
+  };
+  CHECK(button(true) == VS::Input::Cross);
+  for (const bool enabled : {true, false, true}) {
+    fixture.input.SetBindings(enabled ? profile.Custom() : profile.Original());
+    CHECK(Tick(fixture.input).held == 0);
+    CHECK(fixture.input.State().ability_presses == 0);
+    CHECK(button(false) == 0);
+    CHECK(button(true) == (enabled ? VS::Input::Square : VS::Input::Cross));
+  }
+}
+
 TEST_CASE("A short virtual pad tap is sampled once through its binding",
           "[input][gamepad-handover][chain-input]") {
   RumbleFixture fixture;

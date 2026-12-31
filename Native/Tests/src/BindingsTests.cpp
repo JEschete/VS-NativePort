@@ -290,6 +290,48 @@ TEST_CASE("Key and control names round-trip", "[input-bindings]") {
   }
 }
 
+TEST_CASE(
+    "Custom primary changes swap conflicts without changing aliases or the "
+    "original",
+    "[input-bindings][remap]") {
+  ScratchDirectory scratch;
+  auto base = Input::DefaultBindings();
+  base.keys.at(static_cast<std::size_t>(Action::kSquare))
+      .push_back(static_cast<Input::Key>(SDL_SCANCODE_SPACE));
+  const auto file = scratch.root / "input-custom.json";
+  Input::BindingProfile profile(base, file);
+  CHECK(profile.Owner(false, "X") == Action::kCross);
+  REQUIRE(profile.Assign(Action::kSquare, false, "X"));
+  REQUIRE(profile.Assign(Action::kCircle, true, "South"));
+  const Input::BindingProfile loaded(base, file);
+  CHECK(
+      PressKey(loaded.Custom(), SDL_SCANCODE_SPACE).Contains(Action::kSquare));
+  CHECK(PressKey(loaded.Custom(), SDL_SCANCODE_Z).Contains(Action::kCross));
+  CHECK(PressControl(loaded.Custom(), GamepadControl::kEast)
+            .Contains(Action::kCross));
+  CHECK(loaded.Original() == base);
+  REQUIRE(profile.Reset());
+  CHECK(profile.Custom() == base);
+}
+
+TEST_CASE(
+    "A binding edit cannot orphan a required action or overwrite a broken "
+    "profile",
+    "[input-bindings][remap]") {
+  ScratchDirectory scratch;
+  const auto file = scratch.root / "input-custom.json";
+  Input::BindingProfile profile(Input::DefaultBindings(), file);
+  CHECK_FALSE(profile.Assign(Action::kL3, false, "C"));
+  CHECK_FALSE(profile.TakeChange());
+  REQUIRE(profile.Assign(Action::kL3, false, "F"));
+  CHECK(profile.TakeChange());
+  std::ofstream(file) << "invalid";
+  Input::BindingProfile broken(Input::DefaultBindings(), file);
+  CHECK_FALSE(broken.Validate());
+  CHECK_FALSE(broken.Reset());
+  CHECK(ReadAll(file) == "invalid");
+}
+
 TEST_CASE("A missing bindings file is created with the defaults",
           "[input-bindings]") {
   const ScratchDirectory scratch;

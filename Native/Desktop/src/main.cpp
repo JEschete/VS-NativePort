@@ -699,9 +699,10 @@ class HostEnhancements {
  public:
   HostEnhancements(const RunSettings& run, Game::GameplayTrace* trace,
                    Render::Device& gpu, Platform::App& app,
-                   Render::FieldText& field)
+                   Render::FieldText& field, Input::InputSystem& input)
       : settings_(kDevelopmentEnhancements, std::span(&kProbeFeature, 1)),
         field_(field),
+        input_(input),
         window_(app.Window()),
         preferences_(run.enhancement_config),
         switches_(run.development_switches),
@@ -712,6 +713,7 @@ class HostEnhancements {
       if (!attached) throw std::logic_error(attached.error());
     }
     if (!run.enhanced) return;
+    AttachInput();
     const auto guide = settings_.Attach(
         "control-help", {"off", "on"}, [](std::string_view, std::string_view) {
           return std::expected<void, std::string>{};
@@ -770,6 +772,10 @@ class HostEnhancements {
   }
 
   void ApplyAt(u64 tick) {
+    if (bindings_ && bindings_->TakeChange() &&
+        !settings_.IsBase("control-remapping")) {
+      input_.SetBindings(bindings_->Custom());
+    }
     for (; !switches_.empty() && switches_.front().tick <= tick;
          switches_ = switches_.subspan(1)) {
       Request(switches_.front(), tick);
@@ -883,6 +889,29 @@ class HostEnhancements {
     return {};
   }
 
+  void AttachInput() {
+    const auto file = preferences_
+                          ? preferences_->parent_path() / "input-custom.json"
+                          : fs::path{};
+    bindings_.emplace(input_.CurrentBindings(), file);
+    controls_.bindings = &*bindings_;
+    const auto remap = settings_.Attach(
+        "control-remapping", {"off", "on"},
+        [this](std::string_view,
+               std::string_view to) -> std::expected<void, std::string> {
+          auto& profile = *controls_.bindings;
+          if (to == "on") {
+            if (auto valid = profile.Validate(); !valid) {
+              return valid;
+            }
+          }
+          input_.SetBindings(to == "on" ? profile.Custom()
+                                        : profile.Original());
+          return {};
+        });
+    if (!remap) throw std::logic_error(remap.error());
+  }
+
   void AttachDisplay(Render::Device& gpu) {
     auto scale = settings_.Attach(
         "resolution-scale", {"off", "2x", "3x", "4x", "6x"},
@@ -988,6 +1017,8 @@ class HostEnhancements {
 
   Platform::EnhancementSettings settings_;
   Render::FieldText& field_;
+  Input::InputSystem& input_;
+  std::optional<Input::BindingProfile> bindings_;
   SDL_Window* window_;
   Platform::EnhancementControls controls_{settings_};
   std::optional<fs::path> preferences_;
@@ -1132,7 +1163,7 @@ bool OpenDisplay(Platform::App& app, Render::Device& gpu,
 
 int RunGame(const RunSettings& settings, HostEnhancements& enhancements,
             Game::GameplayTrace* trace, Platform::App& app, Render::Device& gpu,
-            Render::FieldText& field_text) {
+            Render::FieldText& field_text, Input::InputSystem& input) {
   ConfigureGameRun(settings, trace);
   Audio::AudioDevice audio(settings.speed == 1);
   if (auto r = audio.Open(); !r) {
@@ -1142,8 +1173,6 @@ int RunGame(const RunSettings& settings, HostEnhancements& enhancements,
     ~MovieScope() { VS::Movie::Intro::StopLive(); }
   } movie_scope;
 
-  Input::InputSystem input;
-  LoadInputBindings(input, settings, trace, app.Window());
   Game::GameApp game({.save_directory = settings.save_directory,
                       .enhanced = settings.enhanced,
                       .controls = &enhancements.Controls()});
@@ -1258,7 +1287,9 @@ int RunDesktop(int argc, char** argv, Game::GameplayTrace* trace,
   if (!OpenDisplay(app, gpu, settings, trace)) return 1;
   const Render::ScopedNativeRenderer native_scope(gpu.Native());
   Render::FieldText field_text(gpu.Native());
-  HostEnhancements enhancements(settings, trace, gpu, app, field_text);
+  Input::InputSystem input;
+  LoadInputBindings(input, settings, trace, app.Window());
+  HostEnhancements enhancements(settings, trace, gpu, app, field_text, input);
   enhancements.ApplyAt(0);
   if (trace != nullptr) {
     RecordSessionStart(*trace, options, settings, enhancements);
@@ -1311,7 +1342,7 @@ int RunDesktop(int argc, char** argv, Game::GameplayTrace* trace,
     trace->Event("content.data",
                  {{"data_root", Platform::PathText(fs::absolute(*data_root))}});
   }
-  return RunGame(settings, enhancements, trace, app, gpu, field_text);
+  return RunGame(settings, enhancements, trace, app, gpu, field_text, input);
 }
 
 }  // namespace

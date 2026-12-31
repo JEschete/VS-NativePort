@@ -185,6 +185,10 @@ void InputSystem::ResetEdges() {
 void InputSystem::SetBindings(Bindings bindings) {
   m_bindings_ = std::move(bindings);
   ResetEdges();
+  Sticks sticks;
+  m_suppressed_ = SampleDevices(sticks);
+  m_block_left_ = Deflected(sticks.lx, sticks.ly);
+  m_block_right_ = Deflected(sticks.rx, sticks.ry);
 }
 
 void InputSystem::SetDevicesEnabled(bool enabled) {

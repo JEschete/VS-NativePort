@@ -21,6 +21,25 @@ Cross returns. This does not replace Quick Manual.
 R3 and L3 have no default keyboard key. In original analog mode a large
 right-stick deflection can also signal R3. The left stick moves Ashley.
 
+## Custom bindings (Enhanced)
+
+In **Mods > Edit controls**, move Up/Down between **Device**, the logical
+action and **New**. Use Left/Right to change the highlighted value. Hold
+Left/Right to scroll through physical inputs. The action row shows the
+current primary key or pad control. Select **Apply binding** with Circle.
+When a control already belongs to another action, the command names the
+swap instead. Nothing is assigned until you confirm. Cross discards the
+pending selection. To restore your original file, select **Reset to original**
+and confirm a second time.
+
+Set **Mods > Controls** to **Custom** to use the edits or **Original** to
+return to the file bindings. A held input must be released before its new
+action can fire. The game saves custom controls as `input-custom.json`
+beside the Enhanced preferences, separately from `input.json`. Extra
+aliases remain available. All controller actions and keyboard actions
+except the two stick clicks must remain bound. Invalid custom files are
+not overwritten. Vanilla and Combat Lab keep their own original bindings.
+
 ## Shortcuts while exploring
 
 When Ashley is ready and a menu is not already pending, **hold L2 first**.

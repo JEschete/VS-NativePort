@@ -29,6 +29,10 @@
 #include <string_view>
 #include <vector>
 
+namespace VS::Input {
+class BindingProfile;
+}
+
 namespace VS::Platform {
 
 enum class EnhancementCategory : std::uint8_t {
@@ -144,6 +148,7 @@ class EnhancementSettings {
 struct EnhancementControls {
   EnhancementSettings& settings;
   std::string_view notice{};
+  Input::BindingProfile* bindings = nullptr;
 };
 
 // Requests the preferences saved at `path`, logging its problems on the

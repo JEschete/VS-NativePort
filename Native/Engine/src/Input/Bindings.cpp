@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "Core/Log.hpp"
+#include "Platform/AtomicFile.hpp"
 #include "Platform/Paths.hpp"
 #include "nlohmann/json.hpp"
 
@@ -578,4 +579,141 @@ LoadedBindings LoadBindingsFile(const std::filesystem::path& path,
   return loaded;
 }
 
+namespace {
+std::expected<void, std::string> Reachable(const Bindings& bindings) {
+  for (const auto action : kActions) {
+    const auto index = Index(action);
+    const bool stick_click = action == Action::kL3 || action == Action::kR3;
+    if (bindings.gamepad.at(index).empty() ||
+        (!stick_click && bindings.keys.at(index).empty())) {
+      return std::unexpected(
+          std::format("Missing input: {}", ActionName(action)));
+    }
+  }
+  return {};
+}
+
+template <typename T>
+auto FindControl(std::vector<T>& controls, std::string_view name) {
+  return std::ranges::find(controls, name,
+                           [](T value) { return NameOf(value); });
+}
+
+template <typename T>
+bool AssignPrimary(std::array<std::vector<T>, kActionCount>& inputs,
+                   Action action, std::string_view name) {
+  const auto requested = ParseControl<T>(name);
+  if (!requested) return false;
+  auto& target = inputs.at(Index(action));
+  for (auto& row : inputs) {
+    auto owner = FindControl(row, name);
+    if (owner == row.end()) continue;
+    if (target.empty()) return false;
+    std::iter_swap(owner, target.begin());
+    return true;
+  }
+  if (target.empty()) {
+    target.push_back(*requested);
+  } else {
+    target.front() = *requested;
+  }
+  return true;
+}
+}  // namespace
+
+BindingProfile::BindingProfile(Bindings original, std::filesystem::path path)
+    : original_(std::move(original)),
+      custom_(original_),
+      path_(std::move(path)) {
+  if (path_.empty()) return;
+  std::error_code error;
+  if (!std::filesystem::exists(path_, error)) {
+    if (error) error_ = error.message();
+    return;
+  }
+  auto loaded = LoadBindingsFile(path_);
+  if (!loaded.diagnostics.empty()) {
+    error_ = "Check input-custom.json";
+    return;
+  }
+  custom_ = std::move(loaded.bindings);
+}
+
+std::expected<void, std::string> BindingProfile::Validate() const {
+  if (!error_.empty()) return std::unexpected(error_);
+  return Reachable(custom_);
+}
+
+std::expected<void, std::string> BindingProfile::Save(Bindings next) {
+  if (!error_.empty()) return std::unexpected(error_);
+  if (auto valid = Reachable(next); !valid) {
+    return valid;
+  }
+  if (!path_.empty()) {
+    std::error_code error;
+    if (path_.has_parent_path()) {
+      std::filesystem::create_directories(path_.parent_path(), error);
+    }
+    if (error) return std::unexpected(error.message());
+    auto result = Platform::WriteFileAtomically(path_, FormatBindings(next));
+    if (!result) return result;
+  }
+  custom_ = std::move(next);
+  changed_ = true;
+  return {};
+}
+
+std::expected<void, std::string> BindingProfile::Assign(
+    Action action, bool gamepad, std::string_view input) {
+  auto next = custom_;
+  if (!(gamepad ? AssignPrimary(next.gamepad, action, input)
+                : AssignPrimary(next.keys, action, input))) {
+    return std::unexpected("Cannot leave an action unbound");
+  }
+  return Save(std::move(next));
+}
+
+std::expected<void, std::string> BindingProfile::Reset() {
+  return Save(original_);
+}
+bool BindingProfile::TakeChange() { return std::exchange(changed_, false); }
+
+std::optional<Action> BindingProfile::Owner(bool gamepad,
+                                            std::string_view input) const {
+  const auto owns = [input](const auto& list) {
+    return std::ranges::any_of(
+        list, [input](auto item) { return NameOf(item) == input; });
+  };
+  for (const auto action : kActions) {
+    const auto index = Index(action);
+    if (gamepad ? owns(custom_.gamepad.at(index))
+                : owns(custom_.keys.at(index))) {
+      return action;
+    }
+  }
+  return std::nullopt;
+}
+
+std::string_view BindingProfile::Primary(Action action, bool gamepad) const {
+  const auto first = [](const auto& list) {
+    return list.empty() ? std::string_view{} : NameOf(list.front());
+  };
+  return gamepad ? first(custom_.gamepad.at(Index(action)))
+                 : first(custom_.keys.at(Index(action)));
+}
+
+std::string_view StepBinding(bool gamepad, std::string_view name,
+                             bool backwards) {
+  const auto count = gamepad ? kControlNames.size() : std::size(kKeyNames);
+  const auto control = [gamepad](std::size_t i) {
+    return gamepad ? kControlNames.at(i) : kKeyNames[i].name;
+  };
+  for (std::size_t i = 0; i < count; ++i) {
+    if (control(i) == name) {
+      if (backwards) return control(i == 0 ? count - 1 : i - 1);
+      return control(i + 1 == count ? 0 : i + 1);
+    }
+  }
+  return control(backwards ? count - 1 : 0);
+}
 }  // namespace VS::Input

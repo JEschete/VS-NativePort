@@ -78,7 +78,7 @@ preferences untouched. Running `VS.Desktop.exe` directly defaults to Vanilla.
 **Enhanced** adds **Config**, **Mods** and **Exit** below **Quick Manual**.
 In **Config**, use Up/Down to choose a row and Left/Right or Circle to
 change it. Changes apply immediately and the launcher profile remembers
-them. **Mods** is empty.
+them. **Mods** contains optional changes to how the game controls.
 
 - **VSync** starts On. Off requests immediate presentation; some displays
   do not support it and tearing is possible without variable refresh.

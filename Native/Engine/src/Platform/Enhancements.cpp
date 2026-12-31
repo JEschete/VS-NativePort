@@ -44,11 +44,13 @@ constexpr EnhancementFeature Improvement(
           .availability = availability};
 }
 
-constexpr EnhancementFeature Mod(std::string_view id, std::uint16_t issue) {
+constexpr EnhancementFeature Mod(
+    std::string_view id, std::uint16_t issue,
+    EnhancementAvailability availability = EnhancementAvailability::kPlanned) {
   return {.id = id,
           .issue = issue,
           .category = EnhancementCategory::kMod,
-          .availability = EnhancementAvailability::kPlanned};
+          .availability = availability};
 }
 
 // #95 (timing) and #106 (chain input) are baseline correctness with no switch.
@@ -63,7 +65,7 @@ constexpr std::array kPhaseTwo{
     Improvement("vsync", 94, EnhancementAvailability::kApproved),
     Improvement("frame-pacing", 94, EnhancementAvailability::kApproved),
     Improvement("loading-prefetch", 96, EnhancementAvailability::kApproved),
-    Mod("control-remapping", 98),
+    Mod("control-remapping", 98, EnhancementAvailability::kApproved),
     Improvement("control-help", 99, EnhancementAvailability::kApproved),
     Improvement("device-prompts", 100),
     Mod("stick-dead-zone", 101),
