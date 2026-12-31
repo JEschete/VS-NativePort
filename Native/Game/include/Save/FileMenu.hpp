@@ -78,20 +78,6 @@ struct FileMenuInput {
   bool cancel = false;
   bool up = false;
   bool down = false;
-  bool card = false;
-  bool change_format = false;
-  bool change_answer = false;
-};
-
-enum class CardCopyStep : std::uint8_t { kChoose, kConfirm, kNotice };
-struct CardCopy {
-  CardCopyStep step = CardCopyStep::kChoose;
-  bool importing = false;
-  bool srm = false;
-  int slot = 0;
-  int file = 1;
-  bool affirmative = false;
-  std::string notice;
 };
 
 struct FileMenu {
@@ -109,11 +95,7 @@ struct FileMenu {
   int row = 0;
   FileMenuResult notice_result = FileMenuResult::kRunning;
   FileWindow rows{};
-  bool card_enabled = false;
-  std::optional<CardCopy> copy;
 };
-
-[[nodiscard]] bool CanCopyCard(const FileMenu& menu);
 
 // The picker and the slot the next save or container picker opens on. Load
 // pickers open on the newest save instead.
@@ -164,8 +146,6 @@ class FileMenuHost {
   // cannot become the native inventory.
   virtual std::expected<void, std::string> OpenConfirmedContainer() = 0;
   virtual std::expected<void, std::string> ResumeConfirmedSelection() = 0;
-  [[nodiscard]] virtual bool CardTransfersEnabled() const = 0;
-  virtual std::expected<void, std::string> CopyCard(const FileMenu& menu) = 0;
 };
 
 // The settings counters after one save: refused once the generation is at

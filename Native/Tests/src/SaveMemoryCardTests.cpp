@@ -39,7 +39,7 @@
 #include "Save/MemoryCard/GameFilesLive.hpp"
 #include "Save/MemoryCard/SaveImage.hpp"
 #include "Save/MenuAssetsLive.hpp"
-#include "Save/NativeFiles.hpp"
+#include "Save/NativeSnapshot.hpp"
 #include "Save/Snapshot.hpp"
 #include "Save/SnapshotLive.hpp"
 #include "State/Ashley.hpp"
@@ -2788,16 +2788,16 @@ TEST_CASE("Offline card decode checks storage beyond the gameplay header",
   }
 }
 
-TEST_CASE(
-    "Native menu slot 99 exports to card file five and imports to slot one",
-    "[extract][card-transfer]") {
+TEST_CASE("Launcher slot 99 exports to card file five and imports to slot one",
+          "[extract][card-transfer]") {
   const CardFixture fixture;
-  native::CardTransfer request{TransferDirection::kExport,
-                               fixture.path,
-                               fixture.scratch.Root() / "saves",
-                               fs::path("Native") / "data",
-                               99,
-                               5};
+  native::CardTransfer request{
+      TransferDirection::kExport,
+      fixture.scratch.Root() / GENERATE("card.srm", "card.mcd"),
+      fixture.scratch.Root() / "saves",
+      fs::path("Native") / "data",
+      99,
+      5};
   if (!fs::is_regular_file(request.data / "files.tsv")) {
     SKIP("Prepared game data required for native transfer");
   }
@@ -2811,42 +2811,9 @@ TEST_CASE(
   if (!imported) FAIL(imported.error());
   CheckTransferredFile(request.saves / "slot00.vssave");
   CHECK_FALSE(native::TransferSave(request));
+  CHECK_FALSE(fs::exists(request.saves / "slot00.vssave.bak"));
   CHECK(VS::test_support::ReadTestFile(request.saves / "slot98.vssave") ==
         *encoded);
-}
-
-namespace {
-void CheckLiveCardExport(const fs::path& saves) {
-  native::FileInfo source{
-      98, native::FileStatus::kValid, TransferCheckpoint(), {}};
-  const auto exported = native::CopyCardFile(saves, source, true, 5);
-  if (!exported) FAIL(exported.error());
-  const auto card_path = saves / "transfer.srm";
-  const auto before = CardBytes(card_path);
-  CHECK_FALSE(native::CopyCardFile(saves, source, true, 5));
-  CHECK(CardBytes(card_path) == before);
-}
-}  // namespace
-
-TEST_CASE("Live card copies use the active catalogs and never overwrite",
-          "[extract][card-transfer][card-live]") {
-  const auto root = fs::path("Native") / "data";
-  if (!fs::is_regular_file(root / "files.tsv")) {
-    SKIP("Prepared game data required for live transfer");
-  }
-  const CardFixture fixture;
-  disc::DataStore::ScopedOverride restore;
-  REQUIRE(disc::DataStore::OpenShared(root));
-  const auto* store = disc::DataStore::Get();
-  const auto saves = fixture.scratch.Root();
-  CheckLiveCardExport(saves);
-  native::FileInfo target{0, native::FileStatus::kEmpty, std::nullopt, {}};
-  const auto imported = native::CopyCardFile(saves, target, true, 5);
-  if (!imported) FAIL(imported.error());
-  CheckTransferredFile(saves / "slot00.vssave");
-  CHECK_FALSE(native::CopyCardFile(saves, target, true, 5));
-  CHECK_FALSE(fs::exists(saves / "slot00.vssave.bak"));
-  CHECK(disc::DataStore::Get() == store);
 }
 
 TEST_CASE("Confirmed replacement keeps the prior native save and whole card",

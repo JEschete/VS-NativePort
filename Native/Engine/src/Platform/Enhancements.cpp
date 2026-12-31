@@ -130,7 +130,6 @@ constexpr std::array kPhaseTwo{
     Mod("weapon-shortcut", 110),
     Mod("container-access", 111),
     Improvement("equipment-compare", 112),
-    Improvement("card-import-export", 113, EnhancementAvailability::kApproved),
     Improvement("interface-scale", 114, EnhancementAvailability::kApproved),
     Improvement("hud-layout", 756, EnhancementAvailability::kApproved),
 };
@@ -362,6 +361,12 @@ std::expected<Json, std::string> ParsePreferences(std::string_view text) {
   const auto features = root.find("features");
   if (features == root.end() || !features->is_object()) {
     return std::unexpected("\"features\" must map feature names to modes");
+  }
+  // Older v1 profiles enabled the retired in-game copy command.
+  const auto transfer = features->find("card-import-export");
+  if (transfer != features->end() &&
+      (*transfer == "on" || *transfer == "off")) {
+    features->erase(transfer);
   }
   return root;
 }

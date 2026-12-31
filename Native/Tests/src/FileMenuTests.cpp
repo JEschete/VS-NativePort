@@ -64,8 +64,6 @@ class FakeFileHost final : public file_menu::FileMenuHost {
   int empty_opens = 0;
   int opens = 0;
   int resumes = 0;
-  bool cards = false;
-  std::vector<file_menu::CardCopy> copies;
 
   file_menu::FileSlot& Slot(int slot) {
     return slots.at(static_cast<std::size_t>(slot));
@@ -127,14 +125,6 @@ class FakeFileHost final : public file_menu::FileMenuHost {
     if (resume_failure) return std::unexpected(*resume_failure);
     return {};
   }
-  bool CardTransfersEnabled() const override { return cards; }
-  std::expected<void, std::string> CopyCard(
-      const file_menu::FileMenu& menu) override {
-    if (!menu.copy) FAIL("Missing card copy request");
-    copies.push_back(*menu.copy);
-    if (write_error) return std::unexpected(*write_error);
-    return {};
-  }
 };
 
 using Entry = FileMenuResult (*)(file_menu::FileMenuSession&,
@@ -167,75 +157,8 @@ struct Picker {
     REQUIRE(Frame(entry, kAccept) == FileMenuResult::kRunning);
     REQUIRE(session.menu.phase == FileMenuPhase::kExecute);
   }
-  void CopyFifthFile() {
-    const auto load = file_menu::UpdateDataLoadMenu;
-    Open(load);
-    Frame(load, kDown);
-    Frame(load, {.card = true});
-    Frame(load, kUp);
-    Frame(load, {.change_format = true});
-    Frame(load, kAccept);
-    Frame(load, {.change_answer = true});
-    Frame(load, kAccept);
-  }
 };
 }  // namespace
-
-TEST_CASE(
-    "Card copy is confined to eligible slots of the enabled Data load picker",
-    "[save-menu][file-menu][card-live]") {
-  Picker picker;
-  picker.Open(file_menu::UpdateDataLoadMenu);
-  CHECK_FALSE(file_menu::CanCopyCard(picker.session.menu));
-  picker.host.cards = true;
-  picker.Open(file_menu::UpdateDataLoadMenu, 2);
-  CHECK_FALSE(file_menu::CanCopyCard(picker.session.menu));
-  picker.Open(file_menu::UpdateLoadMenu);
-  CHECK_FALSE(file_menu::CanCopyCard(picker.session.menu));
-  picker.Open(file_menu::UpdateDataSaveMenu);
-  CHECK_FALSE(file_menu::CanCopyCard(picker.session.menu));
-  picker.Open(file_menu::UpdateContainerMenu);
-  CHECK_FALSE(file_menu::CanCopyCard(picker.session.menu));
-  picker.Store(0, GENERATE(SlotStatus::kInvalid, SlotStatus::kRecovered));
-  picker.Open(file_menu::UpdateDataLoadMenu);
-  CHECK_FALSE(file_menu::CanCopyCard(picker.session.menu));
-}
-
-TEST_CASE("Card copy defaults to No and a held direction cannot grant consent",
-          "[save-menu][file-menu][card-live]") {
-  Picker picker;
-  picker.host.cards = true;
-  const auto load = file_menu::UpdateDataLoadMenu;
-  picker.Open(load);
-  picker.Frame(load, {.card = true});
-  picker.Frame(load, kAccept);
-  picker.Frame(load, kUp);
-  picker.Frame(load, kAccept);
-  CHECK(picker.host.copies.empty());
-  picker.Frame(load, kCancel);
-  CHECK_FALSE(picker.session.menu.copy);
-  CHECK(picker.host.resumes == 0);
-}
-
-TEST_CASE(
-    "Card transfer keeps independent file numbers and refreshes the preview",
-    "[save-menu][file-menu][card-live]") {
-  Picker picker;
-  const bool importing = GENERATE(true, false);
-  picker.host.cards = true;
-  if (!importing) picker.Store(1, SlotStatus::kValid);
-  picker.CopyFifthFile();
-  REQUIRE(picker.host.copies.size() == 1);
-  const auto& copy = picker.host.copies.front();
-  CHECK(copy.importing == importing);
-  CHECK(copy.slot == 2);
-  CHECK(copy.file == 5);
-  CHECK(copy.srm);
-  CHECK(picker.host.forgets == 1);
-  picker.Frame(file_menu::UpdateDataLoadMenu, kAccept);
-  CHECK(picker.session.menu.phase == FileMenuPhase::kRead);
-  CHECK(picker.host.resumes == 0);
-}
 
 TEST_CASE("Save pickers open on the window around the last chosen slot",
           "[save-menu][file-menu]") {

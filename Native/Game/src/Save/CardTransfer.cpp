@@ -10,10 +10,8 @@
 #include <memory>
 #include <span>
 #include <string>
-#include <string_view>
 #include <system_error>
 #include <type_traits>
-#include <utility>
 #include <vector>
 
 #include "Actors/RoomActorCache.hpp"
@@ -21,7 +19,6 @@
 #include "Content/ConvertedZones.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/SaveScreenAssets.hpp"
-#include "Core/Log.hpp"
 #include "Items/InventoryModel.hpp"
 #include "Save/FileMenu.hpp"
 #include "Save/MemoryCard/ActionUnlockCodec.hpp"
@@ -525,55 +522,7 @@ Result<card::CardImage> OpenTransferCard(const CardTransfer& request) {
   return card::CardImage::Open(request.card);
 }
 
-Result<void> CopyFailure(std::string message, std::string_view detail) {
-  Core::LogWarn("card.transfer", "{}: {}", message, detail);
-  return std::unexpected(std::move(message));
-}
 }  // namespace
-
-Result<void> CopyCardFile(const fs::path& saves, FileInfo& selection, bool srm,
-                          int card_file) {
-  const auto* store = Store::Get();
-  if (!store || store->IsSaveTransfer() || !store->Actions() ||
-      !store->ItemsShared()) {
-    return CopyFailure("Missing game data", "No live transfer catalogs");
-  }
-  const bool importing = selection.status == FileStatus::kEmpty;
-  if ((!importing && selection.status != FileStatus::kValid) ||
-      importing == selection.document.has_value() || selection.slot < 0 ||
-      selection.slot >= kTransferSlots) {
-    return CopyFailure("Unavailable slot",
-                       "Cannot transfer the selected preview");
-  }
-  const CardTransfer request{
-      .direction =
-          importing ? TransferDirection::kImport : TransferDirection::kExport,
-      .card = saves / (srm ? "transfer.srm" : "transfer.mcd"),
-      .saves = saves,
-      .data = store->Root(),
-      .native_slot = selection.slot + 1,
-      .card_file = card_file};
-  if (const auto valid = CheckSelection(request); !valid) {
-    return CopyFailure("Invalid selection", valid.error());
-  }
-  auto image = OpenTransferCard(request);
-  if (!image) return CopyFailure("Cannot read card", image.error());
-  if (image->HasFile(card_file) != importing) {
-    return CopyFailure(importing ? "Card file empty" : "Card file in use",
-                       "Select a different card file");
-  }
-  const auto copied =
-      importing ? Import(request, *image, *store)
-                : WriteCardFile(request, *image, *store, *selection.document);
-  if (!copied) {
-    return CopyFailure(importing ? "Import failed" : "Export failed",
-                       copied.error());
-  }
-  Core::LogInfo("card.transfer", "{} native slot {} card {} file {}",
-                importing ? "Imported" : "Exported", request.native_slot,
-                srm ? "SRM" : "MCD", card_file);
-  return {};
-}
 
 Result<void> TransferSave(const CardTransfer& request) {
   if (auto valid = CheckSelection(request); !valid) {

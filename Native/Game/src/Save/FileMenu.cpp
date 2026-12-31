@@ -9,8 +9,6 @@
 #include <string_view>
 #include <utility>
 
-#include "Save/CardTransfer.hpp"
-
 namespace VS::Menu::Files {
 namespace {
 constexpr std::string_view kReading = "text.save.reading";
@@ -116,9 +114,6 @@ void Begin(FileMenuSession& session, FileMenuHost& host, const Request& request,
   menu.save = request.save;
   menu.container = request.save && init == kContainerSaveInit;
   menu.select_container = request.select_container;
-  menu.card_enabled = request.screen == FileMenuScreen::kData && init == 1 &&
-                      !request.save && !request.select_container &&
-                      host.CardTransfersEnabled();
   host.BeginScreen(menu.screen);
   const int start = StartSlot(session, host, request);
   menu.first_slot = std::clamp(start - 1, 0, kFileSlotCount - kFileRows);
@@ -204,75 +199,14 @@ void Accept(FileMenu& menu, FileMenuHost& host) {
   host.ShowStatus(menu.screen, ConfirmPrompt(menu, selected.status));
 }
 
-void ChooseCardFile(CardCopy& copy, FileMenuHost& host,
-                    const FileMenuInput& input) {
-  constexpr int kLastFile = Game::Save::kTransferCardFiles;
-  if (input.accept) {
-    copy.affirmative = false;
-    copy.step = CardCopyStep::kConfirm;
-    host.PlaySound(FileMenuSound::kSelect);
-  } else if (input.change_format || input.up || input.down) {
-    if (input.change_format) {
-      copy.srm = !copy.srm;
-    } else if (input.up) {
-      copy.file = copy.file == 1 ? kLastFile : copy.file - 1;
-    } else {
-      copy.file = copy.file == kLastFile ? 1 : copy.file + 1;
-    }
-    host.PlaySound(FileMenuSound::kChange);
-  }
-}
-
-void UpdateCardCopy(FileMenu& menu, FileMenuHost& host,
-                    const FileMenuInput& input) {
-  auto& copy = *menu.copy;
-  if (copy.step == CardCopyStep::kNotice) {
-    if (input.accept || input.cancel) {
-      menu.copy.reset();
-      menu.ready = false;
-      menu.phase = FileMenuPhase::kRead;
-      host.ShowStatus(menu.screen, kReading);
-    }
-  } else if (input.cancel || (copy.step == CardCopyStep::kConfirm &&
-                              input.accept && !copy.affirmative)) {
-    if (copy.step == CardCopyStep::kConfirm) {
-      copy.step = CardCopyStep::kChoose;
-    } else {
-      menu.copy.reset();
-    }
-    host.PlaySound(FileMenuSound::kLeave);
-  } else if (copy.step == CardCopyStep::kChoose) {
-    ChooseCardFile(copy, host, input);
-  } else if (input.accept) {
-    const auto result = host.CopyCard(menu);
-    copy.notice = result ? "Copy complete" : result.error();
-    copy.step = CardCopyStep::kNotice;
-    host.ForgetPreviews();
-    host.PlaySound(result ? FileMenuSound::kComplete : FileMenuSound::kInvalid);
-  } else if (input.change_answer) {
-    copy.affirmative = !copy.affirmative;
-    host.PlaySound(FileMenuSound::kChange);
-  }
-}
-
 FileMenuResult Pick(FileMenu& menu, FileMenuHost& host,
                     const FileMenuInput& input) {
-  if (menu.copy) {
-    UpdateCardCopy(menu, host, input);
-    return FileMenuResult::kRunning;
-  }
   if (input.cancel) {
     menu.phase = FileMenuPhase::kInactive;
     host.PlaySound(FileMenuSound::kLeave);
     return FileMenuResult::kLeft;
   }
-  if (input.card && CanCopyCard(menu)) {
-    const auto& slot = Selected(menu);
-    auto& copy = menu.copy.emplace();
-    copy.importing = slot.status == SlotStatus::kEmpty;
-    copy.slot = slot.slot + 1;
-    host.PlaySound(FileMenuSound::kSelect);
-  } else if (input.up || input.down) {
+  if (input.up || input.down) {
     Move(menu, host, input.up);
   } else if (input.accept) {
     Accept(menu, host);
@@ -401,17 +335,6 @@ FileMenuResult Update(FileMenuSession& session, FileMenuHost& host,
   return FileMenuResult::kRunning;
 }
 }  // namespace
-
-bool CanCopyCard(const FileMenu& menu) {
-  if (!menu.card_enabled || !menu.ready || menu.phase != FileMenuPhase::kPick ||
-      menu.copy) {
-    return false;
-  }
-  const auto& slot = menu.rows.at(static_cast<std::size_t>(menu.row));
-  return slot.slot >= 0 && slot.slot < Game::Save::kTransferSlots &&
-         (slot.status == SlotStatus::kEmpty ||
-          (slot.status == SlotStatus::kValid && slot.has_document));
-}
 
 std::optional<SaveCounters> AdvanceSaveCounters(SaveCounters counters,
                                                 bool clear_game) {

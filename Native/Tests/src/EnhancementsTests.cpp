@@ -142,12 +142,30 @@ TEST_CASE("Launcher display choices can be applied by Desktop on first launch",
   }
 }
 
+TEST_CASE("Old card transfer profiles remain editable without a game command",
+          "[enhancements][display-preferences]") {
+  ScratchPreferences prefs;
+  WriteText(
+      prefs.File(),
+      R"({"version":1,"features":{"card-import-export":"on","room-detail":"high","free-look":"on"}})");
+  EnhancementSettings settings(false);
+  Consumer consumer;
+  REQUIRE(settings.Attach("room-detail", Platform::DisplayModes("room-detail"),
+                          consumer.Applier()));
+  REQUIRE(settings.Attach("free-look", {"off", "on"}, consumer.Applier()));
+  REQUIRE(Platform::LoadEnhancementPreferences(settings, prefs.File()).empty());
+  REQUIRE(settings.ApplyPending().size() == 2);
+  CHECK(settings.Mode("room-detail") == "high");
+  CHECK(settings.Mode("free-look") == "on");
+  CHECK_FALSE(settings.FormatPreferences().contains("card-import-export"));
+}
+
 TEST_CASE("Launcher display saves preserve unrelated options",
           "[enhancements][display-preferences]") {
   ScratchPreferences prefs;
   WriteText(
       prefs.File(),
-      R"({"version":1,"features":{"free-look":"on","window-mode":"fullscreen","hud-layout":"on"}})");
+      R"({"version":1,"features":{"free-look":"on","window-mode":"fullscreen","hud-layout":"on","card-import-export":"off"}})");
   auto rows = Platform::LoadDisplayPreferences(prefs.File());
   if (!rows) FAIL(rows.error());
   const auto window =
@@ -160,6 +178,7 @@ TEST_CASE("Launcher display saves preserve unrelated options",
   CHECK(text.contains(R"("free-look": "on")"));
   CHECK(text.contains(R"("hud-layout": "on")"));
   CHECK(text.contains(R"("window-mode": "windowed")"));
+  CHECK_FALSE(text.contains("card-import-export"));
 }
 
 TEST_CASE("Launcher refuses damage after opening the display dialog",

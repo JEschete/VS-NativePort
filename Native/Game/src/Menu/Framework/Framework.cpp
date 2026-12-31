@@ -1246,7 +1246,7 @@ struct SettingRow {
   std::string_view id;
   std::string_view help;
 };
-constexpr std::array<SettingRow, 16> kConfigFeatures{{
+constexpr std::array<SettingRow, 15> kConfigFeatures{{
     {"vsync",
      "Match the display to\nreduce tearing. Turn\noff for unlocked FPS."},
     {"frame-pacing",
@@ -1254,9 +1254,6 @@ constexpr std::array<SettingRow, 16> kConfigFeatures{{
      "change."},
     {"loading-prefetch",
      "Prepare the next room\nduring a fade to\nreduce loading time."},
-    {"card-import-export",
-     "Copy saves between\nnative slots and US\n.srm or .mcd cards\nin Data. "
-     "Empty slots\nonly."},
     {"aspect-ratio",
      "Show more scenery\nat the sides. Movies\nand story scenes keep\ntheir "
      "own framing."},
@@ -1383,9 +1380,6 @@ std::string ConfigLabel(const Platform::EnhancementSettings& settings,
   }
   if (id == "loading-prefetch") {
     return mode == "on" ? "Room prefetch: On" : "Room prefetch: Off";
-  }
-  if (id == "card-import-export") {
-    return mode == "on" ? "Card transfer: On" : "Card transfer: Off";
   }
   if (id == "aspect-ratio") {
     return std::format("Aspect ratio: {}", mode == "off" ? "4:3" : mode);

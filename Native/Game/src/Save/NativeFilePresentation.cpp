@@ -27,7 +27,6 @@
 #include "Menu/FilesLive.hpp"
 #include "Menu/FilesLiveState.hpp"
 #include "Render/UiLayout.hpp"
-#include "Save/FileMenu.hpp"
 #include "Save/MenuAssetsLive.hpp"
 #include "Save/NativeFileText.hpp"
 #include "Title/SaveFiles.hpp"
@@ -68,9 +67,6 @@ constexpr unsigned kGlyphLowercase = 36;
 // These belong to the file-menu font atlas, not MAINMENU's button texture page.
 constexpr unsigned kCircleGlyph = 0xB0;
 constexpr unsigned kCrossGlyph = 0xB1;
-constexpr unsigned kSquareGlyph = 0xAF;
-constexpr unsigned kLeftGlyph = 0xB2;
-constexpr unsigned kRightGlyph = 0xB3;
 constexpr unsigned kUpGlyph = 0xB4;
 constexpr unsigned kDownGlyph = 0xB5;
 
@@ -368,17 +364,15 @@ void Card(const Frontend& frontend, const NativeFileScreen& screen,
   }
 }
 
-void BoundControls(const Frontend& frontend, bool card_available) {
+void BoundControls(const Frontend& frontend) {
   using enum Input::Action;
-  const auto legend = [card_available](bool compact) {
+  const auto legend = [](bool compact) {
     const auto key = [compact](Input::Action action) {
       return compact ? Input::CompactPrompt(action)
                      : std::string(Input::PromptName(action));
     };
-    auto text = std::format("{}/{} Select   {} Confirm   {} Back", key(kUp),
-                            key(kDown), key(kCircle), key(kCross));
-    if (card_available) text += std::format("   {} Card", key(kSquare));
-    return text;
+    return std::format("{}/{} Select   {} Confirm   {} Back", key(kUp),
+                       key(kDown), key(kCircle), key(kCross));
   };
   constexpr Point kOrigin{8, kControlsTop};
   constexpr std::size_t kMaxLetters = 50;
@@ -386,9 +380,9 @@ void BoundControls(const Frontend& frontend, bool card_available) {
   frontend.Ascii(text.size() > kMaxLetters ? legend(true) : text, kOrigin);
 }
 
-void Controls(const Frontend& frontend, bool card_available) {
+void Controls(const Frontend& frontend) {
   if (Input::DevicePromptsEnabled()) {
-    BoundControls(frontend, card_available);
+    BoundControls(frontend);
     return;
   }
   constexpr Point kUp{16, kControlsTop}, kDown{28, kControlsTop};
@@ -402,59 +396,6 @@ void Controls(const Frontend& frontend, bool card_available) {
   frontend.Ascii("Confirm", kConfirm);
   frontend.Glyph(kCrossGlyph, kCross);
   frontend.Ascii("Back", kBack);
-  if (card_available) {
-    constexpr Point kSquare{232, kControlsTop}, kCard{246, kControlsTop};
-    frontend.Glyph(kSquareGlyph, kSquare);
-    frontend.Ascii("Card", kCard);
-  }
-}
-
-void DrawCardCopy(const Frontend& frontend, const Menu::Files::CardCopy& copy) {
-  using Menu::Files::CardCopyStep;
-  constexpr int kWidth = 140, kLeft = kScreenWidth - kWidth;
-  constexpr int kTop = 34, kPitch = 16, kInset = 6, kHeight = 12;
-  constexpr int kArrowOffset = 14, kFarArrow = 26, kPromptRow = 3;
-  constexpr Point kFooter{8, 190};
-  const bool choosing = copy.step == CardCopyStep::kChoose;
-  const bool notice = copy.step == CardCopyStep::kNotice;
-  const auto line = [&](int row, std::string_view label, bool selected) {
-    const int top = kTop + row * kPitch;
-    frontend.Panel({kLeft, top}, {kWidth, kHeight}, selected, row == 0);
-    frontend.Ascii(label, {kLeft + kInset, top});
-  };
-  line(0,
-       std::format("{} SLOT {:02}", copy.importing ? "IMPORT TO" : "EXPORT",
-                   copy.slot),
-       false);
-  line(1, copy.srm ? "transfer.srm" : "transfer.mcd", choosing);
-  line(2, std::format("Card file   {}", copy.file), choosing);
-  if (choosing) {
-    frontend.Glyph(kLeftGlyph, {kLeft - kFarArrow, kTop + kPitch});
-    frontend.Glyph(kRightGlyph, {kLeft - kArrowOffset, kTop + kPitch});
-    frontend.Glyph(kUpGlyph, {kLeft - kFarArrow, kTop + 2 * kPitch});
-    frontend.Glyph(kDownGlyph, {kLeft - kArrowOffset, kTop + 2 * kPitch});
-  } else if (notice) {
-    line(kPromptRow, copy.notice, true);
-  } else {
-    constexpr int kChoiceWidth = 56, kChoiceX = kScreenWidth - kChoiceWidth;
-    constexpr int kCursorRise = 4;
-    line(kPromptRow, "Confirm copy", false);
-    for (int index = 0; index < 2; ++index) {
-      const int top = kTop + (kPromptRow + 1 + index) * kPitch;
-      const bool selected = copy.affirmative == (index == 1);
-      frontend.Panel({kChoiceX, top}, {kChoiceWidth, kHeight}, selected);
-      frontend.Ascii(index == 0 ? "NO" : "YES", {kChoiceX + kInset, top});
-      if (selected) {
-        frontend.Sprite({kChoiceX - kArrowOffset, top - kCursorRise},
-                        kCursorSprite);
-      }
-    }
-  }
-  Controls(frontend, false);
-  frontend.Ascii(choosing ? "Use empty destinations only"
-                 : notice ? "Return to local saves"
-                          : "Copy the selected save",
-                 kFooter);
 }
 
 void Confirmation(const Frontend& frontend, bool affirmative) {
@@ -530,10 +471,6 @@ void DrawNativeFileScreenImpl(const NativeFileScreen& screen,
     return;
   }
   const Frontend frontend(screen.title, state);
-  if (screen.copy) {
-    DrawCardCopy(frontend, *screen.copy);
-    return;
-  }
   // F02756/F03623 _drawFileMenuElement: original gradient, 64x32 artwork,
   // NO.xx, label/digit sprites and HP/MP bars; no PS1 card-summary backend.
   frontend.Panel(kOperationHeader, kHeaderSize, false, true);
@@ -552,7 +489,7 @@ void DrawNativeFileScreenImpl(const NativeFileScreen& screen,
       .area = {0, 0, 33, 7}, .u = 64, .v = 145, .palette = 13};
   constexpr Point kCautionPosition{10, 181};
   frontend.Sprite(kCautionPosition, kCaution);
-  Controls(frontend, screen.card_available);
+  Controls(frontend);
   if (screen.confirmation) Confirmation(frontend, screen.affirmative);
   if (text != nullptr) {
     DrawNativeFileText(*text, screen.confirmation);

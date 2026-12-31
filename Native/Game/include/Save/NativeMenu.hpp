@@ -9,7 +9,6 @@ namespace VS::Game::Save {
 
 struct FileMenuLiveResources;
 
-void EnableCardTransfers(bool enabled);
 void ConfigureDirectory(std::filesystem::path root);
 void ResetFileMenuSession();
 void ResetFileMenuSession(FileMenuLiveResources& resources);

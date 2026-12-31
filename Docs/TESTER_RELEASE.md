@@ -106,8 +106,6 @@ mouse gestures. See the [keyboard and mouse table](CONTROLS.md#keyboard-and-mous
 - **Room prefetch** starts Off. On prepares the destination's room and
   zone data during the normal exit animation. Changing it affects the next
   transition, not a load already in progress.
-- **Card transfer** starts Off. Enable it to copy saves between native slots
-  and USA memory cards under **Data > Load**. See [Transfer saves](#transfer-saves).
 - **Aspect ratio** starts at **4:3**. Choose **16:9**, **16:10** or **21:9**
   to see more of the room on both sides without changing the camera distance.
   The field HUD and command list use the wider space. The game keeps the
@@ -205,24 +203,10 @@ builds are not code-signed.
 
 ## Transfer saves
 
-Use **raw 128 KiB USA SLUS-01040 cards** (`.srm` or `.mcd`), not emulator
-save states. Close the emulator and work on a copy of the card.
-
-### In the game
-
-1. In Enhanced, turn **Config > Card transfer** On. It starts Off.
-2. Put your card copy beside the native saves as `transfer.mcd` or
-   `transfer.srm`. Export can also create either file.
-3. Open **Data > Load**. Highlight a saved slot to **export** that checkpoint,
-   or an empty slot to **import**. Press Square for **Card**. This command is
-   available for slots 1–99, not damaged or backup-only slots.
-4. Choose the card with Left/Right and its file (1–5) with Up/Down. Press
-   Circle, check the direction and numbers, then change **No** to **Yes**
-   and confirm. Cross cancels.
-
-The game copies only into empty destinations. Import does not load the result
-or change your current playthrough. Select the new slot normally to load it.
-Turning transfers Off or switching to Vanilla leaves all copies in place.
+Transfers are **launcher only**. **Data > Load** and **Continue** use local
+saves. Older transfer settings are ignored; existing cards and saves stay
+where they are. Use **raw 128 KiB USA SLUS-01040 cards** (`.srm` or `.mcd`),
+not emulator save states.
 
 ### In the launcher
 
