@@ -1137,6 +1137,44 @@ TEST_CASE(
   CHECK(fixture.Displayed().size == render::NativeExtent{426, 240});
 }
 
+namespace {
+void CheckSoftEdge(const render::NativePixels& closed) {
+  REQUIRE(closed.size.width == 426);
+  CHECK(Pixel(closed, 51, 60) == 0xFF000000U);
+  CHECK(Pixel(closed, 60, 60) > Pixel(closed, 53, 60));
+  CHECK(Pixel(closed, 60, 60) < Pixel(closed, 70, 60));
+}
+}  // namespace
+
+TEST_CASE("Authored camera masks sweep on a stable wide canvas",
+          "[native-renderer][gpu][aspect]") {
+  FieldFixture fixture;
+  render::FieldText field(fixture.gpu.renderer);
+  RequireSuccess(field.SetAspect(render::FieldAspect::k16x9));
+  int index = 0;
+  const auto paint = [&](bool authored) {
+    field.Begin();
+    field.FrameScene(true, authored);
+    render::ComposeFieldText(index, [] {
+      render::VisitFieldPolygon(
+          render::SolidRectangle({-53, 0, 426, 224}, 0xFFFFFF));
+    });
+    index = 1 - index;
+  };
+  paint(false);
+  paint(true);
+  const auto open = fixture.Displayed();
+  REQUIRE(open.size.width == 426);
+  for (int i = 0; i < 6; ++i) paint(true);
+  const auto midway = fixture.Displayed();
+  CHECK(Pixel(midway, 0, 60) != Pixel(open, 0, 60));
+  CHECK(Pixel(midway, 51, 60) == Pixel(open, 51, 60));
+  for (int i = 0; i < 7; ++i) paint(true);
+  CheckSoftEdge(fixture.Displayed());
+  for (int i = 0; i < 13; ++i) paint(false);
+  CHECK(fixture.Displayed().rgba == open.rgba);
+}
+
 TEST_CASE("Room reset drops a wide presentation but keeps the requested aspect",
           "[native-renderer][gpu][aspect][loading-strip]") {
   FieldFixture fixture;
@@ -1150,8 +1188,8 @@ TEST_CASE("Room reset drops a wide presentation but keeps the requested aspect",
   REQUIRE(fixture.Displayed().size.width == 426);
   render::ResetRoomPictures();
   const auto loading = fixture.Displayed();
-  REQUIRE(loading.size.width == 320);
-  CHECK(Pixel(loading, 97, 110) == 0xFF0000FFU);
+  REQUIRE(loading.size.width == 426);
+  CHECK(Pixel(loading, 150, 110) == 0xFF0000FFU);
   FrameEdges(field, true, 0);
   FrameEdges(field, true, 1);
   CHECK(fixture.Displayed().size.width == 426);

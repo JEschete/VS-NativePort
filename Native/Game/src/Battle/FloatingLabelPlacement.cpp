@@ -435,15 +435,17 @@ bool UpdateKind(FloatingLabelUpdateWorld& world, LabelPass& pass,
       AgeUntil(pass, kLabelEndFrame);
       return true;
     case static_cast<std::uint8_t>(FloatingLabelKind::kAbilityTimingResult):
-      if (!DrawPassLeaf(world, pass, FloatingLabelLeaf::kAbilityTimingResult,
-                        kTimingOrigin)) {
+      if (!DrawPassLeaf(
+              world, pass, FloatingLabelLeaf::kAbilityTimingResult,
+              {kTimingOrigin.x - Render::LiveFieldSide(), kTimingOrigin.y})) {
         return false;
       }
       AgeUntil(pass, kTimingEndFrame);
       return true;
     case static_cast<std::uint8_t>(FloatingLabelKind::kChainCount):
-      if (!DrawPassLeaf(world, pass, FloatingLabelLeaf::kChainCount,
-                        kChainOrigin)) {
+      if (!DrawPassLeaf(
+              world, pass, FloatingLabelLeaf::kChainCount,
+              {kChainOrigin.x - Render::LiveFieldSide(), kChainOrigin.y})) {
         return false;
       }
       AgeUntil(pass, kChainEndFrame);

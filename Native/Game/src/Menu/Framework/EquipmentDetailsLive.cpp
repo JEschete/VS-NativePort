@@ -27,6 +27,7 @@
 #include "Menu/Framework/EquipmentDetailsLiveState.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
+#include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/ItemRowsLiveHost.hpp"
 #include "Menu/Framework/Menus.hpp"
 #include "Menu/Framework/Program.hpp"
@@ -358,8 +359,10 @@ class LiveEquipmentDetailsHost final : public EquipmentDetailsHost {
 template <typename Body>
 void LiveCall(Body body) {
   LiveEquipmentDetailsHost host;
-  EquipmentDetailsContext ctx{
-      .state = sessionDetails, .display = LiveDetailsDisplay(), .host = host};
+  EquipmentDetailsContext ctx{.state = sessionDetails,
+                              .display = LiveDetailsDisplay(),
+                              .host = host,
+                              .side = InventorySide(SessionState())};
   body(ctx);
 }
 
@@ -367,8 +370,10 @@ void LiveCall(Body body) {
 template <typename Body>
 void OwnedCall(Context& framework, Body body) {
   LiveEquipmentDetailsHost host(&framework);
-  EquipmentDetailsContext ctx{
-      .state = sessionDetails, .display = LiveDetailsDisplay(), .host = host};
+  EquipmentDetailsContext ctx{.state = sessionDetails,
+                              .display = LiveDetailsDisplay(),
+                              .host = host,
+                              .side = InventorySide(framework.state)};
   body(ctx);
 }
 }  // namespace

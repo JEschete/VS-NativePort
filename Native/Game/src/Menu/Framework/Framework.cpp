@@ -658,9 +658,17 @@ std::uint32_t GradientStopColor(Context& ctx, std::uint32_t gradient,
                                         static_cast<std::int32_t>(gradient));
 }
 
+int InventorySide(const State& state) {
+  constexpr int kItems = 4;
+  return (state.control.current_menu & kMenuClosed) == kItems
+             ? Render::LiveFieldSide()
+             : 0;
+}
+
 namespace {
 int CommandOffset(const Context& ctx) {
-  return ctx.state.control.current_menu == 0 &&
+  return (ctx.state.control.current_menu == 0 ||
+          ctx.state.control.current_menu == kMenuClosing) &&
                  ctx.state.main_menu.panel.page != CommandPage::kHudLayout
              ? Render::LiveFieldSide()
              : 0;
@@ -1249,7 +1257,7 @@ struct SettingRow {
   std::string_view id;
   std::string_view help;
 };
-constexpr std::array<SettingRow, 15> kConfigFeatures{{
+constexpr std::array<SettingRow, 16> kConfigFeatures{{
     {"vsync",
      "Match the display to\nreduce tearing. Turn\noff for unlocked FPS."},
     {"frame-pacing",
@@ -1260,6 +1268,9 @@ constexpr std::array<SettingRow, 15> kConfigFeatures{{
     {"aspect-ratio",
      "Show more scenery\nat the sides. Movies\nand story scenes keep\ntheir "
      "own framing."},
+    {"wide-scenes",
+     "Expand in-engine\nstory scenes. May\nreveal actors at\nthe edges. "
+     "Movies\nstay original."},
     {"resolution-scale",
      "Render the scene at\na higher pixel count.\nDoes not change the\nwindow "
      "or artwork."},
@@ -1399,6 +1410,9 @@ std::string ConfigLabel(const Platform::EnhancementSettings& settings,
   }
   if (id == "aspect-ratio") {
     return std::format("Aspect ratio: {}", mode == "off" ? "4:3" : mode);
+  }
+  if (id == "wide-scenes") {
+    return mode == "on" ? "Wide scenes: On" : "Wide scenes: Off";
   }
   if (id == "resolution-scale") {
     return std::format("Texture Scaling: {}", mode == "off" ? "1x" : mode);
@@ -2409,11 +2423,11 @@ void DrawGearPins(Context& ctx,
       ctx.host.PlaySound(MenuSound::kChange);
     }
   }
-  constexpr Box kHint{6, 2, 146, 14};
+  const Box hint_box{6 - InventorySide(ctx.state), 2, 146, 14};
   if (selected) {
     const auto hint =
         gear.book.Number(bag, *selected) ? "Select: Unpin" : "Select: Pin";
-    GearLine(ctx, kHint,
+    GearLine(ctx, hint_box,
              gear.pin_error.empty() ? BoundLegend(hint) : gear.pin_error, true);
   }
   constexpr int kRight = 305, kRise = 2;
@@ -2424,9 +2438,10 @@ void DrawGearPins(Context& ctx,
     const int pin = item ? gear.book.Number(bag, *item) : 0;
     if (!pin) continue;
     const auto& row = MenuItem(ctx, Inventory::kEquipmentFirstRow + i);
-    ctx.host.DrawCompactText(kOverlayFront, std::to_string(pin),
-                             PackXy(kRight, row.y + kRise),
-                             Render::kCompactTextGray);
+    ctx.host.DrawCompactText(
+        kOverlayFront, std::to_string(pin),
+        PackXy(kRight + InventorySide(ctx.state), row.y + kRise),
+        Render::kCompactTextGray);
   }
 }
 
@@ -3435,7 +3450,7 @@ void NavigateRows(Context& ctx, MenuRow& row) {
   MenuItem(ctx, menu.selected_row + (info * kListRows)).selected = 1;
   menu.row_selection_cursor_step = static_cast<std::uint8_t>(DrawCursor(
       ctx, menu.row_selection_cursor_step,
-      Word(kListCursorX - menu.menu_row_y_offset) |
+      Word(kListCursorX - menu.menu_row_y_offset + InventorySide(ctx.state)) |
           (Word(((menu.selected_row + info) * kRowSpacing) + kListCursorY)
            << kHalfwordShift)));
 }
@@ -3849,7 +3864,8 @@ void DrawCommandLabel(Context& ctx) {
   const std::uint32_t size = kLabelSizes[static_cast<std::size_t>(action)];
   EmitSprite(ctx, kOverlayFront,
              {.brightness = kLabelBrightness,
-              .position = Word(kLabelRight + CommandOffset(ctx) -
+              .position = Word(kLabelRight + CommandOffset(ctx) +
+                               InventorySide(ctx.state) -
                                static_cast<int>(size & kLabelWidthMask)) |
                           (Word(y - kLabelRaise) << kHalfwordShift),
               .size = size,
@@ -4114,7 +4130,7 @@ void DrawCategoryIcon(Context& ctx, CategoryIcon icon, int scene_depth) {
   const auto layer =
       icon.overlay ? Layer{} : Layer{LayerBase::kScene, scene_depth};
   EmitSprite(ctx, layer,
-             {.position = PackXy(icon.x, icon.y),
+             {.position = PackXy(icon.x - InventorySide(ctx.state), icon.y),
               .size = PackXy(kIconSize, kIconSize),
               .texture = {
                   .palette = icon.selected_palette ? InterfacePalette::kPointer
@@ -4152,8 +4168,13 @@ void DrawTabNavigation(Context& ctx, int mode) {
     }
   }
   const std::uint32_t bob = Word(step) >> kAnimationShift;
-  std::uint32_t left = kTabArrowLeft;
-  std::uint32_t right = kTabArrowRight;
+  const auto tab = [&](std::uint32_t position) {
+    return PackXy(
+        static_cast<std::int16_t>(position) - InventorySide(ctx.state),
+        static_cast<int>(position >> kHalfwordShift));
+  };
+  std::uint32_t left = tab(kTabArrowLeft);
+  std::uint32_t right = tab(kTabArrowRight);
   if (mode != 0) {
     if (Input::DevicePromptsEnabled()) {
       ctx.host.DrawCompactText(kOverlayFront,
@@ -4393,7 +4414,7 @@ void DrawRowCounters(Context& ctx, const MenuRow& row) {
 }
 
 void DrawRowParts(Context& ctx, MenuRow& row) {
-  if (row.x < kScreenWidth) {
+  if (row.x < kScreenWidth + InventorySide(ctx.state)) {
     if (row.is_scrollable != 0) {
       DrawScrollableRow(ctx, row);
     } else {
@@ -4490,8 +4511,20 @@ void UpdateAndDrawRows(Context& ctx) {
     if (ctx.state.main_menu.hide_menu != 0) {
       continue;
     }
-    DrawRowCounters(ctx, row);
-    DrawRowParts(ctx, row);
+    const int side = InventorySide(ctx.state);
+    if (side) {
+      auto positioned = row;
+      const bool left =
+          row.x < kScreenWidth / 3 && row.target0 < kScreenWidth / 3;
+      positioned.x = static_cast<std::int16_t>(row.x + (left ? -side : side));
+      DrawRowCounters(ctx, positioned);
+      DrawRowParts(ctx, positioned);
+      row.gradient_state = positioned.gradient_state;
+      row.background_width = positioned.background_width;
+    } else {
+      DrawRowCounters(ctx, row);
+      DrawRowParts(ctx, row);
+    }
   }
 }
 namespace {

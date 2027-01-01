@@ -1456,7 +1456,7 @@ void OpenDisplayConfig(CommandFixture& f,
   };
   for (const auto* id :
        {"vsync", "resolution-scale", "aspect-ratio", "room-detail",
-        "interface-scale", "image-filtering", "window-mode"}) {
+        "wide-scenes", "interface-scale", "image-filtering", "window-mode"}) {
     REQUIRE(
         controls.settings.Attach(id, VS::Platform::DisplayModes(id), accept));
   }
@@ -1627,11 +1627,25 @@ TEST_CASE("Room prefetch is independent of display modes and wraps to Back",
   f.Press(Button::Down);
   ChangeSetting(f, settings, Button::Right);
   CHECK(settings.Mode("aspect-ratio") == "16:9");
-  for (int i = 0; i < 13; ++i) f.Press(Button::Down);
+  for (int i = 0; i < 14; ++i) f.Press(Button::Down);
   CHECK(f.state.main_menu.panel.choice == 0);
   f.Press(Button::Up);
   f.Press(Button::Circle);
   CHECK(f.state.main_menu.panel.page == CommandPage::kRoot);
+}
+
+TEST_CASE("Wide scene choice is independent of the selected aspect",
+          "[menu-framework][preset][aspect]") {
+  VS::Platform::EnhancementSettings settings(false);
+  VS::Platform::EnhancementControls controls{settings};
+  CommandFixture f(true);
+  OpenDisplayConfig(f, controls);
+  for (int i = 0; i < 4; ++i) f.Press(Button::Down);
+  ChangeSetting(f, settings, Button::Right);
+  CHECK(settings.Mode("wide-scenes") == "on");
+  CHECK(settings.IsBase("aspect-ratio"));
+  ChangeSetting(f, settings, Button::Left);
+  CHECK(settings.IsBase("wide-scenes"));
 }
 
 namespace {

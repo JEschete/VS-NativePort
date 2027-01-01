@@ -53,7 +53,7 @@ class FieldText {
   [[nodiscard]] const InterfaceArt& Art() const;
   void Begin();
   [[nodiscard]] std::expected<void, std::string> SetAspect(FieldAspect aspect);
-  void FrameScene(bool expandable);
+  void FrameScene(bool expandable, bool authored = false);
   [[nodiscard]] int DisplayedSide() const noexcept;
   // Closed-frame operation. The field keeps its logical dimensions and the
   // displayed picture; queued draws retain their logical clips and UVs.

@@ -55,6 +55,7 @@
 #include "Effects/PrimaryEffectLive.hpp"
 #include "Effects/Runtime.hpp"
 #include "Event/CutsceneLifecycleLive.hpp"
+#include "Event/EventCameraOwnershipLive.hpp"
 #include "Event/RoomTriggerEntryLive.hpp"
 #include "Event/ScriptVmLive.hpp"
 #include "Event/Triggers.hpp"
@@ -643,20 +644,16 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
     auto* field = Render::LiveFieldText();
     if (!field) return;
     namespace menu = VS::Menu::Framework;
-    const auto screen = menu::SessionState().control.current_menu;
+    const auto& state = menu::SessionState();
     const auto mode = ControlMode();
-    // The camera, not the presence of a 3D draw, decides what may be
-    // revealed. Keep scripted scenes, painted scenery and overlays framed.
-    const bool gameplay = mode == FieldControlMode::kExploration ||
-                          mode == FieldControlMode::kBattleAction ||
-                          mode == FieldControlMode::kWeaponToggle ||
-                          mode == FieldControlMode::kShortcutMenu ||
-                          mode == FieldControlMode::kGimmickMotion ||
-                          mode == FieldControlMode::kObjectInteractionWait ||
-                          mode == FieldControlMode::kActionMenu;
-    field->FrameScene(gameplay && IsFieldRenderingEnabled() &&
-                      !Field::isTiledBackgroundEnabled &&
-                      (screen == menu::kMenuClosed || screen == 0));
+    // Room entry and loot scripts can own the controls without taking the
+    // camera.
+    const bool authored =
+        mode == FieldControlMode::kCutscene && Event::UsesAuthoredCamera() &&
+        (!state.controls || state.controls->settings.IsBase("wide-scenes"));
+    field->FrameScene(true, authored || Field::isTiledBackgroundEnabled ||
+                                (mode == FieldControlMode::kCutscene &&
+                                 Render::LiveGimImagesPresent()));
   }
 
   [[nodiscard]] static VS::Battle::Actor* BattleActor(int slot) {

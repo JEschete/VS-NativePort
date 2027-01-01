@@ -49,7 +49,6 @@ constexpr std::size_t kPaletteStart = 8;
 constexpr std::uint32_t kOpaqueBlack = 0xFF000000U;
 constexpr NativeExtent kLogical{kWidth, kHeight};
 constexpr NativeExtent kTarget{kWidth, kHeight + 2 * kMargin};
-constexpr NativeRect kView{0, kMargin, kWidth, kHeight};
 
 template <class T>
 T Checked(std::expected<T, std::string> result) {
@@ -200,10 +199,18 @@ std::uint32_t Opaque(std::uint16_t word) {
 struct LoadingPicture {
   NativeScene scene;
   NativeTargetHandle target;
+  ScreenRect area;
+  std::vector<std::uint16_t> source;
+  unsigned side;
 
-  LoadingPicture(NativeRenderer& gpu, ScreenRect area,
-                 std::span<const std::uint16_t> pixels)
-      : scene(gpu), target(scene.Target({kTarget, kLogical})) {
+  LoadingPicture(NativeRenderer& gpu, ScreenRect rect,
+                 std::span<const std::uint16_t> pixels, unsigned margin)
+      : scene(gpu),
+        target(scene.Target({{FieldView(margin).width, kTarget.height},
+                             {FieldView(margin).width, kHeight}})),
+        area(rect),
+        source(pixels.begin(), pixels.end()),
+        side(margin) {
     const NativeExtent size{static_cast<unsigned>(area.width),
                             static_cast<unsigned>(area.height)};
     std::vector<std::uint32_t> rgba(pixels.size());
@@ -211,10 +218,10 @@ struct LoadingPicture {
     const auto texture = scene.Texture({size, rgba, {}});
     const auto material =
         scene.Material({.texture = texture, .raw_texture = true});
-    const auto vertices =
-        SpriteVertices({0, 0, size.width, size.height}, area.x, area.y,
-                       TextModulation::kNeutral);
-    scene.Begin(target, {.viewport = kView, .clip = kView});
+    const auto vertices = SpriteVertices({0, 0, size.width, size.height},
+                                         area.x + static_cast<int>(side),
+                                         area.y, TextModulation::kNeutral);
+    scene.Begin(target, {.viewport = FieldView(side), .clip = FieldView(side)});
     scene.Draw(material, vertices, {});
     scene.Finish();
   }
@@ -405,6 +412,33 @@ bool WithinProjectionRange(std::span<const NativeVertex> vertices) {
          bottom.y - top.y < kVerticalLimit;
 }
 
+// Shade only the outer bands of the completed picture. The same mask belongs
+// to its interpolated samples, not to the next frame being built.
+void Feather(Resources& assets, NativeTargetHandle target, unsigned side,
+             unsigned inset, NativeSortKey key) {
+  if (!inset) return;
+  constexpr unsigned kSoft = 16;
+  const auto width = FieldView(side).width;
+  const auto scale = TargetScale(assets.gpu, target);
+  const auto fade =
+      assets.Snapshot(target, target, {.shading = NativeShading::kGouraud});
+  const auto band = [&](unsigned x, unsigned size, std::uint8_t left,
+                        std::uint8_t right) {
+    if (!size) return;
+    auto rect =
+        SpriteVertices({x, 0, size, kHeight}, static_cast<int>(x), 0, left);
+    rect[1].color = rect.back().color = {right, right, right};
+    Checked(assets.gpu.Submit(fade, CaptureUVs(rect, scale), key));
+    ++key.sequence;
+  };
+  const auto solid = inset > kSoft ? inset - kSoft : 0U;
+  const auto soft = inset - solid;
+  band(0, solid, 0, 0);
+  band(solid, soft, 0, TextModulation::kNeutral);
+  band(width - inset, soft, TextModulation::kNeutral, 0);
+  band(width - solid, solid, 0, 0);
+}
+
 class Layers {
  public:
   struct Point {
@@ -495,6 +529,7 @@ class Layers {
   }
 
   void Add(Feedback feedback) { draws_.emplace_back(std::move(feedback)); }
+  void SetInset(unsigned value) { inset_ = value; }
 
   void Shade(const UnderlayShade& shade) {
     if (!shade.rows) {
@@ -747,6 +782,7 @@ class Layers {
       }
       ++key.sequence;
     }
+    Feather(assets, target, side_, inset_, key);
     Checked(gpu.EndFrame());
   }
 
@@ -793,6 +829,7 @@ class Layers {
   std::vector<std::variant<Run, Geometry, Feedback, FadingText>> draws_;
   std::vector<std::unique_ptr<NativeScene>> captures_;
   unsigned side_ = 0;
+  unsigned inset_ = 0;
   bool isolated_ = false;
 };
 
@@ -819,6 +856,8 @@ struct FieldText::Impl {
   std::shared_ptr<Font> font;
   std::array<NativeTargetHandle, 2> targets{};
   std::shared_ptr<WideTargets> requested, at_begin, frame, active;
+  bool authored = false;
+  std::optional<unsigned> sweep;
   unsigned Side() const { return frame ? frame->side : 0; }
   auto& Targets() { return active ? active->targets : targets; }
   NativeTargetHandle Intermediate() const {
@@ -901,6 +940,7 @@ struct FieldText::Impl {
   }
 
   void ClearFrame() {
+    authored = false;
     at_begin.reset();
     frame.reset();
     scene.reset();
@@ -977,7 +1017,22 @@ struct FieldText::Impl {
         displayed.reset();
       }
     }
-    if (layers) waiting.emplace(index, std::move(layers), font, scene, frame);
+    if (layers) {
+      constexpr unsigned kSteps = 12, kSoft = 16;
+      const auto goal = authored ? kSteps : 0U;
+      if (!frame) {
+        sweep.reset();
+      } else {
+        if (!sweep) sweep = goal;
+        if (*sweep < goal) {
+          ++*sweep;
+        } else if (*sweep > goal) {
+          --*sweep;
+        }
+        layers->SetInset((Side() + kSoft) * *sweep / kSteps);
+      }
+      waiting.emplace(index, std::move(layers), font, scene, frame);
+    }
   }
 };
 
@@ -1001,6 +1056,7 @@ void FieldText::Reset() {
   impl_->ClearFrame();
   impl_->ReleaseTargets();
   impl_->loading.reset();
+  impl_->sweep.reset();
 }
 
 void ResetRoomPictures() {
@@ -1008,6 +1064,11 @@ void ResetRoomPictures() {
   session->ClearFrame();
   session->ReleaseTargets();
   if (auto& art = session->loading; art && !session->gpu.Presentation()) {
+    const auto side = session->requested ? session->requested->side : 0U;
+    if (art->side != side) {
+      art = std::make_unique<LoadingPicture>(session->gpu, art->area,
+                                             art->source, side);
+    }
     art->scene.Present(art->target, session->visible);
   }
 }
@@ -1022,7 +1083,9 @@ void BindLoadingPicture(ScreenRect area,
       pixels.size() != static_cast<std::size_t>(area.width) * area.height) {
     throw std::invalid_argument("loading art outside the field picture");
   }
-  auto art = std::make_unique<LoadingPicture>(session->gpu, area, pixels);
+  auto art = std::make_unique<LoadingPicture>(
+      session->gpu, area, pixels,
+      session->requested ? session->requested->side : 0U);
   art->scene.Present(art->target, session->visible);
   session->loading = std::move(art);
 }
@@ -1120,14 +1183,21 @@ int LiveFieldSide() noexcept {
 }
 
 int FieldText::DisplayedSide() const noexcept {
+  if (impl_->loading) {
+    const auto selected = impl_->gpu.Presentation();
+    if (selected && selected->target == impl_->loading->target) {
+      return static_cast<int>(impl_->loading->side);
+    }
+  }
   return impl_->active ? static_cast<int>(impl_->active->side) : 0;
 }
 
-void FieldText::FrameScene(bool expandable) {
+void FieldText::FrameScene(bool expandable, bool authored) {
   if (!impl_->building || impl_->composing) {
     throw std::logic_error("select framing before composing the field");
   }
   impl_->frame = expandable ? impl_->at_begin : nullptr;
+  impl_->authored = authored;
 }
 
 std::expected<void, std::string> FieldText::SetAspect(FieldAspect aspect) {

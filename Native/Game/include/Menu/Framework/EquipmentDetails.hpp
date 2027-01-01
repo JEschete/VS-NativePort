@@ -250,6 +250,7 @@ struct EquipmentDetailsContext {
   EquipmentDetailsState& state;
   EquipmentDetailsDisplay& display;
   EquipmentDetailsHost& host;
+  int side = 0;
 };
 
 // MAINMENU.PRG 2D10.c: checked 1-based menu tokens in the bound native model

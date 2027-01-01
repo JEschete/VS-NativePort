@@ -16,6 +16,7 @@
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Event/Camera.hpp"
+#include "Event/EventCameraOwnershipLive.hpp"
 #include "Event/EventCameraTrack.hpp"
 #include "Event/InterpolationCurveLive.hpp"
 #include "Event/ScriptCamera.hpp"
@@ -217,6 +218,7 @@ ScriptFlow CommandCameraMotionOpcode(const ScriptInstruction& instruction,
       CommandCameraMotion(instruction.command, tracks, host);
   StoreLiveEventCameraTracks(camera, tracks);
   if (outcome == CameraMotionOutcome::kApplied) {
+    MarkAuthoredCamera();
     const CameraTrack& started =
         (opcode & kCameraMotionEyeTrackBit) != 0 ? camera.eye : camera.look_at;
     VS::Core::LogDebug(

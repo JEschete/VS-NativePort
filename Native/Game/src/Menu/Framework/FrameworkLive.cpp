@@ -1878,11 +1878,12 @@ bool DrawStatusPrompt(Context* context, int offset, std::uint32_t color) {
     return false;
   }
   const auto draw = [&](Context& ctx) {
+    const auto shift = offset + InventorySide(ctx.state);
     auto box = kBackground;
-    box.x -= offset;
+    box.x -= shift;
     DrawButtonPromptBackground(ctx, box);
-    DrawButtonIcon(ctx, ButtonIcon::kSquare, kButtonX - offset, kButtonY, {});
-    ctx.host.DrawCompactText({}, kLabel, PackXy(kTextX - offset, box.y), color);
+    DrawButtonIcon(ctx, ButtonIcon::kSquare, kButtonX - shift, kButtonY, {});
+    ctx.host.DrawCompactText({}, kLabel, PackXy(kTextX - shift, box.y), color);
   };
   if (context) {
     draw(*context);

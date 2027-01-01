@@ -9,6 +9,8 @@
 #include <cstdint>
 
 namespace VS::Event {
+void MarkAuthoredCamera() noexcept;
+[[nodiscard]] bool UsesAuthoredCamera() noexcept;
 // decomp: BATTLE.PRG vs_battle_script_E8 (F01195,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:3423; was func_800BB38C), opcode 0xE8 is bound
 // by VS::Event::CommandSetCameraOriginActorOpcode (ScriptControlOpcodes.hpp).

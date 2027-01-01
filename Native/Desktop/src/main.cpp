@@ -787,7 +787,9 @@ class HostEnhancements {
       SDL_LogWarn(SDL_LOG_CATEGORY_INPUT, "Mouse release: %s", SDL_GetError());
     }
     VS::Battle::LiveHudEditor() = {};
-    Items::LiveGear() = {};
+    auto& gear = Items::LiveGear();
+    gear.Reset();
+    gear.enabled = gear.armor = gear.walk = false;
     VS::Field::LiveCameraControls() = {};
     VS::Field::ResetModernZoom();
     VS::Field::SetLiveRoomPrefetch(false);
@@ -1142,6 +1144,12 @@ class HostEnhancements {
                                                   : Aspect::kOriginal);
         });
     if (!aspect) throw std::logic_error(aspect.error());
+    const auto scenes =
+        settings_.Attach("wide-scenes", Platform::DisplayModes("wide-scenes"),
+                         [](std::string_view, std::string_view) {
+                           return std::expected<void, std::string>{};
+                         });
+    if (!scenes) throw std::logic_error(scenes.error());
     auto scale = settings_.Attach(
         "resolution-scale", Platform::DisplayModes("resolution-scale"),
         [&gpu](std::string_view, std::string_view to) {

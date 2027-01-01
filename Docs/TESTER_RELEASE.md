@@ -111,9 +111,13 @@ Armor sets** adds a separate R2 picker. Both default to Off. See
   transition, not a load already in progress.
 - **Aspect ratio** starts at **4:3**. Choose **16:9**, **16:10** or **21:9**
   to see more of the room on both sides without changing the camera distance.
-  The field HUD and command list use the wider space. The game keeps the
-  original framing for movies, scripted cameras, painted backgrounds and
-  dedicated menu screens. Black bars fit the picture to your window.
+  The field, HUD, command list and inventory use the wider space. Room
+  changes, chests and combat keep the selected aspect.
+- **Wide scenes** also opens up in-engine story cameras. It can reveal
+  actors and unfinished scenery outside the intended shot. Off uses a
+  softened 4:3 frame with a short sweep between views. Movies and painted
+  backgrounds keep their original framing. Smooth can interpolate matched
+  scene geometry; it does not change event timing or movie frame rates.
 - **Texture Scaling** starts at 1x. Try 2x, 3x, 4x or 6x to render geometry at
   higher internal resolution. At 6x the field is 1920 by 1440 and uses
   36 times as many pixels. Reduce the scale if performance drops. The

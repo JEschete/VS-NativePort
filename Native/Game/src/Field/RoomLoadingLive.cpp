@@ -102,6 +102,7 @@
 #include "Render/CameraViewLive.hpp"
 #include "Render/DisplayControlLive.hpp"
 #include "Render/DrawList.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomTextures.hpp"
@@ -1119,6 +1120,7 @@ class LiveRoomUnloadHost final
       RefuseCall("DrawTransitionFrame", "cannot open the transition scene");
       return;
     }
+    if (auto* field = Render::LiveFieldText()) field->FrameScene(true);
     Render::DrawLiveScreenTransition();
     Render::PresentLiveFieldFrame();
     static_cast<void>(draws.Close());

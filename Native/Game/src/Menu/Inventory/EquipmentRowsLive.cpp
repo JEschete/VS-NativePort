@@ -192,8 +192,10 @@ class LiveRowsHost final : public EquipmentRowsHost {
   }
   std::int32_t DrawCursor(std::uint8_t animation,
                           std::int32_t position) override {
-    return Framework::DrawCursor(framework_, animation,
-                                 static_cast<std::uint32_t>(position));
+    return Framework::DrawCursor(
+        framework_, animation,
+        static_cast<std::uint32_t>(position +
+                                   Framework::InventorySide(framework_.state)));
   }
 
  private:

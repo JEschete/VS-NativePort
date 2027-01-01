@@ -27,6 +27,7 @@ using VS::Core::Math::VECTOR;
 
 namespace VS::Event {
 namespace {
+bool authoredCamera = false;
 using Core::Math::Vec3;
 
 // The original allocation size; the workspace keeps its PS1 layout.
@@ -173,6 +174,7 @@ class LiveEventCameraOriginHost final : public EventCameraOriginHost {
 // decomp: BATTLE.PRG func_800BBBE8 (F01214, src/BATTLE/BATTLE.PRG/4DEA8.c:3664,
 // 0x800BBBE8-0x800BBDDC)
 void InitializeEventCameraEntry() {
+  authoredCamera = false;
   cameraWorkspace = static_cast<CameraState*>(
       Core::Memory::AllocateLiveFromHighEnd(sizeof(CameraState)));
   skipNextFieldCameraRestore = 0;
@@ -192,6 +194,12 @@ void InitializeEventCameraEntry() {
 // 0x800BBE04-0x800BBE10)
 void SetEventFieldCameraOverrideEntry(int field_camera_override) {
   skipNextFieldCameraRestore = EventFieldCameraOverride(field_camera_override);
+}
+
+void MarkAuthoredCamera() noexcept { authoredCamera = true; }
+
+bool UsesAuthoredCamera() noexcept {
+  return authoredCamera && !skipNextFieldCameraRestore;
 }
 
 // decomp: BATTLE.PRG func_800BBE10 (F01217, src/BATTLE/BATTLE.PRG/4DEA8.c:3736,

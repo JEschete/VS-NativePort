@@ -1509,7 +1509,7 @@ void UpdateEquipmentStatPages(EquipmentDetailsContext& ctx, int command) {
     x_offset = (display.panel_slide - kPanelSlideSteps) * kPanelSlidePitch;
   }
   if (x_offset <= 0) {
-    DrawEquipmentStatPage(ctx, x_offset);
+    DrawEquipmentStatPage(ctx, x_offset - ctx.side);
   }
   state.page = page;
 }
@@ -1580,7 +1580,7 @@ void UpdatePrimaryStatPanel(EquipmentDetailsContext& ctx, int animate) {
   }
   const int known = state.primary[kPrimaryKnown];
   const bool wide = WidePrimaryPanel(state, known);
-  std::uint32_t position = kPrimaryPanelOrigin;
+  std::uint32_t position = kPrimaryPanelOrigin + Half(ctx.side);
   if (display.primary_animation == 1) {
     if (display.primary_slide != 0) {
       const auto steps = ctx.host.RowAnimationSteps();
@@ -1646,8 +1646,12 @@ void UpdateDpPpBars(EquipmentDetailsContext& ctx, int flags) {
   }
   const std::array<bool, 2> shown{(display.bars_target & dp_pp_bars::kDp) != 0,
                                   (display.bars_target & dp_pp_bars::kPp) != 0};
-  const std::array<std::uint32_t, 2> label_x{kDpLabelX, kPpLabelX};
-  const std::array<std::uint32_t, 2> number_x{kDpNumberX, kPpNumberX};
+  const auto left = [&](std::uint32_t x) {
+    return Half(static_cast<int>(x) - ctx.side);
+  };
+  const std::array<std::uint32_t, 2> label_x{left(kDpLabelX), left(kPpLabelX)};
+  const std::array<std::uint32_t, 2> number_x{left(kDpNumberX),
+                                              left(kPpNumberX)};
   const std::array<int, 2> current{display.current_dp, display.current_pp};
   const std::array<int, 2> maximum{display.max_dp, display.max_pp};
   const std::array<const char*, 2> labels{"DP", "PP"};
