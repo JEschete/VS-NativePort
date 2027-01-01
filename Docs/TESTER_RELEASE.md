@@ -85,18 +85,20 @@ the data. Closing it during preparation skips the game and lets the current
 read finish before the launcher becomes available again.
 
 **Enhanced** adds **Config**, **Mods** and **Exit** below **Quick Manual**.
-In **Config**, use Up/Down to choose a row and Left/Right or Circle to
-change it. Changes apply immediately and the launcher profile remembers
-them. **Mods** contains optional changes to how the game controls. The
-information panel explains the highlighted command or setting.
+Open a category with Circle in **Config** (Display, Textures, Performance,
+Interface, Prompts) or **Mods** (Controls, Camera, Equipment). L1/R1 switches
+categories. Use Up/Down to choose a row and Left/Right or Circle to change
+it. Cross returns one level; Triangle goes back to the main commands.
+Changes apply immediately and the launcher profile remembers them. The
+information panel explains the highlighted command, category or setting.
 
-**Mods > Background pad** lets the game continue with a controller when
+**Mods > Controls > Background pad** lets the game continue with a controller when
 the window is unfocused. Keyboard and mouse remain foreground-only. The
 default is Off. Unplugging the last pad while unfocused pauses the game.
-**Mods > WASD + mouse** enables desktop movement, jumping with Space and
+**Mods > Controls > WASD + mouse** enables desktop movement, jumping with Space and
 mouse gestures. See the [keyboard and mouse table](CONTROLS.md#keyboard-and-mouse-enhanced).
-**Mods > Gear pins** adds numbered weapon and shield rotations. **Mods >
-Armor sets** adds a separate R2 picker. Both default to Off. See
+In **Mods > Equipment**, **Gear pins** adds numbered weapon and shield
+rotations. **Armor sets** adds a separate R2 picker. Both default to Off. See
 [gear shortcuts](CONTROLS.md#gear-shortcuts-enhanced) for pinning and walking.
 
 - **VSync** starts On. Off requests immediate presentation; some displays
@@ -138,7 +140,7 @@ Armor sets** adds a separate R2 picker. Both default to Off. See
   extra space at the edges. **Compact** leaves a larger margin. Use 2x
   resolution or higher for finer text at reduced sizes. Neither mode zooms
   or crops the room or changes the script.
-- **Prompts** starts at **Original**. Choose **Active** to follow the
+- **Button labels** starts at **Original**. Choose **Active** to follow the
   [current keyboard or controller bindings](CONTROLS.md#button-prompts-enhanced).
 - **Button guide** adds an optional reference in Config. Press Square to
   read the [original combinations](CONTROLS.md) and Left/Right to turn pages.

@@ -1,7 +1,7 @@
 # Original controls and combinations
 
 These are logical pad buttons. The [bindings file](BUILDING.md) maps physical
-inputs to them. In Enhanced, enable **Config > Button guide** and press
+inputs to them. In Enhanced, enable **Config > Prompts > Button guide** and press
 **Square** in Config for the short reference. Left/Right changes pages;
 Cross returns. This does not replace Quick Manual.
 
@@ -23,7 +23,7 @@ right-stick deflection can also signal R3. The left stick moves Ashley.
 
 ## Button prompts (Enhanced)
 
-Choose **Config > Prompts > Active** to show the primary binding for the
+Choose **Config > Prompts > Button labels: Active** to show the primary binding for the
 keyboard or active controller. Use a mapped key or the controller to
 switch. Menu clicks and wheel input use the keyboard legend. The button
 guide, HUD editor, file picker and button icons follow the effective layout,
@@ -39,7 +39,7 @@ depend on what the driver reports to SDL, not the case or adapter brand.
 
 ## Custom bindings (Enhanced)
 
-In **Mods > Edit controls**, use Left/Right on **Device** to choose keyboard
+In **Mods > Controls > Edit controls**, use Left/Right on **Device** to choose keyboard
 or controller. Scroll with Up/Down to see each action and its active inputs,
 primary first. With WASD enabled, for example, **Jump** shows **Space / Z**.
 
@@ -48,7 +48,7 @@ to browse inputs. Circle saves the displayed change or confirms the named
 swap; Cross cancels. An unbound action needs a free key. **Reset to original**
 restores both devices after a second confirmation.
 
-Set **Mods > Controls** to **Custom** to use the edits or **Original** to
+Set **Mods > Controls > Bindings** to **Custom** to use the edits or **Original** to
 return to the file bindings. A held input must be released before its new
 action can fire. The game saves custom controls as `input-custom.json`
 beside the Enhanced preferences, separately from `input.json`. Extra
@@ -56,14 +56,14 @@ aliases remain available. All controller actions and keyboard actions
 except the two stick clicks must remain bound. Invalid custom files are
 not overwritten. Vanilla and Combat Lab keep their own original bindings.
 
-**Mods > Dead zone** sets both sticks to Original or a circular threshold
+**Mods > Controls > Dead zone** sets both sticks to Original or a circular threshold
 from 10% to 30%. Choose the smallest value that keeps a resting stick still.
 Center both sticks after changing this. The setting changes the response,
 not Ashley's walk or run speed.
 
 ## Gear shortcuts (Enhanced)
 
-Both Mods start Off. In **Mods > Gear pins**, choose **On**. Open **Items >
+Both Mods start Off. In **Mods > Equipment > Gear pins**, choose **On**. Open **Items >
 Equip**, then the weapon or shield list. Press **Select** (Backspace by
 default) to pin or unpin the highlighted item. The number on the right is
 its position in that rotation. Weapons and shields each have four numbers.
@@ -82,7 +82,7 @@ Removing one frees that number without renumbering the rest.
   A two-handed weapon puts the shield away. Returning to a one-handed
   weapon restores that shield if still available in the session.
 
-**Mods > Armor sets** is independent. Press R2 at rest to pause the field.
+**Mods > Equipment > Armor sets** is independent. Press R2 at rest to pause the field.
 Each direction and each face button has a set. Press the corresponding
 button to equip it. Dim names are empty. R2 closes the picker.
 
@@ -93,7 +93,7 @@ button to equip it. Dim names are empty. R2 closes the picker.
   name; confirm Yes to save. Existing four-set profiles keep their names
   and contents on the directional diamond. The other four use face buttons.
 
-**On** leaves walking unbound. In **Mods > Edit controls**, highlight
+**On** leaves walking unbound. In **Mods > Controls > Edit controls**, highlight
 **Armor sets**. Left/Right toggles hold-to-walk on the same input; confirm
 to remap the input. **On + walk** also selects this behavior directly.
 Off restores original R2 walking. The soft reset combination is unchanged.
@@ -105,7 +105,7 @@ skipped. Pin an item again if its slot or assembly changes.
 
 ## Modern camera (Enhanced)
 
-Choose **Mods > Camera > Modern** to freely rotate and pitch the field
+Choose **Mods > Camera > Mode: Modern** to freely rotate and pitch the field
 camera with the right stick. L1/R1 also turn continuously. Hold L3 to
 zoom out or R3 to zoom in; release at any intermediate distance. Zooming
 past the original near preset gradually shifts to a shoulder view. Select
@@ -122,7 +122,7 @@ when changing modes or starting another session.
 
 ## Keyboard and mouse (Enhanced)
 
-Turn on **Mods > WASD + mouse**. This is separate from the controller
+Turn on **Mods > Controls > WASD + mouse**. This is separate from the controller
 camera. The original keyboard returns when you turn it off. If you selected
 Custom and edited the keyboard, your custom keyboard wins over the WASD
 preset. Your first keyboard edit with WASD on starts from those assignments;
@@ -155,7 +155,7 @@ is foreground-only, even with Background pad On.
 
 ## HUD editor (Enhanced)
 
-Open **Config > Edit HUD**. The gold outline marks the selected widget;
+Open **Config > Interface > Edit HUD**. The gold outline marks the selected widget;
 faint outlines reserve space for inactive widgets. Health, magic, risk,
 body condition, buffs, battle mode, minimap and timer have independent
 positions and sizes. Status icons and their count move together.

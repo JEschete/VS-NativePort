@@ -327,6 +327,8 @@ enum class CommandPage : std::uint8_t {
 struct CommandPanel {
   CommandPage page = CommandPage::kRoot;
   int choice = 0;
+  std::optional<int> category{};
+  int guide_origin = 0;
   bool gamepad = false;
   std::string_view candidate{};
   bool reset_pending = false;
