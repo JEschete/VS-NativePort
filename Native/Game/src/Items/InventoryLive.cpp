@@ -182,12 +182,12 @@ std::expected<ItemHandle, std::string> CopyLiveItem(
 
 // decomp: MAINMENU.PRG vs_mainMenu_initInventory
 // (src/MENU/MAINMENU.PRG/C48.c:51)
-void StoreLiveEquippedStats() {
+bool StoreLiveEquippedStats() {
   auto* stats = Live::AshleyStats("StoreEquippedStats");
-  if (stats == nullptr) return;
+  if (stats == nullptr) return false;
   if (stats->limbs.size() < kLimbCount) {
     WarnRefusal("StoreEquippedStats", ItemsStatus::kBodyPartOutOfRange);
-    return;
+    return false;
   }
   EquippedLoadouts loadouts{
       .weapon = stats->weapon,
@@ -208,5 +208,6 @@ void StoreLiveEquippedStats() {
     stats->accessory = loadouts.accessory;
   }
   WarnRefusal("StoreEquippedStats", status);
+  return status.has_value();
 }
 }  // namespace VS::Items::Inventory

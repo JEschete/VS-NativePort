@@ -11,6 +11,8 @@ void DrawLiveStatusRemovalMarker(int x, int y, int animation_step);
 void DrawLiveAbilityTimingResult(int x, int y,
                                  VS::Battle::FloatingLabel* label);
 void DrawLiveChainCount(int x, int y, VS::Battle::FloatingLabel* label);
+void DrawLiveGearNotice(int frame, std::string_view name,
+                        std::string_view details);
 void DrawLiveAbilityTimingCue();
 // The shared label renderer and its ordered native quad draw.
 FloatingLabelRenderWorld& LiveFloatingLabelRenderer();

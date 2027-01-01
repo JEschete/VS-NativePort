@@ -702,6 +702,10 @@ MenuRow& SetMenuItem(Context& ctx, const RowPlacement& placement,
                                               std::uint32_t color_index,
                                               int brightness);
 void DrawMenuItem(Context& ctx, MenuRow& row);
+void DrawGearOverlay(Context& ctx);
+void DrawGearPins(Context& ctx,
+                  std::span<const std::optional<Items::ItemHandle>> items,
+                  int first, std::optional<Items::ItemHandle> selected);
 void DeactivateRow(Context& ctx, int row);
 void FlyOutRowLeft(Context& ctx, int row);
 void FlyOutRowsLeftExcept(Context& ctx, int row);

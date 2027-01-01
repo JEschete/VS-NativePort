@@ -78,6 +78,10 @@ bool DrawAbilityTimingResult(FloatingLabelRenderWorld& world,
 bool DrawChainCount(FloatingLabelRenderWorld& world,
                     FloatingLabelScreenPoint origin,
                     const FloatingLabelAppearance& label);
+inline constexpr int kChainEndFrame = 91;
+bool DrawGearNotice(FloatingLabelRenderWorld& world,
+                    FloatingLabelScreenPoint origin, int frame,
+                    std::string_view name, std::string_view details);
 // The parent updater, not this leaf, owns cue visibility and countdown.
 // decomp: F00741 func_800970BC (src/BATTLE/BATTLE.PRG/2842C.c:2864).
 bool DrawAbilityTimingCue(FloatingLabelRenderWorld& world,

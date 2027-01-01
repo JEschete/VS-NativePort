@@ -32,6 +32,7 @@
 #include "Input/ControllerLive.hpp"
 #include "Items/EquipmentLive.hpp"
 #include "Items/EquipmentStats.hpp"
+#include "Items/GearShortcuts.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Legacy/Psx.hpp"
@@ -346,7 +347,38 @@ class LiveModelHost final : public EquipmentModelHost {
  private:
   VS::Actors::ActorRecord* actor_ = VS::Actors::actorRecords[kPreviewActor];
 };
+
+// Only called with an idle queue, between two field poses. These native
+// requests must finish before the actor can be drawn with the new model.
+bool FinishFieldAsset(std::optional<Content::ActorAssetTicket> ticket) {
+  if (!ticket) return false;
+  auto outcome = Content::LiveActorAssetCompletion(*ticket).outcome;
+  while (outcome == Content::ActorAssetOutcome::kPending) {
+    const auto step = Content::UpdateLiveActorAssetQueue();
+    outcome = Content::LiveActorAssetCompletion(*ticket).outcome;
+    if (step <= 0 && outcome == Content::ActorAssetOutcome::kPending) {
+      throw std::logic_error("Field equipment ticket lost its queue owner");
+    }
+  }
+  Content::ForgetLiveActorAsset(*ticket);
+  return outcome == Content::ActorAssetOutcome::kLoaded;
+}
 }  // namespace
+
+bool ReplaceLiveFieldModel(int slot, const EquipmentModelChoice& choice) {
+  LiveModelHost host;
+  const auto request = EquipmentModelRequest(host, choice);
+  if (request && request->target_slot != slot) return false;
+  if (!request && (choice.model_id || choice.appearance)) return false;
+  if (host.HasWeaponModel(slot)) host.ReleaseWeaponModel(slot);
+  if (!request) return true;
+  return FinishFieldAsset(host.SubmitAsset(*request));
+}
+
+bool ReplaceLiveFieldSequence(int category) {
+  return FinishFieldAsset(
+      Framework::SubmitLiveAshleyWeaponAnimations(category));
+}
 
 void LiveCreateEquipmentRows(std::span<const EquipmentRowSource> rows) {
   Framework::WithLiveContext([&](Framework::Context& framework) {
@@ -356,6 +388,7 @@ void LiveCreateEquipmentRows(std::span<const EquipmentRowSource> rows) {
 
 void CreateOwnedEquipmentRows(Framework::Context& framework,
                               std::span<const EquipmentRowSource> rows) {
+  Items::LiveGear().pin_error.clear();
   EquipmentRowsState state = LoadScalars();
   LiveRowsHost host(framework);
   if (!CreateEquipmentRows(state, host, rows)) {
@@ -402,6 +435,11 @@ void UpdateOwnedEquipmentChoices(Framework::Context& framework, int has_sfx) {
     labels = std::move(state->labels);
     Refuse("a list step, cursor or scroll position outside the list");
     return;
+  }
+  if (framework.state.enhanced && Items::LiveGear().enabled &&
+      !state->text.empty() && state->step == kEquipmentRowsInput) {
+    Framework::DrawGearPins(framework, state->items, state->first_row,
+                            state->equipped_item);
   }
   StoreState(*state);
 }

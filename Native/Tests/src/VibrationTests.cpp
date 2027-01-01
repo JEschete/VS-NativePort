@@ -301,6 +301,24 @@ TEST_CASE("Suspended interactive gameplay ignores a background gamepad hold",
   CHECK(Tick(fixture.input).pressed == VS::Input::Cross);
 }
 
+TEST_CASE("Digital gear directions are distinct from analog movement",
+          "[input][gear]") {
+  RumbleFixture fixture;
+  const std::unique_ptr<SDL_Joystick, decltype(&SDL_CloseJoystick)> joystick(
+      SDL_OpenJoystick(fixture.device.id), SDL_CloseJoystick);
+  REQUIRE(joystick != nullptr);
+  REQUIRE(SDL_SetJoystickVirtualAxis(joystick.get(), SDL_GAMEPAD_AXIS_LEFTX,
+                                     32767));
+  PumpInputEvents(fixture.input);
+  CHECK((Tick(fixture.input).held & VS::Input::Right) != 0);
+  CHECK(fixture.input.PadDirections() == 0);
+  REQUIRE(SDL_SetJoystickVirtualButton(joystick.get(),
+                                       SDL_GAMEPAD_BUTTON_DPAD_UP, true));
+  PumpInputEvents(fixture.input);
+  CHECK((Tick(fixture.input).held & VS::Input::Up) != 0);
+  CHECK(fixture.input.PadDirections() == VS::Input::Up);
+}
+
 TEST_CASE("Changing a live binding waits for release and preserves fresh taps",
           "[input][remap][gamepad-handover]") {
   RumbleFixture fixture;

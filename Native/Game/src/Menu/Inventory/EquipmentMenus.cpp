@@ -350,6 +350,10 @@ template <typename Equipped, typename Listable>
 }
 }  // namespace
 
+std::uint8_t ArmorCategoryForPart(std::size_t part) {
+  return kBodyPartCategories.at(part);
+}
+
 std::optional<std::int32_t> UpdateAccessoryMenu(AccessoryMenuState& state,
                                                 EquipmentMenusHost& host,
                                                 std::int32_t initialize) {
@@ -587,7 +591,7 @@ std::optional<std::int32_t> UpdateArmorMenu(ArmorMenuState& state,
       if (!IsBodyPart(part)) {
         return std::nullopt;
       }
-      const std::uint8_t category = kBodyPartCategories.at(part);
+      const std::uint8_t category = ArmorCategoryForPart(part);
       const auto is_worn = [&host, part](std::int32_t slot) {
         return host.ArmorLimb(slot) == part;
       };

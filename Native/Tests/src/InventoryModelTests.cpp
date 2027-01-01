@@ -12,6 +12,7 @@
 
 #include "Content/DataStore.hpp"
 #include "Content/WepModelFiles.hpp"
+#include "Items/GearShortcuts.hpp"
 #include "Items/InventoryModel.hpp"
 #include "TestSupport/ItemCatalogRoot.hpp"
 #include "Title/NewGame.hpp"
@@ -153,6 +154,66 @@ void CheckTemplateWeapons(const items::InventoryRecords& records,
   }
 }
 }  // namespace
+
+TEST_CASE("Numbered gear pins cycle independently and skip a reused slot",
+          "[inventory-model][gear]") {
+  auto model = Carried();
+  const auto first = RequireValue(model.Deliver(Weapon()));
+  const auto second = RequireValue(model.Deliver(Weapon()));
+  const auto shield = RequireValue(
+      model.Deliver(items::ShieldDelivery{.base = Armor("shield.item-127")}));
+  items::GearBook book;
+  RequireOk(book.TogglePin(model, first));
+  RequireOk(book.TogglePin(model, second));
+  RequireOk(book.TogglePin(model, shield));
+  CHECK(book.Number(model, first) == 1);
+  CHECK(book.Number(model, shield) == 1);
+  CHECK(book.Cycle(model, InventoryTable::kWeapon, first, true) == second);
+  RequireOk(model.Remove(first));
+  const auto replaced = RequireValue(model.Deliver(Weapon()));
+  CHECK(book.Number(model, replaced) == 0);
+  CHECK(book.Cycle(model, InventoryTable::kWeapon, second, false) == second);
+  RequireOk(book.TogglePin(model, replaced));
+  CHECK(book.Number(model, replaced) == 1);
+  CHECK(book.Number(model, second) == 2);
+  RequireOk(model.Disassemble(second));
+  CHECK(book.Cycle(model, InventoryTable::kWeapon, {}, true) == replaced);
+}
+
+TEST_CASE("A full pin list refuses extra weapons until a number is released",
+          "[inventory-model][gear]") {
+  auto model = Carried();
+  items::GearBook book;
+  const auto first = RequireValue(model.Deliver(Weapon()));
+  RequireOk(book.TogglePin(model, first));
+  for (std::size_t i = 1; i < items::kGearSlots; ++i) {
+    RequireOk(book.TogglePin(model, RequireValue(model.Deliver(Weapon()))));
+  }
+  const auto extra = RequireValue(model.Deliver(Weapon()));
+  CHECK_FALSE(book.TogglePin(model, extra));
+  CHECK(book.Number(model, first) == 1);
+  RequireOk(book.TogglePin(model, first));
+  RequireOk(book.TogglePin(model, extra));
+  CHECK(book.Number(model, extra) == 1);
+  CHECK(book.Number(model, first) == 0);
+}
+
+TEST_CASE("Missing armor is distinct from a saved empty slot",
+          "[inventory-model][gear]") {
+  auto model = Carried();
+  items::GearBook book;
+  const auto cap = RequireValue(model.Add(Armor()));
+  RequireOk(model.Wear(cap, 3));
+  RequireOk(book.Remember(model, 0));
+  RequireOk(model.Wear(cap, 0));
+  RequireOk(model.Remove(cap));
+  const auto set = book.Recall(model, 0);
+  if (!set) FAIL("missing armor set");
+  CHECK(set->missing.at(2));
+  CHECK_FALSE(set->missing.at(1));
+  CHECK_FALSE(set->items.at(2));
+  CHECK_FALSE(book.Recall(model, 1));
+}
 
 TEST_CASE("Inventory model delivers a weapon with its parts and gems",
           "[inventory-model]") {

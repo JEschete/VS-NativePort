@@ -26,7 +26,10 @@
 #include "Core/Math/ScalarMath.hpp"
 #include "Input/Bindings.hpp"
 #include "Input/Pad.hpp"
+#include "Items/GearShortcuts.hpp"
+#include "Items/InventoryLive.hpp"
 #include "Menu/Framework/CategoryIcons.hpp"
+#include "Menu/Inventory/EquipmentRows.hpp"
 #include "Menu/VariableText.hpp"
 #include "Platform/Enhancements.hpp"
 #include "Render/EncodedText.hpp"
@@ -1283,7 +1286,7 @@ constexpr std::array<SettingRow, 15> kConfigFeatures{{
      "Smooth adds pictures\nbetween field frames.\nOriginal keeps the\nnative "
      "cadence."},
 }};
-constexpr std::array<SettingRow, 8> kModFeatures{{
+constexpr std::array<SettingRow, 10> kModFeatures{{
     {"control-remapping",
      "Use your saved custom\nbindings or return to\nthe original layout."},
     {"edit-controls",
@@ -1305,6 +1308,12 @@ constexpr std::array<SettingRow, 8> kModFeatures{{
     {"mouse-controls",
      "WASD moves. Space\njumps. Drag right to\norbit, left to turn.\nHold both "
      "to move."},
+    {"weapon-shortcut",
+     "Pin with Select in\nItems - Equip. Use\nD-pad left / right\nfor weapons, "
+     "up /\ndown for shields."},
+    {"armor-shortcut",
+     "Tap R2 at rest for\narmor sets. Save or\nequip a set there.\nEdit "
+     "controls can\nrestore walking."},
 }};
 
 std::span<const SettingRow> Features(CommandPage page) {
@@ -1322,6 +1331,13 @@ int SettingsOffset(int choice, int count) {
 }
 
 std::string ModLabel(std::string_view id, std::string_view mode) {
+  if (id == "weapon-shortcut") {
+    return mode == "on" ? "Gear pins: On" : "Gear pins: Off";
+  }
+  if (id == "armor-shortcut") {
+    if (mode == "walk") return "Armor sets: On + walk";
+    return mode == "on" ? "Armor sets: On" : "Armor sets: Off";
+  }
   if (id == "edit-controls") return "Edit controls";
   if (id == "mouse-controls") {
     return mode == "on" ? "WASD + mouse: On" : "WASD + mouse: Off";
@@ -1535,6 +1551,19 @@ void ShowGuide(Context& ctx, int page, bool opening = true) {
     std::ranges::fill(ctx.host.Rows(), MenuRow{});
   }
   auto lines = kGuidePages.at(page);
+  if (page == 0 && ctx.state.controls) {
+    const auto& settings = ctx.state.controls->settings;
+    if (!settings.IsBase("weapon-shortcut")) {
+      lines[1] = "Stick: Run   D-pad: Gear";
+    }
+    if (!settings.IsBase("armor-shortcut")) {
+      constexpr int kWalkHint = 5;
+      lines[2] = "Tap R2: Armor sets";
+      lines[kWalkHint] = settings.Mode("armor-shortcut") == "walk"
+                             ? "Hold R2 to walk"
+                             : "Walking is unbound";
+    }
+  }
   if (page == 0 && ctx.state.controls && Input::DevicePromptsEnabled()) {
     constexpr int kTurn = 6, kLook = 7;
     if (!ctx.state.controls->settings.IsBase("free-look")) {
@@ -1583,8 +1612,10 @@ Input::Action BindingAction(int row) {
   return Input::kActions.at(row - kFirstBinding);
 }
 
-std::string_view BindingName(Input::Action action, bool modern) {
+std::string_view BindingName(Input::Action action,
+                             const Platform::EnhancementSettings& settings) {
   using enum Input::Action;
+  const bool modern = !settings.IsBase("free-look");
   switch (action) {
     case kUp:
       return "Move up";
@@ -1609,7 +1640,7 @@ std::string_view BindingName(Input::Action action, bool modern) {
     case kL2:
       return "Hold shortcuts";
     case kR2:
-      return "Hold to walk";
+      return settings.IsBase("armor-shortcut") ? "Hold to walk" : "Armor sets";
     case kL3:
       return modern ? "Zoom out" : "Zoom out (Modern)";
     case kR3:
@@ -1634,7 +1665,7 @@ std::string BindingLabel(const CommandPanel& panel, int row,
   if (row == kBindingsBack) return "BACK";
   const auto action = BindingAction(row);
   const auto index = static_cast<std::size_t>(action);
-  const auto name = BindingName(action, !controls.settings.IsBase("free-look"));
+  const auto name = BindingName(action, controls.settings);
   const auto pad_name = [&](Input::GamepadControl control) {
     return controls.input ? controls.input->ButtonLabel(control)
                           : Input::GamepadControlName(control);
@@ -1675,9 +1706,8 @@ std::string BindingMessage(const CommandPanel& panel,
       if (layout.Primary(action, panel.gamepad).empty()) {
         return "Already in use. Pick a free key.";
       }
-      return std::format(
-          "Swap with {}?",
-          BindingName(*owner, !controls.settings.IsBase("free-look")));
+      return std::format("Swap with {}?",
+                         BindingName(*owner, controls.settings));
     }
     return BoundLegend("Circle: Save   Cross: Cancel");
   }
@@ -1766,6 +1796,14 @@ std::string_view BindingHelp(const CommandPanel& panel) {
          "here.";
 }
 
+bool ArmorBinding(const CommandPanel& panel,
+                  const Platform::EnhancementSettings& settings) {
+  return panel.candidate.empty() && panel.choice >= kFirstBinding &&
+         panel.choice < kResetRow &&
+         BindingAction(panel.choice) == Input::Action::kR2 &&
+         !settings.IsBase("armor-shortcut");
+}
+
 void UpdateBindings(Context& ctx, Platform::EnhancementControls& controls) {
   auto& panel = ctx.state.main_menu.panel;
   const auto buttons = ctx.host.Input();
@@ -1795,12 +1833,31 @@ void UpdateBindings(Context& ctx, Platform::EnhancementControls& controls) {
                                 (buttons.pressed & kPadLUp) != 0);
     } else if (panel.choice == kDeviceRow) {
       panel.gamepad = !panel.gamepad;
+    } else if (horizontal && ArmorBinding(panel, controls.settings)) {
+      const auto result = controls.settings.Request(
+          "armor-shortcut",
+          controls.settings.Mode("armor-shortcut") == "walk" ? "on" : "walk",
+          Platform::EnhancementSource::kPlayer);
+      if (!result) {
+        Core::LogWarn("gear", "Walk binding: {}", result.error());
+        controls.notice = "Could not change walk.";
+      }
     } else if (select && !horizontal && !vertical) {
       ConfirmBinding(ctx, controls);
     }
   }
   BindingRows(ctx, controls, false);
-  CommandInfo(ctx, BindingHelp(panel), true);
+  if (ArmorBinding(panel, controls.settings)) {
+    CommandInfo(ctx,
+                controls.settings.Mode("armor-shortcut") == "walk"
+                    ? "Walk: Hold\nLeft / Right:\nunbind walk.\nConfirm: "
+                      "edit\nboth inputs."
+                    : "Walk: Unbound\nLeft / Right:\nhold to walk.\nConfirm: "
+                      "edit\narmor input.",
+                true);
+  } else {
+    CommandInfo(ctx, BindingHelp(panel), true);
+  }
   SelectSetting(ctx, kBindingsBack);
 }
 
@@ -2251,6 +2308,102 @@ void SelectFromMainMenu(Context& ctx) {
   ctx.state.control.current_menu = static_cast<std::uint8_t>(state);
 }
 }  // namespace
+
+namespace {
+constexpr std::uint32_t kGearDark = 0x200B04;
+constexpr std::uint32_t kGearBlue = 0x602000;
+constexpr std::uint32_t kGearTeal = 0x706010;
+constexpr int kGearPitch = 15, kGearInset = 6;
+
+void GearLine(Context& ctx, const Box& box, std::string_view text,
+              bool highlighted) {
+  ctx.host.DrawGeometry(
+      kRowShadowLayer,
+      std::array{Panel(box, kGearDark, highlighted ? kGearTeal : kGearBlue)});
+  Render::FontStyle style;
+  Render::SetMenuFontStyle(style, kRowFontPaletteBase);
+  int pen = box.x + kGearInset;
+  for (const char letter : text) {
+    const auto glyph = Content::VariableFontCell(std::string_view(&letter, 1));
+    if (!glyph || pen + Render::VariableWidthGlyphAdvance(
+                            style, ctx.tables.glyph_widths, *glyph) >
+                      box.x + box.w) {
+      ctx.host.Refuse("Gear text outside its row");
+      return;
+    }
+    pen = DrawRowCell(ctx, style, *glyph, pen, box.y);
+  }
+}
+
+}  // namespace
+
+void DrawGearOverlay(Context& ctx) {
+  const auto& gear = Items::LiveGear();
+  if (!ctx.state.enhanced) return;
+  constexpr Box kPicker{54, 58, 212, kGearPitch};
+  auto line = kPicker;
+  GearLine(ctx, line, "ARMOR SETS", true);
+  for (std::size_t i = 0; i < Items::kGearSlots; ++i) {
+    line.y += line.h;
+    const bool selected = gear.choice == i;
+    GearLine(ctx, line,
+             std::format("{} {}  {}{}", selected ? ">" : " ", i + 1,
+                         Items::kArmorSets.at(i),
+                         gear.book.HasSet(i) ? "" : " - Empty"),
+             selected);
+  }
+  line.y += line.h;
+  GearLine(ctx, line,
+           BoundLegend(gear.confirming ? "Circle: Save current armor?"
+                                       : "Circle: Equip   Square: Store"),
+           false);
+  line.y += line.h;
+  GearLine(ctx, line, BoundLegend("Cross: Cancel"), false);
+}
+
+void DrawGearPins(Context& ctx,
+                  std::span<const std::optional<Items::ItemHandle>> items,
+                  int first, std::optional<Items::ItemHandle> selected) {
+  using enum Items::InventoryTable;
+  auto& gear = Items::LiveGear();
+  auto& bag = Items::LiveInventory();
+  if (selected && ((selected->table != kWeapon && selected->table != kShield) ||
+                   !bag.Check(*selected))) {
+    return;
+  }
+  const auto buttons = ctx.host.Input();
+  if (buttons.pressed) gear.pin_error.clear();
+  if (selected && buttons.pressed == Input::Select) {
+    if (auto result = gear.book.TogglePin(bag, *selected); !result) {
+      Core::LogWarn("gear", "Pin change refused: {}", result.error());
+      gear.pin_error = result.error() == "Unpin an item first"
+                           ? result.error()
+                           : "Pin not saved";
+      ctx.host.PlaySound(MenuSound::kInvalid);
+    } else {
+      ctx.host.PlaySound(MenuSound::kChange);
+    }
+  }
+  constexpr Box kHint{6, 2, 146, 14};
+  if (selected) {
+    const auto hint =
+        gear.book.Number(bag, *selected) ? "Select: Unpin" : "Select: Pin";
+    GearLine(ctx, kHint,
+             gear.pin_error.empty() ? BoundLegend(hint) : gear.pin_error, true);
+  }
+  constexpr int kRight = 305, kRise = 2;
+  for (int i = 0; i < Inventory::kEquipmentVisibleRows &&
+                  first + i < static_cast<int>(items.size());
+       ++i) {
+    const auto& item = items[first + i];
+    const int pin = item ? gear.book.Number(bag, *item) : 0;
+    if (!pin) continue;
+    const auto& row = MenuItem(ctx, Inventory::kEquipmentFirstRow + i);
+    ctx.host.DrawCompactText(kOverlayFront, std::to_string(pin),
+                             PackXy(kRight, row.y + kRise),
+                             Render::kCompactTextGray);
+  }
+}
 
 void CancelPendingMenuOverlay(Context& ctx) {
   if (ctx.state.control.loading == 0) return;

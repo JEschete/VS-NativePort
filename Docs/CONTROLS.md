@@ -61,6 +61,42 @@ from 10% to 30%. Choose the smallest value that keeps a resting stick still.
 Center both sticks after changing this. The setting changes the response,
 not Ashley's walk or run speed.
 
+## Gear shortcuts (Enhanced)
+
+Both Mods start Off. In **Mods > Gear pins**, choose **On**. Open **Items >
+Equip**, then the weapon or shield list. Press **Select** (Backspace by
+default) to pin or unpin the highlighted item. The number on the right is
+its position in that rotation. Weapons and shields each have four numbers.
+Removing one frees that number without renumbering the rest.
+
+- While standing free in the field, D-pad Left/Right cycles pinned weapons;
+  Up/Down cycles pinned shields. Move with the left stick or keyboard.
+  Menus, first person, L2 shortcuts and targeting keep their normal controls.
+- A small white label shows the name above affinity, class and type. It uses
+  the highest equipment ratings, including gems, and the blade's actual
+  attack type or the shield's strongest defense type.
+- Tap several times to preview a choice. After about a third of a second,
+  a sheathed weapon stays sheathed. In Battle Mode Ashley puts the old gear
+  away and draws the new gear before targeting is available again.
+  A two-handed weapon puts the shield away. Returning to a one-handed
+  weapon restores that shield if still available in the session.
+
+**Mods > Armor sets** is independent. Turn it **On**, then tap R2 while
+standing still to pause the field. Choose Field, Guard, Hunt or Arcane
+with Up/Down. Square then Circle stores your worn armor and accessory;
+Circle recalls a stored set. Cross cancels. Missing pieces are reported
+and skipped. A slot that was empty when stored is cleared on recall.
+
+**On** leaves walking unbound. In **Mods > Edit controls**, highlight
+**Armor sets**. Left/Right toggles hold-to-walk on the same input; confirm
+to remap the input. **On + walk** also selects this behavior directly.
+Off restores original R2 walking. The soft reset combination is unchanged.
+
+Pins and sets are kept beside the Enhanced preferences in `gear-shortcuts.json`,
+not in native saves or memory cards. The profile is shared across saves;
+references require matching carried slots and gear. Unavailable pins are
+skipped. Pin an item again if its slot or assembly changes.
+
 ## Modern camera (Enhanced)
 
 Choose **Mods > Camera > Modern** to freely rotate and pitch the field

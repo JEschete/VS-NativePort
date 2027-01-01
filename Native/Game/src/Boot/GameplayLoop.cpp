@@ -193,6 +193,11 @@ void UpdateExploration(GameplayLoopState& state, GameplayLoopHost& host,
     return;
   }
   if (UpdateExplorationMenus(host, status) ||
+      host.UpdateGearShortcuts(
+          IsAshleyReady(host, status) &&
+          !IsAttractDemoEntry(host.GameEntryMode()) &&
+          !host.IsMenuRequestQueued() &&
+          (status & actor_state_flag::kPosedOrLocomoting) == 0) ||
       UpdateExplorationInteraction(host, status) ||
       UpdateExplorationStance(state, host, status)) {
     return;
@@ -261,6 +266,7 @@ void UpdateActionMenu(GameplayLoopHost& host) {
 }
 
 void UpdateShortcutMenu(GameplayLoopHost& host) {
+  if (host.UpdateArmorPicker()) return;
   if (!IsShortcutHeld(host)) {
     host.EndShortcutMenu();
     return;

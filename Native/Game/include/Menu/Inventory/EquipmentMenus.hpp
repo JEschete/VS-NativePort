@@ -54,6 +54,7 @@ inline constexpr std::size_t kEquipmentTopRows = 8;
 inline constexpr std::uint8_t kFirstBodyPart = 1;
 inline constexpr std::uint8_t kLastBodyPart = 7;
 inline constexpr std::uint8_t kAccessoryLimb = 7;
+[[nodiscard]] std::uint8_t ArmorCategoryForPart(std::size_t part);
 // vs_mainMenu_weaponHands' categories and the bare-handed category.
 inline constexpr std::uint8_t kEquipmentWeaponCategories = 10;
 inline constexpr std::uint8_t kUnarmedCategory = 10;

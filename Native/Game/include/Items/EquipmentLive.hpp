@@ -55,10 +55,10 @@ void LoadLiveInventoryAccessoryStats(VS::Items::AccessorySpawnLoadout* target,
                                      std::optional<ItemHandle> source);
 
 // Equip Ashley (VS::Battle::characterState) from her inventory.
-void EquipLiveAshleyWeapon(std::optional<ItemHandle> weapon);
-void EquipLiveAshleyShield(std::optional<ItemHandle> shield);
-void EquipLiveAshleyArmor(int body_part, std::optional<ItemHandle> armor);
-void EquipLiveAshleyAccessory(std::optional<ItemHandle> accessory);
+bool EquipLiveAshleyWeapon(std::optional<ItemHandle> weapon);
+bool EquipLiveAshleyShield(std::optional<ItemHandle> shield);
+bool EquipLiveAshleyArmor(int body_part, std::optional<ItemHandle> armor);
+bool EquipLiveAshleyAccessory(std::optional<ItemHandle> accessory);
 
 void WriteLiveInventoryBladeStats(BladeItem* target,
                                   const VS::Items::EquipmentPart* source);

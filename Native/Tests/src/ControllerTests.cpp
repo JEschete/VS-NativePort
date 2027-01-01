@@ -25,6 +25,7 @@
 #include "Input/ControllerLive.hpp"
 #include "Input/Pad.hpp"
 #include "Input/Settings.hpp"
+#include "Items/GearShortcuts.hpp"
 #include "Render/Camera.hpp"
 #include "Render/FrameProjection.hpp"
 #include "State/Timers.hpp"
@@ -931,6 +932,25 @@ TEST_CASE("The first analog pad's sticks press directions and R3",
   CheckCentred(frames.state.sticks.left);
   CheckCentred(frames.state.sticks.right);
   CHECK(frames.state.ports[0].left_stick.x == 0);
+}
+
+TEST_CASE("Armor shortcut accepts only an isolated tap, not walking or reset",
+          "[input-controller][gear]") {
+  VS::Items::GearShortcuts gear;
+  REQUIRE(gear.Configure({}, false, "on"));
+  CHECK_FALSE(gear.TapArmor(kButtonR2, kButtonR2, 2));
+  CHECK(gear.TapArmor(0, 0, 2));
+  for (auto chord : {kButtonR2 | kButtonRight, kSoftReset}) {
+    gear.TapArmor(kButtonR2, kButtonR2, 2);
+    CHECK_FALSE(gear.TapArmor(chord, chord & ~kButtonR2, 2));
+    CHECK_FALSE(gear.TapArmor(0, 0, 2));
+  }
+  gear.TapArmor(kButtonR2, kButtonR2, 2);
+  gear.TapArmor(kButtonR2, 0, 16);
+  CHECK_FALSE(gear.TapArmor(0, 0, 2));
+  gear.TapArmor(kButtonR2, kButtonR2, 2);
+  gear.Reset();
+  CHECK_FALSE(gear.TapArmor(0, 0, 2));
 }
 
 TEST_CASE("A soft reset needs the whole combination completed this frame",

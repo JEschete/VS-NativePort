@@ -205,6 +205,7 @@ InputSystem::~InputSystem() {
 }
 
 void InputSystem::ResetEdges() {
+  m_pad_directions_ = 0;
   m_edges_->reset = true;
   m_edges_->changes.clear();
   m_edges_->keys.fill(false);
@@ -644,9 +645,10 @@ void InputSystem::Suspend() {
   UpdateActuators();
 }
 
-u32 InputSystem::SampleDevices(Sticks& sticks) const {
+u32 InputSystem::SampleDevices(Sticks& sticks, u32* pad_buttons) const {
   if (!m_devices_ || ShouldPause()) return 0;
   u32 raw = SampleGamepad(sticks);
+  if (pad_buttons) *pad_buttons = raw;
   if (m_focused_) raw |= SampleKeyboard();
   if (m_pad_) {
     // Original analog-mode behaviour: left stick acts as the d-pad.
@@ -671,7 +673,8 @@ const PadState& InputSystem::UpdateThrough(u64 field_end_ns, u32 tick_speed) {
   if (m_notice_ticks_ != 0) --m_notice_ticks_;
   UpdateActuators();
   Sticks sticks;
-  u32 raw = SampleDevices(sticks);
+  u32 pad_buttons = 0;
+  u32 raw = SampleDevices(sticks, &pad_buttons);
   const auto presses = m_edges_->TakeThrough(field_end_ns, raw);
   m_state_.analog = m_pad_ != nullptr && m_devices_;
   m_block_left_ = m_block_left_ && Deflected(sticks.lx, sticks.ly);
@@ -680,6 +683,8 @@ const PadState& InputSystem::UpdateThrough(u64 field_end_ns, u32 tick_speed) {
   if (m_block_right_) sticks.rx = sticks.ry = Sticks::kCenter;
   m_state_.sticks = sticks;
   m_suppressed_ &= raw;
+  m_pad_directions_ = ((pad_buttons & ~m_suppressed_) | m_injected_) &
+                      (Up | Down | Left | Right);
   Step((raw & ~m_suppressed_) | m_injected_, tick_speed);
   m_state_.mouse =
       std::exchange(m_mouse_, MouseInput{.context = m_mouse_.context});

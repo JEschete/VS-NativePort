@@ -15,6 +15,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Items/GearShortcuts.hpp"
 #include "Platform/Enhancements.hpp"
 
 namespace {
@@ -120,6 +121,19 @@ void WriteText(const fs::path& path, std::string_view text) {
 }
 
 }  // namespace
+
+TEST_CASE("Gear options refuse broken sidecars and preserve the file",
+          "[enhancements][gear]") {
+  ScratchPreferences prefs;
+  const auto file = prefs.File().parent_path() / "gear-shortcuts.json";
+  WriteText(file, "{broken");
+  VS::Items::GearShortcuts gear;
+  CHECK_FALSE(gear.Configure(file, true, "off"));
+  CHECK_FALSE(gear.Configure(file, false, "on"));
+  CHECK_FALSE(gear.enabled);
+  CHECK_FALSE(gear.armor);
+  CHECK(ReadText(file) == "{broken");
+}
 
 TEST_CASE("Launcher display choices can be applied by Desktop on first launch",
           "[enhancements][display-preferences]") {

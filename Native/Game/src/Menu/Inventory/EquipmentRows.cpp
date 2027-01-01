@@ -508,8 +508,9 @@ int PreviewIndex(const EquipmentModelChoice& choice) {
   if (choice.appearance) return choice.category == 0 ? 1 : 0;
   return ModelIndex(choice.model_id);
 }
+}  // namespace
 
-std::optional<ActorAssetRequest> EquipmentModelRequest(
+std::optional<Content::ActorAssetRequest> EquipmentModelRequest(
     EquipmentModelHost& host, const EquipmentModelChoice& choice) {
   if (!choice.appearance && choice.model_id == 0) return std::nullopt;
   const int index = PreviewIndex(choice);
@@ -525,6 +526,7 @@ std::optional<ActorAssetRequest> EquipmentModelRequest(
   return request;
 }
 
+namespace {
 ModelReload QueueReloadAssets(std::uint8_t& step,
                               EquipmentModelReloadState& state,
                               EquipmentModelHost& host,

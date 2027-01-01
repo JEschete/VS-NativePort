@@ -44,6 +44,7 @@
 #include "Field/TransitionsLiveState.hpp"
 #include "Input/Actions.hpp"
 #include "Input/ControllerLive.hpp"
+#include "Items/GearShortcuts.hpp"
 
 using VS::Core::Math::SVECTOR;
 
@@ -299,7 +300,8 @@ class LiveAshleyHost final : public AshleyMovementHost {
   [[nodiscard]] AshleyControls Controls() const override {
     const auto port = VS::Input::LivePorts().front();
     const auto buttons = VS::Input::LiveButtons();
-    const auto held = buttons.previous;
+    const auto& gear = Items::LiveGear();
+    const auto held = buttons.previous & ~gear.directions;
     const auto has = [held](std::uint32_t button) {
       return (held & button) != 0;
     };
@@ -309,7 +311,7 @@ class LiveAshleyHost final : public AshleyMovementHost {
                  .down = has(VS::Input::Down),
                  .left = has(VS::Input::Left),
                  .right = has(VS::Input::Right)},
-        .walk_held = has(VS::Input::R2),
+        .walk_held = has(VS::Input::R2) && (!gear.armor || gear.walk),
         .jump_pressed = (buttons.pressed & VS::Input::Square) != 0};
     const auto mouse = Input::LiveMouse();
     if (mouse.context == Input::MouseContext::kField && mouse.move &&

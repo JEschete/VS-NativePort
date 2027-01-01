@@ -45,8 +45,8 @@ constexpr std::int32_t kTimingLastFrame = 45;
 constexpr std::uint16_t kTimingSuccess = 2;
 constexpr std::uint32_t kSuccessColor = 0x408040;
 constexpr std::uint32_t kChainColor = 0x1040A0;
-constexpr std::uint8_t kChainClosingFrame = 87;
-constexpr std::int32_t kChainLastFrame = 90;
+constexpr auto kChainClosingFrame = kChainEndFrame - kOpeningFrames;
+constexpr auto kChainLastFrame = kChainEndFrame - 1;
 constexpr std::size_t kChainTextBytes = 16;
 constexpr std::int32_t kCueHalfWidth = 11;
 constexpr std::int32_t kCueHeight = 32;
@@ -82,6 +82,14 @@ bool Slide(FloatingLabelScreenPoint& origin, std::int32_t step) {
   }
   origin.x =
       math::WrappingSubtract(origin.x, kSlide[static_cast<std::size_t>(step)]);
+  return true;
+}
+
+bool ChainSlide(FloatingLabelScreenPoint& origin, int frame, bool opening) {
+  if (opening && frame < kOpeningFrames) return Slide(origin, frame);
+  if (frame >= kChainClosingFrame) {
+    return Slide(origin, kChainLastFrame - frame);
+  }
   return true;
 }
 }  // namespace
@@ -203,11 +211,7 @@ bool DrawAbilityTimingResult(FloatingLabelRenderWorld& world,
 bool DrawChainCount(FloatingLabelRenderWorld& world,
                     FloatingLabelScreenPoint origin,
                     const FloatingLabelAppearance& label) {
-  if (label.elapsed_frames < kOpeningFrames && label.value == 1) {
-    if (!Slide(origin, label.elapsed_frames)) return false;
-  } else if (label.elapsed_frames >= kChainClosingFrame) {
-    if (!Slide(origin, kChainLastFrame - label.elapsed_frames)) return false;
-  }
+  if (!ChainSlide(origin, label.elapsed_frames, label.value == 1)) return false;
   if (label.value == 1) {
     return world.DrawText("$1 CHAIN", origin, kChainColor);
   }
@@ -222,6 +226,19 @@ bool DrawChainCount(FloatingLabelRenderWorld& world,
   kPlural.copy(text.data() + digits_end, kPlural.size());
   return world.DrawText({text.data(), digits_end + kPlural.size()}, origin,
                         kChainColor);
+}
+
+bool DrawGearNotice(FloatingLabelRenderWorld& world,
+                    FloatingLabelScreenPoint origin, int frame,
+                    std::string_view name, std::string_view details) {
+  constexpr std::uint32_t kWhite = 0xFFFFFF;
+  constexpr int kLine = 10;
+  if (!ChainSlide(origin, frame, true)) return false;
+  if (!name.empty()) {
+    if (!world.DrawText(name, origin, kWhite)) return false;
+    origin.y += kLine;
+  }
+  return world.DrawText(details, origin, kWhite);
 }
 
 // decomp: F00741 func_800970BC (src/BATTLE/BATTLE.PRG/2842C.c:2864).

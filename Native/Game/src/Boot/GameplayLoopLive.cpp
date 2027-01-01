@@ -33,6 +33,7 @@
 #include "Battle/EncounterHooks.hpp"
 #include "Battle/Feedback.hpp"
 #include "Battle/FloatingLabelPlacementLive.hpp"
+#include "Battle/FloatingLabelRenderingLive.hpp"
 #include "Battle/Hud.hpp"
 #include "Battle/HudLayout.hpp"
 #include "Battle/HudOrchestrationLive.hpp"
@@ -78,6 +79,7 @@
 #include "Field/RoomRenderingLive.hpp"
 #include "Field/TransitionsLiveState.hpp"
 #include "Input/ControllerLive.hpp"
+#include "Items/GearShortcuts.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Items/LootLive.hpp"
 #include "Legacy/Psx.hpp"
@@ -88,6 +90,7 @@
 #include "Menu/Sounds.hpp"
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxUpdateLive.hpp"
+#include "Platform/Enhancements.hpp"
 #include "Render/CameraViewLive.hpp"
 #include "Render/DisplayControlLive.hpp"
 #include "Render/DrawList.hpp"
@@ -191,7 +194,22 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
   [[nodiscard]] int TickSpeed() const override { return VS::State::tickSpeed; }
 
   bool PollControllers() override {
-    return VS::Input::UpdateLiveControllers() != kControllerSkippedFrame;
+    if (VS::Input::UpdateLiveControllers() == kControllerSkippedFrame) {
+      return false;
+    }
+    auto& gear = Items::LiveGear();
+    gear.directions = 0;
+    if (gear.enabled || gear.armor) {
+      const auto mode = ControlMode();
+      if (TransitionStep() != ScreenTransitionStep::kIdle ||
+          (mode != FieldControlMode::kExploration &&
+           mode != FieldControlMode::kWeaponToggle &&
+           !(mode == FieldControlMode::kShortcutMenu && gear.picking))) {
+        gear.CancelSelection();
+        gear.sheathing = gear.picking = false;
+      }
+    }
+    return true;
   }
   void PollEncounterStop() override { EncounterPollStop(); }
   void BeginFrame() override {
@@ -232,6 +250,36 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
 
   void UpdateAshleyMovementInput() override {
     VS::Actors::UpdateLiveAshleyMovementInput();
+  }
+  bool UpdateGearShortcuts(bool ready) override {
+    auto& gear = Items::LiveGear();
+    if (!gear.enabled && !gear.armor) return false;
+    const auto& menu = Menu::Framework::SessionState();
+    const auto* input = menu.controls ? menu.controls->input : nullptr;
+    if (!menu.enhanced || !input ||
+        menu.control.current_menu != Menu::Framework::kMenuClosed ||
+        TransitionStep() != ScreenTransitionStep::kIdle) {
+      return false;
+    }
+    switch (Items::UpdateLiveGear(*input, ready, IsAshleyWeaponDrawn(),
+                                  TickSpeed())) {
+      case Items::GearCommand::kOpenSets:
+        BeginShortcutMenu();
+        return true;
+      case Items::GearCommand::kSheathe:
+        BeginAshleyWeaponToggle();
+        return true;
+      case Items::GearCommand::kConsumed:
+        return true;
+      case Items::GearCommand::kNone:
+        return false;
+    }
+    return false;
+  }
+  bool UpdateArmorPicker() override {
+    if (!Items::LiveGear().picking) return false;
+    if (!Items::UpdateLiveArmorPicker()) EndShortcutMenu();
+    return true;
   }
   RoomActorOutcome ExecuteQueuedActorCommands() override {
     return static_cast<RoomActorOutcome>(
@@ -300,7 +348,10 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
     VS::Audio::LivePlaySfxCentered(channel_group, sound);
   }
 
-  void BeginShortcutMenu() override { VS::Field::LiveBeginShortcutMenu(); }
+  void BeginShortcutMenu() override {
+    Items::LiveGear().CancelSelection();
+    VS::Field::LiveBeginShortcutMenu();
+  }
   void EndShortcutMenu() override { VS::Field::LiveEndShortcutMenu(); }
   void ShowShortcutHud() override { VS::Battle::ShowLiveShortcutHud(); }
   bool OpenShortcutMenu(int shortcut) override {
@@ -424,6 +475,10 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
     return VS::Actors::IsLiveActorActionAnimationBusy(kAshleySlot) != 0;
   }
   void EndAshleyWeaponToggle() override {
+    if (Items::FinishLiveGearSheathe()) {
+      BeginAshleyWeaponToggle();
+      return;
+    }
     VS::Field::LiveEnterFieldExplorationMode();
   }
   void UpdateGimImages() override { VS::Render::UpdateLiveGimImages(); }
@@ -498,7 +553,18 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
   void UpdateEffectRuntime() override {
     VS::Effects::effectBusyFlags = VS::Effects::LiveUpdateEffectRuntime();
   }
-  void DrawBattleHud() override { VS::Battle::DrawLiveBattleHud(); }
+  void DrawBattleHud() override {
+    VS::Battle::DrawLiveBattleHud();
+    auto& gear = Items::LiveGear();
+    if (gear.picking) {
+      Menu::Framework::WithLiveContext(Menu::Framework::DrawGearOverlay);
+    } else if (!gear.notice.text.empty()) {
+      auto& notice = gear.notice;
+      Battle::DrawLiveGearNotice(notice.frame, notice.name, notice.text);
+      notice.frame += TickSpeed() / 2;
+      if (notice.frame >= Battle::kChainEndFrame) notice = {};
+    }
+  }
   void UpdateTextBoxes() override { VS::Menu::UpdateLiveTextBoxes(); }
   void UpdateTickTransitions() override {
     VS::Input::UpdateLiveVibrationPatterns();

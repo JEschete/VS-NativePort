@@ -209,6 +209,16 @@ void DrawLiveChainCount(int x, int y, VS::Battle::FloatingLabel* label) {
   }
 }
 
+void DrawLiveGearNotice(int frame, std::string_view name,
+                        std::string_view details) {
+  constexpr int kCenter = 104, kTop = 56;
+  LiveLabelRenderWorld world;
+  if (!DrawGearNotice(world, {kCenter - Render::LiveFieldSide(), kTop}, frame,
+                      name, details)) {
+    Refuse("Could not draw gear label");
+  }
+}
+
 // decomp: F00741 func_800970BC (src/BATTLE/BATTLE.PRG/2842C.c:2864).
 void DrawLiveAbilityTimingCue() {
   const FloatingLabelScreenPoint origin{

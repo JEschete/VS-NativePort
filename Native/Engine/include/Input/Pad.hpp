@@ -87,6 +87,8 @@ class InputSystem {
   const PadState& Update(u32 tick_speed = 1);
   const PadState& UpdateThrough(u64 field_end_ns, u32 tick_speed = 1);
   const PadState& State() const { return m_state_; }
+  // Mapped digital directions before keyboard and stick movement are mixed in.
+  u32 PadDirections() const { return m_pad_directions_; }
   bool HasGamepad() const { return m_pad_ != nullptr; }
   bool UsingGamepad() const { return m_using_pad_ && HasGamepad(); }
   [[nodiscard]] std::string_view ButtonLabel(GamepadControl control) const;
@@ -134,7 +136,7 @@ class InputSystem {
   void CloseGamepad();
   u32 SampleKeyboard() const;
   u32 SampleGamepad(Sticks& sticks) const;
-  u32 SampleDevices(Sticks& sticks) const;
+  u32 SampleDevices(Sticks& sticks, u32* pad_buttons = nullptr) const;
 
   SDL_Gamepad* m_pad_ = nullptr;
   std::unique_ptr<PhysicalEdges> m_edges_;
@@ -146,6 +148,7 @@ class InputSystem {
   PadState m_state_;
   std::array<u32, std::numeric_limits<u32>::digits> m_held_ticks_{};
   u32 m_injected_ = 0;
+  u32 m_pad_directions_ = 0;
   u32 m_suppressed_ = 0;
   bool m_block_left_ = false;
   bool m_block_right_ = false;

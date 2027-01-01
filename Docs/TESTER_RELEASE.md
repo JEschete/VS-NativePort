@@ -94,6 +94,9 @@ the window is unfocused. Keyboard and mouse remain foreground-only. The
 default is Off. Unplugging the last pad while unfocused pauses the game.
 **Mods > WASD + mouse** enables desktop movement, jumping with Space and
 mouse gestures. See the [keyboard and mouse table](CONTROLS.md#keyboard-and-mouse-enhanced).
+**Mods > Gear pins** adds numbered weapon and shield rotations. **Mods >
+Armor sets** adds a separate R2 picker. Both default to Off. See
+[gear shortcuts](CONTROLS.md#gear-shortcuts-enhanced) for pinning and walking.
 
 - **VSync** starts On. Off requests immediate presentation; some displays
   do not support it and tearing is possible without variable refresh.

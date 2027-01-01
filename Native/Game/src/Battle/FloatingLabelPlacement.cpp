@@ -35,7 +35,6 @@ constexpr std::int32_t kValueLabelDrop = 8;
 constexpr std::uint8_t kSettledFrame = 10;
 constexpr std::uint8_t kLabelEndFrame = 31;
 constexpr std::uint8_t kTimingEndFrame = 46;
-constexpr std::uint8_t kChainEndFrame = 91;
 constexpr std::uint8_t kEquipmentEndFrame = 61;
 constexpr std::int16_t kStackLift = 10;
 constexpr std::int16_t kFinishedWaiting = -1;

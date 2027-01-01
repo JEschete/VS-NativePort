@@ -52,6 +52,7 @@
 #include "Field/GimmickResourcesLive.hpp"
 #include "Field/RoomLoadingLive.hpp"
 #include "Input/ControllerLive.hpp"
+#include "Items/GearShortcuts.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
@@ -486,6 +487,7 @@ class EntryModules final : public ModeModules {
 // reset only because nothing cleared it; the title overlay overwrote it anyway,
 // so a new session matches the first boot instead of inheriting its values.
 void ResetLiveSessionState() {
+  Items::LiveGear().Reset();
   Battle::LiveHudEditor().Cancel();
   Field::ResetModernZoom();
   VS::Save::MemoryCard::CancelLiveIntroSnapshot();

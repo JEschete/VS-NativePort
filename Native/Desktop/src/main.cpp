@@ -38,6 +38,7 @@
 #include "Field/RoomLoadingLive.hpp"
 #include "Input/Bindings.hpp"
 #include "Input/Pad.hpp"
+#include "Items/GearShortcuts.hpp"
 #include "Movie/IntroPlayerLive.hpp"
 #include "Platform/App.hpp"
 #include "Platform/CrashHandler.hpp"
@@ -61,6 +62,7 @@ namespace Core = VS::Core;
 namespace Field = VS::Field;
 namespace Game = VS::Game;
 namespace Input = VS::Input;
+namespace Items = VS::Items;
 namespace Platform = VS::Platform;
 namespace Render = VS::Render;
 
@@ -725,6 +727,7 @@ class HostEnhancements {
     if (!run.enhanced) return;
     AttachInput();
     AttachCamera();
+    AttachGear();
     VS::Battle::LiveHudEditor().Load(
         preferences_ ? preferences_->parent_path() / "hud-layout.json"
                      : fs::path{});
@@ -784,6 +787,7 @@ class HostEnhancements {
       SDL_LogWarn(SDL_LOG_CATEGORY_INPUT, "Mouse release: %s", SDL_GetError());
     }
     VS::Battle::LiveHudEditor() = {};
+    Items::LiveGear() = {};
     VS::Field::LiveCameraControls() = {};
     VS::Field::ResetModernZoom();
     VS::Field::SetLiveRoomPrefetch(false);
@@ -947,6 +951,28 @@ class HostEnhancements {
     Core::LogInfo("enhancement", "VRR cap {} FPS for {} Hz", *rate,
                   mode->refresh_rate);
     return {};
+  }
+
+  fs::path GearFile() const {
+    return preferences_ ? preferences_->parent_path() / "gear-shortcuts.json"
+                        : fs::path{};
+  }
+
+  void AttachGear() {
+    auto weapons = settings_.Attach(
+        "weapon-shortcut", {"off", "on"},
+        [this](std::string_view, std::string_view to) {
+          return Items::LiveGear().Configure(GearFile(), to == "on",
+                                             settings_.Mode("armor-shortcut"));
+        });
+    if (!weapons) throw std::logic_error(weapons.error());
+    auto armor = settings_.Attach(
+        "armor-shortcut", {"off", "on", "walk"},
+        [this](std::string_view, std::string_view to) {
+          return Items::LiveGear().Configure(
+              GearFile(), !settings_.IsBase("weapon-shortcut"), to);
+        });
+    if (!armor) throw std::logic_error(armor.error());
   }
 
   void AttachCamera() {

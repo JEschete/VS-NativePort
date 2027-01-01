@@ -4,6 +4,11 @@ ca8657ad084b,CAPACITY,medium,pattern,,Part,Native/Game/include/Items/EquipmentRe
 fd16a2de2412,CAPACITY,medium,pattern,,Part,Native/Game/include/Items/EquipmentRecords.hpp,41,Part.affinities[kPartAffinitySlots],58,15,accepted,#542: fixed ZND equipment import layout decoded by Items::records; separate native loadouts own live values and handles.
 317dc11be461,CAPACITY,medium,pattern,,Weapon,Native/Game/include/Items/EquipmentRecords.hpp,47,Weapon.gems[kWeaponGemCount],58,15,accepted,#542: fixed ZND equipment import layout decoded by Items::records; separate native loadouts own live values and handles.
 629d2ed7e540,CAPACITY,medium,pattern,,Shield,Native/Game/include/Items/EquipmentRecords.hpp,56,Shield.gems[kWeaponGemCount],58,15,accepted,#542: fixed ZND equipment import layout decoded by Items::records; separate native loadouts own live values and handles.
+09146c2dd2ce,CAPACITY,medium,pattern,,GearProfile,Native/Game/include/Items/GearShortcuts.hpp,36,GearProfile.weapons[kGearSlots],58,15,accepted,#110: four numbered weapon shortcuts in the v1 profile; not inventory storage.
+c92c8bc24ad9,CAPACITY,medium,pattern,,GearProfile,Native/Game/include/Items/GearShortcuts.hpp,37,GearProfile.shields[kGearSlots],58,15,accepted,#110: four numbered shield shortcuts in the v1 profile; not inventory storage.
+f77bef6612b3,CAPACITY,medium,pattern,,GearProfile,Native/Game/include/Items/GearShortcuts.hpp,38,GearProfile.sets[kGearSlots],58,15,accepted,#110: the four named armor presets are a UI choice independent of bag capacity.
+4970419437fe,CAPACITY,medium,pattern,,ArmorSelection,Native/Game/include/Items/GearShortcuts.hpp,42,ArmorSelection.items[kAccessoryWorn],58,15,accepted,#110: one reference per worn location through the accessory; not the carried armor limit.
+5878b3ead3fd,CAPACITY,medium,pattern,,ArmorSelection,Native/Game/include/Items/GearShortcuts.hpp,43,ArmorSelection.missing[kAccessoryWorn],58,15,accepted,#110: one missing flag per worn location through the accessory.
 39845c89964a,CAPACITY,medium,pattern,,EquippedLoadouts,Native/Game/include/Items/Inventory.hpp,34,EquippedLoadouts.limb_armor[kLimbCount],58,15,accepted,"#542: Ashley equipment has six anatomical armor positions; this is body-part policy, not an inventory table capacity or enemy limb limit."
 807cd631fd9a,CAPACITY,medium,pattern,,BladeItem,Native/Game/include/Items/InventoryModel.hpp,61,BladeItem.classes[kPartClassSlots],58,15,false-positive,"One entry per enemy class or affinity element (8 each): a fixed dimension of the item's stats, not a storage capacity. Inventory storage is std::vector bounded by InventoryPolicy (#58)."
 0193e0fd5dd4,CAPACITY,medium,pattern,,BladeItem,Native/Game/include/Items/InventoryModel.hpp,62,BladeItem.affinities[kPartAffinitySlots],58,15,false-positive,"One entry per enemy class or affinity element (8 each): a fixed dimension of the item's stats, not a storage capacity. Inventory storage is std::vector bounded by InventoryPolicy (#58)."
@@ -77,15 +82,15 @@ cae9bcf9b871,DIV-ZERO,medium,pattern,,ReadAudioStreamHeader,Native/Content/src/A
 ef88ea80574d,DIV-ZERO,medium,pattern,,AudioStreamHeaderOf,Native/Content/src/AudioStream.cpp,159,PsxAdpcmDecoder,48,7,open,
 1cd5c7d3e6d3,DIV-ZERO,medium,pattern,,SelectXaAudioSectors,Native/Content/src/AudioStream.cpp,413,sample_rate,48,7,open,
 981ecc802501,DIV-ZERO,medium,pattern,,SelectXaAudioSectors,Native/Content/src/AudioStream.cpp,413,channels,48,7,open,
-80d59d31d807,DIV-ZERO,medium,pattern,,InputFingerprint,Native/Content/src/CatalogDatabase.cpp,623,table,47,6,false-positive,inputs.root and table are std::filesystem::path values; operator/ concatenates paths
-92372f9ff159,DIV-ZERO,medium,pattern,,InputFingerprint,Native/Content/src/CatalogDatabase.cpp,627,schema,47,6,false-positive,inputs.root and schema are std::filesystem::path values; operator/ concatenates paths
-ba8c710664d3,DIV-ZERO,medium,pattern,,InputFingerprint,Native/Content/src/CatalogDatabase.cpp,639,relative,47,6,false-positive,layer and relative are std::filesystem::path values; operator/ concatenates paths
+80d59d31d807,DIV-ZERO,medium,pattern,,InputFingerprint,Native/Content/src/CatalogDatabase.cpp,624,table,47,6,false-positive,inputs.root and table are std::filesystem::path values; operator/ concatenates paths
+92372f9ff159,DIV-ZERO,medium,pattern,,InputFingerprint,Native/Content/src/CatalogDatabase.cpp,628,schema,47,6,false-positive,inputs.root and schema are std::filesystem::path values; operator/ concatenates paths
+ba8c710664d3,DIV-ZERO,medium,pattern,,InputFingerprint,Native/Content/src/CatalogDatabase.cpp,640,relative,47,6,false-positive,layer and relative are std::filesystem::path values; operator/ concatenates paths
 90ecabd60bf4,DIV-ZERO,medium,pattern,,LoadArchetypeDocument,Native/Content/src/ConvertedModels.cpp,512,Platform,47,6,false-positive,store.Root() and Platform::Utf8Path(file) are std::filesystem::path values; operator/ concatenates paths
 91dcdfd863d7,DIV-ZERO,medium,pattern,,ReadRoomJson,Native/Content/src/ConvertedRooms.cpp,240,Platform,47,6,false-positive,"store.Root() / Platform::Utf8Path(location->directory) is std::filesystem::path concatenation, not arithmetic division"
 778a03cd52a1,DIV-ZERO,medium,pattern,,CheckedZoneTexture,Native/Content/src/ConvertedZones.cpp,309,Platform,47,6,false-positive,"store.Root() / Platform::Utf8Path(location->directory) is std::filesystem::path concatenation, not arithmetic division"
 3c37761904cc,DIV-ZERO,medium,pattern,,RequireCatalog,Native/Content/src/DataStore.cpp,123,Platform,47,6,false-positive,"root / Platform::Utf8Path(kCatalogDirectory) is std::filesystem::path concatenation, not arithmetic division"
-d25802fb7286,DIV-ZERO,medium,pattern,,RequireEnemyCatalog,Native/Content/src/DataStore.cpp,1371,Platform,47,6,open,
-7ebd1fbcb521,DIV-ZERO,medium,pattern,,RequireConversions,Native/Content/src/DataStore.cpp,1388,Platform,47,6,false-positive,"m_root_ / Platform::Utf8Path(kConversionManifestName) is std::filesystem::path concatenation, not arithmetic division"
+d25802fb7286,DIV-ZERO,medium,pattern,,RequireEnemyCatalog,Native/Content/src/DataStore.cpp,1409,Platform,47,6,open,
+7ebd1fbcb521,DIV-ZERO,medium,pattern,,RequireConversions,Native/Content/src/DataStore.cpp,1426,Platform,47,6,false-positive,"m_root_ / Platform::Utf8Path(kConversionManifestName) is std::filesystem::path concatenation, not arithmetic division"
 dcfa1cca0973,DIV-ZERO,medium,pattern,,CellJson,Native/Content/src/GimComposition.cpp,54,columns,47,6,guarded,WriteGimComposition calls ValidateGimComposition before LayerJson; validation rejects columns == 0 so both CellJson divisions receive nonzero columns
 e2d1dd0561e8,DIV-ZERO,medium,pattern,,CellJson,Native/Content/src/GimComposition.cpp,54,columns,47,6,guarded,WriteGimComposition calls ValidateGimComposition before LayerJson; validation rejects columns == 0 so both CellJson divisions receive nonzero columns
 4926e679acbe,DIV-ZERO,medium,pattern,,ReadCell,Native/Content/src/GimComposition.cpp,154,columns,47,6,guarded,ReadCells calls ReadCell only for indices below columns * rows; so columns is nonzero there
@@ -119,10 +124,10 @@ d1211083e39c,DIV-ZERO,medium,pattern,,RoundDown,Native/Engine/src/Core/Memory/Wo
 19e3bd768ad4,DIV-ZERO,medium,pattern,,FogNearDepthCue,Native/Engine/src/Render/DepthCue.cpp,35,divisor,50,10,open,
 ab940c410a2c,DIV-ZERO,medium,pattern,,NextDivisor,Native/Engine/src/Render/EncodedText.cpp,38,static_cast,50,10,open,
 2d94a0471d95,DIV-ZERO,medium,pattern,,Digit,Native/Engine/src/Render/EncodedText.cpp,48,static_cast,50,10,open,
-5c5bbcd779c8,DIV-ZERO,low,pattern,,Submit,Native/Engine/src/Render/NativeRenderer.cpp,1043,(sizeof(GpuVertex) * kQuadIndices.size()),50,10,false-positive,#604: sizeof(GpuVertex) is a nonzero complete-object size and kQuadIndices is a fixed six-element std::array. The division initializes constexpr kMaximumDraws; a zero divisor would be rejected at compilation. No runtime or authored value enters this denominator.
+5c5bbcd779c8,DIV-ZERO,low,pattern,,Submit,Native/Engine/src/Render/NativeRenderer.cpp,1199,(sizeof(GpuVertex) * kQuadIndices.size()),50,10,false-positive,#604: sizeof(GpuVertex) is a nonzero complete-object size and kQuadIndices is a fixed six-element std::array. The division initializes constexpr kMaximumDraws; a zero divisor would be rejected at compilation. No runtime or authored value enters this denominator.
 27f2b8dc6273,DIV-ZERO,low,pattern,,FixedStep,Native/Engine/src/Render/PaletteAnimation.cpp,569,(std::int32_t{duration} * 2),50,10,guarded,"divisor is the fade duration; FixedStep's only caller StoreFixedTargets divides only when duration != 0 and sets the channels directly otherwise (main.c:10780-10830, 10997-11060); RenderPaletteTests ""The background gradient offsets and clamps the room colours"" covers the zero-duration path"
 8f98ff1619a7,DIV-ZERO,low,pattern,F04175,TransformModelTint,Native/Engine/src/Render/PaletteAnimation.cpp,986,(std::int32_t{duration} * 2),50,10,guarded,"divisor is the fade duration inside the duration != 0 branch; a zero duration sets the blend directly (main.c:11055-11220); RenderPaletteTests ""The grey tint modes move the room tint's blend"" covers the zero-duration path"
-b82fd24e6700,DIV-ZERO,medium,pattern,,BuildRoomView,Native/Engine/src/Render/RoomDraw.cpp,111,camera.scale,50,10,open,
+b82fd24e6700,DIV-ZERO,medium,pattern,,BuildRoomView,Native/Engine/src/Render/RoomDraw.cpp,112,camera.scale,50,10,open,
 cc3c38c87b36,DIV-ZERO,medium,pattern,F00768,InterpolateRoomLightTriangle,Native/Engine/src/Render/RoomLighting.cpp,56,static_cast,50,10,open,
 32424de85ec7,DIV-ZERO,medium,pattern,,Scaled,Native/Engine/src/Render/TextureRegionDraw.cpp,27,divisor,54,25,open,
 5885e403062f,DIV-ZERO,medium,pattern,,Scaled,Native/Engine/src/Render/TextureRegionDraw.cpp,27,divisor,54,25,open,
@@ -190,16 +195,16 @@ f2844639754b,DIV-ZERO,medium,pattern,,CountdownMove,Native/Game/src/Field/Gimmic
 254d310e4e9a,DIV-ZERO,medium,pattern,,QuarterPercent,Native/Game/src/Field/Traps.cpp,33,denominator,45,3,guarded,"all three callers (ApplyLimbDefense, ApplyShieldDefense) call QuarterPercent only after checking that the max DP or PP denominator is nonzero"
 e90dfbe21c21,DIV-ZERO,low,pattern,,PanelDefense,Native/Game/src/Field/Traps.cpp,94,((risk / 2) + kRiskDefenseBase),45,3,false-positive,"risk is an unsigned 16-bit value, so the divisor (risk / 2) + kRiskDefenseBase is at least 100"
 992bc2aacf27,DIV-ZERO,medium,pattern,F00622,RoomTreasureChests,Native/Game/src/Items/Loot.cpp,313,layout,58,15,false-positive,#542: layout::kTreasureChestBytes is the nonzero constexpr 0x234 import stride; no runtime divisor or inventory capacity.
-39dbe2e87246,DIV-ZERO,medium,pattern,F03610,DrawHpMpSummary,Native/Game/src/Menu/Files.cpp,1813,divisor,60,34,open,
-ee5c5f5527d7,DIV-ZERO,medium,pattern,F03610,DrawHpMpSummary,Native/Game/src/Menu/Files.cpp,1815,divisor,60,34,open,
+39dbe2e87246,DIV-ZERO,medium,pattern,F03610,DrawHpMpSummary,Native/Game/src/Menu/Files.cpp,1836,divisor,60,34,open,
+ee5c5f5527d7,DIV-ZERO,medium,pattern,F03610,DrawHpMpSummary,Native/Game/src/Menu/Files.cpp,1838,divisor,60,34,open,
 30c226fb9e82,DIV-ZERO,medium,pattern,,CopyPartClassAffinity,Native/Game/src/Menu/Framework/EquipmentDetails.cpp,260,classes.size(),60,34,open,
 1c0ae2734a0a,DIV-ZERO,medium,pattern,,CopyPartClassAffinity,Native/Game/src/Menu/Framework/EquipmentDetails.cpp,262,affinities.size(),60,34,open,
 5788a30781b9,DIV-ZERO,medium,pattern,F02564,UpdateDpPpBars,Native/Game/src/Menu/Framework/EquipmentDetails.cpp,1675,divisor,60,34,open,
-a04fa41e2707,DIV-ZERO,medium,pattern,,LiveText,Native/Game/src/Menu/Inventory/EquipmentRowsLive.cpp,97,alignof(ItemText),60,34,open,
+a04fa41e2707,DIV-ZERO,medium,pattern,,LiveText,Native/Game/src/Menu/Inventory/EquipmentRowsLive.cpp,98,alignof(ItemText),60,34,open,
 88465dfd39ee,DIV-ZERO,medium,pattern,,DrawOutline,Native/Game/src/Menu/TextBoxFrames.cpp,87,frame.base_vertices,60,34,open,
 3a18e2a82364,DIV-ZERO,low,pattern,F01414,DrawInformationBoxBackdrop,Native/Game/src/Menu/TextBoxFrames.cpp,168,(count + 1),60,34,open,
 e8cd5a414e5c,DIV-ZERO,medium,pattern,F01330,SelectTextBoxChoice,Native/Game/src/Menu/TextBoxState.cpp,252,count,60,34,open,
-3871d5c13bc4,DIV-ZERO,low,pattern,,Stats,Native/Game/src/Save/NativeFilePresentation.cpp,288,(kClockRadix * kClockRadix),45,3,open,
+3871d5c13bc4,DIV-ZERO,low,pattern,,Stats,Native/Game/src/Save/NativeFilePresentation.cpp,302,(kClockRadix * kClockRadix),45,3,open,
 047be567d8a3,GUARD-AFTER-READ,medium,pattern,,RelocateTable,Native/Content/src/ModuleLoader.cpp,237,samples,47,6,open,
 7ff66678c667,NARROW-ID,medium,pattern,,Part,Native/Game/include/Items/EquipmentRecords.hpp,20,Part.sub_id,58,15,accepted,#542: fixed ZND equipment import layout decoded by Items::records; separate native loadouts own live values and handles.
 aca587b42cc4,NARROW-ID,medium,pattern,,Part,Native/Game/include/Items/EquipmentRecords.hpp,21,Part.weapon_model_id,58,15,accepted,#542: fixed ZND equipment import layout decoded by Items::records; separate native loadouts own live values and handles.

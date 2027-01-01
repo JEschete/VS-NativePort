@@ -214,6 +214,8 @@ inline constexpr std::uint8_t kPreviewSettledAnimation = 101;
 // decomp: loadObjectData (src/MENU/MENU3.PRG/68C4.c:13; was _loadObjectData).
 // `step` is vs_battle_loadObjectDataState. Refused without the preview actor or
 // Ashley's model slots.
+[[nodiscard]] std::optional<Content::ActorAssetRequest> EquipmentModelRequest(
+    EquipmentModelHost& host, const EquipmentModelChoice& choice);
 [[nodiscard]] ModelReload ReloadEquipmentModels(
     std::uint8_t& step, EquipmentModelReloadState& state,
     EquipmentModelHost& host, const EquipmentModelChoice& choice);

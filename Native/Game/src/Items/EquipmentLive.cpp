@@ -216,9 +216,9 @@ void LoadLiveInventoryAccessoryStats(VS::Items::AccessorySpawnLoadout* target,
 }
 
 // decomp: BATTLE.PRG vs_battle_equipWeapon (src/BATTLE/BATTLE.PRG/146C.c:1035)
-void EquipLiveAshleyWeapon(std::optional<ItemHandle> weapon) {
+bool EquipLiveAshleyWeapon(std::optional<ItemHandle> weapon) {
   auto* stats = AshleyStats("EquipAshleyWeapon");
-  if (stats == nullptr) return;
+  if (stats == nullptr) return false;
   auto& actor = *VS::Battle::characterState;
   auto ashley = Live::ToAshleyWeapon(*stats, actor);
   LiveEquipStatusHost host(
@@ -226,26 +226,28 @@ void EquipLiveAshleyWeapon(std::optional<ItemHandle> weapon) {
   const auto status = EquipAshleyWeapon(ashley, weapon, LiveInventory(), host);
   if (status) host.Finish();
   WarnRefusal("EquipAshleyWeapon", status);
+  return status.has_value();
 }
 
 // decomp: BATTLE.PRG vs_battle_equipShield (src/BATTLE/BATTLE.PRG/146C.c:1060)
-void EquipLiveAshleyShield(std::optional<ItemHandle> shield) {
+bool EquipLiveAshleyShield(std::optional<ItemHandle> shield) {
   auto* stats = AshleyStats("EquipAshleyShield");
-  if (stats == nullptr) return;
+  if (stats == nullptr) return false;
   auto loadout = stats->shield;
   LiveEquipStatusHost host(*stats, [&] { stats->shield = loadout; });
   const auto status = EquipAshleyShield(loadout, shield, LiveInventory(), host);
   if (status) host.Finish();
   WarnRefusal("EquipAshleyShield", status);
+  return status.has_value();
 }
 
 // decomp: BATTLE.PRG vs_battle_equipArmor (src/BATTLE/BATTLE.PRG/146C.c:1068)
-void EquipLiveAshleyArmor(int body_part, std::optional<ItemHandle> armor) {
+bool EquipLiveAshleyArmor(int body_part, std::optional<ItemHandle> armor) {
   auto* stats = AshleyStats("EquipAshleyArmor");
-  if (stats == nullptr) return;
+  if (stats == nullptr) return false;
   if (stats->limbs.size() < kLimbCount) {
     WarnRefusal("EquipAshleyArmor", ItemsStatus::kBodyPartOutOfRange);
-    return;
+    return false;
   }
   std::array<ArmorLoadout, kLimbCount> limb_armor{};
   for (std::size_t i = 0; i < kLimbCount; ++i) {
@@ -260,19 +262,21 @@ void EquipLiveAshleyArmor(int body_part, std::optional<ItemHandle> armor) {
       EquipAshleyArmor(limb_armor, body_part, armor, LiveInventory(), host);
   if (status) host.Finish();
   WarnRefusal("EquipAshleyArmor", status);
+  return status.has_value();
 }
 
 // decomp: BATTLE.PRG vs_battle_equipAccessory
 // (src/BATTLE/BATTLE.PRG/146C.c:1076)
-void EquipLiveAshleyAccessory(std::optional<ItemHandle> accessory) {
+bool EquipLiveAshleyAccessory(std::optional<ItemHandle> accessory) {
   auto* stats = AshleyStats("EquipAshleyAccessory");
-  if (stats == nullptr) return;
+  if (stats == nullptr) return false;
   auto loadout = stats->accessory;
   LiveEquipStatusHost host(*stats, [&] { stats->accessory = loadout; });
   const auto status =
       EquipAshleyAccessory(loadout, accessory, LiveInventory(), host);
   if (status) host.Finish();
   WarnRefusal("EquipAshleyAccessory", status);
+  return status.has_value();
 }
 
 // decomp: BATTLE.PRG vs_battle_copyUiBladeStats

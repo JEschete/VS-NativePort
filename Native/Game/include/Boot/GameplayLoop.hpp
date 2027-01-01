@@ -183,6 +183,8 @@ class GameplayLoopHost {
   // func_8006E7F0 always returns 0, so the original's test of its result
   // never ends the exploration frame.
   virtual void UpdateAshleyMovementInput() = 0;
+  virtual bool UpdateGearShortcuts(bool) { return false; }
+  virtual bool UpdateArmorPicker() { return false; }
   virtual RoomActorOutcome ExecuteQueuedActorCommands() = 0;
   virtual RoomActorOutcome UpdateRoomActorVitals() = 0;
   virtual void SetRecoveryRewardMode(int recovery_reward_mode) = 0;

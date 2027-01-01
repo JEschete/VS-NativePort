@@ -4,8 +4,6 @@
 #include <cstdint>
 #include <span>
 
-#include "Legacy/Psx.hpp"
-
 namespace VS::Menu::Framework {
 struct Context;
 }  // namespace VS::Menu::Framework
@@ -21,6 +19,8 @@ struct Context;
 namespace VS::Menu::Inventory {
 struct EquipmentRowSource;
 struct EquipmentModelChoice;
+bool ReplaceLiveFieldModel(int slot, const EquipmentModelChoice& choice);
+bool ReplaceLiveFieldSequence(int category);
 int ReloadLiveEquipmentChoice(const EquipmentModelChoice& choice);
 // decomp: MENU3.PRG populateMenuRows (src/MENU/MENU3.PRG/16C.c:38; was
 // _populateMenuRows). menu_text holds a name and a description string (or NULL)

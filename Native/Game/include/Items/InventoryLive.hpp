@@ -38,5 +38,5 @@ int CountLiveItems(int category, const InventoryModel* inventory);
 int FindLiveFirstEmptySlot(int category, const InventoryModel* inventory);
 [[nodiscard]] std::expected<ItemHandle, std::string> CopyLiveItem(
     InventoryModel& target, ItemHandle item, const InventoryModel& source);
-void StoreLiveEquippedStats();
+bool StoreLiveEquippedStats();
 }  // namespace VS::Items::Inventory

@@ -194,6 +194,23 @@ TEST_CASE("F00728 slides singular opening but not plural opening",
   CHECK(world.text.back().origin.x == kOrigin.x);
 }
 
+TEST_CASE("Gear name and ratings follow the white chain slide together",
+          "[floating-label-rendering][gear]") {
+  World world;
+  for (const int frame : {0, 4, 90}) {
+    REQUIRE(b::DrawGearNotice(world, kOrigin, frame, "$NAME",
+                              "$FIRE / BEAST / EDGED"));
+    const auto& name = world.text.at(world.text.size() - 2);
+    const auto& detail = world.text.back();
+    CHECK(name.origin.x == (frame == 4 ? kOrigin.x : 36));
+    CHECK(detail.origin.x == name.origin.x);
+    CHECK(detail.origin.y > name.origin.y);
+    CHECK(name.color == 0xFFFFFF);
+    CHECK(detail.color == name.color);
+  }
+  CHECK_FALSE(b::DrawGearNotice(world, kOrigin, 91, "$NAME", "$DETAIL"));
+}
+
 TEST_CASE("F00728 renders the full unsigned payload and refuses overrun steps",
           "[floating-label-rendering][F00728]") {
   constexpr b::FloatingLabelAppearance kMaximum{90, 65535, 255, 255};

@@ -2388,6 +2388,12 @@
     <ClCompile Include="src\Items\EquipmentWear.cpp">
       <Filter>src\Items</Filter>
     </ClCompile>
+    <ClCompile Include="src\Items\GearShortcuts.cpp">
+      <Filter>src\Items</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Items\GearShortcutsLive.cpp">
+      <Filter>src\Items</Filter>
+    </ClCompile>
     <ClCompile Include="src\Items\Inventory.cpp">
       <Filter>src\Items</Filter>
     </ClCompile>
@@ -4402,6 +4408,9 @@
       <Filter>include\Items</Filter>
     </ClInclude>
     <ClInclude Include="include\Items\EquipmentWear.hpp">
+      <Filter>include\Items</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Items\GearShortcuts.hpp">
       <Filter>include\Items</Filter>
     </ClInclude>
     <ClInclude Include="include\Items\Inventory.hpp">
