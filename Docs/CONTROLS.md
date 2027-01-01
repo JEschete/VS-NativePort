@@ -1,6 +1,6 @@
 # Original controls and combinations
 
-These are logical pad buttons. The [bindings file](BUILDING.md) maps physical
+These are logical pad buttons. The optional `input.json` file maps physical
 inputs to them. In Enhanced, enable **Config > Button guide** and press
 **Square** in Config for the short reference. Left/Right changes pages;
 Cross returns. This does not replace Quick Manual.

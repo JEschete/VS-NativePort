@@ -72,6 +72,7 @@ if ($ConverterOnly) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Check-Dependencies.ps1') -Destination $stage
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Start-Game.cmd') -Destination $stage
     Copy-Item -LiteralPath (Join-Path $repo 'Docs\TESTER_RELEASE.md') -Destination (Join-Path $stage 'README.md')
+    Copy-Item -LiteralPath (Join-Path $repo 'Docs\CONTROLS.md') -Destination $stage
 }
 $notices = Join-Path $stage 'licenses'
 New-Item -ItemType Directory -Path $notices | Out-Null

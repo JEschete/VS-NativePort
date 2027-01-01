@@ -8,6 +8,28 @@ dump**, as a BIN, a CUE/BIN or a CHD.
 No BIOS is required. This unsigned experimental build may trigger a Windows
 publisher warning; only run packages you trust. Do not disable antivirus.
 
+## Upgrading to 0.2.0
+
+**Earlier than 0.1.0: a clean install is required.** Skip the old launcher's
+update prompt. If you already accepted it, follow these same steps.
+
+1. Note your game save folder. Close the game and launcher. Back up the
+   entire save folder, including `.vssave` and `.vssave.bak` files, outside
+   the installation and old game data folders. Verify the backup. Keep your
+   disc dump, mods and personal files somewhere safe too.
+2. Move the old installation out of the way. If present, move
+   `%APPDATA%\VS-NativePort\VagrantStory` aside so the launcher cannot
+   migrate obsolete assets. Leave AppData itself and external saves alone.
+   If you used `--state-dir`, use a fresh state folder.
+3. Extract the new Windows ZIP to an empty, writable folder. Restore **only
+   your saves** or select your existing external save folder. Do not reuse
+   old assets, settings or executables. Follow [Start here](#start-here)
+   to prepare the game from your disc. Check **Continue** and try saving
+   and reloading an unused slot before removing your backup.
+
+**Already on 0.1.0?** No clean install is needed. Back up your saves, close
+the game and use **Check for updates** in the launcher. See [Updates](#updates).
+
 ## Required disc identity
 
 The launcher rejects a different region, modified image or incomplete dump. A
@@ -294,7 +316,9 @@ only to replace an occupied destination.
 
 ## Controls
 
-Keyboard defaults: arrows move, **Z = Cross**, **X = Circle**, **Return = Start**.
+Keyboard defaults: arrows move, **X = Cross**, **C = Circle**, **Z = Square**,
+**Return = Start**. See the included [controls guide](CONTROLS.md) for the
+full layout, Enhanced controls and shortcuts.
 Gamepads use SDL3, not libpad: Xbox 360/One/Series/Elite, DualShock/DualSense/Edge,
 Switch Pro/Joy-Con and other SDL-mapped controllers are supported by that backend.
 This is not a claim that every model/connection mode has been physically tested.

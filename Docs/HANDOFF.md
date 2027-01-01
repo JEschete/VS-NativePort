@@ -2,12 +2,13 @@
 
 ## Current state
 
-`main` through `0d8894658` plus the [model visibility fix](https://github.com/JEschete/VS-NativePort/issues/773)
-includes the latest playtest changes. Vanilla remains the default;
+`main` through `4d7f32995` includes the [model visibility fix](https://github.com/JEschete/VS-NativePort/issues/773#issuecomment-8276836384).
+Vanilla remains the default;
 `--enhanced` opts in on direct launch.
 [Enhanced preferences stay dormant in Vanilla](https://github.com/JEschete/VS-NativePort/issues/110#issuecomment-8269670781).
-The published [0.1.0 playtest](https://github.com/JEschete/VS-NativePort/releases/tag/0.1.0)
-is unchanged.
+The [0.2.0 public playtest](https://github.com/JEschete/VS-NativePort/issues/774)
+includes both modes and the controls guide. [Clean installation](TESTER_RELEASE.md#upgrading-to-020)
+is required for versions earlier than 0.1.0. The 0.1.0 launcher can update in place.
 
 - [Launcher Display settings and Config](TESTER_RELEASE.md#game-mode) share
   geometry, texture and display options. [Widescreen](https://github.com/JEschete/VS-NativePort/issues/767#issuecomment-8272799973)
@@ -41,7 +42,7 @@ is unchanged.
   where Ashley is stationary in reach after an attack. Compare positions,
   target, candidates, control mode, recovery and engagement.
 - Keep [individual gates](https://github.com/JEschete/VS-NativePort/issues/605).
-  No simulation speed change or new release is authorized.
+  No simulation speed change is authorized.
 
 ## Open limits
 

@@ -92,7 +92,8 @@ cd VS-NativePort
 ### Tester ZIP (no build tools required)
 
 The Windows tester ZIP includes `VS.Launcher.exe`, Release Desktop and Extract,
-runtime DLLs, dependency checks and licenses. Vanilla and Enhanced share one
+runtime DLLs, dependency checks, setup and controls guides, and licenses.
+Vanilla and Enhanced share one
 installation, prepared `assets` and `saves`. Both folders default beside the
 launcher; `--state-dir` and `--save-dir` override those locations.
 See [TESTER_RELEASE.md](TESTER_RELEASE.md) for setup, upgrades, file ownership
@@ -101,7 +102,7 @@ and the game mode selector.
 Build Release, then create the local ZIP:
 
 ```powershell
-.\tools\release\package-release.ps1 -Version '0.0.9'
+.\tools\release\package-release.ps1 -Version '0.2.0'
 ```
 
 The packager refuses existing output names, uses an explicit binary whitelist
