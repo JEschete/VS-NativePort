@@ -112,7 +112,8 @@ class LiveModelTransformer final : public ModelTransformer {
   ProjectedPoint Project(const ModelVertex& vertex) override {
     const Math::PerspectiveVertex projected = Math::ProjectVertex(
         transform_, projection_, {vertex.x, vertex.y, vertex.z});
-    return {projected.PackedScreen(), projected.mac.z};
+    return {projected.PackedScreen(), projected.mac.z,
+            ProjectedDetail(projected)};
   }
 
  private:
@@ -164,6 +165,9 @@ class LiveShadowGround final : public ShadowGround {
   return color;
 }
 
+// Gimmick projections share the current model context, not its packed layout.
+std::array<ProjectionDetail, kModelVertexCapacity> gimmickDetails{};
+
 [[nodiscard]] ModelProjectionView ProjectedVertices() {
   const VS::Actors::ModelRenderContext& context =
       VS::Actors::modelRenderContext;
@@ -171,7 +175,8 @@ class LiveShadowGround final : public ShadowGround {
       context.projected_vertex_count, std::size(context.projected_vertices));
   return {
       std::span<const std::int32_t>(context.projected_vertices).first(count),
-      std::span<const std::int32_t>(context.vertex_depths).first(count)};
+      std::span<const std::int32_t>(context.vertex_depths).first(count),
+      std::span(gimmickDetails).first(count)};
 }
 
 [[nodiscard]] std::span<const std::byte> ActorModelBytes(
@@ -201,10 +206,10 @@ bool ProjectLive(const ModelCounts& counts, std::span<const std::byte> model,
   VS::Actors::ModelRenderContext& context = VS::Actors::modelRenderContext;
   context.projected_vertex_count = 0;
   LiveModelTransformer transformer(matrices);
-  const ModelProjectionResult result =
-      ProjectModelVertices(counts, model, matrices.size(), transformer,
-                           std::span<std::int32_t>(context.projected_vertices),
-                           std::span<std::int32_t>(context.vertex_depths));
+  const ModelProjectionResult result = ProjectModelVertices(
+      counts, model, matrices.size(), transformer,
+      std::span<std::int32_t>(context.projected_vertices),
+      std::span<std::int32_t>(context.vertex_depths), gimmickDetails);
   context.projected_vertex_count = result.vertex_count;
   return result.combined_depth != 0;
 }
@@ -343,7 +348,7 @@ bool ProjectLiveActorModel(const VS::Actors::ActorRecord& geometry,
     LiveModelTransformer transformer(matrices);
     const auto result = ProjectModelMesh(
         native->resource->mesh, native->vertices, matrices.size(), transformer,
-        native->screens, native->depths);
+        native->screens, native->depths, native->details);
     if (!result) {
       Core::Warnf(kChannel, "native actor projection refused: %u",
                   static_cast<unsigned>(result.error()));
@@ -377,9 +382,10 @@ void DrawLiveActorPolygons(const VS::Actors::ActorRecord& geometry,
   }
   FieldModelQueue queue(depth_bias);
   surface->motion_id = native->motion_id;
-  ReportDraw(DrawNativeModelMesh(
-      {native->resource->mesh, {native->screens, native->depths}}, TintOf(tint),
-      *surface, overrides, queue));
+  ReportDraw(
+      DrawNativeModelMesh({native->resource->mesh,
+                           {native->screens, native->depths, native->details}},
+                          TintOf(tint), *surface, overrides, queue));
 }
 
 void DrawLiveActorGroundShadow(VS::Actors::ActorRecord& actor,
@@ -444,9 +450,9 @@ bool ProjectLiveWeaponModel(const VS::Actors::WeaponModel& weapon) {
   if (auto* native = Actors::LiveWeaponGeometry(weapon)) {
     native->projected = false;
     LiveModelTransformer transformer(native->matrices);
-    const auto result =
-        ProjectModelMesh(native->resource->mesh, native->matrices.size(),
-                         transformer, native->screens, native->depths);
+    const auto result = ProjectModelMesh(
+        native->resource->mesh, native->matrices.size(), transformer,
+        native->screens, native->depths, native->details);
     if (!result) {
       Core::Warnf(kChannel, "native weapon projection refused: %u",
                   static_cast<unsigned>(result.error()));
@@ -491,7 +497,8 @@ void DrawLiveWeaponFlatPolygons(const VS::Actors::WeaponModel& weapon,
   const NativeModelSurface surface{.texture = {.texture = native->texture},
                                    .pulsed_palette_row = 1,
                                    .motion_id = native->motion_id};
-  ReportDraw(DrawNativeModelMesh({mesh, {native->screens, native->depths}},
-                                 TintOf(tint), surface, style, queue));
+  ReportDraw(DrawNativeModelMesh(
+      {mesh, {native->screens, native->depths, native->details}}, TintOf(tint),
+      surface, style, queue));
 }
 }  // namespace VS::Render

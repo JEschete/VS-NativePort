@@ -108,6 +108,7 @@ struct RoomCamera {
 struct RoomProjectedPoint {
   std::int32_t screen = 0;
   std::int32_t depth = 0;
+  ProjectionDetail detail{};
 };
 
 struct RoomScreenOffset {

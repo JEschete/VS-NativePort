@@ -3,6 +3,7 @@
 
 #include "Core/Math/Records.hpp"
 #include "Field/Camera.hpp"
+#include "Render/CameraView.hpp"
 
 namespace VS::Actors {
 struct TileTarget;
@@ -112,7 +113,7 @@ void LiveTrackCameraLookAtWithinDeadZone(
 [[nodiscard]] CameraControls& LiveCameraControls();
 [[nodiscard]] OrbitInput LiveOrbitInput();
 void ResetModernZoom();
-[[nodiscard]] std::optional<CameraVector> LiveOrbitEye();
+[[nodiscard]] std::optional<Render::CameraPose> LiveOrbitView();
 void ApplyLiveActionProjection(int distance);
 void LiveUpdateCameraOrbitInput();
 // func_8006E640 (146C.c:2794).

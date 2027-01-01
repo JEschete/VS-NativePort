@@ -143,6 +143,11 @@ PerspectiveVertex ProjectVertex(const Transform3& transform,
   result.screen_y =
       static_cast<std::int16_t>(Limit(y >> kScreenShift, kScreenMinimum,
                                       kScreenMaximum, kScreenYSaturated, flag));
+  if (flag == 0) {
+    result.fraction_x = static_cast<std::uint16_t>(x);
+    result.fraction_y = static_cast<std::uint16_t>(y);
+    result.projectable = true;
+  }
   const std::int64_t cue =
       gain * projection.depth_cue_coefficient + projection.depth_cue_offset;
   CheckMac0(cue, flag);

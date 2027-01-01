@@ -34,6 +34,7 @@ struct WeaponGeometryInstance {
   std::vector<Core::Math::MATRIX> matrices;
   std::vector<std::int32_t> screens;
   std::vector<std::int32_t> depths;
+  std::vector<Render::ProjectionDetail> details;
   bool projected = false;
   std::uint32_t motion_id = Render::NewModelMotionId();
 

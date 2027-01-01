@@ -13,6 +13,7 @@
 #include "Core/Math/Matrix.hpp"
 #include "Core/Math/Projection.hpp"
 #include "Render/FieldText.hpp"
+#include "Render/FrameProjection.hpp"
 
 namespace VS::Render {
 namespace {
@@ -160,6 +161,7 @@ template <typename T>
 struct ProjectedPolygon {
   QuadVertices vertices{};
   std::array<std::int32_t, kRoomQuadCorners> screens{};
+  std::array<ProjectionDetail, kRoomQuadCorners> details{};
   std::size_t corners = 0;
   // The deepest corner.
   std::int32_t depth = 0;
@@ -173,6 +175,7 @@ void AddCorner(ProjectedPolygon& polygon, const RoomVertex& vertex,
   const std::size_t index = polygon.corners++;
   polygon.vertices[index] = vertex;
   polygon.screens[index] = point.screen;
+  polygon.details[index] = point.detail;
   polygon.depth = std::max(polygon.depth, point.depth);
   const std::int32_t x = ScreenX(point.screen);
   const std::int32_t y = ScreenY(point.screen);
@@ -339,6 +342,7 @@ RoomPolygonResult RoomPolygonEmitter::Write(const ProjectedPolygon& polygon,
                    : std::uint32_t{vertex.uv};
     DrawCorner& corner = draw.corners[index];
     corner = CornerAt(polygon.screens[index], vertex.color);
+    draw.projection.at(index) = polygon.details[index];
     corner.u = static_cast<std::uint8_t>(uv);
     corner.v = static_cast<std::uint8_t>(uv >> CHAR_BIT);
   }
@@ -933,7 +937,8 @@ RoomProjectedPoint PerspectiveRoomTransformer::Project(
     const RoomPosition& position) {
   const Math::PerspectiveVertex vertex = Math::ProjectVertex(
       view_, projection_, {position.x, position.y, position.z});
-  return {vertex.PackedScreen(), vertex.QuarterDepth()};
+  return {vertex.PackedScreen(), vertex.QuarterDepth(),
+          ProjectedDetail(vertex)};
 }
 
 // SDK RotTrans: MAC1-3.

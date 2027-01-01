@@ -566,6 +566,38 @@ TEST_CASE("New scenes inherit the internal scale and refuse a mid-frame change",
   CHECK(view == render::NativeRect{0, 3, 24, 24});
 }
 
+TEST_CASE("Projected textures weight both triangles by inverse view depth",
+          "[native-renderer][gpu][texture-stability]") {
+  GpuFixture fixture;
+  auto& gpu = fixture.renderer;
+  const auto target = Required(gpu.CreateTarget({{8, 8}, {8, 8}}));
+  constexpr std::uint32_t kNear = 0xFF0000FF, kFar = 0xFF00FF00;
+  const std::array<std::uint32_t, 4> strip{kNear, kNear, kFar, kFar};
+  const auto texture = Required(gpu.CreateTexture({{4, 1}, strip, {}}));
+  const auto material =
+      Required(gpu.CreateMaterial({.texture = texture, .raw_texture = true}));
+  for (const unsigned scale : {1U, 3U, 6U}) {
+    RequireSuccess(gpu.SetResolutionScale(scale));
+    auto quad = Quad(0, 0, 8, 8);
+    for (auto& v : quad) {
+      v.u = v.x == 0 ? 0 : 3;
+      v.v = 0;
+      v.view_depth = 512;
+    }
+    Paint(gpu, target, material, quad);
+    const auto flat = Required(gpu.Readback(target));
+    quad[1].view_depth = quad[3].view_depth = 2048;
+    Paint(gpu, target, material, quad);
+    const auto projected = Required(gpu.Readback(target));
+    const std::size_t stride = scale;
+    for (const unsigned y : {1U, 6U}) {
+      CHECK(Pixel(flat, 5 * stride, y * stride) == kFar);
+      CHECK(Pixel(projected, 5 * stride, y * stride) == kNear);
+      CHECK(Pixel(projected, 7 * stride, y * stride) == kFar);
+    }
+  }
+}
+
 TEST_CASE("Internal resolution never samples the adjacent cell of a sprite",
           "[native-renderer][gpu][resolution-scale]") {
   GpuFixture fixture;

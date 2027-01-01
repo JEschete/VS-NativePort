@@ -51,6 +51,7 @@ constexpr float kLineShaderSelector = -2.0f;
 constexpr std::size_t kTriangleCorners = 3;
 constexpr std::size_t kQuadCorners = 4;
 constexpr std::size_t kColorComponents = 3;
+constexpr std::size_t kWeightedUvComponents = 3;
 constexpr std::size_t kMaterialUniformBytes = 192;
 constexpr std::size_t kUniformLanes = 4;
 constexpr std::uint32_t kFullOpacity = 1U << 16;
@@ -257,7 +258,7 @@ std::expected<Shader, std::string> Compile(SDL_GPUDevice* device,
 
 struct GpuVertex {
   std::array<float, 2> position{};
-  std::array<float, 2> uv{};
+  std::array<float, kWeightedUvComponents> uv{};
   std::array<float, kColorComponents> color{};
   float triangle = -1;
 };
@@ -285,7 +286,7 @@ std::expected<Pipeline, std::string> MakePipeline(SDL_GPUDevice* device) {
                              .offset = offsetof(GpuVertex, position)},
       SDL_GPUVertexAttribute{.location = 1,
                              .buffer_slot = 0,
-                             .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2,
+                             .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3,
                              .offset = offsetof(GpuVertex, uv)},
       SDL_GPUVertexAttribute{.location = 2,
                              .buffer_slot = 0,
@@ -492,17 +493,22 @@ void AlignSpriteTexels(Draw& draw, const NativeRect& view,
   }
 }
 
-GpuVertex VertexOf(const NativeVertex& value, NativeColor color,
-                   float triangle) {
+GpuVertex VertexOf(const NativeVertex& value, NativeColor color, float triangle,
+                   bool perspective = false) {
+  const float weight = perspective ? 1.0f / value.view_depth : 1.0f;
   return {
       .position = {value.x, value.y},
-      .uv = {value.u, value.v},
+      .uv = {value.u * weight, value.v * weight, weight},
       .color = {static_cast<float>(color.red), static_cast<float>(color.green),
                 static_cast<float>(color.blue)},
       .triangle = triangle};
 }
 
 bool Finite(const NativeVertex& vertex) {
+  if (vertex.view_depth != 0 &&
+      !(vertex.view_depth >= 1 && vertex.view_depth <= UINT16_MAX)) {
+    return false;
+  }
   for (const float value : {vertex.x, vertex.y, vertex.u, vertex.v}) {
     if (!std::isfinite(value) || std::abs(value) > kMaximumCoordinate) {
       return false;
@@ -691,7 +697,14 @@ struct NativeRenderer::Impl {
         }
         continue;
       }
-      const bool integral = unit_scale && IntegralDraw(draw);
+      const auto vertices = std::span(draw.vertices).first(draw.count);
+      const bool perspective =
+          std::ranges::all_of(vertices,
+                              [](const auto& v) { return v.view_depth > 0; }) &&
+          std::ranges::any_of(vertices, [&](const auto& v) {
+            return v.view_depth != vertices.front().view_depth;
+          });
+      const bool integral = unit_scale && !perspective && IntegralDraw(draw);
       const auto count = draw.count == kTriangleCorners ? kTriangleCorners
                                                         : kQuadIndices.size();
       for (std::size_t at = 0; at < count; ++at) {
@@ -702,7 +715,7 @@ struct NativeRenderer::Impl {
                                : vertex.color;
         const float triangle =
             integral ? (at < kTriangleCorners ? 0.0f : 1.0f) : -1.0f;
-        result.push_back(VertexOf(vertex, color, triangle));
+        result.push_back(VertexOf(vertex, color, triangle, perspective));
       }
     }
     return result;
@@ -1225,7 +1238,7 @@ std::expected<void, std::string> NativeRenderer::Submit(
     const auto& [tl, tr, bl, br] = draw.vertices;
     draw.rectangle = tl.x < tr.x && tl.y < bl.y && tl.y == tr.y &&
                      bl.y == br.y && tl.x == bl.x && tr.x == br.x;
-    if (texture != NativeTextureHandle::kNone) {
+    if (texture != NativeTextureHandle::kNone && tl.view_depth == 0) {
       const auto& frame = *impl_->frame;
       AlignSpriteTexels(draw, frame.viewport,
                         impl_->targets.at(frame.target).description.logical);

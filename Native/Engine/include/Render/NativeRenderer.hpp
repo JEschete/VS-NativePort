@@ -87,6 +87,8 @@ struct NativeVertex {
   float u = 0;
   float v = 0;
   NativeColor color{};
+  // Zero keeps screen-space interpolation. Never used for draw ordering.
+  float view_depth = 0;
 };
 
 // Layers ascend, depth descends, sequence ascends; exact ties retain submission

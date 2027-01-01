@@ -19,6 +19,7 @@ class FieldGeometry {
   explicit FieldGeometry(NativeRenderer& renderer) : renderer_(renderer) {}
   void Begin(bool retain_displayed = false);
   [[nodiscard]] bool Tracking() const { return retain_; }
+  bool stable_textures = false;
   void Reset();
   [[nodiscard]] NativeMaterialHandle Bind(const DrawMaterial& source,
                                           bool dither);

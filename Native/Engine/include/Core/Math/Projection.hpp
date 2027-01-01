@@ -80,6 +80,10 @@ struct PerspectiveVertex {
   std::int32_t mac0 = 0;
   std::int16_t ir0 = 0;
   std::uint32_t flag = 0;
+  // Low halves of the unsaturated screen coordinates, for rendering only.
+  std::uint16_t fraction_x = 0;
+  std::uint16_t fraction_y = 0;
+  bool projectable = false;
 
   // SXY2 as RotTransPers stores it: x in the low halfword, y in the high.
   [[nodiscard]] constexpr std::int32_t PackedScreen() const noexcept {

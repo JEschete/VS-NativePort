@@ -48,6 +48,7 @@ constexpr DisplayChoice kScale[]{
     {"6x", "6x"},
 };
 constexpr DisplayChoice kRoomDetail[]{{"off", "Original"}, {"high", "High"}};
+constexpr DisplayChoice kStability[]{{"off", "Original"}, {"on", "Stable"}};
 constexpr DisplayChoice kSceneModes[]{
     {"off", "Authored (4:3)"},
     {"on", "Wide"},
@@ -81,6 +82,7 @@ constexpr DisplaySetting kDisplay[]{
     {"wide-scenes", "In-engine scenes", kSceneModes},
     {"resolution-scale", "Texture Scaling", kScale},
     {"room-detail", "Room detail", kRoomDetail},
+    {"texture-stability", "Texture stability", kStability},
     {"image-filtering", "Filter", kFilter},
     {"interface-scale", "UI size", kInterface},
     {"vsync", "VSync", kSync},
@@ -114,6 +116,7 @@ constexpr std::array kPhaseTwo{
     Improvement("widescreen", 90, EnhancementAvailability::kApproved),
     Improvement("resolution-scale", 91, EnhancementAvailability::kApproved),
     Improvement("room-detail", 761, EnhancementAvailability::kApproved),
+    Improvement("texture-stability", 768, EnhancementAvailability::kApproved),
     Improvement("aspect-ratio", 92, EnhancementAvailability::kApproved),
     Improvement("wide-scenes", 767, EnhancementAvailability::kApproved),
     Improvement("image-filtering", 93, EnhancementAvailability::kApproved),

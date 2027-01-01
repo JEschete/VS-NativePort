@@ -448,19 +448,22 @@ class Layers {
 
   struct Step {
     Point point;
-    float x, y, next_x, next_y;
+    float x, y, depth, next_x, next_y, next_depth;
   };
 
   bool PairWith(const Layers& next) {
     // Visibility and ordering can change. Only join the same projected
     // vertex of the same room group or model generation across both plans.
-    std::unordered_map<std::uint64_t, std::pair<float, float>> positions;
+    constexpr std::size_t kPositionComponents = 3;
+    std::unordered_map<std::uint64_t, std::array<float, kPositionComponents>>
+        positions;
     positions.reserve(next.points_.size());
     for (const auto& point : next.points_) {
       const auto& v = std::get<Geometry>(next.draws_.at(point.draw))
                           .vertices.at(point.corner);
-      const auto [it, inserted] = positions.try_emplace(point.key, v.x, v.y);
-      if (!inserted && it->second != std::pair{v.x, v.y}) return false;
+      const std::array position{v.x, v.y, v.view_depth};
+      const auto [it, inserted] = positions.try_emplace(point.key, position);
+      if (!inserted && it->second != position) return false;
     }
     constexpr float kTeleportPixels = 32;
     for (const auto& point : points_) {
@@ -468,12 +471,15 @@ class Layers {
       if (match == positions.end()) continue;
       const auto& v =
           std::get<Geometry>(draws_.at(point.draw)).vertices.at(point.corner);
-      const auto [x, y] = match->second;
+      const auto [x, y, depth] = match->second;
+      if ((depth == 0) != (v.view_depth == 0)) return false;
       if (std::abs(x - v.x) > kTeleportPixels ||
           std::abs(y - v.y) > kTeleportPixels) {
         return false;
       }
-      if (x != v.x || y != v.y) steps_.push_back({point, v.x, v.y, x, y});
+      if (x != v.x || y != v.y || depth != v.view_depth) {
+        steps_.push_back({point, v.x, v.y, v.view_depth, x, y, depth});
+      }
     }
     return !steps_.empty();
   }
@@ -485,6 +491,7 @@ class Layers {
           std::get<Geometry>(draws_.at(point.draw)).vertices.at(point.corner);
       v.x = std::lerp(step.x, step.next_x, progress);
       v.y = std::lerp(step.y, step.next_y, progress);
+      v.view_depth = std::lerp(step.depth, step.next_depth, progress);
     }
   }
 
@@ -634,14 +641,17 @@ class Layers {
     const float bias = polygon.fitted_sprite ? kHalfTexel : 0.0f;
     for (std::size_t i = 0; i < draw.count; ++i) {
       const auto& v = polygon.corners.at(i);
+      auto detail = polygon.projection.at(i);
+      // Compact interface text has fractional placement but no camera depth.
+      if (detail.depth != 0 && !assets.stable_textures) detail = {};
       draw.vertices.at(i) = {
           static_cast<float>(ScreenCoordinate(v.x) + static_cast<int>(side_)) +
-              polygon.projection.at(i).dx,
-          static_cast<float>(ScreenCoordinate(v.y)) +
-              polygon.projection.at(i).dy,
+              detail.dx,
+          static_cast<float>(ScreenCoordinate(v.y)) + detail.dy,
           static_cast<float>(v.u + origin) - bias,
           static_cast<float>(v.v) - bias,
-          {v.red, v.green, v.blue}};
+          {v.red, v.green, v.blue},
+          detail.depth};
     }
     const auto vertices = std::span(draw.vertices);
     if (IsFieldLine(polygon)) {
@@ -1089,6 +1099,11 @@ void BindLoadingPicture(ScreenRect area,
   art->scene.Present(art->target, session->visible);
   session->loading = std::move(art);
 }
+void FieldText::SetTextureStability(bool enabled) {
+  impl_->geometry.stable_textures = enabled;
+  DiscardMotion();
+}
+
 std::expected<void, std::string> FieldText::SetInterpolation(bool enabled) {
   auto& output = impl_->intermediate;
   if (enabled == (output != NativeTargetHandle::kNone)) return {};

@@ -9,12 +9,12 @@ cbuffer View : register(b0, space1) {
 };
 struct Input {
     float2 position : TEXCOORD0;
-    float2 uv : TEXCOORD1;
+    float3 uv : TEXCOORD1;
     float4 colorAndTriangle : TEXCOORD2;
 };
 struct Output {
     float4 position : SV_Position;
-    noperspective float2 uv : TEXCOORD0;
+    noperspective float3 uv : TEXCOORD0;
     noperspective float3 color : TEXCOORD1;
     nointerpolation int firstCorner : TEXCOORD2;
 };
@@ -53,7 +53,7 @@ cbuffer Material : register(b0, space3) {
 };
 struct Input {
     float4 position : SV_Position;
-    noperspective float2 uv : TEXCOORD0;
+    noperspective float3 uv : TEXCOORD0;
     noperspective float3 color : TEXCOORD1;
     nointerpolation int firstCorner : TEXCOORD2;
 };
@@ -62,7 +62,7 @@ int edgeWeight(int2 a, int2 b) {
 }
 float4 main(Input input) : SV_Target0 {
     int3 color = int3(floor(input.color + 0.5));
-    int2 texel = int2(floor(input.uv + 0.5));
+    int2 texel = int2(floor(input.uv.xy / input.uv.z + 0.5));
     int i = input.firstCorner;
     if (i == -2) {
         int2 pixel = int2(input.position.xy) - origin;

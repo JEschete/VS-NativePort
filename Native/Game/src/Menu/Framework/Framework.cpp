@@ -1257,7 +1257,7 @@ struct SettingRow {
   std::string_view id;
   std::string_view help;
 };
-constexpr std::array<SettingRow, 16> kConfigFeatures{{
+constexpr std::array<SettingRow, 17> kConfigFeatures{{
     {"vsync",
      "Match the display to\nreduce tearing. Turn\noff for unlocked FPS."},
     {"frame-pacing",
@@ -1277,6 +1277,9 @@ constexpr std::array<SettingRow, 16> kConfigFeatures{{
     {"room-detail",
      "High keeps the full\nroom textures even\nat a distance. Try\nOriginal if "
      "fine\npatterns shimmer."},
+    {"texture-stability",
+     "Keep textures steady\nas the camera moves.\nCorrect perspective\non "
+     "rooms and models."},
     {"image-filtering",
      "Nearest keeps pixels\nsharp. Linear blends\nthem. Auto blends "
      "at\nfractional sizes."},
@@ -1419,6 +1422,9 @@ std::string ConfigLabel(const Platform::EnhancementSettings& settings,
   }
   if (id == "room-detail") {
     return mode == "high" ? "Room detail: High" : "Room detail: Original";
+  }
+  if (id == "texture-stability") {
+    return mode == "on" ? "Stable textures: On" : "Stable textures: Off";
   }
   if (id == "interface-scale") {
     return mode == "off"    ? "UI size: Original"

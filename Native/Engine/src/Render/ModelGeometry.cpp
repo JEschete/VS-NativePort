@@ -225,8 +225,9 @@ struct PolygonStyle {
 class NativePolygonOutput final : public ModelFaceSink {
  public:
   NativePolygonOutput(const NativeModelSurface& surface,
-                      ModelPolygonQueue& queue)
-      : surface_(surface), queue_(queue) {}
+                      ModelPolygonQueue& queue,
+                      std::span<const ProjectionDetail> details)
+      : surface_(surface), queue_(queue), details_(details) {}
 
   [[nodiscard]] ModelDrawStatus Write(
       const ProjectedModelFace& polygon,
@@ -250,6 +251,13 @@ class NativePolygonOutput final : public ModelFaceSink {
                              ? polygon.colors.at(corner)
                              : polygon.tint;
       const auto uv = polygon.uvs.at(corner);
+      if (!details_.empty()) {
+        const auto index = polygon.vertices.at(corner);
+        if (index >= details_.size()) {
+          return ModelDrawStatus::kInvalidVertexIndex;
+        }
+        draw.projection.at(corner) = details_[index];
+      }
       if (surface_.motion_id != 0) {
         draw.motion.at(corner) =
             (std::uint64_t{surface_.motion_id} << kVertexBits) |
@@ -271,6 +279,7 @@ class NativePolygonOutput final : public ModelFaceSink {
  private:
   const NativeModelSurface& surface_;
   ModelPolygonQueue& queue_;
+  std::span<const ProjectionDetail> details_;
 };
 
 class PolygonWriter {
@@ -776,19 +785,21 @@ struct ShadowProjection {
 std::expected<ModelProjectionResult, ModelProjectionError> ProjectModelMesh(
     const ModelMesh& mesh, std::size_t matrix_count,
     ModelTransformer& transformer, std::span<std::int32_t> screens,
-    std::span<std::int32_t> depths) {
+    std::span<std::int32_t> depths, std::span<ProjectionDetail> details) {
   return ProjectModelMesh(mesh, mesh.vertices, matrix_count, transformer,
-                          screens, depths);
+                          screens, depths, details);
 }
 
 std::expected<ModelProjectionResult, ModelProjectionError> ProjectModelMesh(
     const ModelMesh& mesh, std::span<const ModelVertex> vertices,
     std::size_t matrix_count, ModelTransformer& transformer,
-    std::span<std::int32_t> screens, std::span<std::int32_t> depths) {
+    std::span<std::int32_t> screens, std::span<std::int32_t> depths,
+    std::span<ProjectionDetail> details) {
   if (vertices.size() != mesh.vertices.size()) {
     return std::unexpected(ModelProjectionError::kIncompleteVertices);
   }
   if (vertices.size() > screens.size() || vertices.size() > depths.size() ||
+      (!details.empty() && vertices.size() > details.size()) ||
       vertices.size() > UINT32_MAX) {
     return std::unexpected(ModelProjectionError::kOutputCapacity);
   }
@@ -812,6 +823,7 @@ std::expected<ModelProjectionResult, ModelProjectionError> ProjectModelMesh(
       const auto depth = ClampDepth(point.depth);
       screens[vertex] = point.screen;
       depths[vertex] = depth;
+      if (!details.empty()) details[vertex] = point.detail;
       combined_depth |= depth;
     }
   }
@@ -854,7 +866,7 @@ ModelDrawStatus DrawNativeGimmickPolygons(const ModelPolygonSource& source,
   if (!ValidNativeSurface(surface, overrides)) {
     return ModelDrawStatus::kInvalidMaterial;
   }
-  NativePolygonOutput output(surface, queue);
+  NativePolygonOutput output(surface, queue, source.projection.details);
   return DrawModelGouraudPolygonsWithOverrides(
       source, tint, {surface.texture.palette_row, surface.pulsed_palette_row},
       overrides, output);
@@ -868,19 +880,18 @@ ModelDrawStatus DrawNativeModelMesh(const ModelMeshSource& source,
   if (!ValidNativeSurface(surface, overrides)) {
     return ModelDrawStatus::kInvalidMaterial;
   }
-  NativePolygonOutput output(surface, queue);
+  NativePolygonOutput output(surface, queue, source.projection.details);
   return DrawModelMesh(
       source, tint, {surface.texture.palette_row, surface.pulsed_palette_row},
       overrides, output);
 }
 
 // decomp: BATTLE.PRG func_800B3A68 (src/BATTLE/BATTLE.PRG/4B16C.s:63).
-ModelProjectionResult ProjectModelVertices(const ModelCounts& counts,
-                                           std::span<const std::byte> model,
-                                           std::size_t matrix_count,
-                                           ModelTransformer& transformer,
-                                           std::span<std::int32_t> screens,
-                                           std::span<std::int32_t> depths) {
+ModelProjectionResult ProjectModelVertices(
+    const ModelCounts& counts, std::span<const std::byte> model,
+    std::size_t matrix_count, ModelTransformer& transformer,
+    std::span<std::int32_t> screens, std::span<std::int32_t> depths,
+    std::span<ProjectionDetail> details) {
   if (counts.bones == 0 || counts.groups == 0) {
     return {};
   }
@@ -890,7 +901,8 @@ ModelProjectionResult ProjectModelVertices(const ModelCounts& counts,
   }
   const ModelSections& layout = *sections;
   const std::size_t capacity =
-      std::min({kModelVertexCapacity, screens.size(), depths.size()});
+      std::min({kModelVertexCapacity, screens.size(), depths.size(),
+                details.empty() ? kModelVertexCapacity : details.size()});
   const std::size_t bone_limit =
       std::min<std::size_t>(counts.bones, matrix_count);
   const std::size_t vertex_room =
@@ -922,6 +934,7 @@ ModelProjectionResult ProjectModelVertices(const ModelCounts& counts,
       const std::int32_t depth = ClampDepth(point.depth);
       screens[vertex] = point.screen;
       depths[vertex] = depth;
+      if (!details.empty()) details[vertex] = point.detail;
       combined_depth |= depth;
     }
   }

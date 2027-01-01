@@ -11,7 +11,7 @@
 // renderer's clip state.
 namespace VS::Render {
 void BuildLiveCameraViewMatrix(
-    std::optional<Core::Math::Vec3> eye = std::nullopt);
+    std::optional<CameraPose> framing = std::nullopt);
 void SetLiveCameraNearClip(int near_clip);
 void SetLiveCameraProjectionDistance(int distance);
 void SetLiveCameraFarClip(int far_clip, int preserve_texture_lod);

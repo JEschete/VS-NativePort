@@ -1,6 +1,7 @@
 #include "Actors/WeaponGeometry.hpp"
 
 #include <algorithm>
+#include <climits>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -29,6 +30,7 @@ WeaponGeometryInstance::WeaponGeometryInstance(
   matrices.resize(pose.size());
   screens.resize(resource->mesh.vertices.size());
   depths.resize(screens.size());
+  details.resize(screens.size());
 }
 
 std::expected<std::shared_ptr<const WeaponGeometryResource>, std::string>
@@ -65,7 +67,8 @@ BuildWeaponGeometry(
     for (const auto& polygon : part) {
       for (std::size_t corner = 0; corner < polygon.corners; ++corner) {
         const unsigned uv = polygon.uvs.at(corner);
-        if ((uv & UINT8_MAX) >= image->width || (uv >> 8U) >= image->height) {
+        if ((uv & UINT8_MAX) >= image->width ||
+            (uv >> CHAR_BIT) >= image->height) {
           return std::unexpected(std::format("{}: weapon UV outside image",
                                              resource->definition->id));
         }

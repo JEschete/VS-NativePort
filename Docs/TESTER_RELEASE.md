@@ -76,7 +76,8 @@ choice. **Vanilla** keeps the original command menu and leaves your Enhanced
 preferences untouched. Running `VS.Desktop.exe` directly defaults to Vanilla.
 
 Select **Enhanced > Display settings...** in the launcher to set the window
-mode, aspect ratio, Texture Scaling, room detail, filter, UI size, VSync, frame limit and frame rate
+mode, aspect ratio, in-engine scenes, Texture Scaling, room detail, texture
+stability, filter, UI size, VSync, frame limit and frame rate
 before the first **Play**. Save and in-game Config use the same preferences.
 Cancel leaves them unchanged. Selecting Vanilla hides this button without
 resetting the profile. The game window remains responsive while it prepares
@@ -126,6 +127,9 @@ Armor sets** adds a separate R2 picker. Both default to Off. See
   at a distance instead of switching to smaller copies. It does not add new
   artwork or change which walls are visible. If fine patterns shimmer in
   motion, try higher Texture Scaling or switch back to **Original**.
+- **Stable textures** (launcher: **Texture stability**) uses subpixel placement
+  and perspective correction on rooms and models to reduce wobble as the camera
+  moves. It starts off and does not change sprites, text or original artwork.
 - **Filter** controls the final image. **Nearest** keeps hard pixel edges.
   **Auto** uses Nearest at whole-number enlargement and smooths fractional
   resizing or downscaling. **Linear** always smooths resizing. These options

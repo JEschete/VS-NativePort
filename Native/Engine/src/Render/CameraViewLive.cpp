@@ -41,14 +41,14 @@ class LiveCameraClip final : public CameraClipTarget {
 };
 }  // namespace
 
-void BuildLiveCameraViewMatrix(std::optional<Core::Math::Vec3> eye) {
+void BuildLiveCameraViewMatrix(std::optional<CameraPose> framing) {
   FrameScratch& scratch = FrameScratchpad();
-  const CameraPose pose{
-      .position = eye.value_or(Core::Math::VectorOf(scratch.camera.position)),
+  const CameraPose pose = framing.value_or(CameraPose{
+      .position = Core::Math::VectorOf(scratch.camera.position),
       .look_at = Core::Math::VectorOf(scratch.camera.look_at),
       .roll = static_cast<std::int32_t>(scratch.camera.angles.vz),
       .far_clip = scratch.camera.far_clip,
-  };
+  });
   const CameraView view = BuildCameraViewMatrix(pose);
   Core::Math::StoreTransform(scratch.view_matrix, view.view);
   Core::Math::StoreMatrix(cameraBasisMatrix, view.basis);

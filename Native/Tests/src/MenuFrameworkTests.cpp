@@ -1456,7 +1456,8 @@ void OpenDisplayConfig(CommandFixture& f,
   };
   for (const auto* id :
        {"vsync", "resolution-scale", "aspect-ratio", "room-detail",
-        "wide-scenes", "interface-scale", "image-filtering", "window-mode"}) {
+        "wide-scenes", "interface-scale", "image-filtering", "window-mode",
+        "texture-stability"}) {
     REQUIRE(
         controls.settings.Attach(id, VS::Platform::DisplayModes(id), accept));
   }
@@ -1627,7 +1628,7 @@ TEST_CASE("Room prefetch is independent of display modes and wraps to Back",
   f.Press(Button::Down);
   ChangeSetting(f, settings, Button::Right);
   CHECK(settings.Mode("aspect-ratio") == "16:9");
-  for (int i = 0; i < 14; ++i) f.Press(Button::Down);
+  for (int i = 0; i < 15; ++i) f.Press(Button::Down);
   CHECK(f.state.main_menu.panel.choice == 0);
   f.Press(Button::Up);
   f.Press(Button::Circle);

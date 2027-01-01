@@ -72,6 +72,7 @@ struct ModelMesh {
 struct ProjectedPoint {
   std::int32_t screen = 0;
   std::int32_t depth = 0;
+  ProjectionDetail detail{};
 };
 
 // A rotation and translation in the GTE's Q12 convention.
@@ -110,7 +111,8 @@ enum class ModelProjectionError : std::uint8_t {
 [[nodiscard]] std::expected<ModelProjectionResult, ModelProjectionError>
 ProjectModelMesh(const ModelMesh& mesh, std::size_t matrix_count,
                  ModelTransformer& transformer, std::span<std::int32_t> screens,
-                 std::span<std::int32_t> depths);
+                 std::span<std::int32_t> depths,
+                 std::span<ProjectionDetail> details = {});
 
 // Per-instance positions keep immutable grouping/polygons shared. Their count
 // must match the definition; malformed overrides leave projection untouched.
@@ -118,7 +120,8 @@ ProjectModelMesh(const ModelMesh& mesh, std::size_t matrix_count,
 ProjectModelMesh(const ModelMesh& mesh, std::span<const ModelVertex> vertices,
                  std::size_t matrix_count, ModelTransformer& transformer,
                  std::span<std::int32_t> screens,
-                 std::span<std::int32_t> depths);
+                 std::span<std::int32_t> depths,
+                 std::span<ProjectionDetail> details = {});
 
 // BATTLE.PRG func_800B3A68 (4B16C.s:84). Projects every vertex group through
 // its bone into `screens` and `depths` (depths clamped to 0..0xFFFF). A model
@@ -127,7 +130,8 @@ ProjectModelMesh(const ModelMesh& mesh, std::span<const ModelVertex> vertices,
 [[nodiscard]] ModelProjectionResult ProjectModelVertices(
     const ModelCounts& counts, std::span<const std::byte> model,
     std::size_t matrix_count, ModelTransformer& transformer,
-    std::span<std::int32_t> screens, std::span<std::int32_t> depths);
+    std::span<std::int32_t> screens, std::span<std::int32_t> depths,
+    std::span<ProjectionDetail> details = {});
 
 // Whether `model` holds the header, groups, vertices and every polygon the
 // counts claim, with each polygon's command matching its group.
@@ -160,6 +164,7 @@ struct ModelVertexSection {
 struct ModelProjectionView {
   std::span<const std::int32_t> screens;
   std::span<const std::int32_t> depths;
+  std::span<const ProjectionDetail> details{};
 };
 
 struct ModelPolygonSource {

@@ -1295,6 +1295,22 @@ TEST_CASE("Only an actual stick click zooms while the right stick orbits",
   }
 }
 
+namespace {
+void ZoomToShoulder() {
+  FeedLivePad(Input::L3);
+  REQUIRE(Input::UpdateLiveControllers() == 1);
+  VS::Field::LiveUpdateCameraOrbitInput();
+  const auto view = VS::Field::LiveOrbitView();
+  for (int i = 0; i < 80; ++i) {
+    FeedLivePad(Input::R3);
+    REQUIRE(Input::UpdateLiveControllers() == 1);
+    VS::Field::LiveUpdateCameraOrbitInput();
+  }
+  const auto close = VS::Field::LiveOrbitView();
+  CHECK((view && close && view->position != close->position));
+}
+}  // namespace
+
 TEST_CASE("Player zoom survives a battle action but never owns a cutscene",
           "[modern-camera][input-controller]") {
   namespace field = VS::Field;
@@ -1307,13 +1323,11 @@ TEST_CASE("Player zoom survives a battle action but never owns a cutscene",
   const auto controls = field::LiveCameraControls();
   field::LiveCameraControls().modern = true;
   host.SetControlMode(static_cast<unsigned>(Mode::kExploration));
-  FeedLivePad(Input::L3);
-  CHECK(Input::UpdateLiveControllers() == 1);
-  field::LiveUpdateCameraOrbitInput();
-  const auto eye = field::LiveOrbitEye();
-  CHECK(eye.has_value());
+  ZoomToShoulder();
+  const auto close = field::LiveOrbitView();
+  CHECK(field::LoadLiveFieldCameraState().camera == original.camera);
   host.SetControlMode(static_cast<unsigned>(Mode::kBattleAction));
-  CHECK(field::LiveOrbitEye() == eye);
+  CHECK(field::LiveOrbitView() == close);
   const auto display = VS::Render::LiveFrameProjection();
   const auto distance = VS::Render::projectionDistance;
   field::ApplyLiveActionProjection(768);
@@ -1321,9 +1335,9 @@ TEST_CASE("Player zoom survives a battle action but never owns a cutscene",
   CHECK(VS::Render::LiveFrameProjection() == display);
   field::ApplyLiveActionProjection(distance);
   host.SetControlMode(static_cast<unsigned>(Mode::kWeaponToggle));
-  CHECK(field::LiveOrbitEye() == eye);
+  CHECK(field::LiveOrbitView() == close);
   host.SetControlMode(static_cast<unsigned>(Mode::kCutscene));
-  CHECK_FALSE(field::LiveOrbitEye());
+  CHECK_FALSE(field::LiveOrbitView());
   field::ResetModernZoom();
   field::LiveCameraControls() = controls;
   host.SetControlMode(mode);

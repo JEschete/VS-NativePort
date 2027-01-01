@@ -555,12 +555,13 @@ void UpdateModernOrbit(SphericalCamera& orbit, std::optional<int>& zoom,
         kPitchFloor, kPitchCeiling);
   }
   if (input.zoom != 0) {
-    const auto start = std::clamp(zoom.value_or(orbit.values.distance),
-                                  kNearCameraDistance, kFarCameraDistance);
+    const auto start = std::clamp(
+        zoom.value_or(orbit.values.distance),
+        zoom ? kShoulderDistance : kNearCameraDistance, kFarCameraDistance);
     zoom = std::clamp(
         start +
             std::clamp(input.zoom, -kMaxZoomSteps, kMaxZoomSteps) * kZoomStep,
-        kNearCameraDistance, kFarCameraDistance);
+        kShoulderDistance, kFarCameraDistance);
   }
 }
 

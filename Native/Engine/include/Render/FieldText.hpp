@@ -61,6 +61,7 @@ class FieldText {
       NativeExtent pixels);
   void SetVisible(bool enabled);
   [[nodiscard]] std::expected<void, std::string> SetInterpolation(bool enabled);
+  void SetTextureStability(bool enabled);
   void DiscardMotion();
   void TrackScene(int zone, int room, int mode, int fields);
   [[nodiscard]] NativeTargetHandle Sample(NativeTargetHandle displayed,

@@ -1292,6 +1292,18 @@ std::array<std::int32_t, 3> ScreenAndDepth(
 }
 }  // namespace
 
+TEST_CASE(
+    "Room projection retains signed subpixel offsets without changing sorting",
+    "[room-batch][texture-stability]") {
+  auto transformer = TestTransformer();
+  const auto p = transformer.Project({-1, 2, 0});
+  CHECK(ScreenAndDepth(p) == std::array<std::int32_t, 3>{159, 120, 256});
+  CHECK(p.detail == Render::ProjectionDetail{0.75f, 0.5f, 1024});
+  CHECK(transformer.Project({1, 2, -1024}).detail ==
+        Render::ProjectionDetail{});
+  CHECK(transformer.Project({8192, 2, 0}).detail == Render::ProjectionDetail{});
+}
+
 TEST_CASE("Room transformers keep their views and projections to themselves",
           "[render][room]") {
   auto near = TestTransformer();

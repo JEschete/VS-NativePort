@@ -51,6 +51,7 @@ inline constexpr std::int32_t kNearZoom = 1;
 inline constexpr std::int32_t kZoomingOut = 2;
 inline constexpr std::int32_t kFarZoom = 3;
 inline constexpr std::int32_t kNearCameraDistance = 0x600;
+inline constexpr std::int32_t kShoulderDistance = 480;
 inline constexpr std::int32_t kFarCameraDistance = 0x900;
 
 // The quarter turn in progress (delta.yaw).

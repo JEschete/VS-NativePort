@@ -409,7 +409,7 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
     SelectFieldView();
     Battle::LiveHudEditor().BeginFrame(Render::LiveFieldSide());
     VS::Field::LiveUpdateCameraFacingState();
-    VS::Render::BuildLiveCameraViewMatrix(Field::LiveOrbitEye());
+    VS::Render::BuildLiveCameraViewMatrix(Field::LiveOrbitView());
   }
   void BeginFirstPersonView() override {
     VS::Field::LiveBeginFirstPersonView();

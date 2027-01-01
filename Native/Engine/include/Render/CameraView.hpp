@@ -18,6 +18,7 @@ struct CameraPose {
   // Rotation about the view axis, 4096 per turn (angles.vz).
   std::int32_t roll = 0;
   std::int32_t far_clip = 0;
+  friend bool operator==(const CameraPose&, const CameraPose&) = default;
 };
 
 struct CameraView {

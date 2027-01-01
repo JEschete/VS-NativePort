@@ -375,6 +375,22 @@ TEST_CASE("Modern orbit wraps yaw, limits pitch and preserves the save zoom",
   CHECK(orbit.values.distance == before.values.distance);
 }
 
+TEST_CASE("Modern zoom passes the near preset without writing it to the save",
+          "[field-camera-core][modern-camera]") {
+  fx::SphericalCamera orbit{.values = {.distance = fx::kNearCameraDistance},
+                            .motion = {},
+                            .preferred_distance = fx::kNearCameraDistance};
+  std::optional<int> zoom;
+  const auto before = orbit;
+  const fx::CameraControls controls{.modern = true};
+  for (int i = 0; i < 90; ++i) {
+    fx::UpdateModernOrbit(orbit, zoom, controls, {0, 0, -1});
+  }
+  CHECK(zoom == fx::kShoulderDistance);
+  CHECK(zoom < fx::kNearCameraDistance);
+  CHECK(orbit == before);
+}
+
 TEST_CASE(
     "Speed and axis inversion change Modern rotation without a turn latch",
     "[field-camera-core][modern-camera]") {

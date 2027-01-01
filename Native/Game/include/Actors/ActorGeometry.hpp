@@ -26,6 +26,7 @@ struct ActorGeometryInstance {
   std::vector<std::uint8_t> pose_lock_slots;
   std::vector<std::int32_t> screens;
   std::vector<std::int32_t> depths;
+  std::vector<Render::ProjectionDetail> details;
   bool projected = false;
   std::uint32_t motion_id = Render::NewModelMotionId();
   std::uint32_t shadow_motion_id = Render::NewModelMotionId();

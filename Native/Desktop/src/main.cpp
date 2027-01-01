@@ -1166,6 +1166,13 @@ class HostEnhancements {
           return {};
         });
     if (!detail) throw std::logic_error(detail.error());
+    const auto stability = settings_.Attach(
+        "texture-stability", Platform::DisplayModes("texture-stability"),
+        [this](std::string_view, std::string_view to) {
+          field_.SetTextureStability(to == "on");
+          return std::expected<void, std::string>{};
+        });
+    if (!stability) throw std::logic_error(stability.error());
     auto filter = settings_.Attach(
         "image-filtering", Platform::DisplayModes("image-filtering"),
         [&gpu](std::string_view,

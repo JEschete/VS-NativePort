@@ -30,6 +30,7 @@ ActorGeometryInstance::ActorGeometryInstance(
   vertices = resource->mesh.vertices;
   screens.resize(vertices.size());
   depths.resize(vertices.size());
+  details.resize(vertices.size());
   pose_lock_slots.reserve(resource->definition->shp.bones.size());
   for (const auto& bone : resource->definition->shp.bones) {
     pose_lock_slots.push_back(bone.pose_lock_slot);

@@ -525,7 +525,7 @@ void ApplyLiveActionProjection(int distance) {
   }
 }
 
-std::optional<CameraVector> LiveOrbitEye() {
+std::optional<Render::CameraPose> LiveOrbitView() {
   if (!playerZoom || cameraTransition) return std::nullopt;
   // Action tracking owns the look-at point, not the player's lens distance.
   // Keep input gated to exploration even when carrying zoom across actions.
@@ -534,12 +534,33 @@ std::optional<CameraVector> LiveOrbitEye() {
       mode == FieldControlMode::kFirstPersonView) {
     return std::nullopt;
   }
-  // Keep intermediate zoom distances out of the game's two-preset save and
-  // scripted camera contracts. Only the rendered field view uses this eye.
+  const auto camera = ViewCameraOf(Scratch().camera);
+  auto target = camera.look_at;
   auto angles = sphericalCamera.values;
   angles.distance = *playerZoom;
-  return ComputeSphericalCameraPosition(
-      Math::VectorOf(Scratch().camera.look_at), angles);
+  // Translate the rendered rig, not the saved orbit or action target.
+  constexpr int kBlendStart = 1056, kSide = 72, kHeight = 153, kFixed = 4096;
+  constexpr int kBlendRange = kBlendStart - kShoulderDistance;
+  static_assert(kBlendRange > 0);
+  if (angles.distance < kBlendStart) {
+    const int t = (kBlendStart - angles.distance) * kFixed / kBlendRange;
+    const int weight = (t * t / kFixed) * (3 * kFixed - 2 * t) / kFixed;
+    // The original zone clamp can put Ashley outside a close framing.
+    if (const auto actor = Actors::LiveActorPlacementView(0)) {
+      const auto blend = [weight](int from, int to) {
+        return static_cast<int>((std::int64_t{from} * (kFixed - weight) +
+                                 std::int64_t{to} * weight) /
+                                kFixed);
+      };
+      const auto& p = actor->position;
+      target.x =
+          blend(target.x, p.x * kFixed - Math::Cosine(angles.yaw) * kSide);
+      target.z = blend(target.z, p.z * kFixed + Math::Sine(angles.yaw) * kSide);
+      target.y = blend(target.y, (p.y - kHeight) * kFixed);
+    }
+  }
+  return Render::CameraPose{ComputeSphericalCameraPosition(target, angles),
+                            target, camera.angles.z, camera.far_clip};
 }
 
 OrbitInput LiveOrbitInput() {

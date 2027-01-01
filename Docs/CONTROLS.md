@@ -107,7 +107,8 @@ skipped. Pin an item again if its slot or assembly changes.
 
 Choose **Mods > Camera > Modern** to freely rotate and pitch the field
 camera with the right stick. L1/R1 also turn continuously. Hold L3 to
-zoom out or R3 to zoom in; release at any intermediate distance. Select
+zoom out or R3 to zoom in; release at any intermediate distance. Zooming
+past the original near preset gradually shifts to a shoulder view. Select
 returns to the original zoom presets. Start still enters first-person view
 when available. Use the right stick to look, then Start or Cross to exit.
 **Camera speed** offers Slow, Normal, Fast and Very fast. **Invert** adjusts
