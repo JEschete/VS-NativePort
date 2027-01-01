@@ -2,33 +2,42 @@
 
 ## Current state
 
-`main` through `a4081e72e` includes [gear shortcuts and Vanilla isolation checks](https://github.com/JEschete/VS-NativePort/issues/110#issuecomment-8269670781).
-Vanilla remains the default; `--enhanced` opts in on direct launch.
-Enhanced preferences stay dormant in Vanilla.
+`main` through `072820f0d` includes the playtest display, camera and gear
+changes. Vanilla remains the default; `--enhanced` opts in on direct launch.
+[Enhanced preferences stay dormant in Vanilla](https://github.com/JEschete/VS-NativePort/issues/110#issuecomment-8269670781).
 The published [0.1.0 playtest](https://github.com/JEschete/VS-NativePort/releases/tag/0.1.0)
 is unchanged.
 
 - [Launcher Display settings and Config](TESTER_RELEASE.md#game-mode) share
-  [Aspect ratio](https://github.com/JEschete/VS-NativePort/issues/92#issuecomment-8265893542)
-  and [Room detail](https://github.com/JEschete/VS-NativePort/issues/761#issuecomment-8266573908).
-  The [wider field](https://github.com/JEschete/VS-NativePort/issues/90#issuecomment-8265893247)
-  extends the scene and HUD bounds, not the projection. High keeps the full
-  room textures without changing clipping or Texture Scaling.
-- [Mods > Edit controls](https://github.com/JEschete/VS-NativePort/issues/762#issuecomment-8267034828)
-  lists active assignments. Edits target Custom; the first keyboard edit
-  starts from the effective layout. [Gear pins and Armor sets](CONTROLS.md#gear-shortcuts-enhanced)
-  are separate opt-ins. Select numbers pins in Items > Equip. Armor sets
-  uses an R2 tap; Edit controls can restore hold-to-walk.
+  geometry, texture and display options. [Widescreen](https://github.com/JEschete/VS-NativePort/issues/767#issuecomment-8272799973)
+  stays active through field transitions, menu exits, inventory and defeats.
+  Authored framing sweeps in and out on the same target. Wide scenes expands
+  scripted 3D cameras, not movies or fixed artwork.
+- [Stable textures and close zoom](https://github.com/JEschete/VS-NativePort/issues/768#issuecomment-8272799987)
+  are independent. Subpixel placement and perspective UVs are opt-in.
+  Modern R3 zooms in toward the shoulder, L3 out; Select restores presets.
+- [Gear pins and Armor sets](CONTROLS.md#gear-shortcuts-enhanced) are separate
+  opt-ins. Select numbers carried weapons and shields in Items > Equip.
+  [R2 opens eight shortcuts](https://github.com/JEschete/VS-NativePort/issues/769#issuecomment-8270939061);
+  L1 stores and R1 renames. Edit controls can restore hold-to-walk.
+  The profile migrates on save, not through memory-card bytes.
 - [Transfers](https://github.com/JEschete/VS-NativePort/issues/763#issuecomment-8267488869)
   are [launcher only](TESTER_RELEASE.md#transfer-saves). Old on/off preferences
   retire on the next settings save. Data and Continue use native slots.
 
 ## Next step
 
-No implementation remains on #110. Await the next owner priority;
-[#760](https://github.com/JEschete/VS-NativePort/issues/760) was closed as
-not planned. Keep [individual gates](https://github.com/JEschete/VS-NativePort/issues/605).
-No simulation speed change or new release is authorized.
+- [Category menu review](https://github.com/JEschete/VS-NativePort/issues/764#issuecomment-8273547744)
+  is on `experiment/764-category-menus` only. Do not merge without owner
+  approval. Main retains its existing Config and Mods lists.
+- [D'tok attack report](https://github.com/JEschete/VS-NativePort/issues/770#issuecomment-8272951307)
+  remains open. The reported absence of attacks did not recur in the
+  unskipped prologue, including after Continue and return to title. No AI
+  rules changed. A repeat needs Debug `--trace-frames` and the interval
+  where Ashley is stationary in reach after an attack. Compare positions,
+  target, candidates, control mode, recovery and engagement.
+- Keep [individual gates](https://github.com/JEschete/VS-NativePort/issues/605).
+  No simulation speed change or new release is authorized.
 
 ## Open limits
 
@@ -40,9 +49,10 @@ VRR. [Smooth](https://github.com/JEschete/VS-NativePort/issues/89#issuecomment-8
 interpolates compatible room and actor geometry, not movies, text or effects.
 Logical captures and framebuffer feedback use the original field.
 
-Widescreen and High detail have selected-scene coverage, not a whole-game
-playthrough. Authored scenes retain original framing. Fine patterns can
-shimmer at low scales. Dullahan and reflected-kill checks used assisted room
+Display and camera changes have selected-scene coverage, not a whole-game
+playthrough. Wide scenes can expose off-camera actors. Fine patterns can
+shimmer at low scales. Close zoom does not add wall collision.
+Dullahan and reflected-kill checks used assisted room
 entry. Transfers support raw USA `.srm` and `.mcd` cards, not save states
 or every regional or modded edition. Imports use natural door spawn.
 
