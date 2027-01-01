@@ -2,10 +2,9 @@
 
 ## Current state
 
-`main` through `cbb0d5791` completes the requested widescreen and #754–#763
-batch. The [Debug preflight fixture](https://github.com/JEschete/VS-NativePort/issues/754#issuecomment-8266059242)
-uses the split installation layout. Vanilla remains the default; `--enhanced`
-opts in on direct launch. Enhanced preferences stay dormant in Vanilla.
+`main` through `a4081e72e` includes [gear shortcuts and Vanilla isolation checks](https://github.com/JEschete/VS-NativePort/issues/110#issuecomment-8269670781).
+Vanilla remains the default; `--enhanced` opts in on direct launch.
+Enhanced preferences stay dormant in Vanilla.
 The published [0.1.0 playtest](https://github.com/JEschete/VS-NativePort/releases/tag/0.1.0)
 is unchanged.
 
@@ -17,21 +16,25 @@ is unchanged.
   room textures without changing clipping or Texture Scaling.
 - [Mods > Edit controls](https://github.com/JEschete/VS-NativePort/issues/762#issuecomment-8267034828)
   lists active assignments. Edits target Custom; the first keyboard edit
-  starts from the effective layout. See [controls](CONTROLS.md).
+  starts from the effective layout. [Gear pins and Armor sets](CONTROLS.md#gear-shortcuts-enhanced)
+  are separate opt-ins. Select numbers pins in Items > Equip. Armor sets
+  uses an R2 tap; Edit controls can restore hold-to-walk.
 - [Transfers](https://github.com/JEschete/VS-NativePort/issues/763#issuecomment-8267488869)
   are [launcher only](TESTER_RELEASE.md#transfer-saves). Old on/off preferences
   retire on the next settings save. Data and Continue use native slots.
 
 ## Next step
 
-No implementation remains in this batch. Await the next owner priority;
+No implementation remains on #110. Await the next owner priority;
 [#760](https://github.com/JEschete/VS-NativePort/issues/760) was closed as
 not planned. Keep [individual gates](https://github.com/JEschete/VS-NativePort/issues/605).
 No simulation speed change or new release is authorized.
 
 ## Open limits
 
-Controller legends depend on SDL's mapping. Menu clicks confirm the selected
+Gear profiles match carried slots and part identities, not a unique persistent
+item ID. Shield memory lasts for the session. Controller legends depend on
+SDL's mapping. Menu clicks confirm the selected
 command rather than hit-testing rows. The VRR cap does not detect physical
 VRR. [Smooth](https://github.com/JEschete/VS-NativePort/issues/89#issuecomment-8248197213)
 interpolates compatible room and actor geometry, not movies, text or effects.
