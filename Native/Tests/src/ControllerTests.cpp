@@ -29,6 +29,7 @@
 #include "Render/Camera.hpp"
 #include "Render/FrameProjection.hpp"
 #include "State/Timers.hpp"
+#include "TestSupport/ActorRecordTableScope.hpp"
 
 namespace {
 namespace Input = VS::Input;
@@ -1364,6 +1365,41 @@ TEST_CASE("Player zoom survives a battle action but never owns a cutscene",
   CHECK(field::LiveOrbitView() == close);
   host.SetControlMode(static_cast<unsigned>(Mode::kCutscene));
   CHECK_FALSE(field::LiveOrbitView());
+  field::ResetModernZoom();
+  field::LiveCameraControls() = controls;
+  host.SetControlMode(mode);
+  field::StoreLiveFieldCameraState(original);
+}
+
+TEST_CASE(
+    "Shoulder zoom follows chest and trap focus instead of pinning Ashley",
+    "[modern-camera][interaction-camera-core]") {
+  namespace field = VS::Field;
+  using Mode = field::FieldControlMode;
+  const LiveControllerGlobals saved;
+  PrepareLiveControllers();
+  VS::test_support::ActorRecordTableScope actors;
+  actors.AddActor(0);
+  auto original = field::LoadLiveFieldCameraState();
+  field::LiveCameraHost host(original);
+  const auto mode = host.ControlMode();
+  const auto controls = field::LiveCameraControls();
+  field::LiveCameraControls().modern = true;
+  host.SetControlMode(static_cast<unsigned>(Mode::kExploration));
+  ZoomToShoulder();
+  const auto shoulder = field::LiveOrbitView();
+  auto angles = original.spherical.values;
+  angles.distance = field::kShoulderDistance;
+  for (auto interaction : {Mode::kChestInteraction, Mode::kTrapInteraction}) {
+    host.SetControlMode(static_cast<unsigned>(interaction));
+    const auto focus = field::LiveOrbitView();
+    CHECK((focus && focus->look_at == original.camera.look_at));
+    CHECK((focus && focus->position == field::ComputeSphericalCameraPosition(
+                                           original.camera.look_at, angles)));
+    CHECK(focus != shoulder);
+  }
+  host.SetControlMode(static_cast<unsigned>(Mode::kExploration));
+  CHECK(field::LiveOrbitView() == shoulder);
   field::ResetModernZoom();
   field::LiveCameraControls() = controls;
   host.SetControlMode(mode);

@@ -542,7 +542,11 @@ std::optional<Render::CameraPose> LiveOrbitView() {
   constexpr int kBlendStart = 1056, kSide = 72, kHeight = 153, kFixed = 4096;
   constexpr int kBlendRange = kBlendStart - kShoulderDistance;
   static_assert(kBlendRange > 0);
-  if (angles.distance < kBlendStart) {
+  // Chest and trap focus wait for the tracked point to reach screen centre.
+  // Anchoring the view to Ashley would hide all movement of that point.
+  if (angles.distance < kBlendStart &&
+      mode != FieldControlMode::kChestInteraction &&
+      mode != FieldControlMode::kTrapInteraction) {
     const int t = (kBlendStart - angles.distance) * kFixed / kBlendRange;
     const int weight = (t * t / kFixed) * (3 * kFixed - 2 * t) / kFixed;
     // The original zone clamp can put Ashley outside a close framing.
