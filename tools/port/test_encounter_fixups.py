@@ -5136,8 +5136,17 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
         )
         # Rename resumes Setup; a top-level exit would close the parent menu (#664).
         self.assertIn("ctx_->state.control.current_menu=kWeaponMenu;", rename_live)
-        self.assertIn("if(frame==ScreenFrame::kReturnedToWeaponMenu){screen.Destroy();", rename_live)
-        self.assertIn("ctx.state.submenu_states[static_cast<std::size_t>(state_index)]=0;}return0;}", rename_live)
+        self.assertIn(
+            "if(frame==ScreenFrame::kReturnedToWeaponMenu){"
+            "constboolarmor=current->Model().armor_set.has_value();screen.Destroy();",
+            rename_live,
+        )
+        self.assertIn(
+            "ctx.state.submenu_states[static_cast<std::size_t>(state_index)]=0;"
+            "if(armor)return1;}return0;}",
+            rename_live,
+        )
+        self.assertIn("if(!state.armor_set)ctx.host.ReturnToMenu();", "".join(source.split()))
         self.assertNotIn("Framework::ApplyScreenExit(", rename_live)
 
     def test_workshop_choices_are_owned_typed_part_lists(self):
