@@ -51,7 +51,7 @@ constexpr std::array<std::string_view, 4> kDamage{
 };
 
 std::string Compact(std::string_view text) {
-  std::string line = "$";
+  std::string line;
   for (char c : text) {
     if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
     // The compact font reserves # and $ for alignment.
@@ -96,9 +96,8 @@ std::string_view Highest(const std::array<std::string_view, N>& names,
 }
 
 std::string Ratings(const ClassAffinityCurrent& stats) {
-  return std::format("{} / {}",
-                     Highest(kAffinities, stats.affinities[kEquipmentRow]),
-                     Highest(kClasses, stats.classes[kEquipmentRow]));
+  return std::format("{} / {}", Highest(kClasses, stats.classes[kEquipmentRow]),
+                     Highest(kAffinities, stats.affinities[kEquipmentRow]));
 }
 
 bool Preview(ItemHandle item) {
@@ -271,7 +270,7 @@ void CommitGear() {
                     : 0);
 }
 
-void Cycle(std::uint32_t press) {
+void Cycle(std::uint32_t press, bool drawn) {
   auto& gear = LiveGear();
   const auto* stats =
       Battle::characterState ? Battle::characterState->stats : nullptr;
@@ -297,7 +296,8 @@ void Cycle(std::uint32_t press) {
     Notify(table == kWeapons ? "No pinned weapons" : "No pinned shields");
   } else if (Preview(*next) && next != equipped) {
     gear.selected = next;
-    gear.settle = kSettleTicks;
+    constexpr int kBattleExtraTicks = 30;
+    gear.settle = kSettleTicks + (drawn ? kBattleExtraTicks : 0);
   }
   constexpr int kSettledFrame = 4;
   gear.notice.frame = std::min(frame, kSettledFrame);
@@ -416,14 +416,18 @@ GearCommand UpdateLiveGear(const Input::InputSystem& input, bool ready,
     gear.directions = directions;
     return GearCommand::kNone;
   }
-  if (gear.TapArmor(buttons.held, buttons.pressed, ticks)) {
+  const bool open =
+      gear.armor && !gear.walk
+          ? buttons.held == Input::R2 && buttons.pressed == Input::R2
+          : gear.TapArmor(buttons.held, buttons.pressed, ticks);
+  if (open) {
     gear.CancelSelection();
     gear.picking = true;
-    gear.confirming = false;
+    gear.operation = ArmorOperation::kEquip;
     return GearCommand::kOpenSets;
   }
   const auto press = directions & buttons.pressed;
-  if (std::has_single_bit(press)) Cycle(press);
+  if (std::has_single_bit(press)) Cycle(press, drawn);
   gear.directions = directions;
   if (!gear.selected) return GearCommand::kNone;
   gear.settle -= ticks;
@@ -449,26 +453,32 @@ bool FinishLiveGearSheathe() {
 bool UpdateLiveArmorPicker() {
   auto& gear = LiveGear();
   const auto press = Input::LiveButtons().pressed;
-  if (press & (Input::Cross | Input::Triangle)) {
-    if (!gear.confirming) gear.picking = false;
-    gear.confirming = false;
-  } else if (gear.confirming && (press & Input::Circle)) {
+  if (press & Input::R2) {
+    gear.picking = false;
+  } else if (gear.operation == ArmorOperation::kConfirm) {
+    if (press & Input::Cross) gear.operation = ArmorOperation::kEquip;
+    if (press != Input::Circle) return true;
     const auto saved = gear.book.Remember(LiveInventory(), gear.choice);
     if (saved) {
       Notify("Armor set saved");
     } else {
       Refuse(saved.error());
     }
-    gear.confirming = gear.picking = false;
-  } else if (press & (Input::Down | Input::Up)) {
-    const auto step = press & Input::Up ? kGearSlots - 1 : 1;
-    gear.choice = (gear.choice + step) % kGearSlots;
-    gear.confirming = false;
-  } else if (press & Input::Square) {
-    gear.confirming = true;
-  } else if (press & Input::Circle) {
-    auto set = gear.book.Recall(LiveInventory(), gear.choice);
-    if (set) {
+    gear.picking = false;
+  } else if (press & (Input::L1 | Input::R1)) {
+    const auto mode =
+        press & Input::L1 ? ArmorOperation::kStore : ArmorOperation::kRename;
+    gear.operation = gear.operation == mode ? ArmorOperation::kEquip : mode;
+  } else {
+    const auto found = std::ranges::find(kArmorButtons, press);
+    if (found == kArmorButtons.end()) return true;
+    gear.choice = static_cast<std::size_t>(found - kArmorButtons.begin());
+    if (gear.operation == ArmorOperation::kStore) {
+      gear.operation = ArmorOperation::kConfirm;
+    } else if (gear.operation == ArmorOperation::kRename) {
+      gear.rename_requested = true;
+      gear.picking = false;
+    } else if (auto set = gear.book.Recall(LiveInventory(), gear.choice)) {
       ApplyArmor(*set);
       gear.picking = false;
     } else {

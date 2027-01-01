@@ -347,7 +347,7 @@ void SuppressAshleyStatusLabels(HudFeedbackState& state) {
 }
 
 // decomp: F01361 func_800C9FE8 (src/BATTLE/BATTLE.PRG/5BF94.c:2800).
-bool DrawShortcutHud(HudOrchestrationWorld& world) {
+bool DrawShortcutHud(HudOrchestrationWorld& world, bool keys_only) {
   const auto before = world.Presentation();
   if (before.commands.shortcut != 0) {
     if (before.shortcut_step != 0) {
@@ -358,13 +358,14 @@ bool DrawShortcutHud(HudOrchestrationWorld& world) {
     if (!step.has_value()) return false;
     world.SetShortcutStep(step.value());
   }
-  const auto step = world.Presentation().shortcut_step;
+  const auto step = keys_only ? 0 : world.Presentation().shortcut_step;
   if (step != kHiddenShortcutStep) {
     const auto amount = world.ShortcutDisplacement(step);
     if (!amount.has_value()) return false;
     const auto left = -static_cast<std::int32_t>(amount.value());
     for (std::size_t slot = 0; slot < kHudShortcutRowSize; ++slot) {
-      if (!DrawShortcut(world, HudShortcutRow::kAbilities, slot, left)) {
+      if (!keys_only &&
+          !DrawShortcut(world, HudShortcutRow::kAbilities, slot, left)) {
         return false;
       }
     }
@@ -383,7 +384,8 @@ bool DrawShortcutHud(HudOrchestrationWorld& world) {
     }
     const auto right = kShortcutRightOrigin - left;
     for (std::size_t slot = 0; slot < kHudShortcutRowSize; ++slot) {
-      if (!DrawShortcut(world, HudShortcutRow::kSpells, slot, right)) {
+      if (!keys_only &&
+          !DrawShortcut(world, HudShortcutRow::kSpells, slot, right)) {
         return false;
       }
       const auto digit = kHudShortcutRowSize - 1 - slot;

@@ -102,6 +102,6 @@ void TintRectangle(DrawPolygon& draw, std::uint32_t color);
                                      OverlayLayer layer,
                                      const Content::CompactFont& font,
                                      std::string_view text,
-                                     std::int32_t position,
-                                     std::uint32_t color);
+                                     std::int32_t position, std::uint32_t color,
+                                     float scale = 1.0f);
 }  // namespace VS::Render

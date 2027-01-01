@@ -53,8 +53,12 @@ class FloatingLabelRenderWorld {
   virtual std::optional<FloatingLabelAtlasRect> LockedPiece(
       std::size_t piece) = 0;
   virtual bool DrawQuad(const FloatingLabelQuad& quad) = 0;
+  bool DrawText(std::string_view text, FloatingLabelScreenPoint origin,
+                std::uint32_t color) {
+    return DrawText(text, origin, color, 1.0f);
+  }
   virtual bool DrawText(std::string_view text, FloatingLabelScreenPoint origin,
-                        std::uint32_t color) = 0;
+                        std::uint32_t color, float scale) = 0;
 };
 
 // Each draw commits in order. A refused later draw leaves earlier draws intact.

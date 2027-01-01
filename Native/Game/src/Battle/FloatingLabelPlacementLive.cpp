@@ -72,8 +72,8 @@ class LiveFeedbackWorld final : public FloatingLabelFeedbackWorld {
     return renderer_.DrawQuad(quad);
   }
   bool DrawText(std::string_view text, FloatingLabelScreenPoint origin,
-                std::uint32_t color) override {
-    return renderer_.DrawText(text, origin, color);
+                std::uint32_t color, float scale) override {
+    return renderer_.DrawText(text, origin, color, scale);
   }
   std::optional<StatusLabelLayout> StatusLayout(std::uint16_t status) override {
     if (status >= kStatusLabelLayouts.size()) return std::nullopt;

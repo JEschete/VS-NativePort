@@ -15,6 +15,7 @@
 
 #include "Content/GameTextCodec.hpp"
 #include "Content/NativeText.hpp"
+#include "Content/VariableFont.hpp"
 #include "Input/Pad.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/FieldDraws.hpp"
@@ -582,6 +583,11 @@ void OpenConfirmation(Context& ctx) {
     return;
   }
   if (CopyTrimmedName(ctx, state.confirmed_name)) {
+    if (state.armor_set) {
+      ctx.host.PlaySound(MenuSound::kInvalid);
+      ReturnToGrid(state);
+      return;
+    }
     const std::optional<Weapon> weapon = ctx.host.LoadWeapon(state.weapon);
     if (!weapon) {
       ctx.host.Refuse(std::format(
@@ -614,6 +620,19 @@ int Confirm(Context& ctx) {
     host.PlaySound(MenuSound::kLeave);
     ReturnToGrid(state);
     return 0;
+  }
+  if (state.armor_set) {
+    if (choice == kChoseYes) {
+      if (!host.StoreArmorName(*state.armor_set, state.confirmed_name)) {
+        host.PlaySound(MenuSound::kInvalid);
+        ReturnToGrid(state);
+        return 0;
+      }
+      host.PlaySoundEffect(kRenamedEffect);
+    } else {
+      host.PlaySound(MenuSound::kLeave);
+    }
+    return 1;
   }
   const std::optional<Weapon> weapon = host.LoadWeapon(state.weapon);
   if (!weapon) {
@@ -651,9 +670,25 @@ void OpenScreen(Context& ctx) {
     ctx.host.Refuse("rename opened without the menu's request");
   }
   state.weapon = request ? request->weapon : Items::ItemHandle{};
+  state.armor_set = request ? request->armor_set : std::nullopt;
   ctx.host.DismissInformationBox();
   state.name.fill(kSpace);
-  if (request && request->edit_existing) {
+  if (request && state.armor_set) {
+    const auto text =
+        Content::ParseNativeText(request->initial_name, "armor set");
+    if (!text || text->size() > state.name.size()) {
+      ctx.host.Refuse("Invalid armor set name");
+    } else {
+      for (std::size_t i = 0; i < text->size(); ++i) {
+        const auto glyph = Content::VariableFontCell(text->at(i).identity);
+        if (!glyph) {
+          ctx.host.Refuse("Unknown armor set glyph");
+          break;
+        }
+        state.name.at(i) = static_cast<std::uint8_t>(*glyph);
+      }
+    }
+  } else if (request && request->edit_existing) {
     LoadName(ctx);
   }
   state.show_interface = false;
@@ -992,14 +1027,14 @@ int Update(Context& ctx, std::uint8_t& step) {
       if (UpdateNameEditor(ctx, false) != 0) {
         ctx.host.FlyOutRowRight(kInformationRow);
         ctx.host.FlyOutRowLeft(kTitleRow);
-        ctx.host.InitializeInformationBox();
+        if (!state.armor_set) ctx.host.InitializeInformationBox();
         step = static_cast<std::uint8_t>(ScreenStep::kClose);
       }
       break;
     case static_cast<std::uint8_t>(ScreenStep::kClose):
       if (state.animation_step == kHiddenStep) {
         step = static_cast<std::uint8_t>(ScreenStep::kOpen);
-        ctx.host.ReturnToMenu();
+        if (!state.armor_set) ctx.host.ReturnToMenu();
       }
       break;
     default:

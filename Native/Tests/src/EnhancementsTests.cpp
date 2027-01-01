@@ -122,6 +122,25 @@ void WriteText(const fs::path& path, std::string_view text) {
 
 }  // namespace
 
+TEST_CASE("Gear v1 names migrate on edit and the eighth name survives restart",
+          "[enhancements][gear]") {
+  ScratchPreferences prefs;
+  const auto file = prefs.File().parent_path() / "gear-shortcuts.json";
+  WriteText(
+      file,
+      R"({"version":1,"weapons":[null,null,null,null],"shields":[null,null,null,null],"armor":[[null,null,null,null,null,null,null],null,null,null]})");
+  VS::Items::GearBook gear;
+  REQUIRE(gear.Open(file));
+  REQUIRE(gear.HasSet(0));
+  REQUIRE_FALSE(gear.HasSet(7));
+  CHECK_FALSE(gear.Rename(7, "   "));
+  REQUIRE(gear.Rename(7, "Frost Ward"));
+  VS::Items::GearBook loaded;
+  REQUIRE(loaded.Open(file));
+  CHECK(loaded.Name(7) == "Frost Ward");
+  CHECK(loaded.HasSet(0));
+}
+
 TEST_CASE("Gear options refuse broken sidecars and preserve the file",
           "[enhancements][gear]") {
   ScratchPreferences prefs;

@@ -350,7 +350,8 @@ DrawPolygon TextureRectangle(NativeTextureMaterial material, ScreenRect area,
 }
 bool SubmitCompactText(const InterfaceArt& art, OverlayLayer layer,
                        const Content::CompactFont& font, std::string_view text,
-                       std::int32_t position, std::uint32_t color) {
+                       std::int32_t position, std::uint32_t color,
+                       float scale) {
   const auto glyphs = LayoutCompactText(font, text, position);
   std::vector<DrawPolygon> draws;
   draws.reserve(glyphs.size());
@@ -359,6 +360,17 @@ bool SubmitCompactText(const InterfaceArt& art, OverlayLayer layer,
         art.Sprite({.palette = InterfacePalette::kCompact, .uv = glyph->uv},
                    glyph->sprite));
     TintRectangle(draw, color);
+    if (scale != 1.0f) {
+      constexpr int kShift = 16;
+      const int x = static_cast<std::int16_t>(position);
+      const int y = position >> kShift;
+      draw.fitted_sprite = true;
+      for (std::size_t i = 0; i < draw.corner_count; ++i) {
+        const auto& point = draw.corners.at(i);
+        draw.projection.at(i) = {static_cast<float>(point.x - x) * (scale - 1),
+                                 static_cast<float>(point.y - y) * (scale - 1)};
+      }
+    }
   }
   return draws.empty() || SubmitFieldOverlay(layer, draws);
 }

@@ -72,20 +72,26 @@ Removing one frees that number without renumbering the rest.
 - While standing free in the field, D-pad Left/Right cycles pinned weapons;
   Up/Down cycles pinned shields. Move with the left stick or keyboard.
   Menus, first person, L2 shortcuts and targeting keep their normal controls.
-- A small white label shows the name above affinity, class and type. It uses
+- A dark green name appears above a white class / affinity / type line. It uses
   the highest equipment ratings, including gems, and the blade's actual
   attack type or the shield's strongest defense type.
-- Tap several times to preview a choice. After about a third of a second,
-  a sheathed weapon stays sheathed. In Battle Mode Ashley puts the old gear
+- Tap several times to preview a choice. A sheathed swap settles after about
+  a third of a second and stays sheathed. Battle Mode allows another half
+  second for more taps. Ashley then puts the old gear
   away and draws the new gear before targeting is available again.
   A two-handed weapon puts the shield away. Returning to a one-handed
   weapon restores that shield if still available in the session.
 
-**Mods > Armor sets** is independent. Turn it **On**, then tap R2 while
-standing still to pause the field. Choose Field, Guard, Hunt or Arcane
-with Up/Down. Square then Circle stores your worn armor and accessory;
-Circle recalls a stored set. Cross cancels. Missing pieces are reported
-and skipped. A slot that was empty when stored is cleared on recall.
+**Mods > Armor sets** is independent. Press R2 at rest to pause the field.
+Each direction and each face button has a set. Press the corresponding
+button to equip it. Dim names are empty. R2 closes the picker.
+
+- **L1**, then a slot: store your worn armor and accessory. Circle confirms;
+  Cross cancels. Missing pieces are reported and skipped on recall. A slot
+  empty when stored is cleared on recall.
+- **R1**, then a slot: rename with the weapon keyboard. Start reviews the
+  name; confirm Yes to save. Existing four-set profiles keep their names
+  and contents on the directional diamond. The other four use face buttons.
 
 **On** leaves walking unbound. In **Mods > Edit controls**, highlight
 **Armor sets**. Left/Right toggles hold-to-walk on the same input; confirm

@@ -232,13 +232,18 @@ bool DrawGearNotice(FloatingLabelRenderWorld& world,
                     FloatingLabelScreenPoint origin, int frame,
                     std::string_view name, std::string_view details) {
   constexpr std::uint32_t kWhite = 0xFFFFFF;
-  constexpr int kLine = 10;
-  if (!ChainSlide(origin, frame, true)) return false;
+  constexpr std::uint32_t kDarkGreen = 0x245410;
+  constexpr float kNameScale = 0.75f;
+  constexpr int kLine = 8, kTravelReduction = 4;
+  auto entry = origin;
+  if (!ChainSlide(entry, frame, true)) return false;
+  origin.x -= (origin.x - entry.x) / kTravelReduction;
   if (!name.empty()) {
-    if (!world.DrawText(name, origin, kWhite)) return false;
+    if (!world.DrawText(name, origin, kDarkGreen, kNameScale)) return false;
     origin.y += kLine;
   }
-  return world.DrawText(details, origin, kWhite);
+  return world.DrawText(details, origin, kWhite,
+                        name.empty() ? kNameScale : kNameScale / 2);
 }
 
 // decomp: F00741 func_800970BC (src/BATTLE/BATTLE.PRG/2842C.c:2864).

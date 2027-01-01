@@ -103,6 +103,14 @@ struct UnderlayShade {
 };
 
 // A triangle, or a quad drawn as triangles (0, 1, 2) and (1, 2, 3).
+struct ProjectionDetail {
+  float dx = 0;
+  float dy = 0;
+  float depth = 0;
+  friend bool operator==(const ProjectionDetail&,
+                         const ProjectionDetail&) = default;
+};
+
 struct DrawPolygon {
   DrawMaterial material{};
   std::uint8_t corner_count = kDrawTriangleCorners;
@@ -114,6 +122,7 @@ struct DrawPolygon {
   // Zero leaves a corner at its authored position on intermediate pictures.
   std::array<std::uint64_t, kDrawQuadCorners> motion{};
   bool fitted_sprite = false;
+  std::array<ProjectionDetail, kDrawQuadCorners> projection{};
 
   [[nodiscard]] constexpr bool HasValidCornerCount() const noexcept {
     return corner_count == kDrawTriangleCorners ||

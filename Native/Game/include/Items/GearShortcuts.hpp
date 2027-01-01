@@ -9,6 +9,7 @@
 #include <string>
 #include <string_view>
 
+#include "Input/Actions.hpp"
 #include "Items/InventoryModel.hpp"
 
 namespace VS::Input {
@@ -17,12 +18,12 @@ class InputSystem;
 
 namespace VS::Items {
 inline constexpr std::size_t kGearSlots = 4;
-inline constexpr std::array<std::string_view, kGearSlots> kArmorSets{
-    "Field",
-    "Guard",
-    "Hunt",
-    "Arcane",
+inline constexpr std::array kArmorButtons{
+    Input::Up,       Input::Right,  Input::Down,  Input::Left,
+    Input::Triangle, Input::Circle, Input::Cross, Input::Square,
 };
+inline constexpr auto kArmorSetCount = kArmorButtons.size();
+enum class ArmorOperation { kEquip, kStore, kRename, kConfirm };
 
 struct GearRef {
   std::uint16_t slot{};
@@ -35,7 +36,9 @@ using ArmorSet = std::array<std::optional<GearRef>, kAccessoryWorn>;
 struct GearProfile {
   GearPins weapons;
   GearPins shields;
-  std::array<std::optional<ArmorSet>, kGearSlots> sets;
+  std::array<std::optional<ArmorSet>, kArmorSetCount> sets;
+  std::array<std::string, kArmorSetCount> names{
+      "Field", "Guard", "Hunt", "Arcane", "Fire", "Water", "Earth", "Air"};
 };
 
 struct ArmorSelection {
@@ -56,6 +59,10 @@ class GearBook {
   std::expected<void, std::string> Remember(const InventoryModel& bag,
                                             std::size_t index);
   bool HasSet(std::size_t index) const;
+  std::string_view Name(std::size_t index) const {
+    return profile_.names.at(index);
+  }
+  std::expected<void, std::string> Rename(std::size_t index, std::string name);
   std::optional<ArmorSelection> Recall(const InventoryModel& bag,
                                        std::size_t index);
 
@@ -84,7 +91,8 @@ struct GearShortcuts {
   bool sheathing = false;
   int tap = 0;
   bool picking = false;
-  bool confirming = false;
+  ArmorOperation operation = ArmorOperation::kEquip;
+  bool rename_requested = false;
   std::size_t choice = 0;
   GearNotice notice;
   std::string pin_error;

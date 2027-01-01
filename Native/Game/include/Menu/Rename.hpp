@@ -73,6 +73,7 @@ struct State {
   std::optional<Content::RenameKeyboard> keyboard;
   // vs_menu8_execRename's: the weapon, the frame's visibility and slide.
   Items::ItemHandle weapon{};
+  std::optional<std::size_t> armor_set{};
   bool show_interface = false;
   std::uint8_t animation_step = 0;
 };
@@ -82,6 +83,8 @@ struct State {
 struct Request {
   bool edit_existing = false;
   Items::ItemHandle weapon{};
+  std::optional<std::size_t> armor_set{};
+  std::string_view initial_name{};
 };
 
 // The vs_main_inventoryWeapon fields the screen reads.
@@ -156,6 +159,10 @@ class Host {
       Items::ItemHandle blade) = 0;
   [[nodiscard]] virtual bool StoreWeaponName(
       Items::ItemHandle weapon, std::span<const std::uint8_t> name) = 0;
+  virtual bool StoreArmorName(std::size_t, const WeaponName&) {
+    Refuse("Armor set naming unavailable");
+    return false;
+  }
   // vs_main_equipWeapon for the renamed equipped weapon.
   virtual void EquipWeapon(Items::ItemHandle weapon) = 0;
 };

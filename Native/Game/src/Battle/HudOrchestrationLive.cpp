@@ -20,6 +20,7 @@
 #include "Battle/HudStateLive.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Math/ScalarMath.hpp"
+#include "Items/GearShortcuts.hpp"
 #include "Menu/Framework/Menus.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
 #include "Menu/TextBox.hpp"
@@ -368,7 +369,7 @@ void SuppressLiveAshleyStatusLabels() {
 // decomp: F01361 func_800C9FE8 (src/BATTLE/BATTLE.PRG/5BF94.c:2800).
 void DrawLiveShortcutHud() {
   LiveHudOrchestrationWorld world(false);
-  if (!DrawShortcutHud(world)) {
+  if (!DrawShortcutHud(world, Items::LiveGear().picking)) {
     Refuse("Shortcut HUD requires its used animation, layout and services");
   }
 }

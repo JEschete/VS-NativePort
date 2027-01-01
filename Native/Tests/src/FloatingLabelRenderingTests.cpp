@@ -22,6 +22,7 @@ struct TextDraw {
   std::string text;
   b::FloatingLabelScreenPoint origin;
   std::uint32_t color = 0;
+  float scale = 1;
 };
 
 class World final : public b::FloatingLabelRenderWorld {
@@ -55,8 +56,8 @@ class World final : public b::FloatingLabelRenderWorld {
     return true;
   }
   bool DrawText(std::string_view value, b::FloatingLabelScreenPoint origin,
-                std::uint32_t color) override {
-    text.push_back({std::string(value), origin, color});
+                std::uint32_t color, float scale) override {
+    text.push_back({std::string(value), origin, color, scale});
     return true;
   }
 };
@@ -194,19 +195,21 @@ TEST_CASE("F00728 slides singular opening but not plural opening",
   CHECK(world.text.back().origin.x == kOrigin.x);
 }
 
-TEST_CASE("Gear name and ratings follow the white chain slide together",
+TEST_CASE("Gear ratings slide with the name at half its scale",
           "[floating-label-rendering][gear]") {
   World world;
   for (const int frame : {0, 4, 90}) {
-    REQUIRE(b::DrawGearNotice(world, kOrigin, frame, "$NAME",
-                              "$FIRE / BEAST / EDGED"));
+    REQUIRE(b::DrawGearNotice(world, kOrigin, frame, "NAME",
+                              "BEAST / FIRE / EDGED"));
     const auto& name = world.text.at(world.text.size() - 2);
     const auto& detail = world.text.back();
-    CHECK(name.origin.x == (frame == 4 ? kOrigin.x : 36));
+    CHECK(name.origin.x == (frame == 4 ? kOrigin.x : 84));
     CHECK(detail.origin.x == name.origin.x);
     CHECK(detail.origin.y > name.origin.y);
-    CHECK(name.color == 0xFFFFFF);
-    CHECK(detail.color == name.color);
+    CHECK(name.color != detail.color);
+    CHECK(detail.color == 0xFFFFFF);
+    CHECK(name.scale == 0.75f);
+    CHECK(detail.scale == name.scale / 2);
   }
   CHECK_FALSE(b::DrawGearNotice(world, kOrigin, 91, "$NAME", "$DETAIL"));
 }

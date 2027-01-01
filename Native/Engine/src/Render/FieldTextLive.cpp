@@ -600,8 +600,10 @@ class Layers {
     for (std::size_t i = 0; i < draw.count; ++i) {
       const auto& v = polygon.corners.at(i);
       draw.vertices.at(i) = {
-          static_cast<float>(ScreenCoordinate(v.x) + static_cast<int>(side_)),
-          static_cast<float>(ScreenCoordinate(v.y)),
+          static_cast<float>(ScreenCoordinate(v.x) + static_cast<int>(side_)) +
+              polygon.projection.at(i).dx,
+          static_cast<float>(ScreenCoordinate(v.y)) +
+              polygon.projection.at(i).dy,
           static_cast<float>(v.u + origin) - bias,
           static_cast<float>(v.v) - bias,
           {v.red, v.green, v.blue}};

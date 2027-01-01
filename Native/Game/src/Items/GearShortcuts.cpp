@@ -6,6 +6,8 @@
 #include <string>
 #include <utility>
 
+#include "Content/NativeText.hpp"
+#include "Content/VariableFont.hpp"
 #include "Input/Actions.hpp"
 #include "Items/InventoryModel.hpp"
 #include "Platform/AtomicFile.hpp"
@@ -91,16 +93,48 @@ bool Decode(const Json& rows, std::span<std::optional<GearRef>> refs,
   return true;
 }
 
+bool ValidName(std::string_view name) {
+  constexpr std::size_t kColumns = 20;
+  const auto text = Content::ParseNativeText(name, "armor set");
+  return text && !text->empty() && text->size() <= kColumns &&
+         std::ranges::all_of(
+             *text,
+             [](const auto& token) {
+               return token.kind == Content::TextTokenKind::kGlyph &&
+                      Content::VariableFontCell(token.identity).has_value();
+             }) &&
+         std::ranges::any_of(
+             *text, [](const auto& token) { return token.identity != " "; });
+}
+
+bool ReadNames(const Json& root, GearProfile& profile) {
+  if (!root.contains("names")) return false;
+  const auto& names = root.at("names");
+  if (!names.is_array() || names.size() != kArmorSetCount) return false;
+  for (std::size_t i = 0; i < names.size(); ++i) {
+    if (!names.at(i).is_string()) return false;
+    const auto& name = names.at(i).get_ref<const std::string&>();
+    if (!ValidName(name)) return false;
+    profile.names.at(i) = name;
+  }
+  return true;
+}
+
 bool ReadProfile(const Json& root, GearProfile& profile) {
   constexpr std::size_t kFields = 4;
-  if (!root.is_object() || root.size() != kFields ||
-      !root.contains("version") || root.at("version") != 1 ||
+  if (!root.is_object() || !root.contains("version") ||
       !root.contains("weapons") || !root.contains("shields") ||
       !root.contains("armor")) {
     return false;
   }
+  const bool legacy = root.at("version") == 1;
+  if (root.size() != (legacy ? kFields : kFields + 1) ||
+      (!legacy && (root.at("version") != 2 || !ReadNames(root, profile)))) {
+    return false;
+  }
   const auto& sets = root.at("armor");
-  if (!sets.is_array() || sets.size() != kGearSlots ||
+  if (!sets.is_array() ||
+      sets.size() != (legacy ? kGearSlots : kArmorSetCount) ||
       !Decode(root.at("weapons"), profile.weapons, kWeapon) ||
       !Decode(root.at("shields"), profile.shields, kShield)) {
     return false;
@@ -144,7 +178,8 @@ Result GearBook::Save(GearProfile next) {
     for (const auto& set : next.sets) {
       sets.push_back(set ? Encode(*set) : Json(nullptr));
     }
-    const Json root{{"version", 1},
+    const Json root{{"version", 2},
+                    {"names", next.names},
                     {"weapons", Encode(next.weapons)},
                     {"shields", Encode(next.shields)},
                     {"armor", sets}};
@@ -249,6 +284,15 @@ bool GearBook::HasSet(std::size_t index) const {
   return profile_.sets.at(index).has_value();
 }
 
+Result GearBook::Rename(std::size_t index, std::string name) {
+  if (index >= kArmorSetCount || !ValidName(name)) {
+    return std::unexpected("Invalid armor set name");
+  }
+  auto next = profile_;
+  next.names.at(index) = std::move(name);
+  return Save(std::move(next));
+}
+
 std::optional<ArmorSelection> GearBook::Recall(const InventoryModel& bag,
                                                std::size_t index) {
   auto& set = profile_.sets.at(index);
@@ -274,7 +318,8 @@ void GearShortcuts::CancelSelection() {
 
 void GearShortcuts::Reset() {
   CancelSelection();
-  sheathing = picking = confirming = false;
+  sheathing = picking = rename_requested = false;
+  operation = ArmorOperation::kEquip;
   remembered_shield.reset();
   choice = 0;
   pin_error.clear();

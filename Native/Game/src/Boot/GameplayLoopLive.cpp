@@ -201,6 +201,7 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
     gear.directions = 0;
     if (gear.enabled || gear.armor) {
       const auto mode = ControlMode();
+      if (mode != FieldControlMode::kActionMenu) gear.rename_requested = false;
       if (TransitionStep() != ScreenTransitionStep::kIdle ||
           (mode != FieldControlMode::kExploration &&
            mode != FieldControlMode::kWeaponToggle &&
@@ -277,8 +278,20 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
     return false;
   }
   bool UpdateArmorPicker() override {
-    if (!Items::LiveGear().picking) return false;
-    if (!Items::UpdateLiveArmorPicker()) EndShortcutMenu();
+    auto& gear = Items::LiveGear();
+    if (!gear.picking) return false;
+    if (!Items::UpdateLiveArmorPicker()) {
+      EndShortcutMenu();
+      if (gear.rename_requested) {
+        constexpr int kRenameMenu = 8, kEventMode = 2;
+        if (Menu::Framework::OpenLiveGameMenu(kRenameMenu, kEventMode)) {
+          BeginBattleActionMenu();
+        } else {
+          gear.rename_requested = false;
+          Menu::PlayInvalidSound();
+        }
+      }
+    }
     return true;
   }
   RoomActorOutcome ExecuteQueuedActorCommands() override {

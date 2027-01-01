@@ -2313,7 +2313,7 @@ namespace {
 constexpr std::uint32_t kGearDark = 0x200B04;
 constexpr std::uint32_t kGearBlue = 0x602000;
 constexpr std::uint32_t kGearTeal = 0x706010;
-constexpr int kGearPitch = 15, kGearInset = 6;
+constexpr int kGearInset = 6;
 
 void GearLine(Context& ctx, const Box& box, std::string_view text,
               bool highlighted) {
@@ -2335,30 +2335,55 @@ void GearLine(Context& ctx, const Box& box, std::string_view text,
   }
 }
 
+std::string CompactSetName(std::string_view name) {
+  std::string label;
+  const auto tokens = Content::ParseNativeText(name, "armor set");
+  if (!tokens) throw std::logic_error(tokens.error());
+  for (const auto& token : *tokens) {
+    char c = token.identity.size() == 1 ? token.identity.front() : '?';
+    if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+    label += c < ' ' || c > 'Z' || c == '#' || c == '$' ? '?' : c;
+  }
+  return label;
+}
 }  // namespace
 
 void DrawGearOverlay(Context& ctx) {
+  using enum Items::ArmorOperation;
   const auto& gear = Items::LiveGear();
   if (!ctx.state.enhanced) return;
-  constexpr Box kPicker{54, 58, 212, kGearPitch};
-  auto line = kPicker;
-  GearLine(ctx, line, "ARMOR SETS", true);
-  for (std::size_t i = 0; i < Items::kGearSlots; ++i) {
-    line.y += line.h;
-    const bool selected = gear.choice == i;
-    GearLine(ctx, line,
-             std::format("{} {}  {}{}", selected ? ">" : " ", i + 1,
-                         Items::kArmorSets.at(i),
-                         gear.book.HasSet(i) ? "" : " - Empty"),
-             selected);
+  constexpr int kCenter = 160, kTitle = 62, kFooter = 164;
+  constexpr std::uint32_t kBright = 0xFFFFFF, kDim = 0x505050;
+  const auto label = [&](int x, int y, std::string_view what, bool lit) {
+    ctx.host.DrawCompactText(kOverlayFront, what, PackXy(x, y),
+                             lit ? kBright : kDim);
+  };
+  const auto heading = gear.operation == kConfirm
+                           ? "$REPLACE WITH CURRENT ARMOR?"
+                       : gear.operation == kRename ? "$RENAME ARMOR SET"
+                       : gear.operation == kStore  ? "$STORE CURRENT ARMOR"
+                                                   : "$EQUIP ARMOR SET";
+  label(kCenter, kTitle, heading, true);
+  constexpr std::array<int, 4> kX{87, 105, 87, 69};
+  constexpr std::array<int, 4> kY{90, 113, 136, 113};
+  constexpr int kFaceOffset = 146;
+  for (std::size_t i = 0; i < Items::kArmorSetCount; ++i) {
+    const auto slot = i % kX.size();
+    const auto prefix = slot == 3 ? "#" : slot == 1 ? "" : "$";
+    auto text = CompactSetName(gear.book.Name(i));
+    constexpr std::size_t kShort = 7;
+    const auto limit = slot % 2 ? kShort : 2 * kShort;
+    if (text.size() > limit) {
+      text = text.substr(0, limit - 1) + ".";
+    }
+    label(kX.at(slot) + (i >= kX.size() ? kFaceOffset : 0), kY.at(slot),
+          prefix + text,
+          gear.operation == kConfirm ? gear.choice == i : gear.book.HasSet(i));
   }
-  line.y += line.h;
-  GearLine(ctx, line,
-           BoundLegend(gear.confirming ? "Circle: Save current armor?"
-                                       : "Circle: Equip   Square: Store"),
-           false);
-  line.y += line.h;
-  GearLine(ctx, line, BoundLegend("Cross: Cancel"), false);
+  const auto help = gear.operation == kConfirm
+                        ? "Circle: Save   Cross: Cancel"
+                        : "L1: Store  R1: Rename  R2: Close";
+  label(kCenter, kFooter, "$" + CompactSetName(BoundLegend(help)), true);
 }
 
 void DrawGearPins(Context& ctx,

@@ -116,7 +116,7 @@ class LiveLabelRenderWorld final : public FloatingLabelRenderWorld {
                                      Render::OverlayLayer::kFloatingLabel);
   }
   bool DrawText(std::string_view text, FloatingLabelScreenPoint origin,
-                std::uint32_t color) override {
+                std::uint32_t color, float scale) override {
     const auto* font = Render::LiveCompactFont();
     if (!font) Refuse("Floating-label compact font is not bound");
     const auto position = static_cast<std::int32_t>(
@@ -124,7 +124,7 @@ class LiveLabelRenderWorld final : public FloatingLabelRenderWorld {
         (static_cast<std::uint32_t>(origin.y) << kHalfShift));
     return Render::SubmitCompactText(Artwork(),
                                      Render::OverlayLayer::kHudNumber, *font,
-                                     text, position, color);
+                                     text, position, color, scale);
   }
 };
 }  // namespace
@@ -211,9 +211,9 @@ void DrawLiveChainCount(int x, int y, VS::Battle::FloatingLabel* label) {
 
 void DrawLiveGearNotice(int frame, std::string_view name,
                         std::string_view details) {
-  constexpr int kCenter = 104, kTop = 56;
+  constexpr int kLeft = 12, kTop = 56;
   LiveLabelRenderWorld world;
-  if (!DrawGearNotice(world, {kCenter - Render::LiveFieldSide(), kTop}, frame,
+  if (!DrawGearNotice(world, {kLeft - Render::LiveFieldSide(), kTop}, frame,
                       name, details)) {
     Refuse("Could not draw gear label");
   }

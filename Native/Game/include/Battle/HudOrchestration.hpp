@@ -121,7 +121,7 @@ bool SetActorMarker(std::span<std::byte, kActorMarkerCount> markers,
 // decomp: F00743 func_8009722C (src/BATTLE/BATTLE.PRG/2842C.c:2881).
 void SuppressAshleyStatusLabels(HudFeedbackState& state);
 // decomp: F01361 func_800C9FE8 (src/BATTLE/BATTLE.PRG/5BF94.c:2800).
-bool DrawShortcutHud(HudOrchestrationWorld& world);
+bool DrawShortcutHud(HudOrchestrationWorld& world, bool keys_only = false);
 // decomp: F01362 func_800CA2DC (src/BATTLE/BATTLE.PRG/5BF94.c:2857).
 bool DrawBattleHud(HudOrchestrationWorld& world);
 // The clock's bytes are zero-extended, including nominally signed fields.

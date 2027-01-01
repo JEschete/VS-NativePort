@@ -16,9 +16,11 @@
 #include "Audio/SfxLive.hpp"
 #include "Battle/TextBoxes.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/GameTextCodec.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Core/Log.hpp"
 #include "Items/EquipmentLive.hpp"
+#include "Items/GearShortcuts.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
@@ -229,7 +231,33 @@ class LiveHost final : public Host {
   }
 
   std::optional<Request> RenameRequest() override {
+    auto& gear = Items::LiveGear();
+    if (ctx_ && ctx_->state.enhanced && gear.armor &&
+        std::exchange(gear.rename_requested, false)) {
+      return Request{.armor_set = gear.choice,
+                     .initial_name = gear.book.Name(gear.choice)};
+    }
     return std::exchange(pendingRequest, std::nullopt);
+  }
+  bool StoreArmorName(std::size_t index, const WeaponName& name) override {
+    Content::NativeText text;
+    for (auto code : name) {
+      if (code == Render::kTextTerminator) break;
+      auto glyph = Content::GameGlyphIdentity(code);
+      if (!glyph) {
+        Refuse("Invalid armor name glyph");
+        return false;
+      }
+      text.push_back({.identity = *std::move(glyph)});
+    }
+    const auto formatted = Content::FormatNativeText(text, "armor set");
+    if (!formatted) {
+      Refuse(formatted.error());
+      return false;
+    }
+    const auto saved = Items::LiveGear().book.Rename(index, *formatted);
+    if (!saved) Refuse(saved.error());
+    return saved.has_value();
   }
   std::optional<Weapon> LoadWeapon(Items::ItemHandle weapon) override {
     const auto& inventory = Items::LiveInventory();
@@ -319,9 +347,11 @@ int RunLiveScreen(Framework::Context& ctx,
     frame = current->Update(host);
   }
   if (frame == ScreenFrame::kReturnedToWeaponMenu) {
+    const bool armor = current->Model().armor_set.has_value();
     screen.Destroy();
     // ReturnToMenu already selected Setup. A top-level return would close it.
     ctx.state.submenu_states[static_cast<std::size_t>(state_index)] = 0;
+    if (armor) return 1;
   }
   return 0;
 }

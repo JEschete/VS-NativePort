@@ -120,8 +120,8 @@ class Feedback final : public b::FloatingLabelFeedbackWorld {
     quads.push_back(quad);
     return true;
   }
-  bool DrawText(std::string_view, b::FloatingLabelScreenPoint,
-                std::uint32_t) override {
+  bool DrawText(std::string_view, b::FloatingLabelScreenPoint, std::uint32_t,
+                float) override {
     return false;
   }
   std::optional<b::StatusLabelLayout> StatusLayout(
