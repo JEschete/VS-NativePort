@@ -288,7 +288,11 @@ class PolygonWriter {
       : projection_(projection),
         vertex_count_(
             std::min(projection.screens.size(), projection.depths.size())),
-        output_(output) {}
+        output_(output) {
+    if (!projection.details.empty()) {
+      vertex_count_ = std::min(vertex_count_, projection.details.size());
+    }
+  }
 
   [[nodiscard]] ModelDrawStatus Queue(const ProjectedModelFace& polygon) {
     const auto& indices = polygon.vertices;
@@ -321,7 +325,7 @@ class PolygonWriter {
     if (right < -side || bottom < 0 || left >= kViewportWidth + side ||
         top >= kViewportHeight ||
         ((polygon.flags & kNoBackfaceCullFlag) == 0 &&
-         NormalClip(screen[0], screen[1], screen[2]) <= 0)) {
+         !FrontFacing(polygon, screen))) {
       return ModelDrawStatus::kDrawn;
     }
     int depth = static_cast<int>(polygon.corners == kTriangleCorners
@@ -338,6 +342,29 @@ class PolygonWriter {
   }
 
  private:
+  bool FrontFacing(const ProjectedModelFace& polygon,
+                   const std::array<std::int32_t, kQuadCorners>& screen) const {
+    // Whole-pixel winding can collapse or reverse thin textured faces that
+    // still cover pixels when the renderer uses the fractional projection.
+    std::array<float, kQuadCorners> x{}, y{};
+    for (std::size_t i = 0; i < polygon.corners; ++i) {
+      const auto vertex = polygon.vertices.at(i);
+      if (projection_.details.empty() ||
+          projection_.details[vertex].depth <= 0) {
+        return NormalClip(screen[0], screen[1], screen[2]) > 0;
+      }
+      const auto& detail = projection_.details[vertex];
+      x.at(i) = static_cast<float>(ScreenX(screen.at(i))) + detail.dx;
+      y.at(i) = static_cast<float>(ScreenY(screen.at(i))) + detail.dy;
+    }
+    const auto front = [&](std::size_t a, std::size_t b, std::size_t c) {
+      return (x.at(b) - x.at(a)) * (y.at(c) - y.at(a)) >
+             (y.at(b) - y.at(a)) * (x.at(c) - x.at(a));
+    };
+    return front(0, 1, 2) ||
+           (polygon.corners == kQuadCorners && front(1, kQuadCorners - 1, 2));
+  }
+
   // 4B16C.s: a flat quad in adaptive-split mode becomes two triangles split
   // along the diagonal the projected volume's sign selects.
   [[nodiscard]] ModelDrawStatus QueueAdaptiveTriangles(

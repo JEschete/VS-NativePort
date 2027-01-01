@@ -1197,6 +1197,10 @@ int LiveFieldSide() noexcept {
   return session ? static_cast<int>(session->Side()) : 0;
 }
 
+bool LiveTextureStability() noexcept {
+  return session && session->geometry.stable_textures;
+}
+
 int FieldText::DisplayedSide() const noexcept {
   if (impl_->loading) {
     const auto selected = impl_->gpu.Presentation();

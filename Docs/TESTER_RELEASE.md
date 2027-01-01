@@ -128,8 +128,9 @@ Armor sets** adds a separate picker while you hold R2. Both default to Off. See
   artwork or change which walls are visible. If fine patterns shimmer in
   motion, try higher Texture Scaling or switch back to **Original**.
 - **Stable textures** (launcher: **Texture stability**) uses subpixel placement
-  and perspective correction on rooms and models to reduce wobble as the camera
-  moves. It starts off and does not change sprites, text or original artwork.
+  and perspective correction on rooms and models. It checks model visibility
+  at the same precision so small faces stay visible as the camera moves.
+  It starts off and does not change sprites, text or original artwork.
 - **Filter** controls the final image. **Nearest** keeps hard pixel edges.
   **Auto** uses Nearest at whole-number enlargement and smooths fractional
   resizing or downscaling. **Linear** always smooths resizing. These options

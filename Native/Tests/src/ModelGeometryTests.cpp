@@ -2484,25 +2484,38 @@ TEST_CASE(
         std::vector<std::uint8_t>{9, 7, 7, 7});
 }
 
+namespace {
+void ProjectTestFace(LiveNativeFaceWorld& world, bool thin) {
+  world.EnableDrawing();
+  auto& geometry = world.State();
+  const std::array screens =
+      thin ? std::array{Pack(10, 10), Pack(15, 15), Pack(50, 50)}
+           : std::array{Pack(10, 10), Pack(50, 10), Pack(10, 50)};
+  const std::array<Render::ProjectionDetail, 3> offsets{
+      {{0, 0.5f, 100}, {0.75f, 0, 100}, {0, 0.5f, 100}}};
+  for (std::size_t vertex = 0; vertex < geometry.screens.size(); ++vertex) {
+    geometry.screens[vertex] = screens[vertex % screens.size()];
+    geometry.depths[vertex] = 100;
+    geometry.details.at(vertex) = offsets.at(vertex % offsets.size());
+  }
+  geometry.projected = true;
+}
+}  // namespace
+
 TEST_CASE(
     "Live native model presentation sees queued facial pixels and owners",
     "[native-model-draw][native-set-textures][native-model-presentation]") {
   VS::test_support::GpuFixture gpu;
   Render::FieldText field(gpu.renderer);
+  const bool stable = GENERATE(false, true);
+  field.SetTextureStability(stable);
   auto definition = LiveBodyQueueWorld::Model();
   for (auto& part : definition->shp.parts) {
     for (auto& face : part) face.uvs.fill(0);
   }
   LiveNativeFaceWorld world(definition);
-  world.EnableDrawing();
+  ProjectTestFace(world, stable);
   auto& actor = world.actors[0];
-  auto& geometry = world.State();
-  const std::array screens{Pack(10, 10), Pack(50, 10), Pack(10, 50)};
-  for (std::size_t vertex = 0; vertex < geometry.screens.size(); ++vertex) {
-    geometry.screens[vertex] = screens[vertex % screens.size()];
-    geometry.depths[vertex] = 100;
-  }
-  geometry.projected = true;
   const std::array<std::uint16_t, 16> colors{0, 0x1F, 0, 0, 0,
                                              0, 0,    0, 0, 0x7C00};
   REQUIRE(world.Texture()->UpdatePalette(
@@ -3450,6 +3463,20 @@ TEST_CASE(
   CHECK(second.vertices.front().x == (edited ? 25 : 10));
 }
 
+namespace {
+Render::DrawPolygon FirstActorPolygonAtBias(int bias) {
+  std::optional<Render::DrawPolygon> first;
+  Render::GameFrameDrawList().ForEachItem(
+      0, 1, [&](const auto& polygon, std::size_t depth) {
+        first = polygon;
+        constexpr int kBaseDepth = (512 + kDepth) / 4 - 2;
+        CHECK(depth == static_cast<std::size_t>(kBaseDepth + bias));
+      });
+  if (!first) FAIL("missing native polygon");
+  return *first;
+}
+}  // namespace
+
 TEST_CASE("Live body mesh UVs stay image-local at every depth bias",
           "[model-geometry][native-actor-geometry-live][native-model-draw]") {
   LiveBodyQueueWorld world;
@@ -3465,17 +3492,11 @@ TEST_CASE("Live body mesh UVs stay image-local at every depth bias",
   Render::DrawLiveActorPolygons(actor, {128, 128, 128, 0}, {}, bias);
   CHECK(world.State().resource->mesh.parts.front().front().uvs.front() ==
         0xFE01);
-  std::optional<Render::DrawPolygon> first;
-  Render::GameFrameDrawList().ForEachItem(
-      0, 1, [&](const auto& polygon, std::size_t depth) {
-        first = polygon;
-        constexpr int kBaseDepth = (512 + kDepth) / 4 - 2;
-        CHECK(depth == static_cast<std::size_t>(kBaseDepth + bias));
-      });
-  if (!first) FAIL("missing native polygon");
-  CHECK(first->corners.front().v == 254);
-  if (!first->material.native_texture) FAIL("missing native material");
-  CHECK(first->material.native_texture->texture.get() ==
+  const auto first = FirstActorPolygonAtBias(bias);
+  CHECK(first.projection.front() == Render::ProjectionDetail{});
+  CHECK(first.corners.front().v == 254);
+  if (!first.material.native_texture) FAIL("missing native material");
+  CHECK(first.material.native_texture->texture.get() ==
         &world.Texture()->Texture());
 }
 
@@ -3680,6 +3701,57 @@ TEST_CASE("Owned model material failures publish no polygons",
                                     {.pulse_mask = 0x80}, queue) ==
         Render::ModelDrawStatus::kInvalidMaterial);
   CHECK(queue.polygons.empty());
+}
+
+TEST_CASE(
+    "Model visibility uses the same fractional corners as the textured face",
+    "[render][model-geometry][texture-stability]") {
+  const auto mesh = CompileMesh(NativeTriangleModel());
+  const std::array screens{Pack(85, 74), Pack(84, 77), Pack(82, 83)};
+  const std::array depths{500, 510, 515};
+  std::array<Render::ProjectionDetail, 3> details{
+      {{0.26f, 0.07f, 500}, {0.97f, 0.79f, 510}, {0.26f, 0.12f, 515}}};
+  NativePolygonQueue queue;
+  const Render::NativeModelSurface surface{
+      .texture = {.texture = NativeModelTexture()}};
+  const auto draw = [&](std::span<const Render::ProjectionDetail> offsets) {
+    return Render::DrawNativeModelMesh({mesh, {screens, depths, offsets}},
+                                       Render::kNeutralModelTint, surface, {},
+                                       queue);
+  };
+  REQUIRE(draw({}) == Render::ModelDrawStatus::kDrawn);
+  CHECK(queue.polygons.empty());
+  REQUIRE(draw(details) == Render::ModelDrawStatus::kDrawn);
+  REQUIRE(queue.polygons.size() == 1);
+  CHECK(queue.polygons.front().projection[1] == details[1]);
+  details[1].dx = 0;
+  REQUIRE(draw(details) == Render::ModelDrawStatus::kDrawn);
+  CHECK(queue.polygons.size() == 1);
+}
+
+TEST_CASE("A stable model quad retains its visible second triangle",
+          "[render][model-geometry][texture-stability]") {
+  Render::ModelMesh mesh;
+  mesh.vertices.resize(4);
+  mesh.parts.at(1).push_back({.corners = 4, .vertices = {0, 1, 2, 3}});
+  const std::array screens{Pack(20, 10), Pack(30, 10), Pack(10, 10),
+                           Pack(30, 30)};
+  const std::array depths{100, 100, 100, 100};
+  std::array<Render::ProjectionDetail, 4> details;
+  details.fill({0.25f, 0.5f, 100});
+  NativePolygonQueue queue;
+  const Render::NativeModelSurface surface{
+      .texture = {.texture = NativeModelTexture()}};
+  const auto draw = [&](std::span<const Render::ProjectionDetail> projection) {
+    return Render::DrawNativeModelMesh({mesh, {screens, depths, projection}},
+                                       Render::kNeutralModelTint, surface, {},
+                                       queue);
+  };
+  CHECK(draw(std::span(details).first<3>()) ==
+        Render::ModelDrawStatus::kInvalidVertexIndex);
+  CHECK(queue.polygons.empty());
+  REQUIRE(draw(details) == Render::ModelDrawStatus::kDrawn);
+  CHECK(queue.polygons.size() == 1);
 }
 
 TEST_CASE("Owned model submission preserves culling and queue refusal",

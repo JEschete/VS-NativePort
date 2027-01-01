@@ -2,8 +2,9 @@
 
 ## Current state
 
-`main` through `072820f0d` includes the playtest display, camera and gear
-changes. Vanilla remains the default; `--enhanced` opts in on direct launch.
+`main` through `0d8894658` plus the [model visibility fix](https://github.com/JEschete/VS-NativePort/issues/773)
+includes the latest playtest changes. Vanilla remains the default;
+`--enhanced` opts in on direct launch.
 [Enhanced preferences stay dormant in Vanilla](https://github.com/JEschete/VS-NativePort/issues/110#issuecomment-8269670781).
 The published [0.1.0 playtest](https://github.com/JEschete/VS-NativePort/releases/tag/0.1.0)
 is unchanged.
@@ -14,11 +15,13 @@ is unchanged.
   Authored framing sweeps in and out on the same target. Wide scenes expands
   scripted 3D cameras, not movies or fixed artwork.
 - [Stable textures and close zoom](https://github.com/JEschete/VS-NativePort/issues/768#issuecomment-8272799987)
-  are independent. Subpixel placement and perspective UVs are opt-in.
-  Modern R3 zooms in toward the shoulder, L3 out; Select restores presets.
+  are independent. Stable textures uses subpixel positions for both drawing
+  and model visibility. Modern R3 zooms in toward the shoulder, L3 out;
+  Select restores presets. [Chests and traps](https://github.com/JEschete/VS-NativePort/issues/772#issuecomment-8276320296)
+  control their own aim while keeping the player's zoom.
 - [Gear pins and Armor sets](CONTROLS.md#gear-shortcuts-enhanced) are separate
   opt-ins. Select numbers carried weapons and shields in Items > Equip.
-  [Hold R2](https://github.com/JEschete/VS-NativePort/issues/771) for
+  [Hold R2](https://github.com/JEschete/VS-NativePort/issues/771#issuecomment-8274892260) for
   [eight shortcuts](https://github.com/JEschete/VS-NativePort/issues/769#issuecomment-8270939061);
   L1 stores and R1 renames. Edit controls can restore hold-to-walk.
   The profile migrates on save, not through memory-card bytes.

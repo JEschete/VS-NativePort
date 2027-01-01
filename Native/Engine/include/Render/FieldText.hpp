@@ -36,6 +36,7 @@ enum class FieldAspect : int {
   k21x9 = 120
 };
 [[nodiscard]] int LiveFieldSide() noexcept;
+[[nodiscard]] bool LiveTextureStability() noexcept;
 
 // The field has separate drawing and displayed buffers. Immediate draws
 // still affect the last draw buffer until the next swap. A host owns this

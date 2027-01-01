@@ -33,6 +33,7 @@
 #include "Field/Gimmicks.hpp"
 #include "Field/RoomLoadingLive.hpp"
 #include "Render/FieldDraws.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/ModelDraw.hpp"
 #include "Render/PaletteAnimationLive.hpp"
@@ -168,15 +169,20 @@ class LiveShadowGround final : public ShadowGround {
 // Gimmick projections share the current model context, not its packed layout.
 std::array<ProjectionDetail, kModelVertexCapacity> gimmickDetails{};
 
+ModelProjectionView LiveProjection(ModelProjectionView view) {
+  if (!LiveTextureStability()) view.details = {};
+  return view;
+}
+
 [[nodiscard]] ModelProjectionView ProjectedVertices() {
   const VS::Actors::ModelRenderContext& context =
       VS::Actors::modelRenderContext;
   const std::size_t count = std::min<std::size_t>(
       context.projected_vertex_count, std::size(context.projected_vertices));
-  return {
-      std::span<const std::int32_t>(context.projected_vertices).first(count),
-      std::span<const std::int32_t>(context.vertex_depths).first(count),
-      std::span(gimmickDetails).first(count)};
+  return LiveProjection(
+      {std::span<const std::int32_t>(context.projected_vertices).first(count),
+       std::span<const std::int32_t>(context.vertex_depths).first(count),
+       std::span(gimmickDetails).first(count)});
 }
 
 [[nodiscard]] std::span<const std::byte> ActorModelBytes(
@@ -382,10 +388,10 @@ void DrawLiveActorPolygons(const VS::Actors::ActorRecord& geometry,
   }
   FieldModelQueue queue(depth_bias);
   surface->motion_id = native->motion_id;
-  ReportDraw(
-      DrawNativeModelMesh({native->resource->mesh,
-                           {native->screens, native->depths, native->details}},
-                          TintOf(tint), *surface, overrides, queue));
+  ReportDraw(DrawNativeModelMesh(
+      {native->resource->mesh,
+       LiveProjection({native->screens, native->depths, native->details})},
+      TintOf(tint), *surface, overrides, queue));
 }
 
 void DrawLiveActorGroundShadow(VS::Actors::ActorRecord& actor,
@@ -498,7 +504,8 @@ void DrawLiveWeaponFlatPolygons(const VS::Actors::WeaponModel& weapon,
                                    .pulsed_palette_row = 1,
                                    .motion_id = native->motion_id};
   ReportDraw(DrawNativeModelMesh(
-      {mesh, {native->screens, native->depths, native->details}}, TintOf(tint),
-      surface, style, queue));
+      {mesh,
+       LiveProjection({native->screens, native->depths, native->details})},
+      TintOf(tint), surface, style, queue));
 }
 }  // namespace VS::Render
