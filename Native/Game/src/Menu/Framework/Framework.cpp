@@ -1326,7 +1326,7 @@ constexpr std::array<SettingRow, 10> kModFeatures{{
      "Pin with Select in\nItems - Equip. Use\nD-pad left / right\nfor weapons, "
      "up /\ndown for shields."},
     {"armor-shortcut",
-     "Tap R2 at rest for\narmor sets. Save or\nequip a set there.\nEdit "
+     "Hold R2 at rest to\nchoose an armor set.\nRelease to cancel.\nEdit "
      "controls can\nrestore walking."},
 }};
 
@@ -1578,9 +1578,9 @@ void ShowGuide(Context& ctx, int page, bool opening = true) {
     }
     if (!settings.IsBase("armor-shortcut")) {
       constexpr int kWalkHint = 5;
-      lines[2] = "Tap R2: Armor sets";
+      lines[2] = "Hold R2 at rest: Armor sets";
       lines[kWalkHint] = settings.Mode("armor-shortcut") == "walk"
-                             ? "Hold R2 to walk"
+                             ? "Move with R2 to walk"
                              : "Walking is unbound";
     }
   }
@@ -2402,7 +2402,7 @@ void DrawGearOverlay(Context& ctx) {
   }
   const auto help = gear.operation == kConfirm
                         ? "Circle: Save   Cross: Cancel"
-                        : "L1: Store  R1: Rename  R2: Close";
+                        : "L1: Store  R1: Rename  Release R2: Close";
   label(kCenter, kFooter, "$" + CompactSetName(BoundLegend(help)), true);
 }
 

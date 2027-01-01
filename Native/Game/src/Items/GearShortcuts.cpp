@@ -311,7 +311,7 @@ std::optional<ArmorSelection> GearBook::Recall(const InventoryModel& bag,
 void GearShortcuts::CancelSelection() {
   selected.reset();
   settle = 0;
-  tap = 0;
+  armor_hold_remaining = 0;
   directions = 0;
   notice = {};
 }
@@ -344,21 +344,19 @@ Result GearShortcuts::Configure(const std::filesystem::path& file, bool weapons,
   return {};
 }
 
-bool GearShortcuts::TapArmor(std::uint32_t held, std::uint32_t pressed,
-                             int ticks) {
-  constexpr int kTapLimit = 15;
-  if (!armor || (held & ~Input::R2) != 0) {
-    tap = 0;
-  } else if (held & Input::R2) {
-    if (pressed & Input::R2) {
-      tap = ticks;
-    } else if (tap > 0) {
-      tap += ticks;
-    }
-    if (tap > kTapLimit) tap = 0;
-  } else {
-    return std::exchange(tap, 0) > 0;
+bool GearShortcuts::HoldArmor(std::uint32_t held, std::uint32_t pressed,
+                              int ticks) {
+  if (!armor || held != Input::R2) {
+    armor_hold_remaining = 0;
+    return false;
   }
-  return false;
+  // A shared walk binding needs time to start moving before the field pauses.
+  constexpr int kHoldTicks = 6, kWalkHoldTicks = 16;
+  if (pressed & Input::R2) {
+    armor_hold_remaining = walk ? kWalkHoldTicks : kHoldTicks;
+  }
+  if (armor_hold_remaining == 0) return false;
+  armor_hold_remaining = std::max(0, armor_hold_remaining - ticks);
+  return armor_hold_remaining == 0;
 }
 }  // namespace VS::Items

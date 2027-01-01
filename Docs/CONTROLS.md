@@ -82,20 +82,21 @@ Removing one frees that number without renumbering the rest.
   A two-handed weapon puts the shield away. Returning to a one-handed
   weapon restores that shield if still available in the session.
 
-**Mods > Armor sets** is independent. Press R2 at rest to pause the field.
-Each direction and each face button has a set. Press the corresponding
-button to equip it. Dim names are empty. R2 closes the picker.
+**Mods > Armor sets** is independent. Hold R2 at rest to pause the field.
+Keep holding it and press a direction or face button to equip a set.
+Dim names are empty. Release R2 to dismiss the picker without selecting.
 
-- **L1**, then a slot: store your worn armor and accessory. Circle confirms;
-  Cross cancels. Missing pieces are reported and skipped on recall. A slot
-  empty when stored is cleared on recall.
-- **R1**, then a slot: rename with the weapon keyboard. Start reviews the
-  name; confirm Yes to save. Existing four-set profiles keep their names
+- **L1**, then a slot: store your worn armor and accessory. Keep R2 held
+  through Circle to confirm; Cross cancels. Missing pieces are reported
+  and skipped on recall. A slot empty when stored is cleared on recall.
+- **R1**, then a slot: release R2 once the weapon keyboard opens. Start
+  reviews the name; confirm Yes to save. Four-set profiles keep their names
   and contents on the directional diamond. The other four use face buttons.
 
 **On** leaves walking unbound. In **Mods > Edit controls**, highlight
 **Armor sets**. Left/Right toggles hold-to-walk on the same input; confirm
-to remap the input. **On + walk** also selects this behavior directly.
+to remap the input. With **On + walk**, start moving as you hold R2 to
+walk, or stay still a little longer to open the picker.
 Off restores original R2 walking. The soft reset combination is unchanged.
 
 Pins and sets are kept beside the Enhanced preferences in `gear-shortcuts.json`,

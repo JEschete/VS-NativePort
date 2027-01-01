@@ -18,7 +18,8 @@ is unchanged.
   Modern R3 zooms in toward the shoulder, L3 out; Select restores presets.
 - [Gear pins and Armor sets](CONTROLS.md#gear-shortcuts-enhanced) are separate
   opt-ins. Select numbers carried weapons and shields in Items > Equip.
-  [R2 opens eight shortcuts](https://github.com/JEschete/VS-NativePort/issues/769#issuecomment-8270939061);
+  [Hold R2](https://github.com/JEschete/VS-NativePort/issues/771) for
+  [eight shortcuts](https://github.com/JEschete/VS-NativePort/issues/769#issuecomment-8270939061);
   L1 stores and R1 renames. Edit controls can restore hold-to-walk.
   The profile migrates on save, not through memory-card bytes.
 - [Transfers](https://github.com/JEschete/VS-NativePort/issues/763#issuecomment-8267488869)

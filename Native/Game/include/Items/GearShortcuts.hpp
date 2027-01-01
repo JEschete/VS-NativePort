@@ -89,7 +89,7 @@ struct GearShortcuts {
   std::optional<ItemHandle> remembered_shield;
   int settle = 0;
   bool sheathing = false;
-  int tap = 0;
+  int armor_hold_remaining = 0;
   bool picking = false;
   ArmorOperation operation = ArmorOperation::kEquip;
   bool rename_requested = false;
@@ -103,7 +103,7 @@ struct GearShortcuts {
   std::expected<void, std::string> Configure(const std::filesystem::path& file,
                                              bool weapons,
                                              std::string_view sets);
-  bool TapArmor(std::uint32_t held, std::uint32_t pressed, int ticks);
+  bool HoldArmor(std::uint32_t held, std::uint32_t pressed, int ticks);
 };
 
 GearShortcuts& LiveGear();

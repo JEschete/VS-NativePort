@@ -416,11 +416,7 @@ GearCommand UpdateLiveGear(const Input::InputSystem& input, bool ready,
     gear.directions = directions;
     return GearCommand::kNone;
   }
-  const bool open =
-      gear.armor && !gear.walk
-          ? buttons.held == Input::R2 && buttons.pressed == Input::R2
-          : gear.TapArmor(buttons.held, buttons.pressed, ticks);
-  if (open) {
+  if (gear.HoldArmor(buttons.held, buttons.pressed, ticks)) {
     gear.CancelSelection();
     gear.picking = true;
     gear.operation = ArmorOperation::kEquip;
@@ -452,9 +448,11 @@ bool FinishLiveGearSheathe() {
 
 bool UpdateLiveArmorPicker() {
   auto& gear = LiveGear();
-  const auto press = Input::LiveButtons().pressed;
-  if (press & Input::R2) {
+  const auto buttons = Input::LiveButtons();
+  const auto press = buttons.pressed;
+  if ((buttons.held & Input::R2) == 0) {
     gear.picking = false;
+    gear.operation = ArmorOperation::kEquip;
   } else if (gear.operation == ArmorOperation::kConfirm) {
     if (press & Input::Cross) gear.operation = ArmorOperation::kEquip;
     if (press != Input::Circle) return true;

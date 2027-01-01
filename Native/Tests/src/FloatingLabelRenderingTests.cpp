@@ -195,7 +195,7 @@ TEST_CASE("F00728 slides singular opening but not plural opening",
   CHECK(world.text.back().origin.x == kOrigin.x);
 }
 
-TEST_CASE("Gear ratings slide with the name at half its scale",
+TEST_CASE("Gear ratings slide with the name at half the original text size",
           "[floating-label-rendering][gear]") {
   World world;
   for (const int frame : {0, 4, 90}) {
@@ -209,7 +209,7 @@ TEST_CASE("Gear ratings slide with the name at half its scale",
     CHECK(name.color != detail.color);
     CHECK(detail.color == 0xFFFFFF);
     CHECK(name.scale == 0.75f);
-    CHECK(detail.scale == name.scale / 2);
+    CHECK(detail.scale == 0.50f);
   }
   CHECK_FALSE(b::DrawGearNotice(world, kOrigin, 91, "$NAME", "$DETAIL"));
 }

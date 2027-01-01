@@ -934,23 +934,49 @@ TEST_CASE("The first analog pad's sticks press directions and R3",
   CHECK(frames.state.ports[0].left_stick.x == 0);
 }
 
-TEST_CASE("Armor shortcut accepts only an isolated tap, not walking or reset",
+TEST_CASE("Armor sets require a fresh hold, not a tap or a held repeat",
           "[input-controller][gear]") {
   VS::Items::GearShortcuts gear;
-  REQUIRE(gear.Configure({}, false, "on"));
-  CHECK_FALSE(gear.TapArmor(kButtonR2, kButtonR2, 2));
-  CHECK(gear.TapArmor(0, 0, 2));
+  const auto mode = GENERATE("on", "walk");
+  REQUIRE(gear.Configure({}, false, mode));
+  CHECK_FALSE(gear.HoldArmor(kButtonR2, kButtonR2, 2));
+  CHECK_FALSE(gear.HoldArmor(0, 0, 2));
+  CHECK_FALSE(gear.HoldArmor(kButtonR2, kButtonR2, 2));
+  CHECK(gear.HoldArmor(kButtonR2, 0, 16));
+  CHECK_FALSE(gear.HoldArmor(kButtonR2, 0, 16));
+  CHECK_FALSE(gear.HoldArmor(0, 0, 2));
+}
+
+TEST_CASE("Walking, reset and interrupted input cancel a pending armor hold",
+          "[input-controller][gear]") {
+  VS::Items::GearShortcuts gear;
+  REQUIRE(gear.Configure({}, false, "walk"));
   for (auto chord : {kButtonR2 | kButtonRight, kSoftReset}) {
-    gear.TapArmor(kButtonR2, kButtonR2, 2);
-    CHECK_FALSE(gear.TapArmor(chord, chord & ~kButtonR2, 2));
-    CHECK_FALSE(gear.TapArmor(0, 0, 2));
+    CHECK_FALSE(gear.HoldArmor(kButtonR2, kButtonR2, 8));
+    CHECK_FALSE(gear.HoldArmor(chord, chord & ~kButtonR2, 2));
+    CHECK_FALSE(gear.HoldArmor(kButtonR2, 0, 16));
   }
-  gear.TapArmor(kButtonR2, kButtonR2, 2);
-  gear.TapArmor(kButtonR2, 0, 16);
-  CHECK_FALSE(gear.TapArmor(0, 0, 2));
-  gear.TapArmor(kButtonR2, kButtonR2, 2);
+  gear.HoldArmor(kButtonR2, kButtonR2, 2);
   gear.Reset();
-  CHECK_FALSE(gear.TapArmor(0, 0, 2));
+  CHECK_FALSE(gear.HoldArmor(kButtonR2, 0, 16));
+}
+
+TEST_CASE("Releasing R2 cancels before a simultaneous armor slot press",
+          "[input-controller][gear]") {
+  const LiveControllerGlobals saved;
+  auto& gear = VS::Items::LiveGear();
+  auto previous = std::exchange(gear, VS::Items::GearShortcuts{});
+  gear.picking = true;
+  auto& buttons = Input::LiveControllerState().buttons;
+  buttons = {.held = Input::R2 | Input::R1, .pressed = Input::R1};
+  CHECK(VS::Items::UpdateLiveArmorPicker());
+  CHECK(gear.operation == VS::Items::ArmorOperation::kRename);
+  buttons = {.held = Input::Square,
+             .pressed = Input::Square,
+             .released = Input::R2 | Input::R1};
+  CHECK_FALSE(VS::Items::UpdateLiveArmorPicker());
+  CHECK_FALSE(gear.rename_requested);
+  gear = std::move(previous);
 }
 
 TEST_CASE("A soft reset needs the whole combination completed this frame",
