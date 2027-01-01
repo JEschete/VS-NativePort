@@ -47,6 +47,11 @@ struct RoomPosition {
   friend bool operator==(const RoomPosition&, const RoomPosition&) = default;
 };
 
+// Group zero has no motion key. The high bit is reserved for model generations.
+[[nodiscard]] std::uint64_t RoomMotionKey(std::uint16_t group, RoomPosition p);
+[[nodiscard]] std::size_t RoomMotionGroup(std::uint64_t key);
+[[nodiscard]] RoomPosition RoomMotionPosition(std::uint64_t key);
+
 // A subdivision vertex: the 0xBBGGRR colour and the texture coordinate with
 // u in the low byte and v in the high byte.
 struct RoomVertex {

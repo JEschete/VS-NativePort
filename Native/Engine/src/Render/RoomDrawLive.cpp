@@ -10,6 +10,7 @@
 #include "Core/Math/ScalarMath.hpp"
 #include "Render/FieldDraws.hpp"
 #include "Render/FieldText.hpp"
+#include "Render/FieldTextLive.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomTextures.hpp"
@@ -130,8 +131,10 @@ RoomDrawStatus DrawLiveRoomGeometry(
   }
   PerspectiveRoomTransformer transformer = FrameTransformer();
   const RoomDrawPass pass{mode, FrameScratchpad().first_person_view_facing};
+  const auto camera = LiveRoomCamera();
+  TrackRoomMotion(camera, states);
   const RoomDrawStatus status = DrawRoomGeometry(
-      groups, states, LiveRoomCamera(), pass, SceneClip(), transformer, queue);
+      groups, states, camera, pass, SceneClip(), transformer, queue);
   if (status == RoomDrawStatus::kInvalidGeometry) {
     VS::Core::Debugf(kChannel, "Room geometry refused (%zu groups, %zu states)",
                      groups.size(), states.size());

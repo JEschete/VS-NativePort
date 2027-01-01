@@ -175,7 +175,8 @@ Armor sets** adds a separate picker while you hold R2. Both default to Off. See
   mode. Both preserve the game's aspect ratio.
 - **Frame rate** starts at **Original**: the game's own variable cadence
   (often 30 or 20 FPS), not a fixed cap. **Smooth** interpolates movement
-  for matching room geometry, actors, weapons and shadows. Menus, text,
+  for matching room geometry, actors, weapons and shadows. Fast camera turns
+  keep stationary scenery moving between game frames. Menus, text,
   movies and effects retain their original timing. Scene changes can still
   step. It does not change game speed or widen chain input windows.
 

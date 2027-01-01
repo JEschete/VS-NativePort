@@ -30,11 +30,13 @@
 #include "Render/FieldDraws.hpp"
 #include "Render/FieldGeometry.hpp"
 #include "Render/FrameCapture.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/ImmediateDisplay.hpp"
 #include "Render/InterfaceArt.hpp"
 #include "Render/NativeRenderer.hpp"
 #include "Render/NativeTextLayout.hpp"
+#include "Render/RoomDraw.hpp"
 #include "Render/ScreenOverlay.hpp"
 #include "Render/Text/VariableFont.hpp"
 #include "Render/TextBoxText.hpp"
@@ -245,9 +247,44 @@ struct WideTargets {
   }
 };
 
+struct MotionPosition {
+  float x, y, depth;
+  friend bool operator==(const MotionPosition&,
+                         const MotionPosition&) = default;
+};
+
+struct RoomMotion {
+  RoomCamera camera;
+  Core::Math::PerspectiveProjection projection;
+  std::vector<RoomGroupState> groups;
+
+  // Reproject a corner that left the next draw list through culling or
+  // subdivision, so it follows its neighbours instead of stretching the face.
+  std::optional<MotionPosition> Project(std::size_t group, RoomPosition p,
+                                        int side, bool stable) const {
+    const auto view = RoomGroupView(groups.at(group - 1), camera);
+    const auto vertex = Core::Math::ProjectVertex(
+        {view.rotation, view.translation}, projection, {p.x, p.y, p.z});
+    if (!vertex.projectable) return std::nullopt;
+    const auto detail = stable ? ProjectedDetail(vertex) : ProjectionDetail{};
+    return MotionPosition{
+        static_cast<float>(vertex.screen_x + side) + detail.dx,
+        static_cast<float>(vertex.screen_y) + detail.dy, detail.depth};
+  }
+};
+
 struct MotionScene {
   int zone, room, mode, fields;
   Camera camera;
+  RoomMotion geometry;
+
+  bool TurningFrom(const MotionScene& before) const {
+    return (camera.angles.vy != before.camera.angles.vy ||
+            camera.angles.vx != before.camera.angles.vx) &&
+           geometry.camera.view.rotation !=
+               before.geometry.camera.view.rotation &&
+           geometry.projection == before.geometry.projection;
+  }
 
   bool Continues(const MotionScene& before) const {
     constexpr int kCutDistance = 512;
@@ -451,34 +488,50 @@ class Layers {
     float x, y, depth, next_x, next_y, next_depth;
   };
 
-  bool PairWith(const Layers& next) {
+  bool PairWith(const Layers& next, const MotionScene& from,
+                const MotionScene& to) {
     // Visibility and ordering can change. Only join the same projected
     // vertex of the same room group or model generation across both plans.
-    constexpr std::size_t kPositionComponents = 3;
-    std::unordered_map<std::uint64_t, std::array<float, kPositionComponents>>
-        positions;
+    std::unordered_map<std::uint64_t, MotionPosition> positions;
     positions.reserve(next.points_.size());
     for (const auto& point : next.points_) {
       const auto& v = std::get<Geometry>(next.draws_.at(point.draw))
                           .vertices.at(point.corner);
-      const std::array position{v.x, v.y, v.view_depth};
+      const MotionPosition position{v.x, v.y, v.view_depth};
       const auto [it, inserted] = positions.try_emplace(point.key, position);
       if (!inserted && it->second != position) return false;
     }
     constexpr float kTeleportPixels = 32;
+    const bool turning = to.TurningFrom(from);
     for (const auto& point : points_) {
-      const auto match = positions.find(point.key);
-      if (match == positions.end()) continue;
       const auto& v =
           std::get<Geometry>(draws_.at(point.draw)).vertices.at(point.corner);
+      // Only a stationary room group can prove that a large displacement
+      // came from the camera, not a teleport.
+      const auto group = turning ? RoomMotionGroup(point.key) : 0;
+      const bool scenery =
+          group != 0 && group <= from.geometry.groups.size() &&
+          group <= to.geometry.groups.size() &&
+          from.geometry.groups[group - 1] == to.geometry.groups[group - 1];
+      auto match = positions.find(point.key);
+      if (match == positions.end()) {
+        if (!scenery) continue;
+        const auto projected =
+            to.geometry.Project(group, RoomMotionPosition(point.key),
+                                static_cast<int>(side_), v.view_depth != 0);
+        if (!projected) continue;
+        match = positions.emplace(point.key, *projected).first;
+      }
       const auto [x, y, depth] = match->second;
-      if ((depth == 0) != (v.view_depth == 0)) return false;
-      if (std::abs(x - v.x) > kTeleportPixels ||
-          std::abs(y - v.y) > kTeleportPixels) {
+      if (!scenery && ((depth == 0) != (v.view_depth == 0) ||
+                       std::abs(x - v.x) > kTeleportPixels ||
+                       std::abs(y - v.y) > kTeleportPixels)) {
         return false;
       }
       if (x != v.x || y != v.y || depth != v.view_depth) {
-        steps_.push_back({point, v.x, v.y, v.view_depth, x, y, depth});
+        steps_.push_back(
+            {point, v.x, v.y, v.view_depth, x, y,
+             depth == 0 || v.view_depth == 0 ? v.view_depth : depth});
       }
     }
     return !steps_.empty();
@@ -879,6 +932,7 @@ struct FieldText::Impl {
   std::optional<WaitingBuffer> waiting;
   std::optional<WaitingBuffer> displayed;
   std::optional<MotionScene> scene;
+  RoomMotion room_motion;
   NativeTargetHandle intermediate = NativeTargetHandle::kNone;
   std::uint32_t swap_tick = 0;
   std::uint64_t epoch = 0;
@@ -954,6 +1008,7 @@ struct FieldText::Impl {
     at_begin.reset();
     frame.reset();
     scene.reset();
+    room_motion.groups.clear();
     pending.clear();
     overlay.clear();
     composing.reset();
@@ -1019,7 +1074,8 @@ struct FieldText::Impl {
       Checked(gpu.SelectPresentation(Targets().at(1 - index), visible));
     }
     if (displayed) {
-      if (layers && displayed->layers->PairWith(*layers)) {
+      if (layers && scene && displayed->scene &&
+          displayed->layers->PairWith(*layers, *displayed->scene, *scene)) {
         swap_tick = Platform::ElapsedTicks();
         epoch = Checked(gpu.HistoryEpoch(Intermediate()));
         interface_view = gpu.InterfaceViewport(FieldView(Side()));
@@ -1041,7 +1097,7 @@ struct FieldText::Impl {
         }
         layers->SetInset((Side() + kSoft) * *sweep / kSteps);
       }
-      waiting.emplace(index, std::move(layers), font, scene, frame);
+      waiting.emplace(index, std::move(layers), font, std::move(scene), frame);
     }
   }
 };
@@ -1137,12 +1193,25 @@ void FieldText::DiscardMotion() {
   if (impl_->waiting) impl_->waiting->scene.reset();
 }
 
+void TrackRoomMotion(const RoomCamera& camera,
+                     std::span<const RoomGroupState> groups) {
+  if (!session || !session->building ||
+      session->intermediate == NativeTargetHandle::kNone) {
+    return;
+  }
+  auto& motion = session->room_motion;
+  motion.camera = camera;
+  motion.projection = LiveFrameProjection();
+  motion.groups.assign(groups.begin(), groups.end());
+}
+
 void FieldText::TrackScene(int zone, int room, int mode, int fields) {
   constexpr int kMaxFields = 4;
   if (impl_->intermediate != NativeTargetHandle::kNone && impl_->building &&
       impl_->frame == impl_->requested && fields > 0 && fields <= kMaxFields &&
       impl_->pixels == kTarget) {
-    impl_->scene.emplace(zone, room, mode, fields, FrameScratchpad().camera);
+    impl_->scene.emplace(zone, room, mode, fields, FrameScratchpad().camera,
+                         std::move(impl_->room_motion));
   }
 }
 

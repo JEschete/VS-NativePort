@@ -329,13 +329,8 @@ RoomPolygonResult RoomPolygonEmitter::Write(const ProjectedPolygon& polygon,
   for (std::size_t index = 0; index < polygon.corners; ++index) {
     const RoomVertex& vertex = polygon.vertices[index];
     if (group_ != 0) {
-      const auto& p = vertex.position;
       // Subdivision can change the number and order of faces between views.
-      std::uint64_t key = group_;
-      for (const auto component : {p.x, p.y, p.z}) {
-        key = (key << kHalfwordBits) | static_cast<std::uint16_t>(component);
-      }
-      draw.motion.at(index) = key;
+      draw.motion.at(index) = RoomMotionKey(group_, vertex.position);
     }
     const std::uint32_t uv =
         low_detail ? (std::uint32_t{vertex.uv} >> 1) & kLowDetailUvMask
@@ -753,6 +748,25 @@ RoomPolygonResult DrawRoomGeometryPolygons(
     }
   }
   return total;
+}
+
+std::uint64_t RoomMotionKey(std::uint16_t group, RoomPosition p) {
+  std::uint64_t key = group;
+  for (const auto component : {p.x, p.y, p.z}) {
+    key = (key << kHalfwordBits) | static_cast<std::uint16_t>(component);
+  }
+  return key;
+}
+
+std::size_t RoomMotionGroup(std::uint64_t key) {
+  const auto group = key >> (kRoomAxes * kHalfwordBits);
+  return group <= INT16_MAX ? static_cast<std::size_t>(group) : 0;
+}
+
+RoomPosition RoomMotionPosition(std::uint64_t key) {
+  return {static_cast<std::int16_t>(key >> (2 * kHalfwordBits)),
+          static_cast<std::int16_t>(key >> kHalfwordBits),
+          static_cast<std::int16_t>(key)};
 }
 
 RoomDrawStatus DrawRoomGroup(const Content::RoomGeometryGroup& group,

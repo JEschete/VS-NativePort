@@ -45,6 +45,7 @@
 #include "Render/Frame.hpp"
 #include "Render/FrameCapture.hpp"
 #include "Render/FrameCaptureLive.hpp"
+#include "Render/FrameProjection.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/ImmediateDisplay.hpp"
 #include "Render/InterfaceArt.hpp"
@@ -54,6 +55,7 @@
 #include "Render/NativeTextLayout.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/Render.hpp"
+#include "Render/RoomDraw.hpp"
 #include "Render/ScreenOverlay.hpp"
 #include "Render/TextureInstance.hpp"
 #include "TestSupport/ModelFixtures.hpp"
@@ -926,6 +928,56 @@ TEST_CASE(
     CHECK(Pixel(image, 8, 40) == 0xFF00FF00U);
   }
   CHECK(fixture.Displayed().rgba == original.rgba);
+}
+
+namespace {
+void QueueRoomTurn(render::FieldText& field, int index, bool moving_group,
+                   bool missing_corner) {
+  field.Begin();
+  field.FrameScene(true);
+  render::RoomCamera camera{};
+  camera.view.rotation = VS::Core::Math::BuildRotationXyz({0, index * 144, 0});
+  camera.view.translation = {8 + index * 72, 20, 512};
+  std::array<render::RoomGroupState, 1> groups{};
+  if (moving_group) groups.front().position[0] = index * 72;
+  render::TrackRoomMotion(camera, groups);
+  const auto saved = render::FrameScratchpad().camera;
+  render::FrameScratchpad().camera.angles.vy = index * 144;
+  field.TrackScene(1, 1, 1, 2);
+  render::FrameScratchpad().camera = saved;
+  render::ComposeFieldText(index, [&] {
+    auto wall = render::SolidRectangle(
+        {static_cast<std::int16_t>(8 + index * 72), 20, 8, 8}, 0xFF);
+    wall.motion = {render::RoomMotionKey(1, {0, 0, 0}),
+                   render::RoomMotionKey(1, {8, 0, 0}),
+                   render::RoomMotionKey(1, {0, 8, 0}),
+                   render::RoomMotionKey(1, {8, 8, 0})};
+    if (index && missing_corner) wall.motion.front() = 0;
+    render::VisitFieldPolygon(wall);
+  });
+}
+}  // namespace
+
+TEST_CASE("Fast turns interpolate stationary scenery, not a moving group jump",
+          "[native-renderer][gpu][interpolation][camera-turn]") {
+  FieldFixture fixture;
+  auto& gpu = fixture.gpu.renderer;
+  render::FieldText field(gpu);
+  RequireSuccess(field.SetInterpolation(true));
+  const bool moving = GENERATE(false, true);
+  const auto saved = render::LiveFrameProjection();
+  render::LiveFrameProjection() = {.distance = 512};
+  QueueRoomTurn(field, 0, moving, false);
+  QueueRoomTurn(field, 1, moving, true);
+  render::LiveFrameProjection() = saved;
+  const auto shown = gpu.Presentation();
+  if (!shown) FAIL("missing turn source");
+  const auto sample = field.Sample(shown->target, 1.0f);
+  const auto image = Required(gpu.Readback(sample));
+  CHECK((sample == shown->target) == moving);
+  CHECK(Pixel(image, moving ? 8 : 44, 28) == 0xFF0000FFU);
+  CHECK(Pixel(image, moving ? 44 : 8, 28) == 0xFF000000U);
+  CHECK(Pixel(image, 28, 28) == 0xFF000000U);
 }
 
 TEST_CASE(

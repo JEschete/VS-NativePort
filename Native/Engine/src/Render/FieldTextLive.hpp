@@ -18,6 +18,10 @@ struct FontStyle;
 struct FadingText;
 struct CaptureComposite;
 struct FramebufferEffectFrame;
+struct RoomCamera;
+struct RoomGroupState;
+void TrackRoomMotion(const RoomCamera& camera,
+                     std::span<const RoomGroupState> groups);
 
 // A boundary runs after the geometry at its layer, before any lower layer.
 void QueueRowGlyphs(std::size_t boundary, const TextLayout& text, int x, int y,
