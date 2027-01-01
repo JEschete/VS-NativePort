@@ -105,9 +105,29 @@ namespace {
 CameraControls playerCamera;
 std::optional<int> playerZoom;
 
+bool OrbitAvailable() {
+  return screenTransitionStep == 0 && cameraTransition == nullptr;
+}
+
 bool ModernOrbitActive() {
   return controlMode == static_cast<unsigned>(FieldControlMode::kExploration) &&
-         screenTransitionStep == 0 && cameraTransition == nullptr;
+         OrbitAvailable();
+}
+
+bool PlayerTargeting() {
+  return controlMode == kControlModeAction && Battle::actionState &&
+         Battle::actionState->is_player_action != 0 &&
+         Battle::actionFlowMode >= kFlowChooseDirectTarget &&
+         Battle::actionFlowMode <= kFlowChooseAreaTarget;
+}
+
+OrbitInput StickOrbitInput() {
+  const auto stick = Input::LiveSticks().right;
+  const auto buttons = Input::LivePadButtons();
+  const int zoom = static_cast<int>((buttons & Input::L3) != 0) -
+                   static_cast<int>((buttons & Input::R3) != 0);
+  return {Input::MapStickDeadZone(stick.x), Input::MapStickDeadZone(stick.y),
+          zoom};
 }
 
 namespace Math = VS::Core::Math;
@@ -528,7 +548,7 @@ void ApplyLiveActionProjection(int distance) {
 std::optional<Render::CameraPose> LiveOrbitView() {
   if (!playerZoom || cameraTransition) return std::nullopt;
   // Action tracking owns the look-at point, not the player's lens distance.
-  // Keep input gated to exploration even when carrying zoom across actions.
+  // Committed actions carry the selected distance without accepting input.
   const auto mode = static_cast<FieldControlMode>(controlMode);
   if (mode == FieldControlMode::kNone || mode == FieldControlMode::kCutscene ||
       mode == FieldControlMode::kFirstPersonView) {
@@ -568,15 +588,13 @@ std::optional<Render::CameraPose> LiveOrbitView() {
 }
 
 OrbitInput LiveOrbitInput() {
-  const auto stick = Input::LiveSticks().right;
+  auto axes = StickOrbitInput();
   const auto buttons = Input::LivePadButtons();
   constexpr int kFullTurn = 64;
   const int shoulders = static_cast<int>((buttons & Input::R1) != 0) -
                         static_cast<int>((buttons & Input::L1) != 0);
-  const int zoom = static_cast<int>((buttons & Input::L3) != 0) -
-                   static_cast<int>((buttons & Input::R3) != 0);
-  return {Input::MapStickDeadZone(stick.x) + shoulders * kFullTurn,
-          Input::MapStickDeadZone(stick.y), zoom};
+  axes.horizontal += shoulders * kFullTurn;
+  return axes;
 }
 
 void LiveUpdateCameraOrbitInput() {
@@ -612,6 +630,12 @@ void LiveUpdateCameraOrbitInput() {
 
 void LiveTrackActionCameraTarget(int tracked_actor_index) {
   RunLive([tracked_actor_index](CameraHost& host, FieldCameraState& state) {
+    if (playerCamera.modern && OrbitAvailable() && PlayerTargeting()) {
+      // The action camera still owns Select and the L1/R1 target pages.
+      UpdateModernOrbit(state.spherical, playerZoom, playerCamera,
+                        StickOrbitInput());
+      if ((host.PressedButtons() & kPadSelect) != 0) ResetModernZoom();
+    }
     TrackActionCameraTarget(host, state, tracked_actor_index);
   });
 }

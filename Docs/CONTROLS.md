@@ -114,7 +114,10 @@ and traps briefly take over the aim without changing your zoom. Select
 returns to the original zoom presets. Start still enters first-person view
 when available. Use the right stick to look, then Start or Cross to exit.
 **Camera speed** offers Slow, Normal, Fast and Very fast. **Invert** adjusts
-the axes independently. Action tracking keeps the selected zoom.
+the axes independently. While choosing a target, limb or area, the right
+stick still turns and tilts the camera, L3 zooms out and R3 zooms in.
+L1/R1 still change pages when the target list spans multiple pages.
+Once you commit the action, tracking keeps your zoom but locks camera input.
 Choose **Default** to return to the original controls.
 
 Target selection and event cameras keep their original controls. Intermediate

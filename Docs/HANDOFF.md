@@ -2,8 +2,8 @@
 
 ## Current state
 
-`main` through `c1f066244` plus [smooth fast camera turns](https://github.com/JEschete/VS-NativePort/issues/775)
-keeps the original simulation cadence.
+`main` through `9d858c11a` includes [smooth fast camera turns](https://github.com/JEschete/VS-NativePort/issues/775#issuecomment-8278173120)
+without changing the original simulation cadence.
 Vanilla remains the default;
 `--enhanced` opts in on direct launch.
 [Enhanced preferences stay dormant in Vanilla](https://github.com/JEschete/VS-NativePort/issues/110#issuecomment-8269670781).
@@ -21,6 +21,8 @@ is required for versions earlier than 0.1.0. The 0.1.0 launcher can update in pl
   and model visibility. Modern R3 zooms in toward the shoulder, L3 out;
   Select restores presets. [Chests and traps](https://github.com/JEschete/VS-NativePort/issues/772#issuecomment-8276320296)
   control their own aim while keeping the player's zoom.
+  [Modern targeting](https://github.com/JEschete/VS-NativePort/issues/776)
+  accepts stick rotation and zoom until the player commits the action.
 - [Gear pins and Armor sets](CONTROLS.md#gear-shortcuts-enhanced) are separate
   opt-ins. Select numbers carried weapons and shields in Items > Equip.
   [Hold R2](https://github.com/JEschete/VS-NativePort/issues/771#issuecomment-8274892260) for
@@ -36,8 +38,6 @@ is required for versions earlier than 0.1.0. The 0.1.0 launcher can update in pl
 - [Category menu review](https://github.com/JEschete/VS-NativePort/issues/764#issuecomment-8273547744)
   is on `experiment/764-category-menus` only. Do not merge without owner
   approval. Main retains its existing Config and Mods lists.
-- [Modern targeting camera](https://github.com/JEschete/VS-NativePort/issues/776)
-  is the next playtest correction.
 - The [D'tok investigation](https://github.com/JEschete/VS-NativePort/issues/770#issuecomment-8272951307)
   closed without an AI change. [Battle menu responsiveness](https://github.com/JEschete/VS-NativePort/issues/109),
   [container access](https://github.com/JEschete/VS-NativePort/issues/111) and

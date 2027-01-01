@@ -15,6 +15,8 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/generators/catch_generators_range.hpp>
 
+#include "Battle/Action.hpp"
+#include "Battle/ActionFlow.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Log.hpp"
@@ -1320,6 +1322,97 @@ TEST_CASE("Only an actual stick click zooms while the right stick orbits",
     REQUIRE(Input::UpdateLiveControllers() == 1);
     CHECK(VS::Field::LiveOrbitInput().zoom == (button == Input::L3 ? 1 : -1));
   }
+}
+
+namespace {
+namespace field = VS::Field;
+
+struct TargetOrbit {
+  LiveControllerGlobals controller;
+  VS::test_support::ActorRecordTableScope actors;
+  field::FieldCameraState original = field::LoadLiveFieldCameraState();
+  field::LiveCameraHost host{original};
+  const std::uint32_t mode = host.ControlMode();
+  const std::uint32_t flow = host.ActionFlowMode();
+  const field::CameraControls controls = field::LiveCameraControls();
+  VS::Battle::ActionState action{};
+  VS::Battle::ActionState* previous = VS::Battle::actionState;
+
+  explicit TargetOrbit(std::uint32_t phase) {
+    PrepareLiveControllers();
+    actors.AddActor(0);
+    VS::Battle::actionState = &action;
+    action.is_player_action = 1;
+    host.SetControlMode(field::kControlModeAction);
+    host.SetActionFlowMode(phase);
+    field::LiveCameraControls() = {.modern = true};
+    field::ResetModernZoom();
+    auto state = original;
+    state.spherical = {.values = {.yaw = 512, .pitch = -384, .distance = 1536},
+                       .motion = {.zoom_mode = field::kNearZoom},
+                       .preferred_distance = 1536};
+    field::StoreLiveFieldCameraState(state);
+  }
+  ~TargetOrbit() {
+    field::ResetModernZoom();
+    field::LiveCameraControls() = controls;
+    field::StoreLiveFieldCameraState(original);
+    host.SetControlMode(mode);
+    host.SetActionFlowMode(flow);
+    VS::Battle::actionState = previous;
+  }
+  void InputFrame(std::uint32_t held) {
+    Input::PadState pad;
+    pad.analog = true;
+    pad.held = held;
+    pad.sticks = {.lx = 128, .ly = 128, .rx = 255, .ry = 0};
+    Input::SubmitLivePad(ControllerPort::kFirst, pad, true);
+    REQUIRE(Input::UpdateLiveControllers() == 1);
+    field::LiveTrackActionCameraTarget(0);
+  }
+};
+}  // namespace
+
+TEST_CASE(
+    "Right stick and clicks control the Modern camera during sphere selection",
+    "[modern-camera][target-orbit]") {
+  TargetOrbit sphere(GENERATE(field::kFlowChooseDirectTarget,
+                              field::kFlowPlaceArea,
+                              field::kFlowChooseAreaTarget));
+  sphere.InputFrame(0);
+  const auto state = field::LoadLiveFieldCameraState();
+  CHECK(state.spherical.values.yaw == 449);
+  CHECK(state.spherical.values.pitch == -448);
+  CHECK_FALSE(field::LiveOrbitView());
+  sphere.InputFrame(Input::R3);
+  const auto view = field::LiveOrbitView();
+  auto zoomed = field::LoadLiveFieldCameraState().spherical.values;
+  CHECK(zoomed.distance == 1536);
+  zoomed.distance = 1512;
+  CHECK((view && view->position == field::ComputeSphericalCameraPosition(
+                                       view->look_at, zoomed)));
+  sphere.InputFrame(Input::L3);
+  const auto restored = field::LiveOrbitView();
+  const auto normal = field::LoadLiveFieldCameraState().spherical.values;
+  CHECK((restored &&
+         restored->position ==
+             field::ComputeSphericalCameraPosition(restored->look_at, normal)));
+}
+
+TEST_CASE(
+    "Enemy, committed and original camera paths ignore Modern sphere input",
+    "[modern-camera][target-orbit]") {
+  TargetOrbit sphere(field::kFlowChooseDirectTarget);
+  SECTION("original") { field::LiveCameraControls().modern = false; }
+  SECTION("enemy") { sphere.action.is_player_action = 0; }
+  SECTION("committed") {
+    sphere.host.SetActionFlowMode(field::kFlowActionLocked);
+  }
+  sphere.InputFrame(Input::R3);
+  const auto angles = field::LoadLiveFieldCameraState().spherical.values;
+  CHECK(angles.yaw == 512);
+  CHECK(angles.pitch == -384);
+  CHECK_FALSE(field::LiveOrbitView());
 }
 
 namespace {

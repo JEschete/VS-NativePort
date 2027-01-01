@@ -1312,8 +1312,8 @@ constexpr std::array<SettingRow, 10> kModFeatures{{
      "Ignore small stick\nmovements to reduce\ndrift. Recenter both\nsticks "
      "after a change."},
     {"free-look",
-     "Modern lets you turn\nand tilt freely with\nthe right stick.\nL3 zooms "
-     "out, R3 in."},
+     "Turn and tilt with\nthe right stick.\nL3 zooms out, R3 in.\nWorks while "
+     "picking\na target too."},
     {"camera-speed",
      "Adjust how quickly\nthe camera turns and\ntilts with Modern\ncontrols or "
      "mouse."},
