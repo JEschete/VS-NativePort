@@ -135,11 +135,8 @@ constexpr std::array kPhaseTwo{
     Mod("background-input", 105, EnhancementAvailability::kApproved),
     Improvement("combat-meters", 107),
     Improvement("limb-feedback", 108),
-    Mod("menu-responsiveness", 109),
     Mod("weapon-shortcut", 110, EnhancementAvailability::kApproved),
     Mod("armor-shortcut", 110, EnhancementAvailability::kApproved),
-    Mod("container-access", 111),
-    Improvement("equipment-compare", 112),
     Improvement("interface-scale", 114, EnhancementAvailability::kApproved),
     Improvement("hud-layout", 756, EnhancementAvailability::kApproved),
 };

@@ -2,7 +2,7 @@
 
 ## Current state
 
-`main` through `4d7f32995` includes the [model visibility fix](https://github.com/JEschete/VS-NativePort/issues/773#issuecomment-8276836384).
+`main` through `863aa73f5` includes the [model visibility fix](https://github.com/JEschete/VS-NativePort/issues/773#issuecomment-8276836384).
 Vanilla remains the default;
 `--enhanced` opts in on direct launch.
 [Enhanced preferences stay dormant in Vanilla](https://github.com/JEschete/VS-NativePort/issues/110#issuecomment-8269670781).
@@ -35,12 +35,13 @@ is required for versions earlier than 0.1.0. The 0.1.0 launcher can update in pl
 - [Category menu review](https://github.com/JEschete/VS-NativePort/issues/764#issuecomment-8273547744)
   is on `experiment/764-category-menus` only. Do not merge without owner
   approval. Main retains its existing Config and Mods lists.
-- [D'tok attack report](https://github.com/JEschete/VS-NativePort/issues/770#issuecomment-8272951307)
-  remains open. The reported absence of attacks did not recur in the
-  unskipped prologue, including after Continue and return to title. No AI
-  rules changed. A repeat needs Debug `--trace-frames` and the interval
-  where Ashley is stationary in reach after an attack. Compare positions,
-  target, candidates, control mode, recovery and engagement.
+- [Fast camera rotation](https://github.com/JEschete/VS-NativePort/issues/775)
+  needs verification with visual enhancements enabled.
+- The [D'tok investigation](https://github.com/JEschete/VS-NativePort/issues/770#issuecomment-8272951307)
+  closed without an AI change. [Battle menu responsiveness](https://github.com/JEschete/VS-NativePort/issues/109),
+  [container access](https://github.com/JEschete/VS-NativePort/issues/111) and
+  [equipment comparison](https://github.com/JEschete/VS-NativePort/issues/112)
+  are not planned.
 - Keep [individual gates](https://github.com/JEschete/VS-NativePort/issues/605).
   No simulation speed change is authorized.
 
