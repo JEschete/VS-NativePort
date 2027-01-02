@@ -549,14 +549,19 @@ int func_800F9800(void) {
         root = Path(__file__).resolve().parents[2]
         core = (root / owned["F02699"]["path"]).read_text(encoding="utf-8")
         band = core[core.index("Render::DrawPolygon DisplayedBand("):core.index("return band;")]
-        self.assertIn(".picture = Render::PictureSample{Render::Picture::kDisplayed}", band)
-        self.assertIn("corner.x - offset", band)
+        self.assertIn("offset - side", band)
+        self.assertIn("kScreenWidth + 2 * side", band)
+        self.assertIn(".picture = Render::PictureSample{Render::Picture::kDisplayed, "
+                      "static_cast<std::int16_t>(-side)}", " ".join(band.split()))
+        self.assertIn("corner.x - left", band)
         self.assertIn("return host.Composite(kBackgroundSlot,", core)
         self.assertIn("return host.Composite(kDistortionSlot,", core)
         self.assertIn("if (!host.Darken()) return false;", core)
         self.assertIn("if (!host.DrawDistortion()) return false;", core)
         live = (root / r"Native\Game\src\Menu\MapTerminalLive.cpp").read_text(encoding="utf-8")
-        self.assertIn("return Render::SubmitSceneOverlay(depth, draws);", live)
+        self.assertIn("return Render::LiveFieldSide();", live)
+        self.assertIn("return Render::SubmitSceneOverlay(depth, draws, Render::OverlaySpace::kScene);",
+                      " ".join(live.split()))
         for retired in ("LivePacketQueue", "ReserveLivePrimitiveWords", "LiveFrameOrderingEntry",
                         "kPacketLinkMask", "Core_ScratchAddr"):
             self.assertNotIn(retired, live)
