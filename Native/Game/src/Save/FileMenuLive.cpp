@@ -65,6 +65,17 @@ std::optional<Files> files;
 std::optional<VS::Items::InventoryModel> stagedStorage;
 std::optional<Document> stagedClear;
 
+struct QuickFile {
+  QuickPrompt prompt{};
+  bool save = false;
+  std::optional<FileInfo> preview;
+};
+
+QuickFile& Quick() {
+  static QuickFile quick;
+  return quick;
+}
+
 std::string& ClearError() {
   static std::string error;
   return error;
@@ -199,12 +210,8 @@ std::expected<bool, std::string> MatchesPreview(const FileInfo& current,
 // runs Files::Load's current primary/backup and content validation, including
 // for an apparently empty container that appeared while browsing.
 std::expected<FileInfo, FileMenuError> ReadConfirmedSelection(
-    const FileInfo& selected) {
-  const auto opened = OpenFiles();
-  if (!opened) {
-    return std::unexpected(FileMenuError{FileMenuFault::kOpen, opened.error()});
-  }
-  auto current = (*opened)->Inspect(selected.slot);
+    const Files& store, const FileInfo& selected) {
+  auto current = store.Inspect(selected.slot);
   if (!current) {
     return std::unexpected(
         FileMenuError{FileMenuFault::kRead, current.error()});
@@ -471,7 +478,11 @@ LiveFileMenuHost::ConfirmSelection(const file_menu::FileMenu& menu) {
                     selected.slot, static_cast<int>(selected.status),
                     menu.container);
   const auto validating = std::chrono::steady_clock::now();
-  auto current = ReadConfirmedSelection(selected);
+  const auto opened = OpenFiles();
+  if (!opened) {
+    return std::unexpected(FileMenuError{FileMenuFault::kOpen, opened.error()});
+  }
+  auto current = ReadConfirmedSelection(**opened, selected);
   VS::Core::LogDebug("save.perf", "Confirmed slot={} revalidate_us={} valid={}",
                      selected.slot, MicrosecondsSince(validating),
                      current.has_value());
@@ -559,7 +570,125 @@ int RunPicker(PickerEntry entry, int init, FileMenuLiveResources& picker) {
 int RunPicker(PickerEntry entry, int init) {
   return RunPicker(entry, init, DefaultPicker());
 }
+
+std::expected<Files, std::string> OpenQuickStore() {
+  const auto regular = OpenFiles();
+  if (!regular) return std::unexpected(regular.error());
+  std::error_code error;
+  const auto root = std::filesystem::canonical((*regular)->Root(), error);
+  if (error) return std::unexpected(error.message());
+  const auto path = root / "quick";
+  if (std::filesystem::weakly_canonical(path, error) != path || error) {
+    return std::unexpected("Quick save folder is redirected or inaccessible");
+  }
+  return Files::Open(path);
+}
+
+void QuickFailure(std::string_view message, std::string_view detail) {
+  VS::Core::LogError("save", "Quick file: {}: {}", message, detail);
+  Quick() = {.prompt = {message}, .preview = std::nullopt};
+  VS::Menu::PlayInvalidSound();
+}
+
+std::expected<void, std::string> CommitQuickFile(const QuickFile& quick) {
+  if (!quick.preview || !VS::Boot::LiveSessionState().gameplay_active ||
+      !EnabledSavePoint()) {
+    return std::unexpected("No eligible quick checkpoint");
+  }
+  auto opened = OpenQuickStore();
+  if (!opened) return std::unexpected(opened.error());
+  auto current = ReadConfirmedSelection(*opened, *quick.preview);
+  if (!current) {
+    return std::unexpected("Quick file changed or could not be read: " +
+                           current.error().detail);
+  }
+  if (!quick.save) {
+    if (!current->document) return std::unexpected("Missing quick file");
+    return PrepareResume(*current->document);
+  }
+  auto document = BuildDocument(file_menu::FileMenu{.save = true}, *current);
+  if (!document) return std::unexpected(document.error());
+  using enum VS::Save::WriteConsent;
+  const auto consent = current->status == FileStatus::kRecovered
+                           ? kReplaceRecovered
+                       : current->status == FileStatus::kEmpty ? kCreateOnly
+                                                               : kNormal;
+  const auto written = opened->Write(current->slot, *document, consent);
+  if (!written) return std::unexpected(written.error());
+  AdoptSettings(*document);
+  VS::Menu::Files::dataNotSaved = 1;
+  VS::Core::LogInfo("save", "Quick save generation {} zone {} room {}",
+                    document->generation, document->state.location.zone,
+                    document->state.location.room);
+  return {};
+}
 }  // namespace
+
+QuickPrompt CurrentQuickPrompt() { return Quick().prompt; }
+
+void CancelQuickFile() {
+  auto& quick = Quick();
+  quick.prompt = {};
+  quick.preview.reset();
+}
+
+void BeginQuickFile(bool save) {
+  auto opened = OpenQuickStore();
+  if (!opened) return QuickFailure("$QUICK FILE UNAVAILABLE", opened.error());
+  auto info = opened->Inspect(0);
+  if (!info) return QuickFailure("$QUICK FILE READ FAILED", info.error());
+  if (info->status == FileStatus::kInvalid) {
+    return QuickFailure("$INVALID QUICK FILE", info->message);
+  }
+  if (!save && !info->document) {
+    CancelQuickFile();
+    Quick().prompt.message = "$NO QUICK SAVE";
+    VS::Core::LogInfo("save", "No quick file or backup");
+    VS::Menu::PlayInvalidSound();
+    return;
+  }
+  const bool recovered = info->status == FileStatus::kRecovered;
+  const auto text =
+      save ? (recovered ? "$REPLACE DAMAGED QUICK SAVE?"
+                        : "$SAVE TO QUICK FILE?")
+           : (recovered ? "$LOAD QUICK BACKUP?" : "$LOAD QUICK SAVE?");
+  Quick() = {.prompt = {text, true, false, !save},
+             .save = save,
+             .preview = std::move(*info)};
+  VS::Menu::PlaySelectSound();
+}
+
+QuickResult UpdateQuickFile(bool eligible) {
+  auto& quick = Quick();
+  const auto pressed = VS::Input::LiveButtons().pressed;
+  if ((pressed & VS::Input::Cross) ||
+      ((pressed & VS::Input::Circle) && !quick.prompt.yes)) {
+    CancelQuickFile();
+    VS::Menu::PlayLeaveSound();
+    return QuickResult::kClosed;
+  }
+  if (!quick.prompt.confirming) return QuickResult::kWaiting;
+  if (!eligible) {
+    QuickFailure("$SAVE POINT UNAVAILABLE", "Eligibility changed");
+  } else if (pressed & VS::Input::Circle) {
+    if (auto result = CommitQuickFile(quick); !result) {
+      QuickFailure(quick.save ? "$QUICK SAVE FAILED" : "$QUICK LOAD FAILED",
+                   result.error());
+    } else if (!quick.save) {
+      CancelQuickFile();
+      VS::Core::LogInfo("save", "Quick load prepared");
+      return QuickResult::kResume;
+    } else {
+      quick = {.prompt = {"$QUICK SAVE COMPLETE"}, .preview = std::nullopt};
+      VS::Audio::LivePlaySfxCentered(kMenuChannelGroup,
+                                     kFileOperationCompleteSound);
+    }
+  } else if (pressed & (VS::Input::Up | VS::Input::Down)) {
+    quick.prompt.yes = !quick.prompt.yes;
+    VS::Menu::PlayChangeSound();
+  }
+  return QuickResult::kWaiting;
+}
 
 bool EnabledSavePoint() {
   return VS::Field::LiveCurrentSavePointId() != 0 &&
@@ -593,6 +722,7 @@ void ConfigureDirectory(std::filesystem::path root) {
 }
 
 void ResetFileMenuSession() {
+  CancelQuickFile();
   CancelContainerSession();
   ResetFileMenuSession(DefaultPicker());
   stagedStorage.reset();

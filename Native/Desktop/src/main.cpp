@@ -739,7 +739,7 @@ class HostEnhancements {
         });
     if (!layout) throw std::logic_error(layout.error());
     for (const auto* id :
-         {"control-help", "boss-intro-skip", "data-shortcut"}) {
+         {"control-help", "boss-intro-skip", "data-shortcut", "quick-files"}) {
       const auto option = settings_.Attach(
           id, {"off", "on"}, [](std::string_view, std::string_view) {
             return std::expected<void, std::string>{};

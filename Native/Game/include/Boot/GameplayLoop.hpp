@@ -185,6 +185,7 @@ class GameplayLoopHost {
   virtual void UpdateAshleyMovementInput() = 0;
   virtual bool UpdateGearShortcuts(bool) { return false; }
   virtual bool UpdateArmorPicker() { return false; }
+  virtual bool UpdateQuickFiles() { return false; }
   virtual RoomActorOutcome ExecuteQueuedActorCommands() = 0;
   virtual RoomActorOutcome UpdateRoomActorVitals() = 0;
   virtual void SetRecoveryRewardMode(int recovery_reward_mode) = 0;

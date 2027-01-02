@@ -1,4 +1,5 @@
 // Hand-maintained (tools/port/owned.csv).
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -98,6 +99,7 @@
 #include "Render/FieldText.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/GimImagesLive.hpp"
+#include "Render/InterfaceArt.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/ScreenOverlayLive.hpp"
@@ -110,6 +112,27 @@ namespace {
 constexpr std::int32_t kGeometryOffsetX = 160;
 constexpr std::int32_t kGeometryOffsetY = 112;
 constexpr int kControllerSkippedFrame = -1;
+
+void DrawQuickPrompt(Menu::Framework::Context& ctx) {
+  using Menu::Framework::PackXy;
+  const auto prompt = Game::Save::CurrentQuickPrompt();
+  constexpr int kCenter = 160, kHeading = 90, kWarning = 106, kChoices = 124;
+  constexpr std::uint32_t kWhite = 0xFFFFFF, kBlue = 0x502008;
+  constexpr Menu::Framework::Layer kBackground{.slot = 3};
+  constexpr Render::ScreenRect kPanel{32, 80, 256, 64};
+  ctx.host.DrawGeometry(kBackground,
+                        std::array{Render::SolidRectangle(kPanel, kBlue)});
+  ctx.host.DrawCompactText({}, prompt.message, PackXy(kCenter, kHeading),
+                           kWhite);
+  if (prompt.load) {
+    ctx.host.DrawCompactText({}, "$UNSAVED PROGRESS WILL BE LOST",
+                             PackXy(kCenter, kWarning), kWhite);
+  }
+  const auto choices = !prompt.confirming ? "$OK"
+                       : prompt.yes       ? "$NO    > YES"
+                                          : "$> NO    YES";
+  ctx.host.DrawCompactText({}, choices, PackXy(kCenter, kChoices), kWhite);
+}
 
 class LiveGameplayLoopHost final : public GameplayLoopHost {
  public:
@@ -199,6 +222,10 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
     if (VS::Input::UpdateLiveControllers() == kControllerSkippedFrame) {
       return false;
     }
+    if (ControlMode() != FieldControlMode::kShortcutMenu ||
+        TransitionStep() != ScreenTransitionStep::kIdle) {
+      Game::Save::CancelQuickFile();
+    }
     auto& gear = Items::LiveGear();
     gear.directions = 0;
     if (gear.enabled || gear.armor) {
@@ -278,6 +305,39 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
         return false;
     }
     return false;
+  }
+  bool UpdateQuickFiles() override {
+    namespace save = Game::Save;
+    const auto& state = Menu::Framework::SessionState();
+    if (!state.enhanced || !state.controls ||
+        state.controls->settings.IsBase("quick-files")) {
+      save::CancelQuickFile();
+      return false;
+    }
+    if (!save::CurrentQuickPrompt().message.empty()) {
+      switch (save::UpdateQuickFile(CanUseSaveShortcuts())) {
+        case save::QuickResult::kClosed:
+          EndShortcutMenu();
+          break;
+        case save::QuickResult::kResume:
+          EnterBattleLive();
+          break;
+        case save::QuickResult::kWaiting:
+          break;
+      }
+      return true;
+    }
+    const auto pressed = ButtonsPressed();
+    if ((PreviousButtons() & Input::L2) == 0 ||
+        (pressed != Input::L1 && pressed != Input::R1)) {
+      return false;
+    }
+    if (CanUseSaveShortcuts()) {
+      save::BeginQuickFile(pressed == Input::L1);
+    } else {
+      Menu::PlayInvalidSound();
+    }
+    return true;
   }
   bool UpdateArmorPicker() override {
     auto& gear = Items::LiveGear();
@@ -593,6 +653,10 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
   }
   void DrawBattleHud() override {
     VS::Battle::DrawLiveBattleHud();
+    if (!Game::Save::CurrentQuickPrompt().message.empty()) {
+      Menu::Framework::WithLiveContext(DrawQuickPrompt);
+      return;
+    }
     auto& gear = Items::LiveGear();
     if (gear.picking) {
       Menu::Framework::WithLiveContext(Menu::Framework::DrawGearOverlay);

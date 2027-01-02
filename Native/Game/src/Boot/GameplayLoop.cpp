@@ -266,7 +266,7 @@ void UpdateActionMenu(GameplayLoopHost& host) {
 }
 
 void UpdateShortcutMenu(GameplayLoopHost& host) {
-  if (host.UpdateArmorPicker()) return;
+  if (host.UpdateArmorPicker() || host.UpdateQuickFiles()) return;
   if (!IsShortcutHeld(host)) {
     host.EndShortcutMenu();
     return;

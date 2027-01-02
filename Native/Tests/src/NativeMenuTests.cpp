@@ -937,6 +937,46 @@ auto& Engaged(Optional& optional) {
 }
 }  // namespace
 
+TEST_CASE("Quick confirmation is separate from Continue and starts at No",
+          "[save-menu][quick-files]") {
+  MenuFixture fixture;
+  MenuContentFixture content(fixture);
+  REQUIRE(fs::create_directory(fixture.root / "quick"));
+  content.Store(MenuContentFixture::Document(), "quick\\slot00.vssave");
+  CHECK(Save::InitialTitleSelection() == 0);
+  Save::BeginQuickFile(false);
+  const auto prompt = Save::CurrentQuickPrompt();
+  CHECK((prompt.confirming && prompt.load && !prompt.yes));
+  Buttons(VS::Input::Circle);
+  CHECK(Save::UpdateQuickFile(true) == Save::QuickResult::kClosed);
+  CHECK_FALSE(Save::ResumePending());
+  Save::BeginQuickFile(true);
+  Buttons(VS::Input::Up);
+  CHECK(Save::UpdateQuickFile(true) == Save::QuickResult::kWaiting);
+  CHECK(Save::CurrentQuickPrompt().yes);
+  Save::ResetFileMenuSession();
+  CHECK(Save::CurrentQuickPrompt().message.empty());
+}
+
+TEST_CASE("Quick files refuse missing or corrupt data and stale permissions",
+          "[save-menu][quick-files]") {
+  MenuFixture fixture;
+  const auto path = fixture.root / "quick" / "slot00.vssave";
+  Save::BeginQuickFile(false);
+  CHECK_FALSE(Save::CurrentQuickPrompt().confirming);
+  Save::BeginQuickFile(true);
+  Buttons(VS::Input::Up);
+  REQUIRE(Save::UpdateQuickFile(true) == Save::QuickResult::kWaiting);
+  Buttons(VS::Input::Circle);
+  CHECK(Save::UpdateQuickFile(false) == Save::QuickResult::kWaiting);
+  CHECK_FALSE(fs::exists(path));
+  std::ofstream(path) << "not a checkpoint";
+  Save::BeginQuickFile(true);
+  CHECK_FALSE(Save::CurrentQuickPrompt().confirming);
+  CHECK(FileBytes(path) == "not a checkpoint");
+  CHECK_FALSE(Save::ResumePending());
+}
+
 TEST_CASE("Original ending component writes a distinct native clear save",
           "[save-menu][save-clear]") {
   MenuFixture fixture;

@@ -209,9 +209,17 @@ are checked in the order shown, not combined into a new action.
 | Right | Chain Abilities |
 | Left | Defense Abilities |
 | Start | Data at an active save point (Enhanced, **Config > Controls > Data shortcut**) |
+| L1 | Quick Save at an active save point (Enhanced, **Config > Controls > Quick files**) |
+| R1 | Quick Load at an active save point (same option) |
 
 Data shortcut starts Off. Stand still with the weapon sheathed. It opens
 the regular Data menu, not a slot. Cancel to return to the field.
+
+Quick files also starts Off and requires the same safe stance. Both prompts
+start on No. Choose Yes with Up or Down, then Circle, or cancel with Cross.
+Loading discards unsaved progress. The quick file and its previous backup
+live under `quick` in the save folder, separate from normal slots, containers
+and Continue. An unreadable primary can be recovered from its valid backup.
 
 ## Combat and screens
 

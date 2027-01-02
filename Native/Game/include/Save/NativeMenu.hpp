@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <string_view>
 
 #include "Boot/Session.hpp"
 #include "Items/InventoryModel.hpp"
@@ -14,6 +15,18 @@ void ResetFileMenuSession();
 void ResetFileMenuSession(FileMenuLiveResources& resources);
 void ShutdownFileMenus();
 [[nodiscard]] bool EnabledSavePoint();
+
+enum class QuickResult { kWaiting, kClosed, kResume };
+struct QuickPrompt {
+  std::string_view message;
+  bool confirming = false;
+  bool yes = false;
+  bool load = false;
+};
+[[nodiscard]] QuickPrompt CurrentQuickPrompt();
+void BeginQuickFile(bool save);
+[[nodiscard]] QuickResult UpdateQuickFile(bool eligible);
+void CancelQuickFile();
 
 // Runs one frame of the container-file picker; init begins it. Returns 0
 // while open, 1 once a file is selected and -1 when cancelled.
