@@ -391,6 +391,35 @@ TEST_CASE(
   if (source == FrameSource::kImage) CHECK(probe.mapped == canvas);
 }
 
+TEST_CASE("Presentation intervals account for repeats, samples and stalls",
+          "[presentation][frame-stats]") {
+  render::PresentationMeter meter;
+  CHECK_FALSE(meter.Record(0, false));
+  for (std::uint64_t i = 1; i <= 90; ++i) {
+    CHECK_FALSE(meter.Record(i * 10'000'000, i % 2 == 0));
+  }
+  const auto stats = meter.Record(1'100'000'000, false);
+  if (!stats) FAIL("No presentation sample after one second");
+  CHECK(stats->elapsed_ns == 1'100'000'000);
+  CHECK(stats->intervals == 91);
+  CHECK(stats->interpolated == 45);
+  CHECK(stats->longest_ns == 200'000'000);
+}
+
+TEST_CASE("Resetting the meter excludes a focus pause and old samples",
+          "[presentation][frame-stats]") {
+  render::PresentationMeter meter;
+  CHECK_FALSE(meter.Record(0, false));
+  CHECK_FALSE(meter.Record(500'000'000, true));
+  meter = {};
+  CHECK_FALSE(meter.Record(30'000'000'000, true));
+  CHECK_FALSE(meter.Record(30'016'000'000, false));
+  const auto stats = meter.Record(31'000'000'000, false);
+  if (!stats) FAIL("No presentation sample after resume");
+  CHECK(stats->intervals == 2);
+  CHECK(stats->interpolated == 0);
+}
+
 TEST_CASE("Frame limits track absolute deadlines and recover from late frames",
           "[presentation][pacing]") {
   render::FramePacer pacer;
@@ -479,6 +508,11 @@ TEST_CASE("Controller notices draw separate complete banners and release them",
     device.SetNotice(message);
     CheckNoticeMargins(Required(gpu.Readback(device.NoticeTarget())));
   }
+  device.SetNotice("120 FPS   8.3MS   MAX 16.7   I:60", true);
+  const auto banner = device.NoticeTarget();
+  device.SetNotice("144 FPS   16.7MS   MAX 123.4   I:128", true);
+  CHECK(device.NoticeTarget() == banner);
+  CheckNoticeMargins(Required(gpu.Readback(banner)));
   device.SetNotice({});
   CHECK(gpu.Resources().targets == before.targets);
   CHECK(gpu.Resources().materials == before.materials);

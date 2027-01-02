@@ -1258,7 +1258,7 @@ struct SettingRow {
   std::string_view id;
   std::string_view help;
 };
-constexpr std::array<SettingRow, 19> kConfigFeatures{{
+constexpr std::array<SettingRow, 20> kConfigFeatures{{
     {"vsync",
      "Match the display to\nreduce tearing. Turn\noff for unlocked FPS."},
     {"frame-pacing",
@@ -1293,6 +1293,9 @@ constexpr std::array<SettingRow, 19> kConfigFeatures{{
      "scenes."},
     {"room-loading",
      "Show the loading\npicture or a black\nscreen between rooms."},
+    {"frame-stats",
+     "Display FPS, average\nand max ms. I counts\nSmooth samples, not\ngame "
+     "ticks."},
     {"controller-notices",
      "Show a brief notice\nwhen a controller\nconnects or leaves."},
     {"device-prompts",
@@ -1406,6 +1409,9 @@ std::string ConfigLabel(const Platform::EnhancementSettings& settings,
   }
   if (id == "frame-interpolation") {
     return mode == "on" ? "Frame rate: Smooth" : "Frame rate: Original";
+  }
+  if (id == "frame-stats") {
+    return mode == "on" ? "Frame stats: On" : "Frame stats: Off";
   }
   if (id == "window-mode") {
     return mode == "fullscreen"   ? "Window: Fullscreen"

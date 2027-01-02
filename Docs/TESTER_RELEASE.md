@@ -123,12 +123,12 @@ Armor sets** adds a separate picker while you hold R2. Both default to Off. See
 
 - **VSync** starts On. Off requests immediate presentation; some displays
   do not support it and tearing is possible without variable refresh.
-- **Frame limit** starts at Display (no software cap). Turn VSync Off for
-  Unlocked, or choose 60, 90, 120, 144, 165 or 240 FPS. For variable refresh,
-  enable VRR in the OS, graphics driver and display. With VSync Off, choose
-  **VRR cap** to stay 3 FPS below the monitor's nominal refresh rate, or
-  leave it unlocked. The cap follows the window between displays. It does not turn VRR on
-  for you, accelerate gameplay or add interpolated frames.
+- **Frame limit** defaults to Display. With VSync Off, choose Unlocked,
+  60, 90, 120, 144, 165 or 240 FPS. **VRR cap** follows the current display
+  at 3 FPS below refresh. Enable VRR in the OS, driver and display first.
+- **Frame stats** shows presents per second (including repeats), mean and
+  MAX milliseconds between presents, and interpolated samples (I) in the
+  last second. It does not count game ticks. Controller notices take priority.
 - **Room prefetch** (Off by default) prepares the next room during exit.
   **Room loading** shows the Original picture or Black between rooms.
   Neither changes a load in progress.

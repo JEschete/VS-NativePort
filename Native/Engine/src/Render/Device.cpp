@@ -26,6 +26,7 @@ namespace VS::Render {
 
 namespace {
 constexpr NativeExtent kNoticeSize{180, 20};
+constexpr NativeExtent kCounterSize{256, 20};
 
 #ifdef _DEBUG
 constexpr bool kGpuValidationByDefault = true;
@@ -171,6 +172,38 @@ u64 FramePacer::Delay(u64 now_ns) {
   return delay;
 }
 
+std::optional<PresentationStats> PresentationMeter::Record(u64 now_ns,
+                                                           bool interpolated) {
+  const auto previous = std::exchange(previous_ns_, now_ns);
+  if (!previous) return std::nullopt;
+  const auto interval = now_ns - *previous;
+  stats_.elapsed_ns += interval;
+  stats_.longest_ns = std::max(stats_.longest_ns, interval);
+  ++stats_.intervals;
+  if (interpolated) ++stats_.interpolated;
+  constexpr u64 kSecond = 1'000'000'000;
+  if (stats_.elapsed_ns < kSecond) return std::nullopt;
+  return std::exchange(stats_, {});
+}
+
+struct Device::Notice {
+  NativeExtent size;
+  NativeScene scene;
+  NativeTargetHandle target;
+  NativeMaterialHandle material;
+  Content::CompactFont metrics;
+  std::string text;
+
+  Notice(NativeRenderer& gpu, const Content::CompactFontAsset& font,
+         NativeExtent extent)
+      : size(extent),
+        scene(gpu),
+        target(scene.Target({size, size})),
+        material(scene.Material(
+            {.texture = scene.Texture(font.atlas), .raw_texture = true})),
+        metrics(font.metrics) {}
+};
+
 Device::Device() = default;
 Device::Device(PresentationCommands& commands) : commands_(&commands) {}
 Device::~Device() { Shutdown(); }
@@ -236,46 +269,45 @@ std::expected<void, std::string> Device::SetVSync(bool enabled) {
   return {};
 }
 
-void Device::ClearNotice() noexcept {
-  m_notice_.reset();
-  m_notice_target_ = NativeTargetHandle::kNone;
-  m_notice_text_.clear();
+void Device::ClearNotice() noexcept { m_notice_.reset(); }
+
+NativeTargetHandle Device::NoticeTarget() const {
+  return m_notice_ ? m_notice_->target : NativeTargetHandle::kNone;
 }
 
-void Device::SetNotice(std::string_view text) {
-  if (text == m_notice_text_) return;
+void Device::SetNotice(std::string_view text, bool counter) {
   if (text.empty()) {
     ClearNotice();
     return;
   }
-  auto font = Content::LoadLiveCompactFont();
-  if (!font) throw std::runtime_error(font.error());
-  auto scene = std::make_unique<NativeScene>(Native());
-  const auto target = scene->Target({kNoticeSize, kNoticeSize});
-  const auto material = scene->Material(
-      {.texture = scene->Texture(font->atlas), .raw_texture = true});
+  const auto extent = counter ? kCounterSize : kNoticeSize;
+  if (!m_notice_ || m_notice_->size != extent) {
+    auto font = Content::LoadLiveCompactFont();
+    if (!font) throw std::runtime_error(font.error());
+    m_notice_ = std::make_unique<Notice>(Native(), *font, extent);
+  }
+  auto& notice = *m_notice_;
+  if (text == notice.text) return;
   constexpr NativeColor kBackground{8, 32, 64};
   constexpr int kBaseline = 6;
   const auto glyphs =
-      LayoutCompactText(font->metrics, "$" + std::string(text),
-                        PackScreenWord(kNoticeSize.width / 2, kBaseline));
-  scene->Begin(target, {.clear = kBackground});
+      LayoutCompactText(notice.metrics, "$" + std::string(text),
+                        PackScreenWord(extent.width / 2, kBaseline));
+  notice.scene.Begin(notice.target, {.clear = kBackground});
   for (const auto& glyph : glyphs) {
     const auto position = glyph.sprite.packed_position;
     const auto size = static_cast<u32>(glyph.sprite.packed_size);
     const NativeRect source{
         static_cast<u32>(glyph.uv) & UINT8_MAX, static_cast<u32>(glyph.uv >> 8),
         size & kPackedWordLowMask, size >> kPackedWordHighShift};
-    scene->Draw(
-        material,
+    notice.scene.Draw(
+        notice.material,
         SpriteVertices(source, static_cast<i16>(position),
                        position >> kPackedWordHighShift, kInterfaceNeutral),
         {});
   }
-  scene->Finish();
-  m_notice_ = std::move(scene);
-  m_notice_target_ = target;
-  m_notice_text_ = text;
+  notice.scene.Finish();
+  notice.text = text;
 }
 
 void Device::Shutdown() {
@@ -467,21 +499,23 @@ struct Device::SdlCommands final : PresentationCommands {
   bool Submit() override {
     if (swapchain && device.m_notice_) {
       const auto scale = device.Native().ResolutionScale();
-      constexpr u32 kReferenceHeight = 300;
+      const auto size = device.m_notice_->size;
+      const bool counter = size == kCounterSize;
+      constexpr u32 kNoticeHeight = 300, kCounterHeight = 600;
       constexpr u32 kInsetDivisor = 24;
-      const auto width =
-          std::min(sw, kNoticeSize.width * std::max(1U, sh / kReferenceHeight));
-      const auto height = std::min(
-          sh, std::max(1U, width * kNoticeSize.height / kNoticeSize.width));
+      const auto factor = counter ? sh / kCounterHeight : sh / kNoticeHeight;
+      const auto width = std::min(sw, size.width * std::max(1U, factor));
+      const auto height =
+          std::min(sh, std::max(1U, width * size.height / size.width));
       SDL_GPUBlitInfo info{};
       info.source.texture =
-          device.Native().PresentationTexture(device.m_notice_target_);
-      info.source.w = kNoticeSize.width * scale;
-      info.source.h = kNoticeSize.height * scale;
+          device.Native().PresentationTexture(device.NoticeTarget());
+      info.source.w = size.width * scale;
+      info.source.h = size.height * scale;
       info.destination.texture = swapchain;
-      info.destination.x = (sw - width) / 2;
+      info.destination.x = counter ? sw - width : (sw - width) / 2;
       info.destination.y =
-          sh - height - std::min(sh - height, sh / kInsetDivisor);
+          counter ? 0 : sh - height - std::min(sh - height, sh / kInsetDivisor);
       info.destination.w = width;
       info.destination.h = height;
       info.load_op = SDL_GPU_LOADOP_LOAD;

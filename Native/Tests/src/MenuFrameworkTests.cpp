@@ -1457,7 +1457,7 @@ void OpenDisplayConfig(CommandFixture& f,
   for (const auto* id :
        {"vsync", "resolution-scale", "aspect-ratio", "room-detail",
         "wide-scenes", "interface-scale", "image-filtering", "window-mode",
-        "texture-stability", "scene-edges", "room-loading"}) {
+        "texture-stability", "scene-edges", "room-loading", "frame-stats"}) {
     REQUIRE(
         controls.settings.Attach(id, VS::Platform::DisplayModes(id), accept));
   }
@@ -1638,12 +1638,9 @@ TEST_CASE("Original cadence and window mode restore independently of the cap",
   CHECK(restored.IsBase("frame-pacing"));
 }
 
-TEST_CASE("Room prefetch is independent of display modes and wraps to Back",
-          "[menu-framework][preset][prefetch]") {
-  VS::Platform::EnhancementSettings settings(false);
-  VS::Platform::EnhancementControls controls{settings};
-  CommandFixture f(true);
-  OpenDisplayConfig(f, controls);
+namespace {
+void EnableRoomPrefetch(CommandFixture& f,
+                        VS::Platform::EnhancementSettings& settings) {
   f.Press(Button::Down);
   f.Press(Button::Down);
   f.Press(Button::Circle);
@@ -1654,10 +1651,23 @@ TEST_CASE("Room prefetch is independent of display modes and wraps to Back",
   f.Press(Button::Down);
   ChangeSetting(f, settings, Button::Right);
   CHECK(settings.Mode("aspect-ratio") == "16:9");
+}
+}  // namespace
+
+TEST_CASE("Room prefetch is independent of display modes and wraps to Back",
+          "[menu-framework][preset][prefetch]") {
+  VS::Platform::EnhancementSettings settings(false);
+  VS::Platform::EnhancementControls controls{settings};
+  CommandFixture f(true);
+  OpenDisplayConfig(f, controls);
+  EnableRoomPrefetch(f, settings);
   for (int i = 0; i < 10; ++i) f.Press(Button::Down);
   ChangeSetting(f, settings, Button::Right);
   CHECK(settings.Mode("room-loading") == "black");
   CHECK(settings.Mode("loading-prefetch") == "on");
+  f.Press(Button::Down);
+  ChangeSetting(f, settings, Button::Right);
+  CHECK(settings.Mode("frame-stats") == "on");
   for (int i = 0; i < 7; ++i) f.Press(Button::Down);
   CHECK(f.state.main_menu.panel.choice == 0);
   f.Press(Button::Up);

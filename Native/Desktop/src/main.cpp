@@ -837,6 +837,7 @@ class HostEnhancements {
       MouseContext();
       Game::SetHostPaused(clock, audio, input_, input_.ShouldPause(),
                           SDL_GetTicksNS());
+      if (clock.Paused()) ResetMeter();
     }
     return true;
   }
@@ -886,7 +887,9 @@ class HostEnhancements {
     }
     const bool sampled =
         intermediate.native && intermediate.native != base.native;
-    gpu.SetNotice(input_.ControllerNotice());
+    const auto notice = input_.ControllerNotice();
+    gpu.SetNotice(notice.empty() ? std::string_view(counter_) : notice,
+                  notice.empty());
     const auto result = (sampled ? intermediate : base).Present(gpu, shown);
     if (result != Render::Presentation::kTemporarilyUnavailable) {
       Presented(tick, sampled);
@@ -899,32 +902,39 @@ class HostEnhancements {
         capture.WriteNative(tick, gpu.NoticeTarget(), "notice");
         notice_tick_ = tick;
       }
+    } else {
+      ResetMeter();
     }
     return result;
   }
 
+  void ResetMeter() {
+    meter_ = {};
+    counter_.clear();
+  }
+
   void Presented(u64 tick, bool intermediate) {
-    if (!trace_) return;
-    const auto now = SDL_GetTicksNS();
-    if (start_ns_ == 0) {
-      start_ns_ = previous_ns_ = now;
-      return;
+    if (!trace_ && !show_stats_) return;
+    const auto stats = meter_.Record(SDL_GetTicksNS(), intermediate);
+    if (!stats) return;
+    if (show_stats_) {
+      constexpr double kNsPerMs = 1'000'000;
+      constexpr double kMsPerSecond = 1000;
+      const double elapsed = static_cast<double>(stats->elapsed_ns) / kNsPerMs;
+      const double count = static_cast<double>(stats->intervals);
+      counter_ = std::format("{:.0f} FPS   {:.1f}MS   MAX {:.1f}   I:{}",
+                             count * kMsPerSecond / elapsed, elapsed / count,
+                             static_cast<double>(stats->longest_ns) / kNsPerMs,
+                             stats->interpolated);
     }
-    longest_ns_ = std::max(longest_ns_, now - previous_ns_);
-    previous_ns_ = now;
-    ++intervals_;
-    if (intermediate) ++intermediates_;
-    constexpr u64 kSecond = 1'000'000'000;
-    if (now - start_ns_ < kSecond) return;
+    if (!trace_) return;
     trace_->Event("host.presentation",
-                  {{"intervals", intervals_},
-                   {"interpolated", intermediates_},
-                   {"elapsed_ns", now - start_ns_},
-                   {"longest_ns", longest_ns_},
+                  {{"intervals", stats->intervals},
+                   {"interpolated", stats->interpolated},
+                   {"elapsed_ns", stats->elapsed_ns},
+                   {"longest_ns", stats->longest_ns},
                    {"enhancements", ActiveModes()}},
                   tick);
-    start_ns_ = now;
-    intervals_ = longest_ns_ = intermediates_ = 0;
   }
 
   void Mark(PresentedFrame& frame) const { probe_.Mark(frame); }
@@ -1164,6 +1174,13 @@ class HostEnhancements {
                            return std::expected<void, std::string>{};
                          });
     if (!loading) throw std::logic_error(loading.error());
+    const auto stats =
+        settings_.Attach("frame-stats", Platform::DisplayModes("frame-stats"),
+                         [this](std::string_view, std::string_view to) {
+                           show_stats_ = to == "on";
+                           return std::expected<void, std::string>{};
+                         });
+    if (!stats) throw std::logic_error(stats.error());
     auto scale = settings_.Attach(
         "resolution-scale", Platform::DisplayModes("resolution-scale"),
         [&gpu](std::string_view, std::string_view to) {
@@ -1265,7 +1282,7 @@ class HostEnhancements {
                     change.id, change.from, change.to, source, change.from,
                     *change.error);
     } else {
-      start_ns_ = intervals_ = longest_ns_ = 0;
+      ResetMeter();
       Core::LogInfo("enhancement", "{} {} -> {} ({})", change.id, change.from,
                     change.to, source);
     }
@@ -1290,11 +1307,9 @@ class HostEnhancements {
   std::optional<fs::path> preferences_;
   bool protect_preferences_ = false;
   Render::FramePacer pacer_;
-  u64 start_ns_ = 0;
-  u64 previous_ns_ = 0;
-  u64 longest_ns_ = 0;
-  u64 intervals_ = 0;
-  u64 intermediates_ = 0;
+  Render::PresentationMeter meter_;
+  bool show_stats_ = false;
+  std::string counter_;
   u64 sampled_tick_ = 0;
   u64 notice_tick_ = 0;
   PresentationProbe probe_;

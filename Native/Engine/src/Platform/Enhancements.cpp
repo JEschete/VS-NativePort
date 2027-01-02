@@ -73,6 +73,7 @@ constexpr DisplayChoice kPacing[]{
     {"240", "240 FPS"},      {"vrr", "VRR cap"},
 };
 constexpr DisplayChoice kCadence[]{{"off", "Original"}, {"on", "Smooth"}};
+constexpr DisplayChoice kStats[]{{"off", "Off"}, {"on", "On"}};
 constexpr DisplayChoice kAspect[]{
     {"off", "4:3 (original)"},
     {"16:9", "16:9"},
@@ -93,6 +94,7 @@ constexpr DisplaySetting kDisplay[]{
     {"vsync", "VSync", kSync},
     {"frame-pacing", "Frame limit", kPacing},
     {"frame-interpolation", "Frame rate", kCadence},
+    {"frame-stats", "Frame stats", kStats},
 };
 
 constexpr EnhancementFeature Improvement(
@@ -128,6 +130,7 @@ constexpr std::array kPhaseTwo{
     Improvement("image-filtering", 93, EnhancementAvailability::kApproved),
     Improvement("vsync", 94, EnhancementAvailability::kApproved),
     Improvement("frame-pacing", 94, EnhancementAvailability::kApproved),
+    Improvement("frame-stats", 801, EnhancementAvailability::kApproved),
     Improvement("loading-prefetch", 96, EnhancementAvailability::kApproved),
     Improvement("room-loading", 803, EnhancementAvailability::kApproved),
     Mod("control-remapping", 98, EnhancementAvailability::kApproved),

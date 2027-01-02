@@ -47,6 +47,23 @@ class FramePacer {
   u64 next_ns_ = 0;
 };
 
+struct PresentationStats {
+  u64 intervals = 0;
+  u64 interpolated = 0;
+  u64 elapsed_ns = 0;
+  u64 longest_ns = 0;
+};
+
+class PresentationMeter {
+ public:
+  [[nodiscard]] std::optional<PresentationStats> Record(u64 now_ns,
+                                                        bool interpolated);
+
+ private:
+  std::optional<u64> previous_ns_;
+  PresentationStats stats_;
+};
+
 // One command buffer per presentation. A successful acquisition need not
 // supply a texture (for example, when minimized).
 class PresentationCommands {
@@ -105,10 +122,8 @@ class Device {
   std::expected<void, std::string> Init(SDL_Window* window, bool validation);
   std::expected<void, std::string> SetVSync(bool enabled);
   void SetImageFilter(ImageFilter filter) noexcept { m_filter_ = filter; }
-  void SetNotice(std::string_view text);
-  [[nodiscard]] NativeTargetHandle NoticeTarget() const {
-    return m_notice_target_;
-  }
+  void SetNotice(std::string_view text, bool counter = false);
+  [[nodiscard]] NativeTargetHandle NoticeTarget() const;
   // Supply the full source and destination. Only the final display blit
   // is filtered, never native geometry, atlas data or framebuffer history.
   [[nodiscard]] PresentationLayout LayoutFor(NativeExtent source,
@@ -148,9 +163,8 @@ class Device {
   GpuValidation m_validation_ = GpuValidation::kOff;
   ImageFilter m_filter_ = ImageFilter::kNearest;
   std::unique_ptr<NativeRenderer> m_native_;
-  std::unique_ptr<NativeScene> m_notice_;
-  NativeTargetHandle m_notice_target_ = NativeTargetHandle::kNone;
-  std::string m_notice_text_;
+  struct Notice;
+  std::unique_ptr<Notice> m_notice_;
 };
 
 // Host boundary: failures unwind to the host's diagnostic and nonzero exit.
