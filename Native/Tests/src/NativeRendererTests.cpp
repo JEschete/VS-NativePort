@@ -83,6 +83,7 @@ struct PresentationProbe final : render::PresentationCommands {
   std::string calls;
   std::string_view failure;
   bool texture_available = true;
+  VS::u32 vertical_inset = 0;
 
   ~PresentationProbe() override { SDL_ClearError(); }
 
@@ -101,7 +102,8 @@ struct PresentationProbe final : render::PresentationCommands {
   }
 
   std::expected<void, std::string> PrepareNative(
-      render::NativeTargetHandle target) override {
+      render::NativeTargetHandle target, VS::u32 inset) override {
+    vertical_inset = inset;
     if (target != kTarget) {
       return std::unexpected("missing target");
     }
@@ -1465,6 +1467,44 @@ TEST_CASE("Black room loading retains the boot picture and the next field",
   field.Reset();
   RequireSuccess(field.SetAspect(render::FieldAspect::kOriginal));
   CheckReleased(gpu);
+}
+
+namespace {
+void CheckFittedBlit(const render::FieldWindow& view) {
+  PresentationProbe probe;
+  render::Device device(probe);
+  const render::PresentedFrame frame{.pixels = {},
+                                     .aspect = view.aspect,
+                                     .native = PresentationProbe::kTarget,
+                                     .vertical_inset = view.top * 6};
+  CHECK(frame.Present(device, true) == render::Presentation::kPresented);
+  CHECK(probe.vertical_inset == 48);
+  for (const auto window :
+       {render::NativeExtent{1920, 1080}, render::NativeExtent{3840, 2160}}) {
+    const auto fitted =
+        device.LayoutFor({view.width, view.height}, window, view.aspect);
+    CHECK(fitted.destination ==
+          render::NativeRect{0, 0, window.width, window.height});
+  }
+}
+}  // namespace
+
+TEST_CASE("16:9 Fill presents all active rows without losing either HUD edge",
+          "[native-renderer][gpu][field-fit]") {
+  FieldFixture fixture;
+  auto& gpu = fixture.gpu.renderer;
+  render::FieldText field(gpu);
+  RequireSuccess(field.SetAspect(render::FieldAspect::kFill16x9));
+  FrameEdges(field, true, 0);
+  FrameEdges(field, true, 1);
+  const auto view = field.DisplayedWindow();
+  const auto image = fixture.Displayed();
+  CHECK(view.top == 8);
+  CHECK(view.height + 2 * view.top == image.size.height);
+  CHECK(view.width == image.size.width);
+  CHECK(Pixel(image, 20, 26) == 0xFF0000FFU);
+  CHECK(Pixel(image, 378, 26) == 0xFF00FF00U);
+  CheckFittedBlit(view);
 }
 
 TEST_CASE("A live 2160-line field preserves wide logical layout and rolls back",

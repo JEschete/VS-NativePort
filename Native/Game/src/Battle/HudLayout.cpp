@@ -101,7 +101,7 @@ bool Decode(const Json& json, HudLayout& layout) {
   if (!json.is_object() || !ReadNumber(json, "version", version)) return false;
   if (version == kWideVersion) {
     using enum Render::FieldAspect;
-    constexpr std::array kWide{k16x10, k16x9, k21x9};
+    constexpr std::array kWide{k16x10, kFill16x9, k16x9, k21x9};
     if (json.size() != kRootKeys + 1 ||
         !ReadNumber(json, "width", layout.width) ||
         !std::ranges::any_of(kWide, [&](auto aspect) {

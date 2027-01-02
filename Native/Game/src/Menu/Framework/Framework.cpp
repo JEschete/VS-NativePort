@@ -1258,7 +1258,7 @@ struct SettingRow {
   std::string_view id;
   std::string_view help;
 };
-constexpr std::array<SettingRow, 20> kConfigFeatures{{
+constexpr std::array<SettingRow, 21> kConfigFeatures{{
     {"vsync",
      "Match the display to\nreduce tearing. Turn\noff for unlocked FPS."},
     {"frame-pacing",
@@ -1296,6 +1296,9 @@ constexpr std::array<SettingRow, 20> kConfigFeatures{{
     {"frame-stats",
      "Display FPS, average\nand max ms. I counts\nSmooth samples, not\ngame "
      "ticks."},
+    {"field-fit",
+     "Fill a 16:9 display\nwithout top or bottom\nbars. Shows a little\nless "
+     "at the sides."},
     {"controller-notices",
      "Show a brief notice\nwhen a controller\nconnects or leaves."},
     {"device-prompts",
@@ -1423,6 +1426,9 @@ std::string ConfigLabel(const Platform::EnhancementSettings& settings,
   }
   if (id == "aspect-ratio") {
     return std::format("Aspect ratio: {}", mode == "off" ? "4:3" : mode);
+  }
+  if (id == "field-fit") {
+    return mode == "fill" ? "16:9 field fit: Fill" : "16:9 field fit: Original";
   }
   if (id == "wide-scenes") {
     return mode == "on" ? "Wide scenes: On" : "Wide scenes: Off";

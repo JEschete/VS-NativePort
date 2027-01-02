@@ -290,9 +290,9 @@ void Device::SetNotice(std::string_view text, bool counter) {
   if (text == notice.text) return;
   constexpr NativeColor kBackground{8, 32, 64};
   constexpr int kBaseline = 6;
-  const auto glyphs =
-      LayoutCompactText(notice.metrics, "$" + std::string(text),
-                        PackScreenWord(extent.width / 2, kBaseline));
+  const auto glyphs = LayoutCompactText(
+      notice.metrics, "$" + std::string(text),
+      PackScreenWord(static_cast<i32>(extent.width / 2), kBaseline));
   notice.scene.Begin(notice.target, {.clear = kBackground});
   for (const auto& glyph : glyphs) {
     const auto position = glyph.sprite.packed_position;
@@ -416,8 +416,8 @@ struct Device::SdlCommands final : PresentationCommands {
     return {};
   }
 
-  std::expected<void, std::string> PrepareNative(
-      NativeTargetHandle target) override {
+  std::expected<void, std::string> PrepareNative(NativeTargetHandle target,
+                                                 u32 vertical_inset) override {
     if (!device.m_native_) {
       return std::unexpected("native presentation requires a device");
     }
@@ -427,8 +427,12 @@ struct Device::SdlCommands final : PresentationCommands {
     if (!source.texture) {
       return std::unexpected("missing native presentation texture");
     }
+    if (vertical_inset > (description->pixels.height - 1) / 2) {
+      return std::unexpected("native presentation inset leaves no active rows");
+    }
+    source.y = vertical_inset;
     source.w = description->pixels.width;
-    source.h = description->pixels.height;
+    source.h = description->pixels.height - 2 * vertical_inset;
     return {};
   }
 
@@ -467,6 +471,7 @@ struct Device::SdlCommands final : PresentationCommands {
   void Blit(float aspect) override {
     SDL_GPUBlitInfo blit{};
     blit.source.texture = source.texture;
+    blit.source.y = source.y;
     blit.source.w = source.w;
     blit.source.h = source.h;
     blit.destination.texture = swapchain;
@@ -616,13 +621,13 @@ NativeRenderer& Device::Native() {
 }
 
 PresentationResult Device::PresentNative(NativeTargetHandle target,
-                                         float aspect) {
+                                         float aspect, u32 vertical_inset) {
   if (!std::isfinite(aspect) || aspect <= 0) {
     return std::unexpected("invalid native presentation aspect");
   }
   SdlCommands sdl(*this);
   PresentationCommands& commands = commands_ ? *commands_ : sdl;
-  if (auto ready = commands.PrepareNative(target); !ready) {
+  if (auto ready = commands.PrepareNative(target, vertical_inset); !ready) {
     return std::unexpected(ready.error());
   }
   return SubmitFrame(commands, false, aspect, nullptr);
@@ -637,7 +642,10 @@ Presentation RequirePresentation(const PresentationResult& result) {
 
 Presentation PresentedFrame::Present(Device& gpu, bool enabled) const {
   if (!enabled) return RequirePresentation(gpu.PresentClear({}));
-  if (native) return RequirePresentation(gpu.PresentNative(*native, aspect));
+  if (native) {
+    return RequirePresentation(
+        gpu.PresentNative(*native, aspect, vertical_inset));
+  }
   return RequirePresentation(
       gpu.PresentImage(pixels.data(), width, height, aspect));
 }

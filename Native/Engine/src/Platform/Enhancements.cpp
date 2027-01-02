@@ -74,6 +74,7 @@ constexpr DisplayChoice kPacing[]{
 };
 constexpr DisplayChoice kCadence[]{{"off", "Original"}, {"on", "Smooth"}};
 constexpr DisplayChoice kStats[]{{"off", "Off"}, {"on", "On"}};
+constexpr DisplayChoice kFieldFit[]{{"off", "Original"}, {"fill", "Fill"}};
 constexpr DisplayChoice kAspect[]{
     {"off", "4:3 (original)"},
     {"16:9", "16:9"},
@@ -83,6 +84,7 @@ constexpr DisplayChoice kAspect[]{
 constexpr DisplaySetting kDisplay[]{
     {"window-mode", "Window", kWindow},
     {"aspect-ratio", "Aspect ratio", kAspect},
+    {"field-fit", "16:9 field fit", kFieldFit},
     {"wide-scenes", "In-engine scenes", kSceneModes},
     {"scene-edges", "Scene edges", kSceneEdges},
     {"room-loading", "Room loading", kLoading},
@@ -125,6 +127,7 @@ constexpr std::array kPhaseTwo{
     Improvement("room-detail", 761, EnhancementAvailability::kApproved),
     Improvement("texture-stability", 768, EnhancementAvailability::kApproved),
     Improvement("aspect-ratio", 92, EnhancementAvailability::kApproved),
+    Improvement("field-fit", 797, EnhancementAvailability::kApproved),
     Improvement("wide-scenes", 767, EnhancementAvailability::kApproved),
     Improvement("scene-edges", 795, EnhancementAvailability::kApproved),
     Improvement("image-filtering", 93, EnhancementAvailability::kApproved),

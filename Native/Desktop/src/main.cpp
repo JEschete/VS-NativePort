@@ -625,6 +625,7 @@ using Render::PresentedFrame;
 
 bool UpdatePresentedFrame(PresentedFrame& frame) {
   frame.native.reset();
+  frame.vertical_inset = 0;
   const auto movie = VS::Movie::Intro::CurrentVideoFrame();
   if (!movie.rgba.empty()) {
     frame.pixels.assign(movie.rgba.begin(), movie.rgba.end());
@@ -646,8 +647,9 @@ bool UpdatePresentedFrame(PresentedFrame& frame) {
     frame.height = static_cast<i32>(description->pixels.height);
     if (auto* field = Render::LiveFieldText();
         field && field->DisplayedSide() > 0) {
-      frame.aspect =
-          static_cast<float>(frame.width) / static_cast<float>(frame.height);
+      const auto view = field->DisplayedWindow();
+      frame.aspect = view.aspect;
+      frame.vertical_inset = view.top * renderer->ResolutionScale();
     }
     frame.native = presentation->target;
     return presentation->enabled;
@@ -882,6 +884,7 @@ class HostEnhancements {
     if (shown && base.native) {
       intermediate.native = field_.Sample(*base.native, fraction);
       intermediate.aspect = base.aspect;
+      intermediate.vertical_inset = base.vertical_inset;
     } else {
       field_.DiscardMotion();
     }
@@ -1043,20 +1046,18 @@ class HostEnhancements {
       editor.Release();
       return;
     }
-    constexpr u32 kWidth = 320, kHeight = 240, kMargin = 8;
-    const Render::NativeExtent picture{
-        kWidth + 2 * static_cast<u32>(field_.DisplayedSide()), kHeight};
+    constexpr u32 kHeight = 240, kMargin = 8;
+    const auto picture = field_.DisplayedWindow();
     const Render::NativeRect field{0, kMargin, picture.width,
                                    kHeight - 2 * kMargin};
     const auto view =
         gpu.Native().InterfaceViewport(gpu.Native().PhysicalRect(field));
-    const auto physical =
-        gpu.Native().PhysicalRect({0, 0, picture.width, picture.height});
+    const auto physical = gpu.Native().PhysicalRect(
+        {0, picture.top, picture.width, picture.height});
     const auto area =
-        gpu.LayoutFor(picture,
+        gpu.LayoutFor({physical.width, physical.height},
                       {static_cast<u32>(width), static_cast<u32>(height)},
-                      static_cast<float>(picture.width) /
-                          static_cast<float>(picture.height))
+                      picture.aspect)
             .destination;
     if (!area.width || !area.height) return;
     const double x = down ? event.button.x : event.motion.x;
@@ -1065,8 +1066,8 @@ class HostEnhancements {
         static_cast<int>(((x - area.x) * physical.width / area.width - view.x) *
                          field.width / view.width);
     const auto py = static_cast<int>(
-        ((y - area.y) * physical.height / area.height - view.y) * field.height /
-        view.height);
+        ((y - area.y) * physical.height / area.height + physical.y - view.y) *
+        field.height / view.height);
     if (down) {
       editor.Grab(px, py);
     } else {
@@ -1143,17 +1144,30 @@ class HostEnhancements {
     if (!mouse) throw std::logic_error(mouse.error());
   }
 
+  std::expected<void, std::string> SetFieldAspect(std::string_view mode,
+                                                  bool fill) {
+    using Aspect = Render::FieldAspect;
+    if (mode == "16:9") {
+      return field_.SetAspect(fill ? Aspect::kFill16x9 : Aspect::k16x9);
+    }
+    return field_.SetAspect(mode == "16:10"  ? Aspect::k16x10
+                            : mode == "21:9" ? Aspect::k21x9
+                                             : Aspect::kOriginal);
+  }
+
   void AttachDisplay(Render::Device& gpu) {
     const auto aspect = settings_.Attach(
         "aspect-ratio", Platform::DisplayModes("aspect-ratio"),
         [this](std::string_view, std::string_view to) {
-          using Aspect = Render::FieldAspect;
-          return field_.SetAspect(to == "16:9"    ? Aspect::k16x9
-                                  : to == "16:10" ? Aspect::k16x10
-                                  : to == "21:9"  ? Aspect::k21x9
-                                                  : Aspect::kOriginal);
+          return SetFieldAspect(to, !settings_.IsBase("field-fit"));
         });
     if (!aspect) throw std::logic_error(aspect.error());
+    const auto fit = settings_.Attach(
+        "field-fit", Platform::DisplayModes("field-fit"),
+        [this](std::string_view, std::string_view to) {
+          return SetFieldAspect(settings_.Mode("aspect-ratio"), to == "fill");
+        });
+    if (!fit) throw std::logic_error(fit.error());
     const auto scenes =
         settings_.Attach("wide-scenes", Platform::DisplayModes("wide-scenes"),
                          [](std::string_view, std::string_view) {

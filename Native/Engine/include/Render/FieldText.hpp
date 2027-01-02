@@ -32,8 +32,13 @@ enum class RowFade { kNone, kIn, kOut };
 enum class FieldAspect : int {
   kOriginal = 0,
   k16x10 = 32,
+  kFill16x9 = 39,
   k16x9 = 53,
   k21x9 = 120
+};
+struct FieldWindow {
+  std::uint32_t width, height, top;
+  float aspect;
 };
 [[nodiscard]] int LiveFieldSide() noexcept;
 [[nodiscard]] bool LiveTextureStability() noexcept;
@@ -56,6 +61,7 @@ class FieldText {
   [[nodiscard]] std::expected<void, std::string> SetAspect(FieldAspect aspect);
   void FrameScene(bool expandable, bool authored = false);
   [[nodiscard]] int DisplayedSide() const noexcept;
+  [[nodiscard]] FieldWindow DisplayedWindow() const noexcept;
   // Closed-frame operation. The field keeps its logical dimensions and the
   // displayed picture; queued draws retain their logical clips and UVs.
   [[nodiscard]] std::expected<void, std::string> Reconfigure(

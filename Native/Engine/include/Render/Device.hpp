@@ -72,7 +72,7 @@ class PresentationCommands {
   virtual std::expected<void, std::string> PrepareImage(i32 width, i32 height,
                                                         u32 bytes) = 0;
   virtual std::expected<void, std::string> PrepareNative(
-      NativeTargetHandle target) = 0;
+      NativeTargetHandle target, u32 vertical_inset) = 0;
   virtual void* MapUpload() = 0;
   virtual void UnmapUpload() = 0;
   virtual bool AcquireCommand() = 0;
@@ -140,7 +140,8 @@ class Device {
       const u32* rgba, i32 width, i32 height,
       float aspect = kDefaultDisplayAspect);
   [[nodiscard]] PresentationResult PresentNative(
-      NativeTargetHandle target, float aspect = kDefaultDisplayAspect);
+      NativeTargetHandle target, float aspect = kDefaultDisplayAspect,
+      u32 vertical_inset = 0);
   NativeRenderer& Native();
 
   static std::optional<u32> FrameByteCount(i32 width, i32 height);
@@ -176,6 +177,7 @@ struct PresentedFrame {
   i32 height = 0;
   float aspect = Device::kDefaultDisplayAspect;
   std::optional<NativeTargetHandle> native;
+  u32 vertical_inset = 0;
 
   Presentation Present(Device& gpu, bool enabled) const;
 };

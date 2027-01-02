@@ -134,14 +134,15 @@ Armor sets** adds a separate picker while you hold R2. Both default to Off. See
   Neither changes a load in progress.
 - **Aspect ratio** starts at **4:3**. Choose **16:9**, **16:10** or **21:9**
   to see more of the room on both sides without changing the camera distance.
-  The field, HUD, command list and inventory use the wider space. Room
-  changes, chests and combat keep the selected aspect.
+  **16:9 field fit > Fill** removes the top and bottom margins by showing
+  398 by 224 active pixels instead of 426 by 240. You see slightly less at
+  the sides, not less HUD. Movies and other ratios are unchanged.
 - **Wide scenes** expands story cameras and may expose unfinished scenery.
   **Scene edges** chooses Soft (default) or Sharp black sides for protected
   4:3 field scenes. Both keep the short sweep. Movies and fixed artwork
   keep their original framing.
 - **Resolution Scaling** starts at 1x. Choose 2x, 3x, 4x, 6x or 9x. At 9x
-  the 16:9 field is 3834 by 2160 (the original center stays pixel aligned).
+  a standard 16:9 field is 3834 by 2160.
   That is 81 times the pixels of 1x. Lower the scale on slower GPUs.
   Textures and movie frames are unchanged.
 - **Room detail** starts at **Original**. **High** keeps the full room textures

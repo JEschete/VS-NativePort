@@ -1295,13 +1295,27 @@ bool LiveTextureStability() noexcept {
 }
 
 int FieldText::DisplayedSide() const noexcept {
-  if (impl_->loading) {
-    const auto selected = impl_->gpu.Presentation();
-    if (selected && selected->target == impl_->loading->target) {
-      return static_cast<int>(impl_->loading->side);
-    }
+  const auto selected = impl_->gpu.Presentation();
+  if (!selected) return 0;
+  if (impl_->loading && selected->target == impl_->loading->target) {
+    return static_cast<int>(impl_->loading->side);
   }
-  return impl_->active ? static_cast<int>(impl_->active->side) : 0;
+  return impl_->active &&
+                 std::ranges::contains(impl_->active->targets, selected->target)
+             ? static_cast<int>(impl_->active->side)
+             : 0;
+}
+
+FieldWindow FieldText::DisplayedWindow() const noexcept {
+  const int side = DisplayedSide();
+  const auto width = FieldView(static_cast<unsigned>(side)).width;
+  if (side == static_cast<int>(FieldAspect::kFill16x9)) {
+    // 398 is the nearest even 16:9 width for the 224 active lines.
+    constexpr float kWide = 16.0f / 9.0f;
+    return {width, kHeight, kMargin, kWide};
+  }
+  return {width, kTarget.height, 0,
+          static_cast<float>(width) / static_cast<float>(kTarget.height)};
 }
 
 void FieldText::FrameScene(bool expandable, bool authored) {
@@ -1322,7 +1336,7 @@ std::expected<void, std::string> FieldText::SetAspect(FieldAspect aspect) {
     impl_->requested.reset();
   } else {
     if (aspect != FieldAspect::k16x9 && aspect != FieldAspect::k16x10 &&
-        aspect != FieldAspect::k21x9) {
+        aspect != FieldAspect::k21x9 && aspect != FieldAspect::kFill16x9) {
       return std::unexpected("unsupported field aspect");
     }
     try {
