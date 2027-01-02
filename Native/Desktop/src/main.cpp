@@ -893,6 +893,8 @@ class HostEnhancements {
     const auto notice = input_.ControllerNotice();
     gpu.SetNotice(notice.empty() ? std::string_view(counter_) : notice,
                   notice.empty());
+    // Pace completed pictures, not the start of variable-cost game ticks.
+    WaitForFrame();
     const auto result = (sampled ? intermediate : base).Present(gpu, shown);
     if (result != Render::Presentation::kTemporarilyUnavailable) {
       Presented(tick, sampled);
@@ -1484,7 +1486,6 @@ int RunGame(const RunSettings& settings, HostEnhancements& enhancements,
   };
   bool running = true;
   while (running) {
-    enhancements.WaitForFrame();
     if (!pump()) break;
     if (clock.Paused()) {
       field_text.DiscardMotion();
