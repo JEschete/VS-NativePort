@@ -133,18 +133,18 @@ void PrintCommands() {
   std::puts(
       "usage:\n"
       "  VS.Extract pipeline <disc.cue> <stage> <outdir> [--ffmpeg "
-      "<ffmpeg.exe>]\n"
+      "<ffmpeg>]\n"
       "  VS.Extract stage <disc.cue> <stage>\n"
       "  VS.Extract verify-stage <stage>\n"
-      "  VS.Extract convert <stage> <outdir> [--ffmpeg <ffmpeg.exe>]\n"
+      "  VS.Extract convert <stage> <outdir> [--ffmpeg <ffmpeg>]\n"
       "  VS.Extract validate <outdir> [--strict-no-binary-deps | "
       "--runtime-only]\n"
       "  VS.Extract room-preview <datadir> <room-id> <new-folder>\n"
       "  VS.Extract list    <disc.cue|disc.chd|folder>\n"
       "  VS.Extract streams <disc.cue|disc.chd|folder> <outdir> [--ffmpeg "
-      "<ffmpeg.exe>]\n"
+      "<ffmpeg>]\n"
       "  VS.Extract extract <disc.cue|disc.chd|folder> <outdir> [--ffmpeg "
-      "<ffmpeg.exe>]\n"
+      "<ffmpeg>]\n"
       "  VS.Extract catalogs <datadir>\n"
       "  VS.Extract images   <datadir> [--force]\n"
       "  VS.Extract menu-images <datadir> [--force]\n"
@@ -543,7 +543,7 @@ int UpgradeAuthoring(const fs::path& root) {
   return UpgradeNamedReferences(root);
 }
 
-// --ffmpeg <path>, else ffmpeg.exe on PATH.
+// --ffmpeg <path>, else the platform executable on PATH.
 std::optional<fs::path> FindFfmpeg(int argc, char** argv) {
   for (int i = 1; i + 1 < argc; ++i) {
     if (std::string_view(argv[i]) == "--ffmpeg") {
@@ -551,12 +551,19 @@ std::optional<fs::path> FindFfmpeg(int argc, char** argv) {
     }
   }
   const char* path = std::getenv("PATH");
+#ifdef _WIN32
+  constexpr char kSeparator = ';';
+  constexpr auto kExecutable = "ffmpeg.exe";
+#else
+  constexpr char kSeparator = ':';
+  constexpr auto kExecutable = "ffmpeg";
+#endif
   std::string_view dirs = path ? path : "";
   std::error_code ec;
   while (!dirs.empty()) {
-    const usize sep = dirs.find(';');
+    const usize sep = dirs.find(kSeparator);
     const fs::path candidate =
-        fs::path(std::string(dirs.substr(0, sep))) / "ffmpeg.exe";
+        fs::path(std::string(dirs.substr(0, sep))) / kExecutable;
     if (!candidate.parent_path().empty() && fs::exists(candidate, ec)) {
       return candidate;
     }
@@ -1866,6 +1873,7 @@ int Run(int argc, char** argv) {
   return Usage();
 }
 
+#ifdef _WIN32
 int wmain(int argc, wchar_t** argv) try {
   std::vector<std::string> values;
   values.reserve(argc);
@@ -1875,6 +1883,10 @@ int wmain(int argc, wchar_t** argv) try {
   std::vector<char*> arguments;
   for (auto& value : values) arguments.push_back(value.data());
   return Run(argc, arguments.data());
+#else
+int main(int argc, char** argv) try {
+  return Run(argc, argv);
+#endif
 } catch (const std::exception& error) {
   std::fprintf(stderr, "extract: %s\n", error.what());
   return 1;

@@ -1,7 +1,14 @@
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <Windows.h>
+#else
+#include <sys/file.h>
+#include <unistd.h>
+
+#include <chrono>
+#endif
 
 #include <atomic>
 #include <cstdio>
@@ -39,9 +46,17 @@ struct TemporaryDirectory {
 
   TemporaryDirectory() {
     static std::atomic<unsigned> sequence{0};
+#ifdef _WIN32
     root = fs::temp_directory_path() /
            std::format("vs-native-save-{}-{}-{}", GetCurrentProcessId(),
                        GetTickCount64(), sequence.fetch_add(1));
+#else
+    root =
+        fs::temp_directory_path() /
+        std::format("vs-native-save-{}-{}-{}", getpid(),
+                    std::chrono::steady_clock::now().time_since_epoch().count(),
+                    sequence.fetch_add(1));
+#endif
     REQUIRE(fs::create_directory(root));
   }
 
@@ -61,6 +76,7 @@ struct TemporaryDirectory {
   }
 };
 
+#ifdef _WIN32
 struct CloseHandleDeleter {
   void operator()(HANDLE handle) const {
     if (!CloseHandle(handle)) {
@@ -72,13 +88,23 @@ struct CloseHandleDeleter {
 };
 using Handle = std::unique_ptr<void, CloseHandleDeleter>;
 
-Handle OpenLocked(const fs::path& path, DWORD sharing) {
+Handle OpenLocked(const fs::path& path, bool allow_read) {
   const HANDLE handle =
-      CreateFileW(path.c_str(), GENERIC_READ, sharing, nullptr, OPEN_ALWAYS,
-                  FILE_ATTRIBUTE_NORMAL, nullptr);
+      CreateFileW(path.c_str(), GENERIC_READ, allow_read ? FILE_SHARE_READ : 0,
+                  nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
   REQUIRE(handle != INVALID_HANDLE_VALUE);
   return Handle(handle);
 }
+#else
+auto OpenLocked(const fs::path& path, bool allow_read) {
+  std::unique_ptr<std::FILE, decltype(&std::fclose)> file(
+      std::fopen(path.c_str(), "a+"), &std::fclose);
+  REQUIRE(file);
+  REQUIRE(flock(fileno(file.get()),
+                (allow_read ? LOCK_SH : LOCK_EX) | LOCK_NB) == 0);
+  return file;
+}
+#endif
 
 void Put(const fs::path& path, std::string_view data) {
   std::ofstream output(path, std::ios::binary | std::ios::trunc);
@@ -344,7 +370,7 @@ TEST_CASE("A failed primary commit preserves both the old save and backup",
   const auto path = store->SlotPath(4);
   REQUIRE(path);
   REQUIRE(store->Save(4, "v1:first", Validate));
-  auto handle = OpenLocked(*path, FILE_SHARE_READ);
+  auto handle = OpenLocked(*path, true);
   const auto failed = store->Save(4, "v1:second", Validate);
   REQUIRE_FALSE(failed);
   CHECK(failed.error().find("Commit") != std::string::npos);
@@ -364,7 +390,7 @@ TEST_CASE("A failed backup commit never replaces the current save",
   REQUIRE(path);
   REQUIRE(store->Save(5, "v1:first", Validate));
   REQUIRE(store->Save(5, "v1:second", Validate));
-  const auto handle = OpenLocked(Backup(*path), FILE_SHARE_READ);
+  const auto handle = OpenLocked(Backup(*path), true);
   CHECK_FALSE(store->Save(5, "v1:third", Validate));
   CHECK(Get(*path) == "v1:second");
   CHECK(Get(Backup(*path)) == "v1:first");
@@ -381,7 +407,7 @@ TEST_CASE(
   REQUIRE(path);
   auto lock_path = *path;
   lock_path += L".lock";
-  const auto handle = OpenLocked(lock_path, 0);
+  const auto handle = OpenLocked(lock_path, false);
   const auto locked = store->Save(6, "v1:first", Validate);
   REQUIRE_FALSE(locked);
   CHECK(locked.error().find("Lock") != std::string::npos);

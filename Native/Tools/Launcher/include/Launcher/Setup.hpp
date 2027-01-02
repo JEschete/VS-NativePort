@@ -46,7 +46,7 @@ struct CloseDiscHandle {
 struct VerifiedDisc {
   std::filesystem::path image;
   std::string sha256;
-  // Denies writes/deletion until extraction and output verification finish.
+  // Denies writes/deletion on Windows; Linux holds an advisory shared lock.
   std::unique_ptr<void, CloseDiscHandle> read_lock;
 };
 

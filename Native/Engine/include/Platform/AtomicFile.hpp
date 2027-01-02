@@ -8,7 +8,7 @@
 
 namespace VS::Platform {
 
-// Windows ordinal, case-insensitive ordering for already normalized paths.
+// Normalized path ordering: Windows ordinal case-insensitive, Linux bytewise.
 // A platform comparison failure throws std::system_error.
 [[nodiscard]] std::strong_ordering CompareFilePaths(
     const std::filesystem::path& left, const std::filesystem::path& right);

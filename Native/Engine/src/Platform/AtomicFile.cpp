@@ -1,6 +1,8 @@
 #include "Platform/AtomicFile.hpp"
 
+#ifdef _WIN32
 #include <Windows.h>
+#endif
 
 #include <atomic>
 #include <chrono>
@@ -29,6 +31,7 @@ std::string CleanTemporary(const std::filesystem::path& temporary,
 
 std::strong_ordering CompareFilePaths(const std::filesystem::path& left,
                                       const std::filesystem::path& right) {
+#ifdef _WIN32
   const int compared =
       CompareStringOrdinal(left.c_str(), -1, right.c_str(), -1, TRUE);
   switch (compared) {
@@ -43,6 +46,9 @@ std::strong_ordering CompareFilePaths(const std::filesystem::path& left,
                               std::system_category(),
                               "cannot compare file paths");
   }
+#else
+  return left.native() <=> right.native();
+#endif
 }
 
 std::expected<void, std::string> WriteFileAtomically(

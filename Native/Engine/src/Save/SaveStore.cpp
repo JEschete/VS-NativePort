@@ -1,9 +1,19 @@
 #include "Save/SaveStore.hpp"
 
+#ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <Windows.h>
+#else
+#include <fcntl.h>
+#include <sys/file.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <cerrno>
+#include <cstdlib>
+#endif
 
 #include <atomic>
 #include <cstdint>
@@ -30,6 +40,7 @@ std::string FileError(std::string_view operation, const fs::path& path,
   return std::format("{} '{}': {}", operation, PathText(path), detail);
 }
 
+#ifdef _WIN32
 std::string WindowsError(std::string_view operation, const fs::path& path,
                          DWORD code) {
   return FileError(operation, path,
@@ -45,6 +56,7 @@ struct CloseFile {
   }
 };
 using FileHandle = std::unique_ptr<void, CloseFile>;
+#endif
 
 fs::path BackupPath(fs::path path) {
   path += L".bak";
@@ -92,6 +104,7 @@ std::expected<std::string, std::string> Read(const fs::path& path,
   return data;
 }
 
+#ifdef _WIN32
 std::expected<FileHandle, std::string> Lock(const fs::path& slot) {
   auto path = slot;
   path += L".lock";
@@ -104,6 +117,59 @@ std::expected<FileHandle, std::string> Lock(const fs::path& slot) {
   }
   return FileHandle(handle);
 }
+#else
+std::string SystemError(std::string_view operation, const fs::path& path,
+                        int error) {
+  return FileError(operation, path, std::generic_category().message(error));
+}
+
+struct Descriptor {
+  int fd = -1;
+  ~Descriptor() {
+    if (fd >= 0 && close(fd) != 0) {
+      SDL_LogWarn(SDL_LOG_CATEGORY_SYSTEM, "Save descriptor close failed: %d",
+                  errno);
+    }
+  }
+  Descriptor() = default;
+  Descriptor(const Descriptor&) = delete;
+  Descriptor& operator=(const Descriptor&) = delete;
+};
+
+struct SlotLock {
+  Descriptor file;
+  fs::path owned_path;
+  ~SlotLock() {
+    if (!owned_path.empty() && unlink(owned_path.c_str()) != 0) {
+      SDL_LogWarn(SDL_LOG_CATEGORY_SYSTEM, "Save lock cleanup failed: %d",
+                  errno);
+    }
+  }
+};
+
+std::expected<std::unique_ptr<SlotLock>, std::string> Lock(
+    const fs::path& slot) {
+  const auto path = slot.string() + ".lock";
+  auto lock = std::make_unique<SlotLock>();
+  constexpr int kFlags = O_RDWR | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK;
+  auto& fd = lock->file.fd;
+  fd = open(path.c_str(), kFlags | O_CREAT | O_EXCL, S_IRUSR | S_IWUSR);
+  const bool created = fd >= 0;
+  if (!created && errno == EEXIST) fd = open(path.c_str(), kFlags);
+  if (fd < 0 || flock(fd, LOCK_EX | LOCK_NB) != 0) {
+    return std::unexpected(SystemError("Lock", path, errno));
+  }
+  // A concurrent writer can unlink a lock between our open and flock.
+  struct stat info{};
+  if (fstat(fd, &info) != 0)
+    return std::unexpected(SystemError("Lock", path, errno));
+  if (!S_ISREG(info.st_mode) || info.st_nlink != 1) {
+    return std::unexpected(FileError("Lock", path, "not a single linked file"));
+  }
+  if (created) lock->owned_path = path;
+  return lock;
+}
+#endif
 
 std::string RemoveTemporary(const fs::path& path, std::string message) {
   std::error_code error;
@@ -114,6 +180,7 @@ std::string RemoveTemporary(const fs::path& path, std::string message) {
   return message;
 }
 
+#ifdef _WIN32
 std::expected<void, std::string> WriteBuffer(HANDLE handle,
                                              const fs::path& path,
                                              std::string_view data) {
@@ -160,6 +227,48 @@ std::expected<void, std::string> WriteAtomic(const fs::path& path,
   }
   return {};
 }
+#else
+std::expected<void, std::string> WriteAtomic(const fs::path& path,
+                                             std::string_view data) {
+  Descriptor directory;
+  directory.fd =
+      open(path.parent_path().c_str(), O_DIRECTORY | O_RDONLY | O_CLOEXEC);
+  if (directory.fd < 0)
+    return std::unexpected(SystemError("Open directory", path, errno));
+  Descriptor previous;
+  previous.fd =
+      open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+  if (previous.fd < 0 ? errno != ENOENT
+                      : flock(previous.fd, LOCK_EX | LOCK_NB) != 0) {
+    return std::unexpected(SystemError("Commit", path, errno));
+  }
+  auto temporary = path.string() + ".XXXXXX.tmp";
+  Descriptor file;
+  file.fd = mkostemps(temporary.data(), 4, O_CLOEXEC);
+  if (file.fd < 0)
+    return std::unexpected(SystemError("Create temporary", path, errno));
+  const auto failed = [&](std::string_view operation, int error) {
+    return std::unexpected(
+        RemoveTemporary(temporary, SystemError(operation, path, error)));
+  };
+  while (!data.empty()) {
+    const auto count = write(file.fd, data.data(), data.size());
+    if (count < 0 && errno == EINTR) continue;
+    if (count <= 0) return failed("Write", count == 0 ? EIO : errno);
+    data.remove_prefix(static_cast<std::size_t>(count));
+  }
+  if (fsync(file.fd) != 0) return failed("Flush", errno);
+  if (close(std::exchange(file.fd, -1)) != 0)
+    return failed("Close temporary", errno);
+  if (rename(temporary.c_str(), path.c_str()) != 0)
+    return failed("Commit", errno);
+  if (fsync(directory.fd) != 0) {
+    return std::unexpected(
+        SystemError("Committed but directory flush failed", path, errno));
+  }
+  return {};
+}
+#endif
 }  // namespace
 
 SaveStore::SaveStore(fs::path root) : m_root_(std::move(root)) {}

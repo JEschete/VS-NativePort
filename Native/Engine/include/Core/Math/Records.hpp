@@ -10,8 +10,12 @@
 // state. Plan section 6.1 replaces them with typed value types.
 namespace VS::Core::Math {
 
-// Compatibility entry points require the Win32 long ABI for 32-bit words.
+// Keep the Win32 calling convention without widening records on LP64.
+#ifdef _WIN32
 using Word = long;  // NOLINT(runtime/int, google-runtime-int): Win32 ABI word
+#else
+using Word = std::int32_t;
+#endif
 
 // Rotation rows and columns, and translation components.
 inline constexpr std::size_t kRecordAxes = 3;

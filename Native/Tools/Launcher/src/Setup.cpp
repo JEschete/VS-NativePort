@@ -1,6 +1,8 @@
 #include "Launcher/Setup.hpp"
 
+#ifdef _WIN32
 #include <Windows.h>
+#endif
 
 #include <algorithm>
 #include <cctype>
@@ -49,6 +51,7 @@ Result RegularFile(const fs::path& path) {
   return {};
 }
 
+#ifdef _WIN32
 std::expected<nlohmann::json, std::string> ReadJson(const fs::path& path) {
   std::ifstream input(path, std::ios::binary);
   if (!input) return std::unexpected("Cannot read " + PathText(path));
@@ -99,6 +102,7 @@ fs::path ExtractPath(const fs::path& installation) {
   return installation / "VS.Extract.exe";
 #endif
 }
+#endif
 }  // namespace
 
 Result VerifyExtractedAssets(const fs::path& data, const Content::Disc& disc,
@@ -177,6 +181,7 @@ std::optional<fs::path> BinBesideCue(const fs::path& cue) {
   return only;
 }
 
+#ifdef _WIN32
 Result WritableSaves(const fs::path& path) {
   const auto store = Save::SaveStore::Open(path);
   if (!store) return std::unexpected(store.error());
@@ -203,6 +208,7 @@ Result WritableSaves(const fs::path& path) {
   return {};
 }
 
+#endif
 struct CueSheet {
   CuePolicy policy;
   fs::path image;
@@ -304,6 +310,7 @@ struct CueSheet {
   }
 };
 
+#ifdef _WIN32
 Result ProbeFfmpeg(const fs::path& ffmpeg, const fs::path& log) {
   if (auto result = RegularFile(ffmpeg); !result) {
     return std::unexpected(
@@ -462,8 +469,10 @@ fs::path LocalSavePath(const fs::path& state, const fs::path& saves) {
   return saves.empty() ? state / "saves"
                        : (saves.is_absolute() ? saves : state / saves);
 }
+#endif
 }  // namespace
 
+#ifdef _WIN32
 Result WriteImportedAssetInventory(const fs::path& staging,
                                    const VerifiedDisc& source,
                                    const Progress& progress) {
@@ -574,6 +583,7 @@ Result ActivateAssets(const fs::path& staging, const fs::path& data,
   return std::unexpected("Cannot activate prepared assets: " + error.message());
 }
 
+#endif
 std::expected<fs::path, std::string> ValidateCue(const fs::path& cue,
                                                  CuePolicy policy) {
   if (Upper(PathText(cue.extension())) != ".CUE") {
@@ -608,6 +618,7 @@ std::expected<fs::path, std::string> ValidateCue(const fs::path& cue,
   return fs::absolute(sheet.image).lexically_normal();
 }
 
+#ifdef _WIN32
 fs::path FindFfmpeg() {
   std::vector<wchar_t> buffer(kLongestPathCharacters);
   const DWORD length =
@@ -906,4 +917,5 @@ std::vector<std::string> GameArguments(const fs::path& installation,
   }
   return arguments;
 }
+#endif
 }  // namespace VS::Launcher

@@ -2,10 +2,9 @@
 
 ## Current state
 
-`main` through `556322624` includes the unified Config menu and bounded
-[translucent draws](https://github.com/JEschete/VS-NativePort/issues/813). The latest
-[public playtest](https://github.com/JEschete/VS-NativePort/releases/tag/0.2.0)
-is still **0.2.0**. Later commits are not in that download.
+Windows [public playtest 0.2.1](https://github.com/JEschete/VS-NativePort/releases/tag/0.2.1)
+is tagged at `44d552c88`. It includes the unified Config menu and bounded
+[translucent draws](https://github.com/JEschete/VS-NativePort/issues/813).
 Versions earlier than 0.1.0 need a [clean installation](TESTER_RELEASE.md#upgrading-to-021).
 The 0.1.0 and 0.2.0 launchers can update in place. Vanilla is the default.
 Enhanced settings remain dormant in Vanilla.
@@ -65,8 +64,11 @@ Enhanced settings remain dormant in Vanilla.
   [Quick files](https://github.com/JEschete/VS-NativePort/issues/806) require an
   enabled save point. [HD text](https://github.com/JEschete/VS-NativePort/issues/810)
   reconstructs the imported glyphs, not an external font pack.
-- Publish Windows 0.2.1 with release notes before starting
-  [Linux](https://github.com/JEschete/VS-NativePort/issues/807).
+- The [Linux source build](../README.md#linux-x86-64) targets Ubuntu x86-64
+  Desktop and command-line extraction, not the Win32 launcher, updates or raw
+  card UI. [#807](https://github.com/JEschete/VS-NativePort/issues/807) used
+  software Vulkan and dummy audio. Physical GPU, sound and controller checks
+  remain open; no Linux package was added to the Windows release.
 - Wide scenes may expose unfinished scenery. Close zoom has no wall collision.
   Gear matching uses carried slots and part identities, not persistent unique
   IDs. Shield memory lasts one session. Raw card transfers support USA

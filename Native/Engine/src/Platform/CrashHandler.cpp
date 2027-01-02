@@ -2,10 +2,16 @@
 
 #include <memory>
 
+#ifdef _WIN32
 // clang-format off: DbgHelp requires the Windows SDK types first.
 #include <Windows.h>
 #include <DbgHelp.h>
 // clang-format on
+#pragma comment(lib, "dbghelp.lib")
+#else
+#include <dlfcn.h>
+#include <execinfo.h>
+#endif
 
 #include <chrono>
 #include <cinttypes>
@@ -22,27 +28,29 @@
 
 #include "Core/Log.hpp"
 
-#pragma comment(lib, "dbghelp.lib")
-
 namespace {
+constexpr int kWatchdogSeconds = 10;
+constexpr int kWatchdogExitCode = 124;
+constexpr int kTerminationExitCode = 3;
+#ifdef _WIN32
 constexpr ULONG kSymbolNameCapacity = 256;
 constexpr int kCrashFrameLimit = 48;
 constexpr ULONG kCapturedFrameLimit = 32;
 constexpr USHORT kLoggedFrameLimit = 16;
 constexpr std::size_t kWindowsPathCapacity = 32768;
-constexpr int kWatchdogSeconds = 10;
-constexpr int kWatchdogExitCode = 124;
-constexpr int kTerminationExitCode = 3;
 constexpr int kWatchFrameLimit = 10;
 constexpr int kWatchHitLimit = 32;
 constexpr unsigned kDebugConditionShift = 16;
 constexpr unsigned kDebugLengthShift = 18;
+#endif
 }  // namespace
 
 namespace VS::Platform {
 
 struct ProgressWatchdog::State {
+#ifdef _WIN32
   HANDLE thread = nullptr;
+#endif
   std::mutex mutex;
   std::condition_variable changed;
   std::chrono::steady_clock::time_point progress =
@@ -51,7 +59,8 @@ struct ProgressWatchdog::State {
   bool stopped = false;
   std::thread worker;
 
-  void Report() {
+  void Report(std::uint64_t stalled_tick) {
+#ifdef _WIN32
     CONTEXT context{};
     context.ContextFlags = CONTEXT_FULL;
     bool captured = false;
@@ -66,10 +75,10 @@ struct ProgressWatchdog::State {
         std::filesystem::path(executable).parent_path() / "vs-native-hang.log";
     std::FILE* report = _wfopen(path.c_str(), L"w");
     if (report == nullptr) return;
-    std::fprintf(report,
-                 "No logical progress for %d seconds; tick=%" PRIu64
-                 "; context=%s\n",
-                 kWatchdogSeconds, tick, captured ? "captured" : "unavailable");
+    std::fprintf(
+        report,
+        "No logical progress for %d seconds; tick=%" PRIu64 "; context=%s\n",
+        kWatchdogSeconds, stalled_tick, captured ? "captured" : "unavailable");
     if (captured) {
       HANDLE process = GetCurrentProcess();
       SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
@@ -110,12 +119,18 @@ struct ProgressWatchdog::State {
       }
     }
     std::fclose(report);
+#else
+    std::fprintf(stderr, "No progress for %d seconds at tick %" PRIu64 "\n",
+                 kWatchdogSeconds, stalled_tick);
+    std::fflush(stderr);
+#endif
   }
 };
 
 ProgressWatchdog::ProgressWatchdog(bool enabled) {
   if (!enabled) return;
   m_state_ = std::make_unique<State>();
+#ifdef _WIN32
   if (!DuplicateHandle(
           GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(),
           &m_state_->thread,
@@ -124,6 +139,7 @@ ProgressWatchdog::ProgressWatchdog(bool enabled) {
     m_state_.reset();
     return;
   }
+#endif
   State* state = m_state_.get();
   state->worker = std::thread([state] {
     std::unique_lock lock(state->mutex);
@@ -132,8 +148,9 @@ ProgressWatchdog::ProgressWatchdog(bool enabled) {
       if (!state->changed.wait_until(
               lock, observed + std::chrono::seconds(kWatchdogSeconds),
               [&] { return state->stopped || state->progress != observed; })) {
+        const auto tick = state->tick;
         lock.unlock();
-        state->Report();
+        state->Report(tick);
         std::_Exit(kWatchdogExitCode);
       }
     }
@@ -148,7 +165,9 @@ ProgressWatchdog::~ProgressWatchdog() {
   }
   m_state_->changed.notify_one();
   m_state_->worker.join();
+#ifdef _WIN32
   CloseHandle(m_state_->thread);
+#endif
 }
 
 void ProgressWatchdog::Pulse(std::uint64_t tick) {
@@ -161,6 +180,7 @@ void ProgressWatchdog::Pulse(std::uint64_t tick) {
   m_state_->changed.notify_one();
 }
 
+#ifdef _WIN32
 namespace {
 
 void LogStackFrame(HANDLE process, DWORD64 address, Core::LogLevel level,
@@ -238,7 +258,9 @@ LONG WINAPI OnCrash(EXCEPTION_POINTERS* info) {
 
 }  // namespace
 
+#endif
 void InstallCrashHandler() {
+#ifdef _WIN32
   SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
   SetUnhandledExceptionFilter(&OnCrash);
   _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
@@ -246,6 +268,7 @@ void InstallCrashHandler() {
     LogCallStack("runtime abort");
     std::_Exit(kTerminationExitCode);
   });
+#endif
   std::set_terminate([] {
     if (const auto error = std::current_exception()) {
       try {
@@ -262,6 +285,7 @@ void InstallCrashHandler() {
 }
 
 void LogCallStack(const char* why) {
+#ifdef _WIN32
   void* frames[kCapturedFrameLimit];
   const USHORT count =
       CaptureStackBackTrace(1, kCapturedFrameLimit, frames, nullptr);
@@ -277,9 +301,17 @@ void LogCallStack(const char* why) {
     LogStackFrame(process, reinterpret_cast<DWORD64>(frames[index]),
                   Core::LogLevel::Warn, "stack", index);
   }
+#else
+  constexpr int kFrames = 32;
+  void* frames[kFrames];
+  const int count = backtrace(frames, kFrames);
+  VS::Core::LogWarn("stack", "{}", why);
+  for (int i = 1; i < count; ++i) LogAddress(frames[i]);
+#endif
 }
 
 void LogAddress(const void* address) {
+#ifdef _WIN32
   HANDLE process = GetCurrentProcess();
   SymSetOptions(SYMOPT_LOAD_LINES | SYMOPT_UNDNAME | SYMOPT_DEFERRED_LOADS);
   SymInitialize(process, nullptr, TRUE);
@@ -293,10 +325,16 @@ void LogAddress(const void* address) {
     VS::Core::LogError("render", "address {} is {} +0x{:X}", address,
                        symbol->Name, displacement);
   }
+#else
+  Dl_info info{};
+  const bool found = dladdr(address, &info) != 0 && info.dli_sname;
+  VS::Core::LogWarn("stack", "{} {}", address, found ? info.dli_sname : "?");
+#endif
 }
 
 }  // namespace VS::Platform
 
+#ifdef _WIN32
 namespace {
 
 constexpr DWORD kWatchRequest = 0xE0564157;  // private exception code: "set the
@@ -395,5 +433,6 @@ void WatchWrites(const void* address, int bytes) {
 void Platform_WatchWrites(const void* address, int bytes) {
   VS::Platform::WatchWrites(address, bytes);
 }
+#endif
 
 void Platform_LogCallStack(const char* why) { VS::Platform::LogCallStack(why); }

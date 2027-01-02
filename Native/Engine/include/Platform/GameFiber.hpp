@@ -1,6 +1,9 @@
 #pragma once
 
 #include <exception>
+#ifndef _WIN32
+#include <memory>
+#endif
 
 #include "Core/Types.hpp"
 
@@ -19,7 +22,7 @@ struct FiberCancelled {};
 // FiberCancelled from its pending wait, so every frame unwinds and runs its
 // destructors before the fiber is deleted. A wait reached while that unwinds
 // returns at once. Any other exception that leaves the entry is logged with the
-// throwing call stack and rethrown on the host by Resume(). Destroying the
+// throw site on Windows and rethrown on the host by Resume(). Destroying the
 // fiber from inside the game terminates the process.
 // Address-sanitized builds register both stacks before entry and notify every
 // switch; stack discovery does not run the game's entry function.
@@ -50,17 +53,26 @@ class GameFiber {
   static bool InGame();
 
  private:
+#ifdef _WIN32
   static void __stdcall Start(void* self);
   static void RunEntry(GameFiber* fiber);
   int LogThrowSite(u32 code) const;
+#else
+  struct Contexts;
+  static void Start();
+#endif
   void SwitchIn();
   // Cancel() from the host without its diagnostics, so the destructor cannot
   // throw. Returns whether it discarded the game's exception.
   bool Unwind() noexcept;
 
   Entry m_entry_;
+#ifdef _WIN32
   void* m_fiber_ = nullptr;
   void* m_host_ = nullptr;
+#else
+  std::unique_ptr<Contexts> contexts_;
+#endif
   std::exception_ptr m_failure_;
   bool m_started_ = false;
   bool m_cancel_requested_ = false;

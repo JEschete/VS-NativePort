@@ -1,6 +1,7 @@
 # Building Vagrant Story Native
 
-This file is the single source of truth for getting from a fresh clone to a playable build.
+For the experimental native [Linux x86-64 build](../README.md#linux-x86-64),
+use CMake and Vulkan. The instructions below are for Windows x64.
 **Keep it current:** any change to prerequisites, scripts, dependencies, output layout or the extraction
 step must update this file in the same commit (plan D19).
 

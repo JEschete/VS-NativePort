@@ -73,8 +73,13 @@ class XaPlayback {
       VS::Core::LogError("audio", "XA playback requires an open audio device");
       return false;
     }
+#ifdef _WIN32
+    const auto open = drflac_open_file_w;
+#else
+    const auto open = drflac_open_file;
+#endif
     const std::unique_ptr<drflac, decltype(&drflac_close)> decoder(
-        drflac_open_file_w(path.c_str(), nullptr), drflac_close);
+        open(path.c_str(), nullptr), drflac_close);
     if (!decoder) {
       VS::Core::LogError("audio",
                          "cannot decode XA FLAC {}; run VS.Extract streams",

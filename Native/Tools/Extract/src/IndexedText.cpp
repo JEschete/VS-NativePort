@@ -136,7 +136,8 @@ std::expected<std::string, std::string> DecodeEntry(
   Bytes visible;
   if (PlaceholderPairs(id)) {
     while (!entry.empty()) {
-      if (std::ranges::starts_with(entry, kIgnoredPair)) {
+      if (entry.size() >= kIgnoredPair.size() &&
+          std::ranges::equal(entry.first(kIgnoredPair.size()), kIgnoredPair)) {
         entry = entry.subspan(kIgnoredPair.size());
       } else {
         visible.push_back(entry.front());

@@ -1710,6 +1710,7 @@ int RunDesktop(int argc, char** argv, Game::GameplayTrace* trace,
   }
   const auto data_root = LocateData(argc, argv);
   if (!data_root) {
+#ifdef _WIN32
     VS::Core::LogError("boot",
                        "no extracted data; run VS.Extract extract <disc> "
                        "Native\\data, or pass --data <dir>");
@@ -1719,6 +1720,13 @@ int RunDesktop(int argc, char** argv, Game::GameplayTrace* trace,
           "Open VS.Launcher.exe and press Play to prepare your own game disc.",
           nullptr);
     }
+#else
+    ReportStartupFailure(
+        "Game data not prepared",
+        "Run VS.Extract pipeline <disc.cue> <stage> <data> with your own "
+        "disc, then start VS.Desktop with --data <data>.",
+        app.Window());
+#endif
     return 1;
   }
   const bool verify_all =

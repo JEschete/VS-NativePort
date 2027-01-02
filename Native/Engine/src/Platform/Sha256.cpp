@@ -1,7 +1,11 @@
 #include "Platform/Sha256.hpp"
 
+#ifdef _WIN32
 #include <Windows.h>
 #include <bcrypt.h>
+#else
+#include <openssl/evp.h>
+#endif
 
 #include <algorithm>
 #include <cstddef>
@@ -15,6 +19,7 @@ namespace VS::Platform {
 
 std::expected<Core::Sha256Digest, std::string> Sha256Of(
     std::span<const std::byte> bytes) {
+#ifdef _WIN32
   BCRYPT_HASH_HANDLE hash = nullptr;
   NTSTATUS status = BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &hash, nullptr,
                                      0, nullptr, 0, 0);
@@ -43,6 +48,15 @@ std::expected<Core::Sha256Digest, std::string> Sha256Of(
                     static_cast<std::uint32_t>(status),
                     static_cast<std::uint32_t>(released)));
   }
+#else
+  Core::Sha256Digest digest{};
+  std::size_t size = 0;
+  if (EVP_Q_digest(nullptr, "SHA256", nullptr, bytes.data(), bytes.size(),
+                   digest.data(), &size) != 1 ||
+      size != digest.size()) {
+    return std::unexpected("OpenSSL SHA-256 failed");
+  }
+#endif
   return digest;
 }
 

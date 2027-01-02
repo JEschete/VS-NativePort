@@ -90,12 +90,16 @@ class MatroskaReader {
   std::expected<MovieTracks, std::string> Open(
       const std::filesystem::path& path) {
     const auto file = VS::Platform::PathText(path);
+#ifdef _WIN32
     m_input_.reset(_wfopen(path.c_str(), L"rb"));
+#else
+    m_input_.reset(std::fopen(path.c_str(), "rb"));
+#endif
     if (!m_input_) {
       return std::unexpected("cannot open " + file);
     }
     m_reader_ = std::make_unique<mkvparser::MkvReader>(m_input_.get());
-    i64 position = 0;
+    auto position = 0LL;  // libwebm takes long long&, also on LP64.
     mkvparser::EBMLHeader ebml;
     if (ebml.Parse(m_reader_.get(), position) < 0) {
       return std::unexpected(file + ": not a Matroska file");
