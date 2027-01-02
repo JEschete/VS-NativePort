@@ -74,6 +74,7 @@
 #include "Items/ItemRecords.hpp"
 #include "Render/Camera.hpp"
 #include "Render/UiPrimitives.hpp"
+#include "Save/NativeFiles.hpp"
 #include "Save/RuntimeSnapshot.hpp"
 #include "State/Location.hpp"
 #include "State/PlayTime.hpp"
@@ -2114,7 +2115,123 @@ void CheckCanceledStaticResume(const RuntimeFixture& fixture,
   Save::CancelResume();
   CHECK(LiveFingerprint(fixture) == before);
 }
+
+void TurnAcrossRoomBoundary(bool right, bool sync_view) {
+  auto state = VS::Field::LoadLiveFieldCameraState();
+  VS::Field::LiveCameraHost host(state);
+  auto& orbit = state.spherical;
+  orbit.values.yaw = right ? 0 : 3584;
+  auto& buttons = VS::Input::LiveControllerState().buttons;
+  const auto saved = std::exchange(buttons, VS::Input::ButtonState{});
+  buttons.previous = right ? VS::Field::kPadR1 : VS::Field::kPadL1;
+  VS::Field::UpdateCameraOrbitInput(host, state);
+  buttons = {};
+  for (int frame = 0; frame < 40 && orbit.motion.turn != 0; ++frame) {
+    VS::Field::UpdateCameraOrbitInput(host, state);
+  }
+  buttons = saved;
+  REQUIRE(orbit.motion.turn == 0);
+  REQUIRE(orbit.motion.target_yaw == (right ? -512 : 4096));
+  // Room entry uses the unsnapped target; the next frame syncs only the view.
+  orbit.values.yaw = orbit.motion.target_yaw;
+  VS::Field::SetCameraPositionFromAngles(state, orbit.values);
+  state.camera.angles.y = orbit.values.yaw;
+  if (sync_view) VS::Field::SyncCameraAnglesFromPosition(state, nullptr);
+  VS::Field::StoreLiveFieldCameraState(state);
+}
+
+void CheckRepeatSave(const RuntimeFixture& fixture, const Save::Files& files,
+                     const Save::Document& original) {
+  const auto bytes =
+      VS::test_support::ReadTestFile(files.Root() / "slot06.vssave");
+  Save::Document again{1, 0, fixture.Capture()};
+  CHECK(Save::SameDocument(original, again) == true);
+  ++again.generation;
+  REQUIRE(files.Write(6, again));
+  const auto repeated = files.Load(6);
+  REQUIRE(repeated);
+  CHECK(Save::SameDocument(again, repeated->document) == true);
+  CHECK(VS::test_support::ReadTestFile(files.Root() / "slot06.vssave.bak") ==
+        bytes);
+}
+
+void SaveAndResumeAfterTurn(RuntimeFixture& fixture) {
+  CAPTURE(fixture.player_model.instance.facing,
+          VS::Field::sphericalCamera.values.yaw,
+          VS::Field::sphericalCamera.motion.target_yaw);
+  const auto before = LiveFingerprint(fixture);
+  const Save::Document original{1, 0, fixture.Capture()};
+  CHECK(LiveFingerprint(fixture) == before);
+  const auto files = Save::Files::Open(fixture.content.root / "saves");
+  REQUIRE(files);
+  REQUIRE(files->Write(6, original));
+  const auto loaded = files->Load(6);
+  REQUIRE(loaded);
+  REQUIRE(Save::PrepareResume(loaded->document));
+  SimulateRoomEntryWork(fixture);
+  REQUIRE(Save::FinishResume());
+  CheckRepeatSave(fixture, *files, original);
+}
 }  // namespace
+
+TEST_CASE("A signed Ashley turn survives saving and reloading without moving",
+          "[save][runtime-snapshot][save-angles]") {
+  RuntimeFixture fixture;
+  fixture.player_model.instance.facing = 256;
+  VS::Actors::SetLiveActorYawTurn(0, -512, 0);
+  REQUIRE(fixture.player_model.instance.facing == -256);
+  SaveAndResumeAfterTurn(fixture);
+  CHECK(fixture.player_model.instance.facing == 3840);
+}
+
+TEST_CASE("A room inherits the target of a shoulder turn across zero",
+          "[save][runtime-snapshot][save-angles]") {
+  RuntimeFixture fixture;
+  const bool right = GENERATE(true, false);
+  const bool sync_view = GENERATE(true, false);
+  TurnAcrossRoomBoundary(right, sync_view);
+  auto expected = VS::Field::sphericalCamera;
+  expected.values.yaw = right ? 3584 : 0;
+  auto rendered = VS::Render::FrameScratchpad().camera;
+  if (!sync_view) rendered.angles.vy = expected.values.yaw;
+  SaveAndResumeAfterTurn(fixture);
+  CheckRestoredPlayer(fixture);
+  CheckOrbitRestored(expected, rendered);
+}
+
+TEST_CASE("Capture refuses an unset facing or an unrelated invalid view",
+          "[save][runtime-snapshot][save-angles]") {
+  RuntimeFixture fixture;
+  const bool actor = GENERATE(true, false);
+  if (actor) {
+    fixture.player_model.instance.facing =
+        std::numeric_limits<std::int16_t>::min();
+  } else {
+    VS::Render::FrameScratchpad().camera.angles.vy = -512;
+  }
+  const auto captured = Save::Capture(fixture.storage);
+  REQUIRE_FALSE(captured);
+  CHECK_THAT(captured.error(),
+             ContainsSubstring(actor ? "facing" : "view_angles[1]"));
+}
+
+TEST_CASE("Noncanonical document angles are diagnosed before resume",
+          "[save][runtime-snapshot][save-angles]") {
+  RuntimeFixture fixture;
+  Save::Document invalid{1, 0, fixture.Capture()};
+  const bool actor = GENERATE(true, false);
+  if (actor) {
+    invalid.state.location.facing = -256;
+  } else {
+    invalid.state.location.camera_yaw = 4096;
+  }
+  const auto result = Save::PrepareResume(invalid);
+  REQUIRE_FALSE(result);
+  CHECK_THAT(result.error(),
+             ContainsSubstring(actor ? "facing" : "camera_yaw"));
+  CHECK_THAT(result.error(), ContainsSubstring(actor ? "-256" : "4096"));
+  CHECK_FALSE(Save::ResumePending());
+}
 
 TEST_CASE("Card resume stages its door and clock and cancel restores both",
           "[save][runtime-snapshot][card-transfer]") {

@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+#include "Actors/ActorMotion.hpp"
 #include "Actors/ActorRecord.hpp"
 #include "Actors/ActorSpawningLive.hpp"
 #include "Actors/ActorStateLive.hpp"
@@ -248,6 +249,10 @@ Result ValidateLocation(const Location& location, const RoomFacts& room) {
 
 Result ValidateOrbitCamera(const Snapshot& state) {
   const auto& camera = state.camera;
+  if (camera.view_angles[1] < 0 || camera.view_angles[1] > kLastAngle) {
+    return std::unexpected(
+        std::format("invalid camera.view_angles[1]={}", camera.view_angles[1]));
+  }
   const int zoom_mode =
       state.ashley.camera_distance == kNearCameraDistance ? 1 : kFarZoomMode;
   if (camera.pitch < -kLastAngle || camera.pitch > kLastAngle ||
@@ -260,8 +265,7 @@ Result ValidateOrbitCamera(const Snapshot& state) {
       camera.tracking_speed < 0 ||
       camera.tracking_speed > kMaximumTrackingSpeed ||
       camera.view_angles[0] < -kQuarterTurn ||
-      camera.view_angles[0] > kQuarterTurn || camera.view_angles[1] < 0 ||
-      camera.view_angles[1] > kLastAngle || camera.view_angles[2] != 0) {
+      camera.view_angles[0] > kQuarterTurn || camera.view_angles[2] != 0) {
     return std::unexpected("unsupported or unfinished orbit camera state");
   }
   for (const auto value : camera.look_at) {
@@ -303,7 +307,12 @@ void CaptureCamera(Snapshot& state) {
   target.tracking_speed = source.tracking_speed;
   const auto& camera = VS::Render::FrameScratchpad().camera;
   target.look_at = {camera.look_at.vx, camera.look_at.vy, camera.look_at.vz};
-  target.view_angles = {camera.angles.vx, camera.angles.vy, camera.angles.vz};
+  // Room entry copies the unwrapped orbit target into the view until its
+  // first sync. An independently computed view must keep its own angle.
+  const auto view_yaw = camera.angles.vy == source.values.yaw
+                            ? state.location.camera_yaw
+                            : camera.angles.vy;
+  target.view_angles = {camera.angles.vx, view_yaw, camera.angles.vz};
 }
 
 void RestoreCamera(const Snapshot& state) {
@@ -372,14 +381,34 @@ Result ValidateModels(const Snapshot& state, const Content::DataStore& store) {
 }
 
 Result ValidateRuntimeValues(const Snapshot& state) {
-  if (state.location.zone == 0 || state.location.zone > kLastLocation ||
-      state.location.room > kLastLocation ||
-      state.location.scene > kLastScene || state.location.facing < 0 ||
-      state.location.facing > kLastAngle || state.location.camera_yaw < 0 ||
-      state.location.camera_yaw > kLastAngle ||
-      state.room_cache_slot >= state.room_cache.size() ||
-      state.play_ticks > kMaximumTicks) {
-    return std::unexpected("invalid location, angle, room-cache slot or clock");
+  const auto& location = state.location;
+  if (location.zone == 0 || location.zone > kLastLocation) {
+    return std::unexpected(
+        std::format("invalid location.zone={}", location.zone));
+  }
+  if (location.room > kLastLocation) {
+    return std::unexpected(
+        std::format("invalid location.room={}", location.room));
+  }
+  if (location.scene > kLastScene) {
+    return std::unexpected(
+        std::format("invalid location.scene={}", location.scene));
+  }
+  if (location.facing < 0 || location.facing > kLastAngle) {
+    return std::unexpected(
+        std::format("invalid location.facing={}", location.facing));
+  }
+  if (location.camera_yaw < 0 || location.camera_yaw > kLastAngle) {
+    return std::unexpected(
+        std::format("invalid location.camera_yaw={}", location.camera_yaw));
+  }
+  if (state.room_cache_slot >= state.room_cache.size()) {
+    return std::unexpected(
+        std::format("invalid room_cache_slot={}", state.room_cache_slot));
+  }
+  if (state.play_ticks > kMaximumTicks) {
+    return std::unexpected(
+        std::format("invalid play_ticks={}", state.play_ticks));
   }
   if (state.random.shuffle_index >= state.random.shuffle.size() ||
       std::ranges::any_of(state.random.shuffle, [](auto value) {
@@ -800,6 +829,9 @@ void ApplyClock(std::uint64_t ticks) {
 
 Result ValidateCaptureBoundary(const VS::Actors::ActorRecord& actor) {
   const auto& model = actor.instance;
+  if (std::bit_cast<std::uint16_t>(model.facing) == VS::Actors::kKeepFacing) {
+    return std::unexpected(std::format("unset live facing={}", model.facing));
+  }
   // func_8006C39C (146C.c:1893) freezes ordinary walk/turn intent in menus.
   // Resume rebuilds an idle actor at this position, not that transient intent.
   const bool menu_paused =
@@ -1131,8 +1163,16 @@ std::expected<Snapshot, std::string> Capture(
       static_cast<std::uint16_t>(VS::Field::zoneContext.scene_id);
   state.location.position = {model.position.vx, model.position.vy,
                              model.position.vz};
-  state.location.facing = model.facing;
-  state.location.camera_yaw = VS::Field::sphericalCamera.values.yaw;
+  // Immediate actor turns can be signed and room entry can inherit a target
+  // past a full turn. Only the checkpoint's current directions are unsigned.
+  const auto& orbit = VS::Field::sphericalCamera;
+  state.location.facing = model.facing & kLastAngle;
+  state.location.camera_yaw = orbit.values.yaw & kLastAngle;
+  if (state.location.facing != model.facing ||
+      state.location.camera_yaw != orbit.values.yaw) {
+    VS::Core::LogDebug("save", "wrapped facing={} camera_yaw={} target_yaw={}",
+                       model.facing, orbit.values.yaw, orbit.motion.target_yaw);
+  }
   state.location.floor_layer = model.current_tile_layer;
   state.location.previous_tile = {model.previous_tile_x, model.previous_tile_z,
                                   model.previous_tile_layer};

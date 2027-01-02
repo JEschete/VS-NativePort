@@ -12,8 +12,9 @@ namespace VS::Game::Save {
 // retain Field_CurrentSavePointId's floor-trigger and actor-state checks.
 // Schema3 supports static collision layers0/1 and quiescent orbit cameras.
 // A field menu may freeze horizontal walk/turn intent; only its position and
-// facing are saved, and the normal room spawn resumes idle. Capture is
-// read-only. Moving supports, attachment, active actor/camera motion,
+// facing are saved, and the normal room spawn resumes idle. Capture wraps
+// current facing and yaw into 0..4095 without changing live state or signed
+// turn history. Moving supports, attachment, active actor/camera motion,
 // first-person, non-orbit/custom projection and unfinished transitions remain
 // unsupported.
 std::expected<Snapshot, std::string> Capture(
