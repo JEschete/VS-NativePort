@@ -109,6 +109,36 @@ TEST_CASE("Wide HUD edits reach both edges and survive a narrower view",
   CHECK(editor.Bounds(b::HudItem::kMap).x == 327);
 }
 
+namespace {
+void SaveCenteredHealth(b::HudEditor& editor) {
+  const auto stock = editor.Bounds(b::HudItem::kHealth);
+  REQUIRE(editor.Begin());
+  editor.Grab(stock.x, stock.y);
+  editor.Drag(150, 100);
+  editor.Process(VS::Input::Triangle, 0);
+  REQUIRE(editor.Bounds(b::HudItem::kHealth) != stock);
+  REQUIRE(editor.Save());
+  REQUIRE(editor.Enable(true));
+}
+}  // namespace
+
+TEST_CASE("Menu gauges borrow stock positions without modifying field edits",
+          "[hud-layout][menu-hud]") {
+  b::HudEditor editor;
+  editor.BeginFrame(53);
+  const auto stock = editor.Bounds(b::HudItem::kHealth);
+  SaveCenteredHealth(editor);
+  const auto moved = editor.Bounds(b::HudItem::kHealth);
+  editor.BeginFrame(53, b::HudView::kMenu);
+  CHECK(editor.Bounds(b::HudItem::kHealth) == stock);
+  CHECK(editor.ShowLabels());
+  editor.BeginFrame(53, b::HudView::kOptions);
+  CHECK(editor.Bounds(b::HudItem::kHealth) == moved);
+  editor.BeginFrame(53);
+  CHECK(editor.Bounds(b::HudItem::kHealth) == moved);
+  CHECK_FALSE(editor.ShowLabels());
+}
+
 TEST_CASE("Buff icons and counts move as a group", "[hud-layout]") {
   b::HudEditor editor;
   REQUIRE(editor.Begin());
@@ -220,6 +250,23 @@ TEST_CASE("F01362 Live invisible state does not require unused render state",
   b::DrawLiveBattleHud();
   CHECK(fixture.frame.UsedWords() == 0);
   CHECK(VS::Battle::hudSlideOffset == 0x200000);
+}
+
+TEST_CASE(
+    "Only Enhanced Options lets the information panel cover limbs normally",
+    "[hud-orchestration-live][menu-hud]") {
+  f::LiveState fixture;
+  auto& box = std::span(VS::Menu::textBoxes)[7];
+  box.open_duration = 4;
+  box.state = 5;
+  auto& editor = b::LiveHudEditor();
+  editor.BeginFrame(0, b::HudView::kOptions);
+  b::DrawLiveBattleHud();
+  editor.BeginFrame();
+  const auto options = render_tests::ListedItems().size();
+  b::DrawLiveBattleHud();
+  CHECK(options == 15);
+  CHECK(render_tests::ListedItems().size() - options < options);
 }
 
 TEST_CASE("F01362 Live uses real limb colors and compact zero-risk font",

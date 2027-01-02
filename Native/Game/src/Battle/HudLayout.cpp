@@ -198,8 +198,9 @@ bool HudEditor::Begin() {
   return true;
 }
 
-void HudEditor::BeginFrame(int side) {
+void HudEditor::BeginFrame(int side, HudView view) {
   drawn_.fill(false);
+  view_ = view;
   if (side == side_) return;
   side_ = side;
   Release();
@@ -248,8 +249,8 @@ HudPlacement HudEditor::Placement(HudItem item) const {
   const auto& box = kWidgets.at(index).box;
   if (editing_) return draft_.items.at(index);
   const auto placement =
-      enabled_ ? saved_.items.at(index) : HudPlacement{box.x, box.y, kBase};
-  return Fit(placement, box, enabled_ ? saved_.width : kHudWidth,
+      Active() ? saved_.items.at(index) : HudPlacement{box.x, box.y, kBase};
+  return Fit(placement, box, Active() ? saved_.width : kHudWidth,
              kHudWidth + 2 * side_);
 }
 
@@ -355,7 +356,9 @@ std::string HudEditor::Heading() const {
                      item.x, item.y);
 }
 
-bool HudEditor::Active() const { return editing_ || enabled_; }
+bool HudEditor::Active() const {
+  return editing_ || (enabled_ && view_ != HudView::kMenu);
+}
 
 bool HudEditor::ShowLabels() const { return !Active() || Layout().labels; }
 

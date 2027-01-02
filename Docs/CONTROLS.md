@@ -180,8 +180,10 @@ fits a saved layout on screen without overwriting it.
 | Circle / Cross | Save and use this layout / discard the draft. |
 
 **HUD layout > Original** suspends customization without deleting
-`hud-layout.json`. Field widgets keep their layout behind menus. Main-menu
-rows, prompts, dialogue and targeting are never repositioned. A damaged
+`hud-layout.json`. Commands and Options keep your field layout. Options
+draws the Body diagram behind its Information panel. Other submenus use
+stock widget positions until you return. Main-menu rows, prompts, dialogue
+and targeting are never repositioned. A damaged
 layout is not overwritten: move it aside and restart
 to edit from defaults.
 

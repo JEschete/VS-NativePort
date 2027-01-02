@@ -256,7 +256,7 @@ class LiveHudOrchestrationWorld final : public HudOrchestrationWorld {
   bool LimbDisplayAllowed() override {
     const auto& box = std::span(VS::Menu::textBoxes)[kLimbCoveringTextBox];
     return !ReadLiveHudState().SuppressesLimbDisplay() &&
-           (box.state == 0 ||
+           (LiveHudEditor().View() == HudView::kOptions || box.state == 0 ||
             box.state != static_cast<std::uint8_t>(box.open_duration) + 1);
   }
   std::optional<HudElementGeometry> LimbGeometry(std::size_t layout) override {

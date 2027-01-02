@@ -50,6 +50,8 @@ struct HudLayout {
   bool operator==(const HudLayout&) const = default;
 };
 
+enum class HudView { kField, kMenu, kOptions };
+
 class HudEditor {
  public:
   void Load(std::filesystem::path file);
@@ -57,7 +59,8 @@ class HudEditor {
   [[nodiscard]] std::expected<void, std::string> Save();
   [[nodiscard]] bool Begin();
   void Cancel();
-  void BeginFrame(int side = 0);
+  void BeginFrame(int side = 0, HudView view = HudView::kField);
+  [[nodiscard]] HudView View() const { return view_; }
   void Process(std::uint32_t pressed, std::uint32_t repeat);
   void Grab(int x, int y);
   void Drag(int x, int y);
@@ -83,6 +86,7 @@ class HudEditor {
   std::filesystem::path file_;
   std::string error_;
   HudLayout saved_, draft_;
+  HudView view_ = HudView::kField;
   int side_ = 0;
   std::array<bool, kHudItems> drawn_{};
   bool enabled_ = false;

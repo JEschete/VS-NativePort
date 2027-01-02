@@ -407,7 +407,16 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
   }
   void BuildCameraView() override {
     SelectFieldView();
-    Battle::LiveHudEditor().BeginFrame(Render::LiveFieldSide());
+    namespace menu = Menu::Framework;
+    const auto& state = menu::SessionState();
+    const int screen = state.control.current_menu & menu::kMenuClosed;
+    auto view = Battle::HudView::kField;
+    if (state.enhanced && screen > 0 && screen < menu::kMenuClosing) {
+      view = screen == static_cast<int>(menu::Submenu::kOptions) + 1
+                 ? Battle::HudView::kOptions
+                 : Battle::HudView::kMenu;
+    }
+    Battle::LiveHudEditor().BeginFrame(Render::LiveFieldSide(), view);
     VS::Field::LiveUpdateCameraFacingState();
     VS::Render::BuildLiveCameraViewMatrix(Field::LiveOrbitView());
   }
