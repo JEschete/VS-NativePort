@@ -2645,6 +2645,56 @@ TEST_CASE("Native GPU logical coordinates respect viewport origin and clipping",
   CHECK(Pixel(pixels, 6, 15) == 0xFF000000U);
 }
 
+TEST_CASE("Disjoint blends stop sharing at any earlier hit or opaque draw",
+          "[native-renderer][gpu][blend-footprint]") {
+  GpuFixture fixture;
+  auto& gpu = fixture.renderer;
+  const auto target = Required(gpu.CreateTarget({{32, 8}, {32, 8}}));
+  const auto add = Required(gpu.CreateMaterial(
+      {.blend = render::BlendMode::kAdd, .translucent = true}));
+  const auto replace = Required(gpu.CreateMaterial({}));
+  RequireSuccess(gpu.BeginFrame(target));
+  RequireSuccess(gpu.Submit(add, Quad(1, 1, 6, 6, {255, 0, 0})));
+  RequireSuccess(gpu.Submit(add, Quad(20, 1, 6, 6, {0, 255, 0})));
+  RequireSuccess(gpu.Submit(add, Quad(4, 1, 6, 6, {0, 0, 255})));
+  RequireSuccess(gpu.Submit(replace, Quad(20, 1, 4, 4, {255, 0, 0})));
+  RequireSuccess(gpu.Submit(add, Quad(20, 1, 4, 4, {0, 255, 0})));
+  REQUIRE(gpu.EndFrame());
+  const auto pixels = Required(gpu.Readback(target));
+  CHECK(Pixel(pixels, 5, 3) == 0xFFFF00FFU);
+  CHECK(Pixel(pixels, 8, 3) == 0xFFFF0000U);
+  CHECK(Pixel(pixels, 21, 3) == 0xFF00FFFFU);
+  CHECK(Pixel(pixels, 25, 3) == 0xFF00FF00U);
+}
+
+TEST_CASE("Clipped translucent strips read the preceding scaled triangle",
+          "[native-renderer][gpu][blend-footprint]") {
+  GpuFixture fixture;
+  auto& gpu = fixture.renderer;
+  const auto target = Required(gpu.CreateTarget({{32, 24}, {8, 8}}));
+  const auto add = Required(gpu.CreateMaterial(
+      {.blend = render::BlendMode::kAdd, .translucent = true}));
+  const render::NativeRect view{4, 3, 24, 16};
+  const render::NativeRect clip{7, 6, 18, 10};
+  const std::array<render::NativeVertex, 3> triangle{
+      {{8, 8, 0, 0, {255, 0, 0}}, {8, -2}, {-2, 8}}};
+  const std::array<render::NativeVertex, 4> strip{
+      {{7.75f, 6.75f, 0, 0, {0, 255, 0}}, {0, -1}, {7.75f, 9}, {0, 1.25f}}};
+  RequireSuccess(
+      gpu.BeginFrame(target, {.clear = render::NativeColor{0, 0, 255},
+                              .viewport = view,
+                              .clip = clip}));
+  RequireSuccess(gpu.Submit(add, triangle));
+  RequireSuccess(gpu.Submit(add, strip));
+  REQUIRE(gpu.EndFrame());
+  const auto pixels = Required(gpu.Readback(target));
+  CHECK(Pixel(pixels, 10, 7) == 0xFFFFFF00U);
+  CHECK(Pixel(pixels, 20, 14) == 0xFFFFFFFFU);
+  CHECK(Pixel(pixels, 24, 9) == 0xFFFF00FFU);
+  CHECK(Pixel(pixels, 25, 15) == 0xFFFF0000U);
+  CHECK(Pixel(pixels, 20, 16) == 0xFFFF0000U);
+}
+
 namespace {
 title::TitleImageLoader MenuImages() {
   return [](std::string_view id)

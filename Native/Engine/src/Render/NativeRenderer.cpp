@@ -416,6 +416,8 @@ struct Draw {
   std::array<NativeVertex, kQuadCorners> vertices{};
   std::size_t count = 0;
   bool rectangle = false;
+  bool split = false;
+  std::optional<NativeRect> snapshot = std::nullopt;
 };
 
 struct PendingFrame {
@@ -567,8 +569,34 @@ std::array<NativeVertex, kQuadCorners> LineBounds(const Draw& draw) {
   return {{{x, y}, {right, y}, {x, bottom}, {right, bottom}}};
 }
 
-NativeRect RectangleFootprint(const Draw& draw, const NativeRect& view,
-                              NativeExtent logical) {
+bool NeedsSecondSnapshot(const Draw& draw, NativeExtent logical) {
+  if (draw.rectangle || draw.count != kQuadCorners) return false;
+  // Opposite sides of the shared edge cannot double-blend. Keep the split
+  // for clipped or nearly flat triangles where raster snapping can fold it.
+  const auto& [a, b, c, d] = draw.vertices;
+  for (const auto& v : draw.vertices) {
+    if (v.x < 0 || v.y < 0 || v.x >= static_cast<float>(logical.width) ||
+        v.y >= static_cast<float>(logical.height)) {
+      return true;
+    }
+  }
+  const double sx = static_cast<double>(draw.viewport.width) / logical.width;
+  const double sy = static_cast<double>(draw.viewport.height) / logical.height;
+  const double dx = (c.x - b.x) * sx;
+  const double dy = (c.y - b.y) * sy;
+  const auto side = [&](const NativeVertex& v) {
+    const double x = (v.x - b.x) * sx;
+    const double y = (v.y - b.y) * sy;
+    const double area = dx * y - dy * x;
+    constexpr double kSubpixelGuard = 0.125;
+    const double guard = kSubpixelGuard * (std::abs(dx) + std::abs(dy) +
+                                           std::abs(x) + std::abs(y) + 1);
+    return area > guard ? 1 : area < -guard ? -1 : 0;
+  };
+  return side(a) * side(d) >= 0;
+}
+
+NativeRect DrawFootprint(const Draw& draw, NativeExtent logical) {
   // Include the vertex shader's half-pixel shift.
   // Round outwards so a scaled or fractional edge cannot sample stale pixels.
   const auto edge = [](float coordinate, std::uint32_t extent,
@@ -579,18 +607,76 @@ NativeRect RectangleFootprint(const Draw& draw, const NativeRect& view,
   };
   const auto corners =
       draw.count == kLineEndpoints ? LineBounds(draw) : draw.vertices;
-  const auto& first = corners.front();
-  const auto& last = corners.back();
-  const auto x =
-      static_cast<std::uint32_t>(edge(first.x, view.width, logical.width));
-  const auto y =
-      static_cast<std::uint32_t>(edge(first.y, view.height, logical.height));
-  const auto right = static_cast<std::uint32_t>(
-      std::ceil(edge(last.x, view.width, logical.width)));
-  const auto bottom = static_cast<std::uint32_t>(
-      std::ceil(edge(last.y, view.height, logical.height)));
-  return {view.x + x, view.y + y, right - x, bottom - y};
+  const auto vertices = std::span(corners).first(
+      draw.count == kTriangleCorners ? kTriangleCorners : kQuadCorners);
+  const auto [left, right] =
+      std::ranges::minmax(vertices, {}, &NativeVertex::x);
+  const auto [top, bottom] =
+      std::ranges::minmax(vertices, {}, &NativeVertex::y);
+  const auto& view = draw.viewport;
+  const auto& clip = draw.clip;
+  const auto x0 =
+      std::max(clip.x, view.x + static_cast<std::uint32_t>(
+                                    edge(left.x, view.width, logical.width)));
+  const auto y0 =
+      std::max(clip.y, view.y + static_cast<std::uint32_t>(
+                                    edge(top.y, view.height, logical.height)));
+  const auto x1 = std::min(clip.x + clip.width,
+                           view.x + static_cast<std::uint32_t>(std::ceil(edge(
+                                        right.x, view.width, logical.width))));
+  const auto y1 = std::min(
+      clip.y + clip.height,
+      view.y + static_cast<std::uint32_t>(
+                   std::ceil(edge(bottom.y, view.height, logical.height))));
+  if (x1 <= x0 || y1 <= y0) return {};
+  return {x0, y0, x1 - x0, y1 - y0};
 }
+
+// Plan one destination copy for blends whose pixels are untouched by all
+// intervening draws. Expand the copy at the first draw, never reorder draws.
+class BlendBatch {
+ public:
+  void Prepare(Draw& draw, bool translucent, NativeExtent logical) {
+    draw.snapshot.reset();
+    if (size_ == writes_.size()) size_ = 0;
+    if (!translucent && !size_) return;
+    const auto area = DrawFootprint(draw, logical);
+    if (!translucent) {
+      writes_.at(size_++) = area;
+      return;
+    }
+    draw.split = NeedsSecondSnapshot(draw, logical);
+    if (!area.width || draw.split) {
+      draw.snapshot = area;
+      size_ = 0;
+      return;
+    }
+    const auto overlaps = [area](NativeRect prior) {
+      return area.x < prior.x + prior.width && prior.x < area.x + area.width &&
+             area.y < prior.y + prior.height && prior.y < area.y + area.height;
+    };
+    if (!size_ ||
+        std::ranges::any_of(std::span(writes_).first(size_), overlaps)) {
+      size_ = 0;
+      snapshot_ = &draw.snapshot.emplace(area);
+    } else {
+      auto& box = *snapshot_;
+      const auto right = std::max(box.x + box.width, area.x + area.width);
+      const auto bottom = std::max(box.y + box.height, area.y + area.height);
+      box.x = std::min(box.x, area.x);
+      box.y = std::min(box.y, area.y);
+      box.width = right - box.x;
+      box.height = bottom - box.y;
+    }
+    writes_.at(size_++) = area;
+  }
+
+ private:
+  static constexpr std::size_t kBatchLimit = 32;
+  std::array<NativeRect, kBatchLimit> writes_{};
+  std::size_t size_ = 0;
+  NativeRect* snapshot_ = nullptr;
+};
 
 std::expected<void, std::string> CopyTexture(SDL_GPUCommandBuffer* command,
                                              SDL_GPUTexture* source,
@@ -687,10 +773,12 @@ struct NativeRenderer::Impl {
     std::vector<GpuVertex> result;
     result.reserve(pending.draws.size() * kQuadIndices.size());
     const auto logical = targets.at(pending.target).description.logical;
-    for (const auto& draw : pending.draws) {
+    BlendBatch blends;
+    for (auto& draw : pending.draws) {
       const bool unit_scale = logical.width == draw.viewport.width &&
                               logical.height == draw.viewport.height;
       const auto& material = materials.at(draw.material);
+      blends.Prepare(draw, material.translucent, logical);
       if (draw.count == kLineEndpoints) {
         const auto bounds = LineBounds(draw);
         for (const auto index : kQuadIndices) {
@@ -837,25 +925,18 @@ struct NativeRenderer::Impl {
     const auto count = static_cast<std::uint32_t>(draw.count == kTriangleCorners
                                                       ? kTriangleCorners
                                                       : kQuadIndices.size());
-    const bool translucent = materials.at(draw.material).translucent;
-    auto area = draw.clip;
-    if (translucent && draw.rectangle) {
-      area = RectangleFootprint(draw, pending.viewport,
-                                target.description.logical);
-      if (!area.width || !area.height) return count;
-    }
-    // A rectangle's triangles share an edge but never overlap.
-    const auto batch = translucent && !draw.rectangle
-                           ? static_cast<std::uint32_t>(kTriangleCorners)
-                           : count;
+    if (draw.snapshot && !draw.snapshot->width) return count;
+    const auto batch =
+        draw.split ? static_cast<std::uint32_t>(kTriangleCorners) : count;
     for (std::uint32_t offset = 0; offset < count; offset += batch) {
-      if (translucent) {
+      if (draw.snapshot) {
         // A folded quad can cover a pixel twice. The next triangle must blend
         // with the previous triangle's result, not the pre-quad image.
         SDL_EndGPURenderPass(pass);
         pass = nullptr;
-        if (auto copied = CopyTexture(command, target.texture.get(),
-                                      target.previous.get(), area, true);
+        if (auto copied =
+                CopyTexture(command, target.texture.get(),
+                            target.previous.get(), *draw.snapshot, true);
             !copied) {
           return std::unexpected(copied.error());
         }
