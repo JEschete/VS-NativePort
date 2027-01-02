@@ -655,14 +655,17 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
     namespace menu = VS::Menu::Framework;
     const auto& state = menu::SessionState();
     const auto mode = ControlMode();
+    if (Field::isTiledBackgroundEnabled ||
+        (mode == FieldControlMode::kCutscene && Render::LiveGimLayerActive())) {
+      field->FrameFixedArt();
+      return;
+    }
     // Room entry and loot scripts can own the controls without taking the
     // camera.
     const bool authored =
         mode == FieldControlMode::kCutscene && Event::UsesAuthoredCamera() &&
         (!state.controls || state.controls->settings.IsBase("wide-scenes"));
-    field->FrameScene(true, authored || Field::isTiledBackgroundEnabled ||
-                                (mode == FieldControlMode::kCutscene &&
-                                 Render::LiveGimImagesPresent()));
+    field->FrameScene(true, authored);
   }
 
   [[nodiscard]] static VS::Battle::Actor* BattleActor(int slot) {

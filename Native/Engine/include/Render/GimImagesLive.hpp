@@ -23,6 +23,7 @@ void UpdateLiveGimImages();
 void ForgetLiveGimImages();
 
 [[nodiscard]] bool LiveGimImagesPresent();
+[[nodiscard]] bool LiveGimLayerActive();
 // BATTLE.PRG func_800B6724 (4A0A8.c:609): 1 while assets are loading. The
 // original read through a missing set; 0 is returned and reported.
 [[nodiscard]] int LiveGimImageLoading();

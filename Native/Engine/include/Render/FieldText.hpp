@@ -60,6 +60,7 @@ class FieldText {
   void Begin();
   [[nodiscard]] std::expected<void, std::string> SetAspect(FieldAspect aspect);
   void FrameScene(bool expandable, bool authored = false);
+  void FrameFixedArt();
   [[nodiscard]] int DisplayedSide() const noexcept;
   [[nodiscard]] FieldWindow DisplayedWindow() const noexcept;
   // Closed-frame operation. The field keeps its logical dimensions and the

@@ -3,6 +3,7 @@
 // the data store, VRAM, texture-page table and frame ordering tables.
 #include "Render/GimImagesLive.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <cinttypes>
 #include <cstddef>
@@ -151,6 +152,15 @@ void UpdateLiveGimImages() {
 void ForgetLiveGimImages() { liveImage.reset(); }
 
 bool LiveGimImagesPresent() { return liveImage.has_value(); }
+
+bool LiveGimLayerActive() {
+  if (!liveImage || !liveImage->set.usable) return false;
+  // A script can preload the next still long before configuring its layers.
+  // Once activated, keep the framing through the layer's brightness tween.
+  return std::ranges::any_of(liveImage->set.layers, [](const GimLayer& layer) {
+    return layer.draw_enabled && !layer.cells.empty();
+  });
+}
 
 int LiveGimImageLoading() {
   if (!liveImage.has_value()) {

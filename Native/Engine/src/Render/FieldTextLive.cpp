@@ -1326,6 +1326,13 @@ void FieldText::FrameScene(bool expandable, bool authored) {
   impl_->authored = authored;
 }
 
+void FieldText::FrameFixedArt() {
+  FrameScene(true, true);
+  // A preloaded still can replace the wide scene in one picture. Its
+  // surround must already be black when the first layer becomes active.
+  if (impl_->frame) impl_->sweep = Layers::kSweepSteps;
+}
+
 std::expected<void, std::string> FieldText::SetAspect(FieldAspect aspect) {
   if (impl_->gpu.FrameOpen() || impl_->composing) {
     return std::unexpected("aspect change requires an idle renderer");

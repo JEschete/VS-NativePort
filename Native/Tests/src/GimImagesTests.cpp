@@ -1977,6 +1977,23 @@ TEST_CASE("Live GIM images load stable-ID native compositions",
   CheckEditedLiveLayers(Render::LiveGimImages());
 }
 
+TEST_CASE("Preloading a later still does not take over the current camera",
+          "[render-gim][scene-framing]") {
+  LiveGimFixture live(true);
+  QueueNativeImage();
+  CHECK(Render::LiveGimImagesPresent());
+  CHECK_FALSE(Render::LiveGimLayerActive());
+  FinishNativeImage();
+  CHECK(Render::LiveGimImageLoading() == 0);
+  CHECK_FALSE(Render::LiveGimLayerActive());
+  Render::ConfigureLiveGimLayer(0, 0, 0, 0, kQ12Unit, 0);
+  CHECK(Render::LiveGimLayerActive());
+  Render::PlaceLiveGimLayer(0, 0, 0, kQ12Unit, 128);
+  CHECK(Render::LiveGimLayerActive());
+  Render::ReleaseLiveGimImages();
+  CHECK_FALSE(Render::LiveGimLayerActive());
+}
+
 TEST_CASE("Live GIM drawing uses native composition edits", "[render-gim]") {
   const std::size_t imported_draws = DrawLiveGimCount(false);
   const std::size_t edited_draws = DrawLiveGimCount(true);

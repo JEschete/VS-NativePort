@@ -139,8 +139,8 @@ Armor sets** adds a separate picker while you hold R2. Both default to Off. See
   the sides, not less HUD. Movies and other ratios are unchanged.
 - **Wide scenes** expands story cameras and may expose unfinished scenery.
   **Scene edges** chooses Soft (default) or Sharp black sides for protected
-  4:3 field scenes. Both keep the short sweep. Movies and fixed artwork
-  keep their original framing.
+  4:3 scenes. Cameras keep the short sweep. Fixed art gets its full surround
+  when shown, not while preloading. Movies retain their original framing.
 - **Resolution Scaling** starts at 1x. Choose 2x, 3x, 4x, 6x or 9x. At 9x
   a standard 16:9 field is 3834 by 2160.
   That is 81 times the pixels of 1x. Lower the scale on slower GPUs.

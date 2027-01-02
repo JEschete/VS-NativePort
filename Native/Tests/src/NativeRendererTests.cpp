@@ -1317,6 +1317,27 @@ void CheckSoftEdge(const render::NativePixels& closed) {
 }
 }  // namespace
 
+TEST_CASE("Fixed art covers the sides on the first image after a wide shot",
+          "[native-renderer][gpu][scene-framing]") {
+  FieldFixture fixture;
+  render::FieldText field(fixture.gpu.renderer);
+  RequireSuccess(field.SetAspect(render::FieldAspect::k16x9));
+  FrameEdges(field, true, 0);
+  field.Begin();
+  field.FrameFixedArt();
+  render::ComposeFieldText(1, [] {
+    render::VisitFieldPolygon(
+        render::SolidRectangle({-53, 0, 426, 224}, 0xFFFFFF));
+  });
+  const auto wide = fixture.Displayed();
+  CHECK(Pixel(wide, 33, 26) == 0xFF0000FFU);
+  FrameEdges(field, true, 0);
+  const auto art = fixture.Displayed();
+  CheckSoftEdge(art);
+  CHECK(Pixel(art, 33, 26) == 0xFF000000U);
+  CHECK(Pixel(art, 392, 26) == 0xFF000000U);
+}
+
 TEST_CASE("Authored camera masks sweep on a stable wide canvas",
           "[native-renderer][gpu][aspect]") {
   FieldFixture fixture;
