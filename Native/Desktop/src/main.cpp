@@ -1157,6 +1157,13 @@ class HostEnhancements {
                            return std::expected<void, std::string>{};
                          });
     if (!edges) throw std::logic_error(edges.error());
+    const auto loading =
+        settings_.Attach("room-loading", Platform::DisplayModes("room-loading"),
+                         [this](std::string_view, std::string_view to) {
+                           field_.SetBlackRoomLoading(to == "black");
+                           return std::expected<void, std::string>{};
+                         });
+    if (!loading) throw std::logic_error(loading.error());
     auto scale = settings_.Attach(
         "resolution-scale", Platform::DisplayModes("resolution-scale"),
         [&gpu](std::string_view, std::string_view to) {

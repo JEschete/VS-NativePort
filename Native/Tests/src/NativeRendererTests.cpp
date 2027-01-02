@@ -1346,6 +1346,45 @@ TEST_CASE("Room reset drops a wide presentation but keeps the requested aspect",
   CheckReleased(gpu);
 }
 
+TEST_CASE("Black room loading retains the boot picture and the next field",
+          "[native-renderer][gpu][loading-strip][room-loading]") {
+  FieldFixture fixture;
+  auto& gpu = fixture.gpu.renderer;
+  render::FieldText field(gpu);
+  const auto aspect =
+      GENERATE(render::FieldAspect::kOriginal, render::FieldAspect::k16x9);
+  RequireSuccess(field.SetAspect(aspect));
+  field.SetBlackRoomLoading(true);
+  const auto x = 97 + static_cast<int>(aspect);
+  const render::ScreenRect area{97, 102, 2, 1};
+  const std::array<std::uint16_t, 2> colors{0x001F, 0x03E0};
+  render::BindLoadingPicture(area, colors);
+  render::ResetRoomPictures();
+  CHECK(Pixel(fixture.Displayed(), x, 110) == 0xFF0000FFU);
+  FrameEdges(field, true, 0);
+  FrameEdges(field, true, 1);
+  const auto picture = fixture.Displayed();
+  field.SetVisible(false);
+  render::ResetRoomPictures();
+  render::ResetRoomPictures();
+  field.SetVisible(true);
+  const auto loading = fixture.Displayed();
+  CHECK(loading.size == picture.size);
+  CHECK(std::ranges::all_of(loading.rgba,
+                            [](auto p) { return p == 0xFF000000U; }));
+  CHECK_THROWS_AS(render::BindLoadingPicture(area, std::span(colors).first(1)),
+                  std::invalid_argument);
+  FrameEdges(field, true, 0);
+  FrameEdges(field, true, 1);
+  CHECK(fixture.Displayed().rgba == picture.rgba);
+  field.SetBlackRoomLoading(false);
+  render::ResetRoomPictures();
+  CHECK(Pixel(fixture.Displayed(), x, 110) == 0xFF0000FFU);
+  field.Reset();
+  RequireSuccess(field.SetAspect(render::FieldAspect::kOriginal));
+  CheckReleased(gpu);
+}
+
 TEST_CASE("A live 2160-line field preserves wide logical layout and rolls back",
           "[resolution-scale][high-resolution][gpu]") {
   FieldFixture fixture;

@@ -205,15 +205,23 @@ struct LoadingPicture {
   ScreenRect area;
   std::vector<std::uint16_t> source;
   unsigned side;
+  bool black;
 
   LoadingPicture(NativeRenderer& gpu, ScreenRect rect,
-                 std::span<const std::uint16_t> pixels, unsigned margin)
+                 std::span<const std::uint16_t> pixels, unsigned margin,
+                 bool blank = false)
       : scene(gpu),
         target(scene.Target({{FieldView(margin).width, kTarget.height},
                              {FieldView(margin).width, kHeight}})),
         area(rect),
         source(pixels.begin(), pixels.end()),
-        side(margin) {
+        side(margin),
+        black(blank) {
+    if (black) {
+      scene.Begin(target, {});
+      scene.Finish();
+      return;
+    }
     const NativeExtent size{static_cast<unsigned>(area.width),
                             static_cast<unsigned>(area.height)};
     std::vector<std::uint32_t> rgba(pixels.size());
@@ -927,6 +935,7 @@ struct FieldText::Impl {
   std::shared_ptr<WideTargets> requested, at_begin, frame, active;
   bool authored = false;
   bool sharp_edges = false;
+  bool black_room_loading = false;
   std::optional<unsigned> sweep;
   unsigned Side() const { return frame ? frame->side : 0; }
   auto& Targets() { return active ? active->targets : targets; }
@@ -1137,9 +1146,10 @@ void ResetRoomPictures() {
   session->ReleaseTargets();
   if (auto& art = session->loading; art && !session->gpu.Presentation()) {
     const auto side = session->requested ? session->requested->side : 0U;
-    if (art->side != side) {
-      art = std::make_unique<LoadingPicture>(session->gpu, art->area,
-                                             art->source, side);
+    if (art->side != side || art->black != session->black_room_loading) {
+      art =
+          std::make_unique<LoadingPicture>(session->gpu, art->area, art->source,
+                                           side, session->black_room_loading);
     }
     art->scene.Present(art->target, session->visible);
   }
@@ -1168,6 +1178,10 @@ void FieldText::SetTextureStability(bool enabled) {
 
 void FieldText::SetSharpSceneEdges(bool enabled) {
   impl_->sharp_edges = enabled;
+}
+
+void FieldText::SetBlackRoomLoading(bool enabled) {
+  impl_->black_room_loading = enabled;
 }
 
 std::expected<void, std::string> FieldText::SetInterpolation(bool enabled) {

@@ -51,6 +51,7 @@ constexpr DisplayChoice kScale[]{
 constexpr DisplayChoice kRoomDetail[]{{"off", "Original"}, {"high", "High"}};
 constexpr DisplayChoice kStability[]{{"off", "Original"}, {"on", "Stable"}};
 constexpr DisplayChoice kSceneEdges[]{{"off", "Soft"}, {"sharp", "Sharp"}};
+constexpr DisplayChoice kLoading[]{{"off", "Original"}, {"black", "Black"}};
 constexpr DisplayChoice kSceneModes[]{
     {"off", "Authored (4:3)"},
     {"on", "Wide"},
@@ -83,6 +84,7 @@ constexpr DisplaySetting kDisplay[]{
     {"aspect-ratio", "Aspect ratio", kAspect},
     {"wide-scenes", "In-engine scenes", kSceneModes},
     {"scene-edges", "Scene edges", kSceneEdges},
+    {"room-loading", "Room loading", kLoading},
     {"resolution-scale", "Resolution Scaling", kScale},
     {"room-detail", "Room detail", kRoomDetail},
     {"texture-stability", "Geometry Stability", kStability},
@@ -127,6 +129,7 @@ constexpr std::array kPhaseTwo{
     Improvement("vsync", 94, EnhancementAvailability::kApproved),
     Improvement("frame-pacing", 94, EnhancementAvailability::kApproved),
     Improvement("loading-prefetch", 96, EnhancementAvailability::kApproved),
+    Improvement("room-loading", 803, EnhancementAvailability::kApproved),
     Mod("control-remapping", 98, EnhancementAvailability::kApproved),
     Improvement("control-help", 99, EnhancementAvailability::kApproved),
     Improvement("device-prompts", 100, EnhancementAvailability::kApproved),

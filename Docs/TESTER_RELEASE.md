@@ -129,9 +129,9 @@ Armor sets** adds a separate picker while you hold R2. Both default to Off. See
   **VRR cap** to stay 3 FPS below the monitor's nominal refresh rate, or
   leave it unlocked. The cap follows the window between displays. It does not turn VRR on
   for you, accelerate gameplay or add interpolated frames.
-- **Room prefetch** starts Off. On prepares the destination's room and
-  zone data during the normal exit animation. Changing it affects the next
-  transition, not a load already in progress.
+- **Room prefetch** (Off by default) prepares the next room during exit.
+  **Room loading** shows the Original picture or Black between rooms.
+  Neither changes a load in progress.
 - **Aspect ratio** starts at **4:3**. Choose **16:9**, **16:10** or **21:9**
   to see more of the room on both sides without changing the camera distance.
   The field, HUD, command list and inventory use the wider space. Room

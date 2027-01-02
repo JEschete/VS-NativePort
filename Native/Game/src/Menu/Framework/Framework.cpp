@@ -1257,7 +1257,7 @@ struct SettingRow {
   std::string_view id;
   std::string_view help;
 };
-constexpr std::array<SettingRow, 18> kConfigFeatures{{
+constexpr std::array<SettingRow, 19> kConfigFeatures{{
     {"vsync",
      "Match the display to\nreduce tearing. Turn\noff for unlocked FPS."},
     {"frame-pacing",
@@ -1290,6 +1290,8 @@ constexpr std::array<SettingRow, 18> kConfigFeatures{{
     {"scene-edges",
      "Keep a soft fade or\nuse plain black at\nthe sides of 4:3\nfield "
      "scenes."},
+    {"room-loading",
+     "Show the loading\npicture or a black\nscreen between rooms."},
     {"controller-notices",
      "Show a brief notice\nwhen a controller\nconnects or leaves."},
     {"device-prompts",
@@ -1420,6 +1422,9 @@ std::string ConfigLabel(const Platform::EnhancementSettings& settings,
   }
   if (id == "scene-edges") {
     return mode == "sharp" ? "Scene edges: Sharp" : "Scene edges: Soft";
+  }
+  if (id == "room-loading") {
+    return mode == "black" ? "Room loading: Black" : "Room loading: Original";
   }
   if (id == "resolution-scale") {
     return std::format("Resolution Scaling: {}", mode == "off" ? "1x" : mode);
