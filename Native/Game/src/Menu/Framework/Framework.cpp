@@ -1960,7 +1960,7 @@ void UpdateConfig(Context& ctx, const Settings& settings,
     return;
   }
   const bool select = (pressed & kPadRRight) != 0;
-  if ((pressed & (kPadRUp | kPadRDown)) != 0 || (select && choice == back)) {
+  if ((pressed & kPadRDown) != 0 || (select && choice == back)) {
     ctx.host.PlaySound(MenuSound::kLeave);
     PrepareMainMenu(ctx, 1, settings);
     return;
@@ -2030,7 +2030,14 @@ void OpenCommandPanel(Context& ctx, CommandPage page, int selected) {
   }
 }
 
-void UpdateCommandPanel(Context& ctx, const Settings& settings) {
+int CloseCommandMenu(Context& ctx) {
+  ctx.state.main_menu.panel = {};
+  ctx.host.PlaySound(MenuSound::kLeave);
+  ctx.host.SetInformationBoxState(kInformationBoxHidden);
+  return -1;
+}
+
+int UpdateCommandPanel(Context& ctx, const Settings& settings) {
   auto& panel = ctx.state.main_menu.panel;
   const auto page = panel.page;
   const bool back_only =
@@ -2038,10 +2045,13 @@ void UpdateCommandPanel(Context& ctx, const Settings& settings) {
   const bool confirm = ConfirmingExit(page);
   const auto buttons = ctx.host.Input();
   SetCommandLabel(ctx, MenuCommand::kMenu);
-  if (!AreMenuRowsIdle(ctx)) return;
+  if (!AreMenuRowsIdle(ctx)) return 0;
+  if (back_only && (buttons.pressed & kPadRUp) != 0) {
+    return CloseCommandMenu(ctx);
+  }
   if (page == CommandPage::kHudLayout && ctx.state.controls) {
     UpdateHudEditor(ctx, *ctx.state.controls);
-    return;
+    return 0;
   }
   if (page == CommandPage::kGuide && ctx.state.controls) {
     if ((buttons.pressed & (kPadRDown | kPadRUp | kPadRLeft | kPadRRight)) !=
@@ -2059,17 +2069,16 @@ void UpdateCommandPanel(Context& ctx, const Settings& settings) {
     } else if (Input::DevicePromptsEnabled()) {
       ShowGuide(ctx, panel.choice, false);
     }
-    return;
+    return 0;
   }
   if (page == CommandPage::kBindings && ctx.state.controls &&
       ctx.state.controls->bindings) {
     UpdateBindings(ctx, *ctx.state.controls);
-    return;
+    return 0;
   }
-  if ((page == CommandPage::kConfig || page == CommandPage::kMods) &&
-      ctx.state.controls) {
+  if (back_only && ctx.state.controls) {
     UpdateConfig(ctx, settings, *ctx.state.controls);
-    return;
+    return 0;
   }
   if ((buttons.pressed & (kPadRUp | kPadRDown)) != 0 ||
       ((buttons.pressed & kPadRRight) != 0 &&
@@ -2081,7 +2090,7 @@ void UpdateCommandPanel(Context& ctx, const Settings& settings) {
     } else {
       PrepareMainMenu(ctx, 1, settings);
     }
-    return;
+    return 0;
   }
   if ((buttons.pressed & kPadRRight) != 0) {
     ctx.host.PlaySound(MenuSound::kSelect);
@@ -2093,7 +2102,7 @@ void UpdateCommandPanel(Context& ctx, const Settings& settings) {
                        ? CommandPage::kLeaveForTitle
                        : CommandPage::kLeaveForDesktop;
     }
-    return;
+    return 0;
   }
   const int first = FirstChoiceRow(page);
   // Carrying a held direction into the prompt must never select Yes.
@@ -2114,6 +2123,7 @@ void UpdateCommandPanel(Context& ctx, const Settings& settings) {
                          : "Leave without saving\nyour latest progress.");
   }
   PointAtCommand(ctx, row);
+  return 0;
 }
 
 int SelectMainMenuEntry(Context& ctx, std::uint32_t enabled) {
@@ -2141,9 +2151,7 @@ int SelectMainMenuEntry(Context& ctx, std::uint32_t enabled) {
   }
   previous_row.selected = 0;
   if ((buttons.pressed & (kPadRUp | kPadRDown)) != 0) {
-    ctx.host.PlaySound(MenuSound::kLeave);
-    ctx.host.SetInformationBoxState(kInformationBoxHidden);
-    return -1;
+    return CloseCommandMenu(ctx);
   }
   if ((buttons.repeat & kPadLUp) != 0) {
     const auto previous = PreviousEnabledEntry(ctx, enabled, selected);
@@ -2532,8 +2540,7 @@ int UpdateMainMenuSelection(Context& ctx, int mode) {
       return 0;
     }
     if (ctx.state.control.loading != 0) return 0;
-    UpdateCommandPanel(ctx, settings);
-    return 0;
+    return UpdateCommandPanel(ctx, settings);
   }
   return SelectMainMenuEntry(ctx, settings.menu_flags);
 }

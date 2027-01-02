@@ -1507,6 +1507,32 @@ TEST_CASE("Enhanced Config queues individual display changes",
   CHECK(settings.Mode("frame-pacing") == "120");
 }
 
+TEST_CASE("Triangle closes a settings list to the field while Cross backs up",
+          "[menu-framework][preset][settings-exit]") {
+  VS::Platform::EnhancementSettings settings(false);
+  VS::Platform::EnhancementControls controls{settings};
+  CommandFixture f(true);
+  f.state.controls = &controls;
+  const bool mods = GENERATE(true, false);
+  f.Press(Button::Up);
+  f.Press(Button::Up);
+  if (!mods) f.Press(Button::Up);
+  f.Press(Button::Circle);
+  REQUIRE(f.state.main_menu.panel.page ==
+          (mods ? CommandPage::kMods : CommandPage::kConfig));
+  const bool close = GENERATE(true, false);
+  f.Press(close ? Button::Triangle : Button::Cross);
+  CHECK(f.state.main_menu.panel.page == CommandPage::kRoot);
+  CHECK(f.state.control.current_menu == (close ? fw::kMenuClosing : 0));
+  if (close) {
+    f.host.buttons = {.held = Button::Triangle};
+    for (int i = 0; i < 6; ++i) fw::UpdateMenuOverlay(f.ctx);
+    CHECK(f.state.control.current_menu == fw::kMenuClosed);
+    CHECK(f.state.action_selection.menu_status == kMenuDone);
+  }
+  CHECK(f.host.refusals.empty());
+}
+
 TEST_CASE("Config scrolls Back into view without creating an off-screen row",
           "[menu-framework][preset][controller-notices]") {
   VS::Platform::EnhancementSettings settings(false);

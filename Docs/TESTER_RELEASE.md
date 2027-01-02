@@ -109,7 +109,8 @@ read finish before the launcher becomes available again.
 **Enhanced** adds **Config**, **Mods** and **Exit** below **Quick Manual**.
 In **Config**, use Up/Down to choose a row and Left/Right or Circle to
 change it. Changes apply immediately and the launcher profile remembers
-them. **Mods** contains optional changes to how the game controls. The
+them. In the **Config** and **Mods** lists, Cross goes back to commands
+and Triangle closes the menu. **Mods** contains optional changes to how the game controls. The
 information panel explains the highlighted command or setting.
 
 **Mods > Background pad** lets the game continue with a controller when
