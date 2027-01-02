@@ -176,6 +176,27 @@ void CheckDefaultExitCalls(const CutsceneRecordingHost& host) {
 
 }  // namespace
 
+TEST_CASE("Boss intro skip needs a fresh hold and stops at the event boundary",
+          "[cutscene-lifecycle][boss-intro]") {
+  event::BossIntroSkip skip;
+  const auto hold = [&](int id, int generation, int ticks, bool press) {
+    for (int i = 0; i < ticks; ++i) {
+      skip.Update(id, generation, press && i == 0, true);
+    }
+    return skip.Active();
+  };
+  CHECK_FALSE(hold(11, 1, 40, false));
+  CHECK_FALSE(hold(11, 1, 29, true));
+  skip.Update(11, 1, false, false);
+  CHECK_FALSE(hold(11, 1, 1, true));
+  CHECK(hold(11, 1, 29, false));
+  skip.Update(11, 1, false, false);
+  CHECK(skip.Active());
+  CHECK_FALSE(hold(11, 2, 35, false));
+  CHECK_FALSE(hold(12, 3, 40, true));
+  CHECK_FALSE(hold(81, 4, 40, true));
+}
+
 TEST_CASE("Cutscene preparation saves weapon and camera preferences",
           "[cutscene-lifecycle]") {
   CutsceneRecordingHost host;

@@ -11,6 +11,18 @@ inline constexpr std::uint32_t kNoCutsceneMusicHandle = 0xFFFF;
 
 enum class CutscenePreparation : std::uint8_t { kWaiting, kPreparing };
 
+class BossIntroSkip {
+ public:
+  void Update(int event, std::uint64_t generation, bool pressed, bool held);
+  [[nodiscard]] bool Active() const { return held_ticks_ == kHoldTicks; }
+
+ private:
+  static constexpr int kHoldTicks = 30;
+  std::uint64_t generation_ = 0;
+  int event_ = 0;
+  int held_ticks_ = 0;
+};
+
 struct CutscenePreferences {
   bool weapon_drawn = false;
   int camera_pitch = 0;

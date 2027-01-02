@@ -11,11 +11,15 @@
 #include "Content/VariableFont.hpp"
 #include "Core/FrameClock.hpp"
 #include "Core/Log.hpp"
+#include "Event/CutsceneLifecycle.hpp"
+#include "Event/ScriptProgram.hpp"
+#include "Event/ScriptVmLive.hpp"
 #include "Field/RoomLoadingLive.hpp"
 #include "Input/Controller.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Input/Pad.hpp"
 #include "Movie/IntroPlayerLive.hpp"
+#include "Platform/Enhancements.hpp"
 #include "Platform/GameFiber.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Save/NativeMenu.hpp"
@@ -53,6 +57,7 @@ void SetHostPaused(Core::FrameClock& clock, Audio::AudioDevice& audio,
 
 // The session from boot (vs_main_exec), run on the game fiber.
 struct GameApp::Runner {
+  Event::BossIntroSkip intro;
   const Content::CompactFont metrics = ReadCompactFont();
   Render::ScopedLiveCompactFont font{metrics};
   const Content::VariableFontAdvances advances = ReadVariableFont();
@@ -98,6 +103,8 @@ Input::Rumble GameApp::Rumble() const {
                     : Input::LiveRumble(Input::ControllerPort::kFirst);
 }
 
+bool GameApp::SkippingBossIntro() const { return m_runner_->intro.Active(); }
+
 void GameApp::Tick(const Input::PadState& pad, bool pad_connected) {
   if (Boot::LiveSessionState().return_to_title_menu) {
     m_runner_->wait_for_release = true;
@@ -110,6 +117,33 @@ void GameApp::Tick(const Input::PadState& pad, bool pad_connected) {
     Core::LogInfo("boot", "Game session finished");
   }
   ++m_ticks_;
+  auto& intro = m_runner_->intro;
+  if (!m_services_.enhanced || !m_services_.controls ||
+      m_services_.controls->settings.IsBase("boss-intro-skip") ||
+      CurrentMode() != Boot::Mode::kGameplay) {
+    intro = {};
+    return;
+  }
+  const auto& vm = Event::LiveScriptVm();
+  if (vm.Source() != Event::EventSource::kEventFile ||
+      vm.Phase() != Event::PlaybackPhase::kRunning ||
+      vm.SkipState() != Event::CutsceneSkip::kNone || vm.MainThreadFinished()) {
+    intro = {};
+    return;
+  }
+  const auto source =
+      Event::LeaseLiveScriptSource(Event::ScriptRegion::kEventScript);
+  if (!source || !source->Program()->dialog.empty()) {
+    intro = {};
+    return;
+  }
+  const bool previous = intro.Active();
+  intro.Update(vm.EventId(), source->Generation(),
+               (pad.pressed & Input::Start) != 0,
+               (pad.held & Input::Start) != 0);
+  if (!previous && intro.Active()) {
+    Core::LogInfo("event", "Skip boss intro {}", vm.EventId());
+  }
 }
 
 }  // namespace VS::Game

@@ -738,11 +738,13 @@ class HostEnhancements {
           return VS::Battle::LiveHudEditor().Enable(to == "on");
         });
     if (!layout) throw std::logic_error(layout.error());
-    const auto guide = settings_.Attach(
-        "control-help", {"off", "on"}, [](std::string_view, std::string_view) {
-          return std::expected<void, std::string>{};
-        });
-    if (!guide) throw std::logic_error(guide.error());
+    for (const auto* id : {"control-help", "boss-intro-skip"}) {
+      const auto option = settings_.Attach(
+          id, {"off", "on"}, [](std::string_view, std::string_view) {
+            return std::expected<void, std::string>{};
+          });
+      if (!option) throw std::logic_error(option.error());
+    }
     const auto window_mode = settings_.Attach(
         "window-mode", Platform::DisplayModes("window-mode"),
         [&app](std::string_view, std::string_view to) {
@@ -1520,11 +1522,17 @@ int RunGame(const RunSettings& settings, HostEnhancements& enhancements,
       SDL_Delay(Platform::App::kInactivePollMs);
       continue;
     }
+    const bool skipping = game.SkippingBossIntro();
+    if (auto result = audio.SetSkipping(skipping); !result) {
+      throw std::runtime_error(result.error());
+    }
     const u32 fields = clock.AdvanceTo(SDL_GetTicksNS());
     if (fields == Core::FrameClock::kDefaultCatchUpTicks) {
       field_text.DiscardMotion();
     }
-    const u32 ticks = fields * settings.speed;
+    // During an intro skip, execute every tick without display pacing.
+    // Recheck the event after each tick so combat never runs accelerated.
+    const u32 ticks = skipping ? 1U : fields * settings.speed;
     for (u32 index = 0; index < ticks && (settings.max_ticks == 0 ||
                                           game.Ticks() < settings.max_ticks);
          ++index) {
@@ -1539,10 +1547,19 @@ int RunGame(const RunSettings& settings, HostEnhancements& enhancements,
       shown = RunLogicalTick(game, input, watchdog, settings, zone_jumps,
                              enhancements, trace, frame,
                              clock.FieldBoundary(remaining));
-      if (game.Finished()) break;
+      if (game.Finished() || game.SkippingBossIntro()) break;
     }
     if (!running || game.Finished()) break;
     if (clock.Paused()) continue;
+    if (game.SkippingBossIntro() &&
+        (!settings.max_ticks || game.Ticks() < settings.max_ticks)) {
+      if (!skipping) {
+        field_text.DiscardMotion();
+        enhancements.ResetMeter();
+        Render::RequirePresentation(gpu.PresentClear({}));
+      }
+      continue;
+    }
     if (enhancements.Present(gpu, frame, shown, game.Ticks(),
                              clock.FieldFraction(), settings.capture) ==
         Render::Presentation::kTemporarilyUnavailable) {

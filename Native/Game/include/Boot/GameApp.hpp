@@ -47,6 +47,7 @@ class GameApp {
   // The motor levels the game's vibration gives the first pad, for the host
   // to apply before the next tick's input; none once the game ended.
   [[nodiscard]] Input::Rumble Rumble() const;
+  [[nodiscard]] bool SkippingBossIntro() const;
   // The running session's mode; nullopt before boot and once the game ended.
   std::optional<Boot::Mode> CurrentMode() const;
   u64 Ticks() const { return m_ticks_; }

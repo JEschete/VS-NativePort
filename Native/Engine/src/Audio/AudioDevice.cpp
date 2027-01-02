@@ -98,6 +98,20 @@ std::expected<void, std::string> AudioDevice::SetPaused(bool paused) {
   return {};
 }
 
+std::expected<void, std::string> AudioDevice::SetSkipping(bool skipping) {
+  if (m_skipping_ == skipping) return {};
+  // Transfer the sole consumer between the SDL callback and Pump only
+  // after an in-flight callback has finished touching the voice engine.
+  if (m_stream_ && !SDL_LockAudioStream(m_stream_)) {
+    return std::unexpected(SDL_GetError());
+  }
+  m_skipping_ = skipping;
+  if (m_stream_ && !SDL_UnlockAudioStream(m_stream_)) {
+    return std::unexpected(SDL_GetError());
+  }
+  return {};
+}
+
 void AudioDevice::Close() {
   if (primaryDevice == this) VS::Audio::StopXaStream();
   if (m_stream_) {
@@ -120,6 +134,7 @@ void AudioDevice::Close() {
   m_callback_failed_ = false;
   m_lost_ = false;
   m_paused_ = false;
+  m_skipping_ = false;
   if (m_device_ != 0) {
     SDL_CloseAudioDevice(m_device_);
     m_device_ = 0;
@@ -145,8 +160,10 @@ void AudioDevice::HandleEvent(const SDL_Event& event) {
 
 void AudioDevice::Reopen() {
   const bool paused = m_paused_;
+  const bool skipping = m_skipping_;
   Close();
   m_paused_ = paused;
+  m_skipping_ = skipping;
   if (auto opened = Open(); !opened) {
     m_paused_ = paused;
     m_lost_ = true;
@@ -185,7 +202,7 @@ std::expected<void, std::string> AudioDevice::RenderFrom(VoiceEngine& engine) {
 }
 
 void AudioDevice::Supply(int additional) {
-  if (additional <= 0) return;
+  if (additional <= 0 || m_skipping_) return;
   const auto started = SDL_GetTicksNS();
   if (m_engine_) {
     std::array<float, VoiceEngine::kFramesPerTick * Channels> frames{};
@@ -253,6 +270,11 @@ void AudioDevice::DrainCapture() {
 
 void AudioDevice::Pump() {
   if (!m_stream_) return;
+  if (m_skipping_ && m_engine_) {
+    std::array<float, VoiceEngine::kFramesPerTick * Channels> discarded{};
+    m_engine_->Render(discarded);
+    return;
+  }
   ObserveSubmission();
   DrainCapture();
   if (m_callback_failed_.exchange(false)) {
@@ -342,6 +364,7 @@ void AudioDevice::ObserveSubmission() {
 }
 
 void AudioDevice::Submit(std::span<const float> interleaved_frames) {
+  if (m_skipping_) return;
   constexpr i32 kMaximumQueuedBytes = static_cast<i32>(
       static_cast<usize>(SampleRate) * Channels * sizeof(float) / 4);
   if (m_engine_) {

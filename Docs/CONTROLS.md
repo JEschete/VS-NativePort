@@ -211,6 +211,12 @@ are checked in the order shown, not combined into a new action.
 
 ## Combat and screens
 
+- **Boss intro skip (Enhanced):** enable it in **Config > Controls**, then
+  hold Start for half a second during a supported introduction. The screen
+  goes black while the rest of the event runs. This works in Hall of
+  Sacrilege, The Hero's Winehall, The Smeltry, Bazaar of the Bizarre and
+  Fear of the Fall. It never skips the battle. Other scenes retain their
+  original Start behavior.
 - **Area targeting:** move across the ground with directions. Hold Square
   and use Up/Down to adjust height where allowed. During pitch selection
   Up/Down already changes height. L2 cycles groups in the target list.

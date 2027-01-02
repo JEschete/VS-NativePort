@@ -2403,6 +2403,27 @@ TEST_CASE("An output that cannot reopen waits for an added playback device",
   CheckCloseIsFinal(output);
 }
 
+TEST_CASE("Skipped intros drain voice commands before returning to SDL demand",
+          "[audio][device][boss-intro]") {
+  AudioFixture fixture;
+  REQUIRE(Content::ExportAudioBank(fixture.bank, fixture.root));
+  Audio::VoiceEngine engine;
+  AudioDeviceFixture output;
+  REQUIRE(output.device.RenderFrom(engine));
+  REQUIRE(output.device.SetSkipping(true));
+  const auto queued = output.device.QueuedBytes();
+  StartVoice(engine, 0, fixture.Controls());
+  for (int tick = 0; tick < 4200; ++tick) {
+    engine.CommitTick();
+    output.device.Pump();
+  }
+  CHECK(output.device.QueuedBytes() == queued);
+  REQUIRE(output.device.SetSkipping(false));
+  OutputProbe probe(output.source.get());
+  probe.Wait();
+  CHECK(Energy(std::span(probe.samples).subspan(9600), 0) > 1);
+}
+
 TEST_CASE("Reset discards queued programs and supports command-ring reuse",
           "[audio][synth][commands]") {
   AudioFixture fixture;

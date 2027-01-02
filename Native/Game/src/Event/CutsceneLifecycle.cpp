@@ -1,5 +1,8 @@
 #include "Event/CutsceneLifecycle.hpp"
 
+#include <algorithm>
+#include <array>
+
 namespace VS::Event {
 namespace {
 
@@ -61,6 +64,28 @@ void RestoreMusic(CutsceneHost& host) {
 }
 
 }  // namespace
+
+void BossIntroSkip::Update(int event, std::uint64_t generation, bool pressed,
+                           bool held) {
+  // Only noninteractive introductions. Authored skip branches and defeat
+  // events are always handled by the normal event VM.
+  constexpr std::array kIntros{9, 11, 63, 84, 85};
+  if (generation == 0 || !std::ranges::contains(kIntros, event)) {
+    *this = {};
+    return;
+  }
+  if (event_ != event || generation_ != generation) {
+    event_ = event;
+    generation_ = generation;
+    held_ticks_ = 0;
+  }
+  if (Active()) return;
+  if (!held) {
+    held_ticks_ = 0;
+  } else if (pressed || held_ticks_ != 0) {
+    ++held_ticks_;
+  }
+}
 
 // decomp: BATTLE.PRG func_80073718 (src/BATTLE/BATTLE.PRG/146C.c:4447)
 bool PrepareCutsceneActors(CutsceneHost& host) {

@@ -2,7 +2,7 @@
 
 ## Current state
 
-`main` through `ce7126293` includes the unified Config menu and bounded
+`main` through `a1c0dc740` includes the unified Config menu and bounded
 [translucent draws](https://github.com/JEschete/VS-NativePort/issues/813). The latest
 [public playtest](https://github.com/JEschete/VS-NativePort/releases/tag/0.2.0)
 is still **0.2.0**. Later commits are not in that download.
@@ -58,7 +58,10 @@ Enhanced settings remain dormant in Vanilla.
   [antialiasing](https://github.com/JEschete/VS-NativePort/issues/798),
   [room filtering](https://github.com/JEschete/VS-NativePort/issues/799) and
   [CRT](https://github.com/JEschete/VS-NativePort/issues/802) controls.
-- The owner authorized the individual workflow changes #804–806 and HD text #810.
+- [Boss intro skip](https://github.com/JEschete/VS-NativePort/issues/804)
+  runs verified noninteractive introductions without pacing after a Start hold.
+  It does not bypass event logic or replace authored skips.
+- The owner authorized the individual save shortcuts #805–806 and HD text #810.
   Follow [individual gates](https://github.com/JEschete/VS-NativePort/issues/605).
   Publish Windows 0.2.1 with release notes after those changes, before starting
   [Linux](https://github.com/JEschete/VS-NativePort/issues/807).
