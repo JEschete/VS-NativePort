@@ -2,7 +2,7 @@
 
 ## Current state
 
-`main` through `66b006bc7` includes the unified Config menu and bounded
+`main` through `ce7126293` includes the unified Config menu and bounded
 [translucent draws](https://github.com/JEschete/VS-NativePort/issues/813). The latest
 [public playtest](https://github.com/JEschete/VS-NativePort/releases/tag/0.2.0)
 is still **0.2.0**. Later commits are not in that download.
@@ -54,12 +54,14 @@ Enhanced settings remain dormant in Vanilla.
   now limits completed pictures. Animated palettes reuse unchanged index
   textures during room entry. The longer slow interval spanning menus and Heal
   was not reproduced. The local 120 Hz display is not the reported 60 Hz TV.
-- The [antialiasing](https://github.com/JEschete/VS-NativePort/issues/798),
-  [anisotropy](https://github.com/JEschete/VS-NativePort/issues/799) and
-  [CRT](https://github.com/JEschete/VS-NativePort/issues/802) options are
-  authorized, as are the individual workflow changes #804–806 and HD text #810.
+- Config > Graphics has independent, default-Off
+  [antialiasing](https://github.com/JEschete/VS-NativePort/issues/798),
+  [room filtering](https://github.com/JEschete/VS-NativePort/issues/799) and
+  [CRT](https://github.com/JEschete/VS-NativePort/issues/802) controls.
+- The owner authorized the individual workflow changes #804–806 and HD text #810.
   Follow [individual gates](https://github.com/JEschete/VS-NativePort/issues/605).
-  [Linux](https://github.com/JEschete/VS-NativePort/issues/807) follows that work.
+  Publish Windows 0.2.1 with release notes after those changes, before starting
+  [Linux](https://github.com/JEschete/VS-NativePort/issues/807).
 - Wide scenes may expose unfinished scenery. Close zoom has no wall collision.
   Gear matching uses carried slots and part identities, not persistent unique
   IDs. Shield memory lasts one session. Raw card transfers support USA

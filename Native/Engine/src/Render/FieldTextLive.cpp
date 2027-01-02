@@ -358,6 +358,7 @@ struct Geometry {
   OverlaySpace space = OverlaySpace::kScene;
   std::optional<Picture> picture = std::nullopt;
   bool average_picture = false;
+  NativeSurface surface = NativeSurface::kArtwork;
 };
 
 struct Feedback {
@@ -738,6 +739,12 @@ class Layers {
                   .clip = clip,
                   .space = source.picture ? OverlaySpace::kScene : space,
                   .average_picture = source.semi_transparent};
+    if (space == OverlaySpace::kScene && source.textured && !source.picture &&
+        polygon.motion.front() != 0) {
+      draw.surface = RoomMotionGroup(polygon.motion.front()) != 0
+                         ? NativeSurface::kRoom
+                         : NativeSurface::kModel;
+    }
     if (source.picture) draw.picture = source.picture->source;
     const int origin = source.picture ? source.picture->origin_x : 0;
     // A resized atlas cell names exclusive right/bottom edges, as in GlyphQuad.
@@ -844,10 +851,21 @@ class Layers {
     std::size_t next = 0;
     NativeSortKey key;
     auto active_view = view;
+    bool scene_pending = false;
     for (const auto& draw : draws_) {
       const auto* geometry = std::get_if<Geometry>(&draw);
       const bool ui = geometry ? geometry->space == OverlaySpace::kInterface
                                : !std::holds_alternative<Feedback>(draw);
+      if (ui && scene_pending && gpu.Antialiasing()) {
+        Checked(gpu.EndFrame());
+        Checked(gpu.BeginFrame(target,
+                               {.clear = std::nullopt,
+                                .viewport = view,
+                                .clip = view,
+                                .dither_origin_x = assets.dither_origin_x}));
+        active_view = view;
+        scene_pending = false;
+      }
       const auto next_view = ui ? interface_view : view;
       if (next_view != active_view) {
         Checked(gpu.SetDrawViewport(next_view));
@@ -880,7 +898,8 @@ class Layers {
         } else {
           Checked(gpu.Submit(item->material,
                              std::span(item->vertices).first(item->count), key,
-                             clip));
+                             clip, item->surface));
+          scene_pending |= item->surface != NativeSurface::kArtwork;
         }
       } else {
         if (!font) throw std::logic_error("field text has no bound font");

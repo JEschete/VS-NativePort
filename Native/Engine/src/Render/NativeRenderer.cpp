@@ -50,12 +50,12 @@ constexpr double kHalfPixel = 0.5;
 constexpr std::uint32_t kMinimumVertexBytes = 4096;
 constexpr std::size_t kLineEndpoints = 2;
 constexpr float kLineShaderSelector = -2.0f;
+constexpr float kSecondProjectedTriangle = -3.0f;
 constexpr std::size_t kTriangleCorners = 3;
 constexpr std::size_t kQuadCorners = 4;
 constexpr std::size_t kColorComponents = 3;
 constexpr std::size_t kWeightedUvComponents = 3;
 constexpr std::size_t kMaterialUniformBytes = 192;
-constexpr std::size_t kUniformLanes = 4;
 constexpr std::uint32_t kFullOpacity = 1U << 16;
 constexpr std::array<std::size_t, 6> kQuadIndices{0, 1, 2, 1, 2, 3};
 constexpr auto kColorFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
@@ -265,15 +265,18 @@ struct GpuVertex {
   float triangle = -1;
 };
 
-std::expected<Pipeline, std::string> MakePipeline(SDL_GPUDevice* device) {
+std::expected<Pipeline, std::string> MakePipeline(
+    SDL_GPUDevice* device, const char* filter = nullptr,
+    SDL_GPUTextureFormat format = kColorFormat) {
   const CompilerScope compiler;
   if (!compiler.ready) {
     return std::unexpected(SdlError("initialize shadercross"));
   }
-  auto vertex = Compile(device, native_shaders::kVertex,
-                        SDL_SHADERCROSS_SHADERSTAGE_VERTEX);
+  auto vertex = Compile(
+      device, filter ? native_shaders::kScreenVertex : native_shaders::kVertex,
+      SDL_SHADERCROSS_SHADERSTAGE_VERTEX);
   if (!vertex) return std::unexpected(vertex.error());
-  auto fragment = Compile(device, native_shaders::kFragment,
+  auto fragment = Compile(device, filter ? filter : native_shaders::kFragment,
                           SDL_SHADERCROSS_SHADERSTAGE_FRAGMENT);
   if (!fragment) return std::unexpected(fragment.error());
   const SDL_GPUVertexBufferDescription buffer{
@@ -295,15 +298,17 @@ std::expected<Pipeline, std::string> MakePipeline(SDL_GPUDevice* device) {
                              .format = SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4,
                              .offset = offsetof(GpuVertex, color)}};
   SDL_GPUColorTargetDescription target{};
-  target.format = kColorFormat;
+  target.format = format;
   SDL_GPUGraphicsPipelineCreateInfo info{};
   info.vertex_shader = vertex->get();
   info.fragment_shader = fragment->get();
-  info.vertex_input_state = {
-      .vertex_buffer_descriptions = &buffer,
-      .num_vertex_buffers = 1,
-      .vertex_attributes = attributes.data(),
-      .num_vertex_attributes = static_cast<Uint32>(attributes.size())};
+  if (!filter) {
+    info.vertex_input_state = {
+        .vertex_buffer_descriptions = &buffer,
+        .num_vertex_buffers = 1,
+        .vertex_attributes = attributes.data(),
+        .num_vertex_attributes = static_cast<Uint32>(attributes.size())};
+  }
   info.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
   info.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
   info.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
@@ -315,17 +320,57 @@ std::expected<Pipeline, std::string> MakePipeline(SDL_GPUDevice* device) {
   return pipeline;
 }
 
-std::expected<Sampler, std::string> MakeSampler(SDL_GPUDevice* device) {
+std::expected<Sampler, std::string> MakeSampler(
+    SDL_GPUDevice* device, SDL_GPUFilter filter = SDL_GPU_FILTER_NEAREST) {
   SDL_GPUSamplerCreateInfo info{};
-  info.min_filter = SDL_GPU_FILTER_NEAREST;
-  info.mag_filter = SDL_GPU_FILTER_NEAREST;
+  info.min_filter = filter;
+  info.mag_filter = filter;
   info.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
   info.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
   info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
   info.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
   Sampler sampler{SDL_CreateGPUSampler(device, &info), {device}};
-  if (!sampler) return std::unexpected(SdlError("create point sampler"));
+  if (!sampler) return std::unexpected(SdlError("create sampler"));
   return sampler;
+}
+
+struct ScreenPass {
+  SDL_GPUTexture* source;
+  SDL_GPUTexture* destination;
+  NativeRect area;
+  NativeRect crop{};
+};
+
+bool DrawScreenPass(SDL_GPUCommandBuffer* command, const Pipeline& pipeline,
+                    const Sampler& sampler, const ScreenPass& screen) {
+  SDL_GPUColorTargetInfo target{};
+  target.texture = screen.destination;
+  target.load_op = SDL_GPU_LOADOP_CLEAR;
+  target.store_op = SDL_GPU_STOREOP_STORE;
+  target.clear_color = {0, 0, 0, 1};
+  auto* pass = SDL_BeginGPURenderPass(command, &target, 1, nullptr);
+  if (!pass) return false;
+  const auto region = [](NativeRect rect) {
+    return std::array{static_cast<float>(rect.x), static_cast<float>(rect.y),
+                      static_cast<float>(rect.width),
+                      static_cast<float>(rect.height)};
+  };
+  const std::array uniforms{region(screen.area), region(screen.crop)};
+  const auto& area = uniforms.front();
+  const SDL_GPUViewport view{area[0], area[1], area[2], area[3], 0, 1};
+  SDL_SetGPUViewport(pass, &view);
+  const SDL_Rect scissor{static_cast<int>(screen.area.x),
+                         static_cast<int>(screen.area.y),
+                         static_cast<int>(screen.area.width),
+                         static_cast<int>(screen.area.height)};
+  SDL_SetGPUScissor(pass, &scissor);
+  SDL_BindGPUGraphicsPipeline(pass, pipeline.get());
+  const SDL_GPUTextureSamplerBinding binding{screen.source, sampler.get()};
+  SDL_BindGPUFragmentSamplers(pass, 0, &binding, 1);
+  SDL_PushGPUFragmentUniformData(command, 0, uniforms.data(), sizeof(uniforms));
+  SDL_DrawGPUPrimitives(pass, kTriangleCorners, 1, 0, 0);
+  SDL_EndGPURenderPass(pass);
+  return true;
 }
 
 SDL_FColor ClearColor(NativeColor color) {
@@ -387,7 +432,7 @@ std::expected<TargetResource, std::string> AllocateTarget(
   description.pixels = {base.width * scale, base.height * scale};
   auto texture = MakeTexture(device, description.pixels, true);
   if (!texture) return std::unexpected(texture.error());
-  auto previous = MakeTexture(device, description.pixels, false);
+  auto previous = MakeTexture(device, description.pixels, true);
   if (!previous) return std::unexpected(previous.error());
   return TargetResource{description, base, std::move(*texture),
                         std::move(*previous), 1};
@@ -417,6 +462,7 @@ struct Draw {
   std::array<NativeVertex, kQuadCorners> vertices{};
   std::size_t count = 0;
   bool rectangle = false;
+  NativeSurface surface = NativeSurface::kArtwork;
   bool split = false;
   std::optional<NativeRect> snapshot = std::nullopt;
 };
@@ -443,7 +489,8 @@ struct MaterialUniforms {
   std::array<std::array<std::int32_t, kQuadCorners>, kQuadCorners> tints{};
   std::int32_t opacity = -1;
   std::uint32_t dither_origin_x = 0;
-  std::array<std::uint32_t, kUniformLanes - 2> padding{};
+  std::uint32_t edge_mask = 0;
+  std::uint32_t taps = 0;
 };
 static_assert(sizeof(MaterialUniforms) == kMaterialUniformBytes);
 
@@ -710,6 +757,10 @@ struct NativeRenderer::Impl {
   SDL_GPUDevice* device = nullptr;
   std::thread::id thread{};
   Pipeline pipeline{};
+  Pipeline edges{};
+  Pipeline crt{};
+  Sampler linear{};
+  unsigned anisotropy = 0;
   Sampler sampler{};
   Texture blank{};
   Buffer vertices{};
@@ -803,8 +854,10 @@ struct NativeRenderer::Impl {
         const auto color = material.shading == NativeShading::kFlat
                                ? draw.vertices[0].color
                                : vertex.color;
+        const bool second = at >= kTriangleCorners;
         const float triangle =
-            integral ? (at < kTriangleCorners ? 0.0f : 1.0f) : -1.0f;
+            integral ? (second ? 1.0f : 0.0f)
+                     : (second ? kSecondProjectedTriangle : -1.0f);
         result.push_back(VertexOf(vertex, color, triangle, perspective));
       }
     }
@@ -899,7 +952,12 @@ struct NativeRenderer::Impl {
         .opacity = material.opacity
                        ? static_cast<std::int32_t>(*material.opacity)
                        : -1,
-        .dither_origin_x = pending.options.dither_origin_x};
+        .dither_origin_x = pending.options.dither_origin_x,
+        .edge_mask = edges && draw.surface != NativeSurface::kArtwork &&
+                             !material.translucent
+                         ? 1U
+                         : 0U,
+        .taps = draw.surface == NativeSurface::kRoom ? anisotropy : 0U};
     for (std::size_t i = 0; i < draw.count; ++i) {
       const auto& vertex = draw.vertices.at(i);
       const auto color = material.shading == NativeShading::kFlat
@@ -1000,6 +1058,10 @@ void NativeRenderer::Shutdown() noexcept {
   impl_->vertices.reset();
   impl_->vertex_upload.reset();
   impl_->blank.reset();
+  impl_->edges.reset();
+  impl_->crt.reset();
+  impl_->linear.reset();
+  impl_->anisotropy = 0;
   impl_->sampler.reset();
   impl_->pipeline.reset();
   impl_->device = nullptr;
@@ -1130,6 +1192,66 @@ std::expected<NativeMaterialHandle, std::string> NativeRenderer::CreateMaterial(
   const auto handle = NewHandle<NativeMaterialHandle>();
   impl_->materials.emplace(handle, material);
   return handle;
+}
+
+std::expected<void, std::string> NativeRenderer::SetAntialiasing(bool enabled) {
+  if (auto idle = impl_->Idle(); !idle) {
+    return idle;
+  }
+  if (!enabled) {
+    impl_->edges.reset();
+  } else if (!impl_->edges) {
+    auto pipeline = MakePipeline(impl_->device, native_shaders::kEdges);
+    if (!pipeline) return std::unexpected(pipeline.error());
+    impl_->edges = std::move(*pipeline);
+  }
+  return {};
+}
+
+bool NativeRenderer::Antialiasing() const noexcept {
+  return impl_->edges != nullptr;
+}
+
+std::expected<void, std::string> NativeRenderer::SetAnisotropy(unsigned taps) {
+  if (auto idle = impl_->Idle(); !idle) {
+    return idle;
+  }
+  constexpr unsigned kMaxTaps = 4;
+  if (taps != 0 && taps != 2 && taps != kMaxTaps) {
+    return std::unexpected("room sampling requires 0, 2 or 4 taps");
+  }
+  impl_->anisotropy = taps;
+  return {};
+}
+
+std::expected<void, std::string> NativeRenderer::SetCrt(SDL_Window* window,
+                                                        bool enabled) {
+  if (auto idle = impl_->Idle(); !idle) {
+    return idle;
+  }
+  if (!enabled) {
+    impl_->crt.reset();
+    impl_->linear.reset();
+  } else if (!impl_->crt) {
+    auto pipeline =
+        MakePipeline(impl_->device, native_shaders::kCrt,
+                     SDL_GetGPUSwapchainTextureFormat(impl_->device, window));
+    if (!pipeline) return std::unexpected(pipeline.error());
+    auto sampler = MakeSampler(impl_->device, SDL_GPU_FILTER_LINEAR);
+    if (!sampler) return std::unexpected(sampler.error());
+    impl_->crt = std::move(*pipeline);
+    impl_->linear = std::move(*sampler);
+  }
+  return {};
+}
+
+bool NativeRenderer::BlitCrt(SDL_GPUCommandBuffer* command,
+                             SDL_GPUTexture* source, NativeRect crop,
+                             SDL_GPUTexture* destination, NativeRect area,
+                             bool linear) {
+  return DrawScreenPass(command, impl_->crt,
+                        linear ? impl_->linear : impl_->sampler,
+                        {source, destination, area, crop});
 }
 
 std::uint32_t NativeRenderer::ResolutionScale() const noexcept {
@@ -1289,7 +1411,8 @@ std::expected<void, std::string> NativeRenderer::SetDrawViewport(
 
 std::expected<void, std::string> NativeRenderer::Submit(
     NativeMaterialHandle handle, std::span<const NativeVertex> vertices,
-    NativeSortKey order, std::optional<NativeRect> clip) {
+    NativeSortKey order, std::optional<NativeRect> clip,
+    NativeSurface surface) {
   if (auto ready = impl_->Ready(); !ready) {
     return ready;
   }
@@ -1328,7 +1451,8 @@ std::expected<void, std::string> NativeRenderer::Submit(
             .key = order,
             .viewport = impl_->frame->viewport,
             .clip = region,
-            .count = vertices.size()};
+            .count = vertices.size(),
+            .surface = surface};
   std::ranges::copy(vertices, draw.vertices.begin());
   if (draw.count == kLineEndpoints) {
     if (texture != NativeTextureHandle::kNone ||
@@ -1448,9 +1572,25 @@ std::expected<NativeFrameReceipt, std::string> NativeRenderer::EndFrame() {
     first += *drawn;
   }
   SDL_EndGPURenderPass(pass);
+  const bool resolve =
+      impl_->edges && std::ranges::any_of(frame.draws, [](const auto& draw) {
+        return draw.surface != NativeSurface::kArtwork;
+      });
+  if (resolve) {
+    // Ordered blending is finished. Resolve into its scratch target rather
+    // than copying over a texture just used as a blend input.
+    const auto area = Whole(target.description.pixels);
+    if (!DrawScreenPass(command, impl_->edges, impl_->sampler,
+                        {target.texture.get(), target.previous.get(), area})) {
+      auto error = SdlError("resolve geometry edges");
+      SDL_CancelGPUCommandBuffer(command);
+      return std::unexpected(std::move(error));
+    }
+  }
   if (!SDL_SubmitGPUCommandBuffer(command)) {
     return std::unexpected(SdlError("submit frame"));
   }
+  if (resolve) std::swap(target.texture, target.previous);
   const NativeFrameReceipt receipt{frame.target, ++impl_->serial,
                                    target.history_epoch, frame.draws.size()};
   impl_->frame.reset();

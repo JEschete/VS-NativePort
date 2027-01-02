@@ -13,7 +13,9 @@
 #include "Render/BlendMode.hpp"
 
 struct SDL_GPUDevice;
+struct SDL_GPUCommandBuffer;
 struct SDL_GPUTexture;
+struct SDL_Window;
 
 namespace VS::Content {
 struct NativeImage;
@@ -68,6 +70,7 @@ struct NativeTextureUpload {
 
 enum class NativeBlendCoverage : std::uint8_t { kMarkedTexels, kAll };
 enum class NativeShading : std::uint8_t { kFlat, kGouraud };
+enum class NativeSurface : std::uint8_t { kArtwork, kRoom, kModel };
 
 // Indexed field draws sample a byte from the red channel and resolve it
 // through the palette snapshot owned by the submitted material.
@@ -162,6 +165,9 @@ class NativeRenderer {
   [[nodiscard]] std::uint32_t ResolutionScale() const noexcept;
   [[nodiscard]] NativeRect PhysicalRect(NativeRect base) const;
   std::expected<void, std::string> SetInterfaceScale(InterfaceScale scale);
+  std::expected<void, std::string> SetAntialiasing(bool enabled);
+  std::expected<void, std::string> SetAnisotropy(unsigned taps);
+  [[nodiscard]] bool Antialiasing() const noexcept;
   [[nodiscard]] NativeRect InterfaceViewport(NativeRect field) const;
 
   std::expected<NativeTextureHandle, std::string> CreateTexture(
@@ -188,7 +194,8 @@ class NativeRenderer {
   // triangle or a quad.
   std::expected<void, std::string> Submit(
       NativeMaterialHandle material, std::span<const NativeVertex> vertices,
-      NativeSortKey order = {}, std::optional<NativeRect> clip = {});
+      NativeSortKey order = {}, std::optional<NativeRect> clip = {},
+      NativeSurface surface = NativeSurface::kArtwork);
   // One ordered run; an invalid glyph or palette leaves no partial text.
   std::expected<void, std::string> SubmitText(
       const TextLayout& layout, int x, int y,
@@ -219,6 +226,10 @@ class NativeRenderer {
 
  private:
   friend class Device;
+  std::expected<void, std::string> SetCrt(SDL_Window* window, bool enabled);
+  bool BlitCrt(SDL_GPUCommandBuffer* command, SDL_GPUTexture* source,
+               NativeRect crop, SDL_GPUTexture* destination, NativeRect area,
+               bool linear);
   SDL_GPUTexture* PresentationTexture(NativeTargetHandle target) const;
   struct Impl;
   std::unique_ptr<Impl> impl_;

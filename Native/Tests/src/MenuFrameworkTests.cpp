@@ -1470,7 +1470,7 @@ void OpenDisplayConfig(CommandFixture& f,
        {"vsync", "resolution-scale", "aspect-ratio", "room-detail",
         "wide-scenes", "interface-scale", "image-filtering", "window-mode",
         "texture-stability", "scene-edges", "room-loading", "frame-stats",
-        "field-fit"}) {
+        "field-fit", "edge-smoothing", "anisotropy", "crt"}) {
     REQUIRE(
         controls.settings.Attach(id, VS::Platform::DisplayModes(id), accept));
   }
@@ -1583,6 +1583,28 @@ void ChangeSetting(CommandFixture& f,
   REQUIRE_FALSE(changes.front().error);
 }
 }  // namespace
+
+TEST_CASE("Graphics effects switch independently in the running Config menu",
+          "[menu-framework][display-effects]") {
+  VS::Platform::EnhancementSettings settings(false);
+  VS::Platform::EnhancementControls controls{settings};
+  CommandFixture f(true);
+  OpenDisplayConfig(f, controls);
+  f.Press(Button::R1);
+  for (int i = 0; i < 4; ++i) f.Press(Button::Down);
+  ChangeSetting(f, settings, Button::Right);
+  f.Press(Button::Down);
+  ChangeSetting(f, settings, Button::Right);
+  f.Press(Button::Down);
+  ChangeSetting(f, settings, Button::Right);
+  CHECK(settings.Mode("edge-smoothing") == "on");
+  CHECK(settings.Mode("anisotropy") == "2x");
+  CHECK(settings.Mode("crt") == "on");
+  ChangeSetting(f, settings, Button::Left);
+  CHECK(settings.IsBase("crt"));
+  CHECK(settings.IsBase("texture-stability"));
+  CHECK(settings.IsBase("image-filtering"));
+}
 
 TEST_CASE("The optional button guide wraps and returns without a submenu load",
           "[menu-framework][preset][control-help]") {

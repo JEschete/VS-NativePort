@@ -269,6 +269,15 @@ std::expected<void, std::string> Device::SetVSync(bool enabled) {
   return {};
 }
 
+std::expected<void, std::string> Device::SetCrt(bool enabled) {
+  if (!m_native_ || !m_window_) {
+    return std::unexpected("CRT requires an active display");
+  }
+  auto result = m_native_->SetCrt(m_window_, enabled);
+  if (result) m_crt_ = enabled;
+  return result;
+}
+
 void Device::ClearNotice() noexcept { m_notice_.reset(); }
 
 NativeTargetHandle Device::NoticeTarget() const {
@@ -311,6 +320,7 @@ void Device::SetNotice(std::string_view text, bool counter) {
 }
 
 void Device::Shutdown() {
+  m_crt_ = false;
   ClearNotice();
   m_filter_ = ImageFilter::kNearest;
   m_native_.reset();
@@ -468,7 +478,7 @@ struct Device::SdlCommands final : PresentationCommands {
     return true;
   }
 
-  void Blit(float aspect) override {
+  bool Blit(float aspect) override {
     SDL_GPUBlitInfo blit{};
     blit.source.texture = source.texture;
     blit.source.y = source.y;
@@ -477,6 +487,12 @@ struct Device::SdlCommands final : PresentationCommands {
     blit.destination.texture = swapchain;
     const auto layout =
         device.LayoutFor({source.w, source.h}, {sw, sh}, aspect);
+    constexpr u32 kMinimumCrtLines = 480;
+    if (device.m_crt_ && layout.destination.height >= kMinimumCrtLines) {
+      return device.Native().BlitCrt(
+          command, source.texture, {0, source.y, source.w, source.h}, swapchain,
+          layout.destination, layout.linear);
+    }
     blit.destination.x = layout.destination.x;
     blit.destination.y = layout.destination.y;
     blit.destination.w = layout.destination.width;
@@ -486,6 +502,7 @@ struct Device::SdlCommands final : PresentationCommands {
     blit.filter =
         layout.linear ? SDL_GPU_FILTER_LINEAR : SDL_GPU_FILTER_NEAREST;
     SDL_BlitGPUTexture(command, &blit);
+    return true;
   }
 
   bool Clear(const SwapchainClearColor& color) override {
@@ -566,9 +583,7 @@ PresentationResult SubmitFrame(PresentationCommands& commands, bool upload,
   // window must submit the command buffer before it can count as a skip.
   std::string error;
   if (available) {
-    if (!clear) {
-      commands.Blit(aspect);
-    } else if (!commands.Clear(*clear)) {
+    if (!(clear ? commands.Clear(*clear) : commands.Blit(aspect))) {
       error = std::string("SDL_BeginGPURenderPass: ") + SDL_GetError();
     }
   }

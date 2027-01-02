@@ -78,7 +78,7 @@ class PresentationCommands {
   virtual bool AcquireCommand() = 0;
   virtual bool UploadImage() = 0;
   virtual bool AcquireSwapchain(bool& available) = 0;
-  virtual void Blit(float aspect) = 0;
+  virtual bool Blit(float aspect) = 0;
   virtual bool Clear(const SwapchainClearColor& color) = 0;
   virtual bool Cancel() = 0;
   virtual bool Submit() = 0;
@@ -121,6 +121,7 @@ class Device {
   // `validation` requests SDL GPU debug mode; Validation() reports the result.
   std::expected<void, std::string> Init(SDL_Window* window, bool validation);
   std::expected<void, std::string> SetVSync(bool enabled);
+  std::expected<void, std::string> SetCrt(bool enabled);
   void SetImageFilter(ImageFilter filter) noexcept { m_filter_ = filter; }
   void SetNotice(std::string_view text, bool counter = false);
   [[nodiscard]] NativeTargetHandle NoticeTarget() const;
@@ -163,6 +164,7 @@ class Device {
   i32 m_frame_w_ = 0, m_frame_h_ = 0;
   GpuValidation m_validation_ = GpuValidation::kOff;
   ImageFilter m_filter_ = ImageFilter::kNearest;
+  bool m_crt_ = false;
   std::unique_ptr<NativeRenderer> m_native_;
   struct Notice;
   std::unique_ptr<Notice> m_notice_;

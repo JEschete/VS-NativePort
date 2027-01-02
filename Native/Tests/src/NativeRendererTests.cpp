@@ -122,7 +122,7 @@ struct PresentationProbe final : render::PresentationCommands {
     available = texture_available;
     return true;
   }
-  void Blit(float) override { Step("blit"); }
+  bool Blit(float) override { return Step("blit"); }
   bool Clear(const render::SwapchainClearColor&) override {
     return Step("clear");
   }
@@ -163,7 +163,7 @@ void CheckHostPresentation(PresentationProbe& probe, FrameSource source,
   }
   refuse("command", begin);
   refuse("swapchain", acquire + " cancel");
-  if (source == FrameSource::kClear) refuse("clear", draw + " submit");
+  refuse(source == FrameSource::kClear ? "clear" : "blit", draw + " submit");
   refuse("submit", draw + " submit");
   probe.texture_available = false;
   refuse("submit", acquire + " submit");
@@ -521,6 +521,113 @@ TEST_CASE("Controller notices draw separate complete banners and release them",
   CHECK(gpu.Resources().targets == before.targets);
   CHECK(gpu.Resources().materials == before.materials);
   CHECK(gpu.Resources().textures == before.textures);
+}
+
+TEST_CASE("CRT pipeline can be switched live without changing native targets",
+          "[native-renderer][gpu][display-effects]") {
+  VS::test_support::NativeVideo video;
+  const std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
+      SDL_CreateWindow("CRT test", 640, 480, SDL_WINDOW_HIDDEN),
+      SDL_DestroyWindow);
+  REQUIRE(window != nullptr);
+  render::Device device;
+  CHECK_FALSE(device.SetCrt(true));
+  RequireSuccess(device.Init(window.get(), false));
+  auto& gpu = device.Native();
+  const auto target = Required(gpu.CreateTarget({{32, 24}, {32, 24}}));
+  auto material = Required(gpu.CreateMaterial({}));
+  Paint(gpu, target, material, Quad(0, 0, 32, 24));
+  const auto original = Required(gpu.Readback(target));
+  for (bool enabled : {true, false, true}) {
+    RequireSuccess(device.SetCrt(enabled));
+    REQUIRE(device.PresentNative(target, 4.0f / 3.0f));
+    CHECK(Required(gpu.Readback(target)).rgba == original.rgba);
+  }
+}
+
+TEST_CASE("Edge smoothing affects diagonal geometry but not untagged artwork",
+          "[native-renderer][gpu][display-effects]") {
+  GpuFixture fixture;
+  auto& gpu = fixture.renderer;
+  const auto target = Required(gpu.CreateTarget({{32, 24}, {32, 24}}));
+  const auto material = Required(gpu.CreateMaterial({}));
+  const std::array<render::NativeVertex, 3> triangle{
+      {{2, 2, 0, 0, {255, 255, 255}}, {21, 2}, {2, 21}}};
+  const auto draw = [&](render::NativeSurface surface) {
+    RequireSuccess(gpu.BeginFrame(target));
+    RequireSuccess(gpu.Submit(material, triangle, {}, {}, surface));
+    REQUIRE(gpu.EndFrame());
+    return Required(gpu.Readback(target)).rgba;
+  };
+  const auto before = draw(render::NativeSurface::kRoom);
+  RequireSuccess(gpu.SetAntialiasing(true));
+  CHECK(draw(render::NativeSurface::kArtwork) == before);
+  const auto smooth = draw(render::NativeSurface::kModel);
+  CHECK(smooth != before);
+  CHECK(std::ranges::all_of(smooth, [](auto c) { return (c >> 24) == 255; }));
+  RequireSuccess(gpu.SetAntialiasing(false));
+  CHECK(draw(render::NativeSurface::kRoom) == before);
+}
+
+TEST_CASE("Edge resolve covers the whole scaled field after a clipped draw",
+          "[native-renderer][gpu][display-effects][edge-coverage]") {
+  GpuFixture fixture;
+  auto& gpu = fixture.renderer;
+  RequireSuccess(gpu.SetResolutionScale(6));
+  const bool smooth = GENERATE(false, true);
+  const bool clipped = GENERATE(false, true);
+  CAPTURE(smooth, clipped);
+  RequireSuccess(gpu.SetAntialiasing(smooth));
+  const auto target = Required(gpu.CreateTarget({{426, 240}, {426, 224}}));
+  const auto solid = Required(gpu.CreateMaterial({}));
+  const auto translucent = Required(gpu.CreateMaterial({.translucent = true}));
+  const render::NativeRect view{0, 48, 2556, 1344};
+  RequireSuccess(gpu.BeginFrame(target, {.viewport = view, .clip = view}));
+  const auto field = Quad(0, 0, 426, 224, {255, 0, 0});
+  RequireSuccess(
+      gpu.Submit(solid, field, {}, {}, render::NativeSurface::kRoom));
+  if (clipped) {
+    RequireSuccess(gpu.Submit(translucent, field, {},
+                              render::NativeRect{0, 48, 256, 128}));
+  }
+  REQUIRE(gpu.EndFrame());
+  const auto result = Required(gpu.Readback(target));
+  CHECK(Pixel(result, 1280, 720) == 0xFF0000FFU);
+  CHECK(Pixel(result, 2200, 1330) == 0xFF0000FFU);
+}
+
+TEST_CASE("Oblique sampling is bounded to room faces and preserves mask holes",
+          "[native-renderer][gpu][display-effects]") {
+  GpuFixture fixture;
+  auto& gpu = fixture.renderer;
+  const auto target = Required(gpu.CreateTarget({{16, 16}, {16, 16}}));
+  std::vector<std::uint32_t> pixels(std::size_t{64} * 16, 0xFF0000FFU);
+  for (std::size_t i = 0; i < pixels.size(); ++i) {
+    if ((i % 4) == 0) pixels.at(i) = 0xFF00FF00U;
+    if ((i % 64) == 8) pixels.at(i) = 0;
+  }
+  const auto texture = Required(gpu.CreateTexture({{64, 16}, pixels, {}}));
+  const auto material =
+      Required(gpu.CreateMaterial({.texture = texture, .raw_texture = true}));
+  auto quad = Quad(0, 0, 16, 16);
+  for (auto& v : quad) v.u *= 4;
+  const auto draw = [&](render::NativeSurface surface) {
+    RequireSuccess(gpu.BeginFrame(target));
+    RequireSuccess(gpu.Submit(material, quad, {}, {}, surface));
+    REQUIRE(gpu.EndFrame());
+    return Required(gpu.Readback(target));
+  };
+  const auto original = draw(render::NativeSurface::kRoom);
+  for (auto taps : {2U, 4U}) {
+    RequireSuccess(gpu.SetAnisotropy(taps));
+    CHECK_FALSE(gpu.SetAnisotropy(3));
+    const auto sampled = draw(render::NativeSurface::kRoom);
+    CHECK(Pixel(sampled, 4, 5) != Pixel(original, 4, 5));
+    CHECK(Pixel(sampled, 2, 5) == 0xFF000000U);
+    CHECK(draw(render::NativeSurface::kModel).rgba == original.rgba);
+  }
+  RequireSuccess(gpu.SetAnisotropy(0));
+  CHECK(draw(render::NativeSurface::kRoom).rgba == original.rgba);
 }
 
 TEST_CASE("Native GPU targets draw base pixels without a compatibility surface",

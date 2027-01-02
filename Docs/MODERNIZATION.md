@@ -165,6 +165,12 @@ and commits the target set together. Owners keep their handles; history epochs
 advance only on success. Screenshots read the physical raster, including
 scaled borders; the video decoder still supplies its original frame size.
 
+Optional graphics filters use distinct stages. Room sampling stays within
+the projected UV triangle and keeps the center texel's coverage class.
+Antialiasing resolves marked solid geometry into the spare target before
+interface composition. CRT scanlines and color mask run only on the final
+display, never on game history or logical captures.
+
 ## Known gaps
 
 - **CI does not build or run the tests.** It only checks source. A change can pass CI and still fail `regression.py check`,

@@ -73,7 +73,12 @@ constexpr DisplayChoice kPacing[]{
     {"240", "240 FPS"},      {"vrr", "VRR cap"},
 };
 constexpr DisplayChoice kCadence[]{{"off", "Original"}, {"on", "Smooth"}};
-constexpr DisplayChoice kStats[]{{"off", "Off"}, {"on", "On"}};
+constexpr DisplayChoice kAnisotropy[]{
+    {"off", "Off"},
+    {"2x", "2x"},
+    {"4x", "4x"},
+};
+constexpr DisplayChoice kToggle[]{{"off", "Off"}, {"on", "On"}};
 constexpr DisplayChoice kFieldFit[]{{"off", "Original"}, {"fill", "Fill"}};
 constexpr DisplayChoice kAspect[]{
     {"off", "4:3 (original)"},
@@ -92,11 +97,14 @@ constexpr DisplaySetting kDisplay[]{
     {"room-detail", "Room detail", kRoomDetail},
     {"texture-stability", "Geometry Stability", kStability},
     {"image-filtering", "Filter", kFilter},
+    {"edge-smoothing", "Antialiasing", kToggle},
+    {"anisotropy", "Anisotropy", kAnisotropy},
+    {"crt", "CRT display", kToggle},
     {"interface-scale", "UI size", kInterface},
     {"vsync", "VSync", kSync},
     {"frame-pacing", "Frame limit", kPacing},
     {"frame-interpolation", "Frame rate", kCadence},
-    {"frame-stats", "Frame stats", kStats},
+    {"frame-stats", "Frame stats", kToggle},
 };
 
 constexpr EnhancementFeature Improvement(
@@ -131,6 +139,9 @@ constexpr std::array kPhaseTwo{
     Improvement("wide-scenes", 767, EnhancementAvailability::kApproved),
     Improvement("scene-edges", 795, EnhancementAvailability::kApproved),
     Improvement("image-filtering", 93, EnhancementAvailability::kApproved),
+    Improvement("edge-smoothing", 798, EnhancementAvailability::kApproved),
+    Improvement("anisotropy", 799, EnhancementAvailability::kApproved),
+    Improvement("crt", 802, EnhancementAvailability::kApproved),
     Improvement("vsync", 94, EnhancementAvailability::kApproved),
     Improvement("frame-pacing", 94, EnhancementAvailability::kApproved),
     Improvement("frame-stats", 801, EnhancementAvailability::kApproved),

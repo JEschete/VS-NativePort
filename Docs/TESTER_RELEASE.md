@@ -139,21 +139,18 @@ Armor sets** adds a separate picker while you hold R2. Both default to Off. See
   **Scene edges** chooses Soft (default) or Sharp black sides for protected
   4:3 scenes. Cameras keep the short sweep. Fixed art gets its full surround
   when shown, not while preloading. Movies retain their original framing.
-- **Resolution Scaling** starts at 1x. Choose 2x, 3x, 4x, 6x or 9x. At 9x
-  a standard 16:9 field is 3834 by 2160.
-  That is 81 times the pixels of 1x. Lower the scale on slower GPUs.
-  Textures and movie frames are unchanged.
-- **Room detail** starts at **Original**. **High** keeps the full room textures
-  at a distance instead of switching to smaller copies. It does not add new
-  artwork or change which walls are visible. If fine patterns shimmer in
-  motion, try higher Resolution Scaling or switch back to **Original**.
+- **Resolution Scaling** starts at 1x. At 9x a standard 16:9 field is
+  3834 by 2160. Lower it on slower GPUs. Art and movies are unchanged.
+- **Room detail: High** keeps full textures at a distance. Try **Original**
+  if fine patterns shimmer.
 - **Geometry Stability** keeps subpixel positions on rooms, models and
-  the HUD minimap. It also corrects texture perspective and model visibility
-  without replacing artwork. It starts off.
-- **Filter** controls the final image. **Nearest** keeps hard pixel edges.
-  **Auto** uses Nearest at whole-number enlargement and smooths fractional
-  resizing or downscaling. **Linear** always smooths resizing. These options
-  do not change the original art or internal resolution.
+  the HUD minimap and corrects perspective and model visibility.
+- **Filter** resizes the final image. **Nearest** keeps hard edges.
+  **Auto** smooths fractional resizing and downscaling; **Linear** always smooths.
+- **Antialiasing** softens diagonal edges on solid 3D faces, not text.
+- **Anisotropy** takes up to 2 or 4 samples along angled room surfaces.
+- **CRT display** adds subtle scanlines and a color mask to gameplay, menus
+  and movies at 480 output lines or more. These three effects start Off.
 - **UI size** starts at **Original**. **Safe** gives menus, text and the HUD
   extra space at the edges. **Compact** leaves a larger margin. Use 2x
   resolution or higher for finer text at reduced sizes. Neither mode zooms

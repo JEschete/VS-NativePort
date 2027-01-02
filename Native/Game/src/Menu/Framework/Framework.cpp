@@ -1300,6 +1300,12 @@ constexpr auto kGraphics = std::to_array<SettingRow>({
      "Use subpixel motion and perspective\ncorrection on rooms and models."},
     {"image-filtering",
      "Nearest keeps pixels sharp. Auto blends\nonly at fractional sizes."},
+    {"edge-smoothing",
+     "Soften diagonal edges on solid 3D\nsurfaces. Keep text and icons sharp."},
+    {"anisotropy",
+     "Sample along angled floors and walls\nto reduce texture shimmer."},
+    {"crt",
+     "Add subtle scanlines and a color mask\nto the display, including menus."},
 });
 constexpr auto kPerformance = std::to_array<SettingRow>({
     {"vsync",
@@ -1487,6 +1493,13 @@ std::string ConfigLabel(const Platform::EnhancementSettings& settings,
            : mode == "auto" ? "Filter: Auto"
                             : "Filter: Linear";
   }
+  if (id == "edge-smoothing") {
+    return mode == "on" ? "Antialiasing: On" : "Antialiasing: Off";
+  }
+  if (id == "anisotropy") {
+    return std::format("Anisotropy: {}", mode == "off" ? "Off" : mode);
+  }
+  if (id == "crt") return mode == "on" ? "CRT display: On" : "CRT display: Off";
   if (id != "frame-pacing") return ControlLabel(id, mode);
   if (mode == "vrr") return "Frame limit: VRR cap";
   if (mode == "off") {

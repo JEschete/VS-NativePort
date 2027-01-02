@@ -49,7 +49,8 @@ cbuffer Material : register(b0, space3) {
     int4 tints[4];
     int opacity;
     uint ditherOriginX;
-    uint2 padding;
+    uint edgeMask;
+    uint taps;
 };
 cbuffer Palette : register(b1, space3) {
     uint4 words[64];
@@ -63,9 +64,48 @@ struct Input {
 int edgeWeight(int2 a, int2 b) {
     return abs(a.x * b.y - a.y * b.x);
 }
+uint4 readTexel(int2 p) {
+    float4 value = image.SampleLevel(imageSampler, (float2(p) + 0.5) / float2(imageSize), 0);
+    uint4 bits = uint4(floor(value * 255.0 + 0.5));
+    if (textured == 2) {
+        uint index = bits.r;
+        uint word = words[index >> 2][index & 3];
+        bits = uint4((word & 31) << 3, ((word >> 5) & 31) << 3,
+                     ((word >> 10) & 31) << 3,
+                     word == 0 ? 0 : (word & 0x8000) ? 128 : 255);
+    }
+    return bits;
+}
+int3 roomColor(float2 uv, int first, uint4 center, float2 dx, float2 dy) {
+    float2 major = dot(dx, dx) >= dot(dy, dy) ? dx : dy;
+    float span = length(major);
+    float minor = abs(dx.x * dy.y - dx.y * dy.x) / max(span, 1.0);
+    uint count = min(taps, uint(ceil(span / max(minor, 1.0))));
+    if (count < 2) return int3(center.rgb);
+    int2 a = corners[first].zw;
+    int2 b = corners[first + 1].zw;
+    int2 c = corners[first + 2].zw;
+    int area = edgeWeight(b - a, c - a);
+    if (!area) return int3(center.rgb);
+    uint3 sum = 0;
+    for (uint j = 0; j < count; ++j) {
+        int2 p = int2(floor(uv + ((j + 0.5) / count - 0.5) * major + 0.5));
+        uint4 sampleBits = center;
+        // An adjacent atlas patch or different STP class is not a valid tap.
+        if (all(p >= 0) && all(p < int2(imageSize)) &&
+            edgeWeight(b - p, c - p) + edgeWeight(c - p, a - p) +
+            edgeWeight(a - p, b - p) == area) {
+            uint4 candidate = readTexel(p);
+            if (candidate.a == center.a) sampleBits = candidate;
+        }
+        sum += sampleBits.rgb;
+    }
+    return int3((sum + count / 2) / count);
+}
 float4 main(Input input) : SV_Target0 {
     int3 color = int3(floor(input.color + 0.5));
-    int2 texel = int2(floor(input.uv.xy / input.uv.z + 0.5));
+    float2 uv = input.uv.xy / input.uv.z;
+    int2 texel = int2(floor(uv + 0.5));
     int i = input.firstCorner;
     if (i == -2) {
         int2 pixel = int2(input.position.xy) - origin;
@@ -108,21 +148,15 @@ float4 main(Input input) : SV_Target0 {
     int fade = color.r;
     bool empty = textured == 0;
     if (textured != 0) {
+        float2 dx = ddx(uv), dy = ddy(uv);
         if (any(texel < 0) || any(texel >= int2(imageSize))) discard;
-        float4 sampleValue = image.SampleLevel(
-            imageSampler, (float2(texel) + 0.5) / float2(imageSize), 0);
-        uint4 sampleBits = uint4(floor(sampleValue * 255.0 + 0.5));
-        if (textured == 2) {
-            uint index = sampleBits.r;
-            uint word = words[index >> 2][index & 3];
-            sampleBits = uint4((word & 31) << 3, ((word >> 5) & 31) << 3,
-                               ((word >> 10) & 31) << 3,
-                               word == 0 ? 0 : (word & 0x8000) ? 128 : 255);
-        }
+        uint4 sampleBits = readTexel(texel);
         empty = sampleBits.a == 0;
         if (empty && blend != 4) discard;
         composite = composite && (blendAll != 0 || sampleBits.a < 255);
-        int3 channels = int3(sampleBits.rgb >> 3) << 3;
+        int3 sampled = int3(sampleBits.rgb);
+        if (taps > 1) sampled = roomColor(uv, i == 1 || i == -3 ? 1 : 0, sampleBits, dx, dy);
+        int3 channels = (sampled >> 3) << 3;
         color = rawTexture != 0 || blend == 4 ? channels : (channels * color) >> 7;
     }
     if (dither != 0) {
@@ -147,7 +181,7 @@ float4 main(Input input) : SV_Target0 {
             // A hole carries the prior column pixel. Only marked pixels
             // pass through the two weighted blends again.
             if (empty) {
-                if (old.a == 0.0 || old.a == 1.0) discard;
+                if (old.a == 0.0 || old.a >= 254.0 / 255.0) discard;
                 color = destination;
             }
             int inverse = (135 - fade) & 255;
@@ -155,7 +189,56 @@ float4 main(Input input) : SV_Target0 {
         }
     }
     int3 expanded = (color << 3) | (color >> 2);
-    return float4(float3(expanded) / 255.0, blend == 4 && composite ? 128.0 / 255.0 : 1.0);
+    float alpha = blend == 4 && composite ? 128.0 : (edgeMask ? 254.0 : 255.0);
+    return float4(float3(expanded), alpha) / 255.0;
+}
+)";
+
+inline constexpr char kScreenVertex[] = R"(
+float4 main(uint id : SV_VertexID) : SV_Position {
+    return float4(id == 1 ? 3 : -1, id == 2 ? -3 : 1, 0, 1);
+}
+)";
+
+inline constexpr char kEdges[] = R"(
+Texture2D<float4> picture : register(t0, space2);
+SamplerState pointSampler : register(s0, space2);
+cbuffer Screen : register(b0, space3) { float4 area; };
+float4 sampleAt(float2 pixel) {
+    return picture.SampleLevel(pointSampler, pixel / area.zw, 0);
+}
+float luma(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
+float4 main(float4 p : SV_Position) : SV_Target0 {
+    float4 c = sampleAt(p.xy);
+    // Only opaque 3D faces carry this temporary marker. Never filter HUD,
+    // text, effects or the interior of an axis-aligned edge.
+    if (round(c.a * 255) != 254) return c;
+    float3 n = sampleAt(p.xy + float2(0, -1)).rgb;
+    float3 s = sampleAt(p.xy + float2(0, 1)).rgb;
+    float3 w = sampleAt(p.xy + float2(-1, 0)).rgb;
+    float3 e = sampleAt(p.xy + float2(1, 0)).rgb;
+    float diagonal = min(abs(luma(n - s)), abs(luma(e - w)));
+    float weight = 0.5 * smoothstep(0.08, 0.32, diagonal);
+    return float4(lerp(c.rgb, (n + s + e + w) * 0.25, weight), 1);
+}
+)";
+
+inline constexpr char kCrt[] = R"(
+Texture2D<float4> picture : register(t0, space2);
+SamplerState pictureSampler : register(s0, space2);
+cbuffer Screen : register(b0, space3) { float4 area; float4 crop; };
+float4 main(float4 p : SV_Position) : SV_Target0 {
+    float2 local = p.xy - area.xy;
+    float2 texel = clamp(local / area.zw * crop.zw, 0.5, crop.zw - 0.5);
+    float2 uv = (texel + crop.xy) / (crop.zw + 2 * crop.xy);
+    float3 rgb = picture.SampleLevel(pictureSampler, uv, 0).rgb;
+    // Anchor the grille to output pixels, independent of the camera and
+    // internal resolution. Both modulations average to unity.
+    float scan = 1.0 - 0.095 * cos(local.y * (6.2831853 * 224.0 / area.w));
+    uint channel = uint(local.x) % 3;
+    float3 mask = float3(channel == 0, channel == 1, channel == 2);
+    rgb *= scan * (0.97 + 0.09 * mask);
+    return float4(saturate(rgb), 1);
 }
 )";
 

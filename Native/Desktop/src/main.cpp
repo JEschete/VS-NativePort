@@ -1157,7 +1157,44 @@ class HostEnhancements {
                                              : Aspect::kOriginal);
   }
 
+  void AttachFilters(Render::Device& gpu) {
+    auto filter = settings_.Attach(
+        "image-filtering", Platform::DisplayModes("image-filtering"),
+        [&gpu](std::string_view,
+               std::string_view to) -> std::expected<void, std::string> {
+          gpu.SetImageFilter(to == "off"    ? Render::ImageFilter::kNearest
+                             : to == "auto" ? Render::ImageFilter::kAuto
+                                            : Render::ImageFilter::kLinear);
+          return {};
+        });
+    if (!filter) throw std::logic_error(filter.error());
+    const auto edges = settings_.Attach(
+        "edge-smoothing", Platform::DisplayModes("edge-smoothing"),
+        [this, &gpu](std::string_view, std::string_view to) {
+          auto result = gpu.Native().SetAntialiasing(to == "on");
+          if (result) field_.DiscardMotion();
+          return result;
+        });
+    if (!edges) throw std::logic_error(edges.error());
+    const auto anisotropy = settings_.Attach(
+        "anisotropy", Platform::DisplayModes("anisotropy"),
+        [this, &gpu](std::string_view, std::string_view to) {
+          auto result = gpu.Native().SetAnisotropy(
+              to == "off" ? 0U : static_cast<unsigned>(to.front() - '0'));
+          if (result) field_.DiscardMotion();
+          return result;
+        });
+    if (!anisotropy) throw std::logic_error(anisotropy.error());
+    const auto crt =
+        settings_.Attach("crt", Platform::DisplayModes("crt"),
+                         [&gpu](std::string_view, std::string_view to) {
+                           return gpu.SetCrt(to == "on");
+                         });
+    if (!crt) throw std::logic_error(crt.error());
+  }
+
   void AttachDisplay(Render::Device& gpu) {
+    AttachFilters(gpu);
     const auto aspect = settings_.Attach(
         "aspect-ratio", Platform::DisplayModes("aspect-ratio"),
         [this](std::string_view, std::string_view to) {
@@ -1220,16 +1257,6 @@ class HostEnhancements {
           return std::expected<void, std::string>{};
         });
     if (!stability) throw std::logic_error(stability.error());
-    auto filter = settings_.Attach(
-        "image-filtering", Platform::DisplayModes("image-filtering"),
-        [&gpu](std::string_view,
-               std::string_view to) -> std::expected<void, std::string> {
-          gpu.SetImageFilter(to == "off"    ? Render::ImageFilter::kNearest
-                             : to == "auto" ? Render::ImageFilter::kAuto
-                                            : Render::ImageFilter::kLinear);
-          return {};
-        });
-    if (!filter) throw std::logic_error(filter.error());
     auto interface_size = settings_.Attach(
         "interface-scale", Platform::DisplayModes("interface-scale"),
         [&gpu](std::string_view, std::string_view to) {
