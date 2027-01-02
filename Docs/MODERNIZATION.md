@@ -165,8 +165,8 @@ scaled borders; the video decoder still supplies its original frame size.
 - **Replays cover what their scenarios reach.** Four replays drive a weapon attack, a spell, an item and event 68 through their
   own controls or script and must request their effect package (`replay-effect-missing` otherwise); each frame records the
   effect queue, instances, timeline tracks, curves, RNG and outputs (#216). Menus and most events still need their own
-  scenarios. Carrying a box has no
-  replay yet: #252 is covered by unit tests, and a scripted lift did not succeed, so that scenario should come from recorded input.
+  scenarios. A [scripted lift, carry and drop](https://github.com/JEschete/VS-NativePort/issues/783#issuecomment-8300982473)
+  works after assisted room entry; it is not yet a standing regression for #252.
 - **`--press` cannot express analog input,** so a real play session cannot be replayed as it stands. Recording pad input would
   turn any playtest into a regression test.
 - **Coverage shows a function ran, not that its result was checked.**

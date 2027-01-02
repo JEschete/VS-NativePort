@@ -1,76 +1,73 @@
-# Current Handoff
+# Current handoff
 
 ## Current state
 
-`main` through `9d858c11a` includes [smooth fast camera turns](https://github.com/JEschete/VS-NativePort/issues/775#issuecomment-8278173120)
-without changing the original simulation cadence.
-Vanilla remains the default;
-`--enhanced` opts in on direct launch.
-[Enhanced preferences stay dormant in Vanilla](https://github.com/JEschete/VS-NativePort/issues/110#issuecomment-8269670781).
-The [0.2.0 public playtest](https://github.com/JEschete/VS-NativePort/issues/774)
-includes both modes and the controls guide. [Clean installation](TESTER_RELEASE.md#upgrading-to-020)
-is required for versions earlier than 0.1.0. The 0.1.0 launcher can update in place.
+`main` through `a87af0a39` contains the playtest fixes below. The latest
+[public playtest](https://github.com/JEschete/VS-NativePort/releases/tag/0.2.0)
+is still **0.2.0**. Later commits are not in that download.
+Versions earlier than 0.1.0 need a [clean installation](TESTER_RELEASE.md#upgrading-to-020).
+The 0.1.0 launcher can update in place. Vanilla is the default.
+Enhanced settings remain dormant in Vanilla.
 
-- [Launcher Display settings and Config](TESTER_RELEASE.md#game-mode) share
-  geometry, texture and display options. [Widescreen](https://github.com/JEschete/VS-NativePort/issues/767#issuecomment-8272799973)
-  stays active through field transitions, menu exits, inventory and defeats.
-  Authored framing sweeps in and out on the same target. Wide scenes expands
-  scripted 3D cameras, not movies or fixed artwork.
-- [Geometry Stability and close zoom](https://github.com/JEschete/VS-NativePort/issues/768#issuecomment-8272799987)
-  are independent. Geometry Stability uses subpixel positions for both drawing
-  and model visibility. Modern R3 zooms in toward the shoulder, L3 out;
-  Select restores presets. [Chests and traps](https://github.com/JEschete/VS-NativePort/issues/772#issuecomment-8276320296)
-  control their own aim while keeping the player's zoom.
-  [Modern targeting](https://github.com/JEschete/VS-NativePort/issues/776)
-  accepts stick rotation and zoom until the player commits the action.
-- [Gear pins and Armor sets](CONTROLS.md#gear-shortcuts-enhanced) are separate
-  opt-ins. Select numbers carried weapons and shields in Items > Equip.
-  [Hold R2](https://github.com/JEschete/VS-NativePort/issues/771#issuecomment-8274892260) for
-  [eight shortcuts](https://github.com/JEschete/VS-NativePort/issues/769#issuecomment-8270939061);
-  L1 stores and R1 renames. Edit controls can restore hold-to-walk.
-  The profile migrates on save, not through memory-card bytes.
-- [Transfers](https://github.com/JEschete/VS-NativePort/issues/763#issuecomment-8267488869)
-  are [launcher only](TESTER_RELEASE.md#transfer-saves). Old on/off preferences
-  retire on the next settings save. Data and Continue use native slots.
+- [Display settings](TESTER_RELEASE.md#game-mode) use Resolution Scaling and
+  Geometry Stability. Enhanced includes [9x](https://github.com/JEschete/VS-NativePort/issues/796),
+  [frame stats](https://github.com/JEschete/VS-NativePort/issues/801),
+  [scene edges](https://github.com/JEschete/VS-NativePort/issues/795),
+  [room loading](https://github.com/JEschete/VS-NativePort/issues/803)
+  and [16:9 field fit](https://github.com/JEschete/VS-NativePort/issues/797).
+  [Wide scenes](https://github.com/JEschete/VS-NativePort/issues/787)
+  distinguishes preloaded artwork from active layers. Fixed artwork stays
+  protected from its first picture. Movies retain their own framing.
+- [Movable boxes](https://github.com/JEschete/VS-NativePort/issues/783),
+  the [minimap](https://github.com/JEschete/VS-NativePort/issues/785)
+  and [sphere wires](https://github.com/JEschete/VS-NativePort/issues/786)
+  use the existing relevant display settings. Smooth does not change the
+  simulation clock. [Modern targeting](https://github.com/JEschete/VS-NativePort/issues/776)
+  permits camera rotation and zoom before commitment.
+- The [HUD editor](CONTROLS.md#hud-editor-enhanced) previews Weapon Status.
+  Commands and Options retain field placement. Fixed submenus use stock
+  positions without changing the saved layout. [Menu transitions](https://github.com/JEschete/VS-NativePort/issues/789),
+  [Data](https://github.com/JEschete/VS-NativePort/issues/791),
+  [Status](https://github.com/JEschete/VS-NativePort/issues/794) and
+  [Map](https://github.com/JEschete/VS-NativePort/issues/788)
+  no longer expose the field outside the backdrop.
+- Enhanced adds [Exit at the title](https://github.com/JEschete/VS-NativePort/issues/781).
+  Triangle closes Config and Mods to the field. Cross returns to commands.
+  [Gear shortcuts](CONTROLS.md#gear-shortcuts-enhanced) still require a hold.
+  [Card transfers](TESTER_RELEASE.md#transfer-saves) remain launcher-only.
+- Shared fixes cover [save directions](https://github.com/JEschete/VS-NativePort/issues/778)
+  and [effect cleanup](https://github.com/JEschete/VS-NativePort/issues/777).
+  The conditional leak was not established as the cause of long-session slowdown.
 
-## Next step
+## Next steps and limits
 
-- [Category menu review](https://github.com/JEschete/VS-NativePort/issues/764#issuecomment-8273547744)
-  is on `experiment/764-category-menus` only. Do not merge without owner
-  approval. Main retains its existing Config and Mods lists.
-- The [D'tok investigation](https://github.com/JEschete/VS-NativePort/issues/770#issuecomment-8272951307)
-  closed without an AI change. [Battle menu responsiveness](https://github.com/JEschete/VS-NativePort/issues/109),
-  [container access](https://github.com/JEschete/VS-NativePort/issues/111) and
-  [equipment comparison](https://github.com/JEschete/VS-NativePort/issues/112)
-  are not planned.
-- Keep [individual gates](https://github.com/JEschete/VS-NativePort/issues/605).
-  No simulation speed change is authorized.
-
-## Open limits
-
-Gear profiles match carried slots and part identities, not a unique persistent
-item ID. Shield memory lasts for the session. Controller legends depend on
-SDL's mapping. Menu clicks confirm the selected
-command rather than hit-testing rows. The VRR cap does not detect physical
-VRR. [Smooth](https://github.com/JEschete/VS-NativePort/issues/89#issuecomment-8248197213)
-interpolates compatible room and actor geometry, not movies, text or effects.
-Logical captures and framebuffer feedback use the original field.
-
-Display and camera changes have selected-scene coverage, not a whole-game
-playthrough. Wide scenes can expose off-camera actors. Fine patterns can
-shimmer at low scales. Close zoom does not add wall collision.
-Dullahan and reflected-kill checks used assisted room
-entry. Transfers support raw USA `.srm` and `.mcd` cards, not save states
-or every regional or modded edition. Imports use natural door spawn.
-
-The [roadmap](https://github.com/JEschete/VS-NativePort/issues/217#issuecomment-8207524626)
-waivers still apply: an independent clean Windows package trial and uninterrupted progression
-through the ending, credits and clear save for roadmap closure. Neither was demonstrated.
-The [MAP135 to MAP136 transition](https://github.com/JEschete/VS-NativePort/issues/726#issuecomment-8206453004)
-ran its real script after assisted entry into MAP135.
-
-Default `validate` checks [source accounting](pipeline/MANIFEST_AND_TRACKING.md), not the
-absence of binary dependencies. `--strict-no-binary-deps` still rejects [module data](ledgers/MODULE_DATA.csv),
-queued program images and intro save snapshots. Ported code is not a whole-file asset conversion.
-Workshop room previews are static. [MAP073](https://github.com/JEschete/VS-NativePort/issues/635#issuecomment-8147441992)
-has uncovered source material references.
+- [Items-style review](https://github.com/JEschete/VS-NativePort/issues/764#issuecomment-8298878981)
+  is isolated on `experiment/764-items-style`. Do not merge without owner
+  approval. This replaces the custom-panel proposal, not the flat lists on
+  main. Reconcile settings added after the review build before integration.
+- [Frame pacing](https://github.com/JEschete/VS-NativePort/issues/784)
+  now limits completed pictures. Profile remaining room-entry spikes separately
+  from the software cap. The local 120 Hz display is not the reported 60 Hz TV.
+  Verify field fit on the intended display and check the HUD pointer in each
+  window mode. [DualSense rumble](https://github.com/JEschete/VS-NativePort/issues/779)
+  needs an approved physical controller observation.
+- The [antialiasing](https://github.com/JEschete/VS-NativePort/issues/798),
+  [anisotropy](https://github.com/JEschete/VS-NativePort/issues/799) and
+  [CRT](https://github.com/JEschete/VS-NativePort/issues/802) evaluations
+  are not shipping filters. Keep the excluded effects and Phase 3 work separate.
+  Follow [individual gates](https://github.com/JEschete/VS-NativePort/issues/605).
+- Wide scenes may expose unfinished scenery. Close zoom has no wall collision.
+  Gear matching uses carried slots and part identities, not persistent unique
+  IDs. Shield memory lasts one session. Raw card transfers support USA
+  `.srm` and `.mcd`, not emulator save states.
+- The [roadmap limits](https://github.com/JEschete/VS-NativePort/issues/217#issuecomment-8207524626)
+  remain: independent clean Windows installation and uninterrupted progression
+  through the ending, credits and clear save. Dullahan, reflected-kill and
+  [MAP135 to MAP136](https://github.com/JEschete/VS-NativePort/issues/726#issuecomment-8206453004)
+  used assisted entry.
+- Default `validate` checks [source accounting](pipeline/MANIFEST_AND_TRACKING.md),
+  not the absence of binary dependencies. `--strict-no-binary-deps` still rejects
+  [module data](ledgers/MODULE_DATA.csv), queued programs and intro snapshots.
+  Workshop previews are static.
+  [MAP073](https://github.com/JEschete/VS-NativePort/issues/635#issuecomment-8147441992)
+  has uncovered source material references.
