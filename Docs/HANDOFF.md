@@ -65,8 +65,9 @@ Enhanced settings remain dormant in Vanilla.
   enabled save point. [HD text](https://github.com/JEschete/VS-NativePort/issues/810)
   reconstructs the imported glyphs, not an external font pack.
 - The [Linux source build](../README.md#linux-x86-64) targets Ubuntu x86-64
-  Desktop and command-line extraction, not the Win32 launcher, updates or raw
-  card UI. [#807](https://github.com/JEschete/VS-NativePort/issues/807) used
+  Desktop, command-line extraction and a [GTK launcher](https://github.com/JEschete/VS-NativePort/issues/834).
+  Updates and raw card transfer remain Windows-only.
+  [#807](https://github.com/JEschete/VS-NativePort/issues/807) used
   software Vulkan and dummy audio. Physical GPU, sound and controller checks
   remain open; no Linux package was added to the Windows release.
 - Wide scenes may expose unfinished scenery. Close zoom has no wall collision.

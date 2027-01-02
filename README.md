@@ -21,8 +21,8 @@ build\Release\VS.Desktop.exe
 
 The experimental native build targets Ubuntu 26.04 LTS, Clang 21 with
 libstdc++ 15, and SDL 3.4 with a Vulkan driver. Use a case-sensitive local
-filesystem. Desktop and the command-line converter run directly on Linux.
-The Windows launcher, update service and raw memory-card transfer UI are
+filesystem. Desktop, the command-line converter and the GTK launcher run
+directly on Linux. The Windows updater and raw memory-card transfer UI are
 not included. No Wine, WSL or Windows tools are needed.
 
 Install the development packages and FFmpeg (with `libsvtav1` or `libaom-av1`):
@@ -31,7 +31,7 @@ Install the development packages and FFmpeg (with `libsvtav1` or `libaom-av1`):
 sudo apt install build-essential clang cmake ninja-build pkg-config libssl-dev \
   libsdl3-dev libwebm-dev libspirv-cross-c-shared-dev liblodepng-dev \
   libdav1d-dev libsqlite3-dev libchdr-dev nlohmann-json3-dev libcatch2-dev \
-  libvulkan1 ffmpeg
+  libvulkan1 libgtk-4-dev ffmpeg
 ```
 
 Use a private dependency prefix such as `prefix="$HOME/vs-deps"`. In a
@@ -77,10 +77,32 @@ cmake --build build/linux -j 4
 ctest --test-dir build/linux --output-on-failure
 ```
 
-`cmake --install build/linux --prefix "$prefix"` optionally puts both
-executables under `$prefix/bin`. Keep the shared libraries in `$prefix/lib`.
+`cmake --install build/linux --prefix "$prefix"` puts the executables
+under `$prefix/bin` and installs an application menu entry. Keep the shared
+libraries in `$prefix/lib`. For the menu entry, put `$prefix/bin` on PATH
+and `$prefix/share` on XDG_DATA_DIRS. For a CLI-only build without GTK,
+configure with `-DVS_BUILD_LAUNCHER=OFF`.
 
-For a first import use your own unmodified USA `SLUS-01040` CUE and BIN
+**Play with the launcher:** run `"$prefix/bin/VS.Launcher"`. Select
+**Vanilla** (default) or **Enhanced** and press **Play**. Enhanced exposes
+the same display settings as in-game Config. On first use, choose an existing
+game data folder containing `files.tsv`, or select **Prepare from CUE and
+play** and choose your matching USA CUE and BIN. The launcher uses the
+verified `pipeline` conversion, never replaces an existing data tree, and
+stores its paths, settings and default saves under
+`$XDG_DATA_HOME/VS-NativePort` (normally `~/.local/share/VS-NativePort`).
+Keep this directory when upgrading.
+
+To add just the launcher to a previous Linux build, use the same prefix as
+the installed `bin/VS.Desktop` and `bin/VS.Extract`:
+
+```sh
+CXX=clang++ cmake -S Native/Tools/Launcher/linux -B build/launcher -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/launcher -j 4
+cmake --install build/launcher --prefix "$prefix"
+```
+
+**Command-line alternative:** use your own unmodified USA `SLUS-01040` CUE and BIN
 with matching filename case. Choose **new**, separate directories for
 staging, data and saves. On Linux the verifier uses cooperative file locks;
 do not modify the image or data while they are in use. Keep them private.

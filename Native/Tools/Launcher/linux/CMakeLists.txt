@@ -1,0 +1,23 @@
+cmake_minimum_required(VERSION 3.25)
+project(VSLauncher LANGUAGES CXX)
+
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(GTK4 REQUIRED IMPORTED_TARGET gtk4>=4.10)
+add_executable(VS.Launcher main.cpp)
+target_compile_features(VS.Launcher PRIVATE cxx_std_23)
+target_link_libraries(VS.Launcher PRIVATE PkgConfig::GTK4)
+if(TARGET vs-runtime)
+    target_link_libraries(VS.Launcher PRIVATE vs-runtime)
+else()
+    # Allow adding the launcher to a prebuilt Desktop + Extract install.
+    find_package(nlohmann_json CONFIG REQUIRED)
+    set(engine "${CMAKE_CURRENT_SOURCE_DIR}/../../../Engine")
+    target_sources(VS.Launcher PRIVATE "${engine}/src/Core/Log.cpp"
+        "${engine}/src/Platform/AtomicFile.cpp" "${engine}/src/Platform/Enhancements.cpp")
+    target_include_directories(VS.Launcher PRIVATE "${engine}/include")
+    target_link_libraries(VS.Launcher PRIVATE nlohmann_json::nlohmann_json)
+endif()
+install(TARGETS VS.Launcher RUNTIME DESTINATION bin)
+set(entry io.github.JEschete.VSNativePort.desktop)
+configure_file("${entry}" "${CMAKE_CURRENT_BINARY_DIR}/${entry}" @ONLY NEWLINE_STYLE LF)
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/${entry}" DESTINATION share/applications)

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Vagrant Story Native
+Comment=Prepare a disc or play in Vanilla or Enhanced mode
+Exec=VS.Launcher
+Icon=applications-games
+Terminal=false
+Categories=Game;RolePlaying;

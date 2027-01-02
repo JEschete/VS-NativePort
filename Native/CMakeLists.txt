@@ -49,6 +49,11 @@ add_executable(VS.Extract Tools/Extract/src/main.cpp)
 target_link_libraries(VS.Extract PRIVATE vs-conversion)
 install(TARGETS VS.Desktop VS.Extract RUNTIME DESTINATION bin)
 
+option(VS_BUILD_LAUNCHER "Build the GTK game launcher" ON)
+if(VS_BUILD_LAUNCHER)
+    add_subdirectory(Tools/Launcher/linux)
+endif()
+
 include(CTest)
 if(BUILD_TESTING)
     find_package(Catch2 3 CONFIG REQUIRED)
