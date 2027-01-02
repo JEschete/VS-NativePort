@@ -542,7 +542,7 @@ TEST_CASE(
   RequireSuccess(renderer.SelectPresentation(first));
   const auto capture = Required(renderer.Capture(first, {0, 0, 8, 8}));
   const auto before = Required(renderer.Readback(first));
-  CHECK_FALSE(renderer.SetResolutionScale(6));
+  CHECK_FALSE(renderer.SetResolutionScale(GENERATE(6U, 9U)));
   CHECK(renderer.ResolutionScale() == 1);
   CHECK(Required(renderer.Readback(first)).rgba == before.rgba);
   CHECK(Required(renderer.HistoryEpoch(wide)) == 1);
