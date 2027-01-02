@@ -16,8 +16,8 @@ is required for versions earlier than 0.1.0. The 0.1.0 launcher can update in pl
   stays active through field transitions, menu exits, inventory and defeats.
   Authored framing sweeps in and out on the same target. Wide scenes expands
   scripted 3D cameras, not movies or fixed artwork.
-- [Stable textures and close zoom](https://github.com/JEschete/VS-NativePort/issues/768#issuecomment-8272799987)
-  are independent. Stable textures uses subpixel positions for both drawing
+- [Geometry Stability and close zoom](https://github.com/JEschete/VS-NativePort/issues/768#issuecomment-8272799987)
+  are independent. Geometry Stability uses subpixel positions for both drawing
   and model visibility. Modern R3 zooms in toward the shoulder, L3 out;
   Select restores presets. [Chests and traps](https://github.com/JEschete/VS-NativePort/issues/772#issuecomment-8276320296)
   control their own aim while keeping the player's zoom.

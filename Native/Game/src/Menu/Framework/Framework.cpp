@@ -1272,14 +1272,12 @@ constexpr std::array<SettingRow, 17> kConfigFeatures{{
      "Expand in-engine\nstory scenes. May\nreveal actors at\nthe edges. "
      "Movies\nstay original."},
     {"resolution-scale",
-     "Render the scene at\na higher pixel count.\nDoes not change the\nwindow "
-     "or artwork."},
+     "Render more pixels.\nThe artwork and\nwindow size stay\nthe same."},
     {"room-detail",
      "High keeps the full\nroom textures even\nat a distance. Try\nOriginal if "
      "fine\npatterns shimmer."},
     {"texture-stability",
-     "Keep textures steady\nas the camera moves.\nCorrect perspective\non "
-     "rooms and models."},
+     "Use subpixel motion\nand perspective\ncorrection on rooms\nand models."},
     {"image-filtering",
      "Nearest keeps pixels\nsharp. Linear blends\nthem. Auto blends "
      "at\nfractional sizes."},
@@ -1336,7 +1334,7 @@ std::span<const SettingRow> Features(CommandPage page) {
 }
 
 constexpr int kConfigFirst = kPanelMessageRow + 1;
-constexpr int kConfigWidth = 156;
+constexpr int kConfigWidth = 162;
 constexpr int kVisibleSettings = 11;
 
 int SettingsOffset(int choice, int count) {
@@ -1418,13 +1416,13 @@ std::string ConfigLabel(const Platform::EnhancementSettings& settings,
     return mode == "on" ? "Wide scenes: On" : "Wide scenes: Off";
   }
   if (id == "resolution-scale") {
-    return std::format("Texture Scaling: {}", mode == "off" ? "1x" : mode);
+    return std::format("Resolution Scaling: {}", mode == "off" ? "1x" : mode);
   }
   if (id == "room-detail") {
     return mode == "high" ? "Room detail: High" : "Room detail: Original";
   }
   if (id == "texture-stability") {
-    return mode == "on" ? "Stable textures: On" : "Stable textures: Off";
+    return mode == "on" ? "Geometry Stability: On" : "Geometry Stability: Off";
   }
   if (id == "interface-scale") {
     return mode == "off"    ? "UI size: Original"

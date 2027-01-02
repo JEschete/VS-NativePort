@@ -385,8 +385,8 @@ struct DisplayDialog {
     }
     constexpr std::array<Field, 3> kFooter{{
         {-1, L"STATIC",
-         L"Also available in Config. Texture Scaling affects rendering, not "
-         L"desktop resolution. Turn off VSync to unlock FPS.",
+         L"Resolution Scaling changes render size, not artwork. Geometry "
+         L"Stability reduces wobble. Turn off VSync to unlock FPS.",
          0, 12, 0, 290, 28},
         {IDOK, L"BUTTON", L"Save", WS_TABSTOP | BS_DEFPUSHBUTTON, 146, 33, 75,
          18},

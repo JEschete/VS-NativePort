@@ -98,8 +98,8 @@ choice. **Vanilla** keeps the original command menu and leaves your Enhanced
 preferences untouched. Running `VS.Desktop.exe` directly defaults to Vanilla.
 
 Select **Enhanced > Display settings...** in the launcher to set the window
-mode, aspect ratio, in-engine scenes, Texture Scaling, room detail, texture
-stability, filter, UI size, VSync, frame limit and frame rate
+mode, aspect ratio, in-engine scenes, Resolution Scaling, room detail,
+Geometry Stability, filter, UI size, VSync, frame limit and frame rate
 before the first **Play**. Save and in-game Config use the same preferences.
 Cancel leaves them unchanged. Selecting Vanilla hides this button without
 resetting the profile. The game window remains responsive while it prepares
@@ -141,15 +141,15 @@ Armor sets** adds a separate picker while you hold R2. Both default to Off. See
   softened 4:3 frame with a short sweep between views. Movies and painted
   backgrounds keep their original framing. Smooth can interpolate matched
   scene geometry; it does not change event timing or movie frame rates.
-- **Texture Scaling** starts at 1x. Try 2x, 3x, 4x or 6x to render geometry at
-  higher internal resolution. At 6x the field is 1920 by 1440 and uses
+- **Resolution Scaling** starts at 1x. Try 2x, 3x, 4x or 6x to render geometry at
+  higher internal resolution. At 6x the 4:3 field is 1920 by 1440 and uses
   36 times as many pixels. Reduce the scale if performance drops. The
   original textures and movie frames are unchanged.
 - **Room detail** starts at **Original**. **High** keeps the full room textures
   at a distance instead of switching to smaller copies. It does not add new
   artwork or change which walls are visible. If fine patterns shimmer in
-  motion, try higher Texture Scaling or switch back to **Original**.
-- **Stable textures** (launcher: **Texture stability**) uses subpixel placement
+  motion, try higher Resolution Scaling or switch back to **Original**.
+- **Geometry Stability** uses subpixel placement
   and perspective correction on rooms and models. It checks model visibility
   at the same precision so small faces stay visible as the camera moves.
   It starts off and does not change sprites, text or original artwork.
