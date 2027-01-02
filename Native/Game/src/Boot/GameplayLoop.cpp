@@ -280,6 +280,9 @@ void UpdateShortcutMenu(GameplayLoopHost& host) {
       return;
     }
   }
+  if (IsPressed(host, Button::Start) && host.OpenDataShortcut()) {
+    host.BeginBattleActionMenu();
+  }
 }
 
 void UpdateFirstPersonView(GameplayLoopHost& host) {

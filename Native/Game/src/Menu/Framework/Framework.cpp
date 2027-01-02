@@ -1353,6 +1353,8 @@ constexpr auto kControls = std::to_array<SettingRow>({
      "to move."},
     {"boss-intro-skip",
      "Hold Start for half a second to skip\na supported boss introduction."},
+    {"data-shortcut",
+     "At an active save point, hold L2 and\npress Start to open Data."},
 });
 constexpr auto kCamera = std::to_array<SettingRow>({
     {"free-look",
@@ -1402,6 +1404,9 @@ std::string ControlLabel(std::string_view id, std::string_view mode) {
   if (id == "edit-controls") return "Edit controls";
   if (id == "boss-intro-skip") {
     return mode == "on" ? "Boss intro skip: On" : "Boss intro skip: Off";
+  }
+  if (id == "data-shortcut") {
+    return mode == "on" ? "Data shortcut: On" : "Data shortcut: Off";
   }
   if (id == "mouse-controls") {
     return mode == "on" ? "WASD + mouse: On" : "WASD + mouse: Off";

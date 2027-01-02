@@ -212,6 +212,7 @@ class GameplayLoopHost {
   virtual void EndShortcutMenu() = 0;
   virtual void ShowShortcutHud() = 0;
   virtual bool OpenShortcutMenu(int shortcut) = 0;
+  virtual bool OpenDataShortcut() { return false; }
   virtual bool OpenGameMenu() = 0;
   virtual void BeginBattleActionMenu() = 0;
   virtual void UpdateMenuOverlay() = 0;

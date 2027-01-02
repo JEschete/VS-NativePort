@@ -355,8 +355,7 @@ class LiveFileMenuHost final : public file_menu::FileMenuHost {
     return VS::Boot::LiveSessionState().gameplay_active;
   }
   [[nodiscard]] bool SavePointEnabled() const override {
-    return VS::Field::LiveCurrentSavePointId() != 0 &&
-           !VS::State::stateFlags.save_disabled;
+    return EnabledSavePoint();
   }
   std::expected<void, std::string> WriteSelection(
       const file_menu::FileMenu& menu, VS::Save::WriteConsent consent) override;
@@ -561,6 +560,11 @@ int RunPicker(PickerEntry entry, int init) {
   return RunPicker(entry, init, DefaultPicker());
 }
 }  // namespace
+
+bool EnabledSavePoint() {
+  return VS::Field::LiveCurrentSavePointId() != 0 &&
+         !VS::State::stateFlags.save_disabled;
+}
 
 int InitialTitleSelection() {
   const auto opened = OpenFiles();

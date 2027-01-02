@@ -13,6 +13,7 @@ void ConfigureDirectory(std::filesystem::path root);
 void ResetFileMenuSession();
 void ResetFileMenuSession(FileMenuLiveResources& resources);
 void ShutdownFileMenus();
+[[nodiscard]] bool EnabledSavePoint();
 
 // Runs one frame of the container-file picker; init begins it. Returns 0
 // while open, 1 once a file is selected and -1 when cancelled.

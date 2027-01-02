@@ -156,6 +156,7 @@ constexpr std::array kPhaseTwo{
     Mod("camera-invert", 102, EnhancementAvailability::kApproved),
     Mod("mouse-controls", 103, EnhancementAvailability::kApproved),
     Mod("boss-intro-skip", 804, EnhancementAvailability::kApproved),
+    Mod("data-shortcut", 805, EnhancementAvailability::kApproved),
     Improvement("controller-notices", 104, EnhancementAvailability::kApproved),
     Mod("background-input", 105, EnhancementAvailability::kApproved),
     Improvement("combat-meters", 107),

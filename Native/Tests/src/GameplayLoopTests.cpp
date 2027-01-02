@@ -86,6 +86,7 @@ class RecordingLoopHost final : public VS::Boot::GameplayLoopHost {
   bool facing_chest = false;
   bool scene_notification_pending = false;
   bool shortcut_opens = true;
+  bool data_available = false;
   bool game_menu_opens = true;
   int action_menu_status = 0;
   bool camera_returned = true;
@@ -302,6 +303,10 @@ class RecordingLoopHost final : public VS::Boot::GameplayLoopHost {
   bool OpenShortcutMenu(int shortcut) override {
     calls.emplace_back("shortcut:" + std::to_string(shortcut));
     return shortcut_opens;
+  }
+  bool OpenDataShortcut() override {
+    calls.emplace_back("data-shortcut");
+    return data_available;
   }
   bool OpenGameMenu() override {
     calls.emplace_back("game-menu");
@@ -883,6 +888,23 @@ TEST_CASE(
   host.pressed = Button::Start;
   CHECK(RunFrame(host));
   CHECK_FALSE(host.Called("reset-title"));
+}
+
+TEST_CASE(
+    "Data shortcut opens once while L2 is held and yields to existing "
+    "shortcuts",
+    "[boot-gameplay-loop][data-shortcut]") {
+  RecordingLoopHost host;
+  host.control_mode = FieldControlMode::kShortcutMenu;
+  host.previous = Button::L2;
+  host.pressed = Button::Start;
+  host.data_available = GENERATE(false, true);
+  const bool original = GENERATE(false, true);
+  if (original) host.pressed |= Button::Up;
+  REQUIRE(RunFrame(host));
+  CHECK(host.Count("data-shortcut") == (original ? 0 : 1));
+  CHECK(host.Called("shortcut:5") == original);
+  CHECK(host.Called("action-menu") == (original || host.data_available));
 }
 
 TEST_CASE(

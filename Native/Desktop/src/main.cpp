@@ -738,7 +738,8 @@ class HostEnhancements {
           return VS::Battle::LiveHudEditor().Enable(to == "on");
         });
     if (!layout) throw std::logic_error(layout.error());
-    for (const auto* id : {"control-help", "boss-intro-skip"}) {
+    for (const auto* id :
+         {"control-help", "boss-intro-skip", "data-shortcut"}) {
       const auto option = settings_.Attach(
           id, {"off", "on"}, [](std::string_view, std::string_view) {
             return std::expected<void, std::string>{};

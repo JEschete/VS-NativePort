@@ -208,6 +208,10 @@ are checked in the order shown, not combined into a new action.
 | Down | Break Arts |
 | Right | Chain Abilities |
 | Left | Defense Abilities |
+| Start | Data at an active save point (Enhanced, **Config > Controls > Data shortcut**) |
+
+Data shortcut starts Off. Stand still with the weapon sheathed. It opens
+the regular Data menu, not a slot. Cancel to return to the field.
 
 ## Combat and screens
 

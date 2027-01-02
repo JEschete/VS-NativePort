@@ -102,6 +102,7 @@
 #include "Render/Render.hpp"
 #include "Render/ScreenOverlayLive.hpp"
 #include "Render/UiPrimitives.hpp"
+#include "Save/NativeMenu.hpp"
 #include "State/Timers.hpp"
 
 namespace VS::Boot {
@@ -370,6 +371,20 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
   void ShowShortcutHud() override { VS::Battle::ShowLiveShortcutHud(); }
   bool OpenShortcutMenu(int shortcut) override {
     return VS::Menu::Framework::OpenLiveShortcutMenu(shortcut) != 0;
+  }
+  bool OpenDataShortcut() override {
+    namespace menu = Menu::Framework;
+    const auto& state = menu::SessionState();
+    if (!state.enhanced || !state.controls ||
+        state.controls->settings.IsBase("data-shortcut")) {
+      return false;
+    }
+    if (!CanUseSaveShortcuts()) {
+      Menu::PlayInvalidSound();
+      return false;
+    }
+    constexpr int kData = static_cast<int>(menu::Submenu::kData) + 1;
+    return menu::OpenLiveGameMenu(kData, 0) != 0;
   }
   bool OpenGameMenu() override {
     return VS::Menu::Framework::OpenLiveGameMenu(0, 0) != 0;
@@ -649,6 +664,21 @@ class LiveGameplayLoopHost final : public GameplayLoopHost {
   }
 
  private:
+  bool CanUseSaveShortcuts() {
+    namespace menu = Menu::Framework;
+    constexpr auto kDataBit = 1U << static_cast<unsigned>(menu::Submenu::kData);
+    return ControlMode() == FieldControlMode::kShortcutMenu &&
+           LiveSessionState().gameplay_active && !IsMenuRequestQueued() &&
+           TransitionStep() == ScreenTransitionStep::kIdle &&
+           Event::LiveScriptVm().Phase() == Event::PlaybackPhase::kIdle &&
+           menu::SessionState().control.current_menu == menu::kMenuClosed &&
+           (Input::LiveSettings().menu_flags & kDataBit) != 0 &&
+           !IsAshleyWeaponDrawn() &&
+           (ActorStateFlags(kAshleySlot) & actor_state_flag::kLockedOrPosed) ==
+               0 &&
+           Game::Save::EnabledSavePoint();
+  }
+
   void SelectFieldView() const {
     auto* field = Render::LiveFieldText();
     if (!field) return;
