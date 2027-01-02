@@ -69,6 +69,11 @@ struct NativeTextureUpload {
 enum class NativeBlendCoverage : std::uint8_t { kMarkedTexels, kAll };
 enum class NativeShading : std::uint8_t { kFlat, kGouraud };
 
+// Indexed field draws sample a byte from the red channel and resolve it
+// through the palette snapshot owned by the submitted material.
+inline constexpr std::size_t kNativePaletteEntries = 256;
+using NativePalette = std::array<std::uint32_t, kNativePaletteEntries>;
+
 struct NativeMaterial {
   NativeTextureHandle texture = NativeTextureHandle::kNone;
   BlendMode blend = BlendMode::kAverage;
@@ -79,6 +84,7 @@ struct NativeMaterial {
   bool dither = false;
   // Optional 16.16 source weight instead of a fixed blend mode.
   std::optional<std::uint32_t> opacity = std::nullopt;
+  std::shared_ptr<const NativePalette> palette{};
 };
 
 struct NativeVertex {

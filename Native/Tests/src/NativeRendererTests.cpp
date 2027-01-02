@@ -42,6 +42,7 @@
 #include "Render/Device.hpp"
 #include "Render/DrawList.hpp"
 #include "Render/DrawPolygon.hpp"
+#include "Render/FieldGeometry.hpp"
 #include "Render/FieldTextLive.hpp"
 #include "Render/Frame.hpp"
 #include "Render/FrameCapture.hpp"
@@ -2443,6 +2444,40 @@ TEST_CASE("A bad later glyph rolls back only its run, including on reentry",
   REQUIRE(renderer.BeginFrame(target));
   CHECK_FALSE(renderer.SubmitText(text, 0, 0, palettes));
   CHECK(Required(renderer.EndFrame()).draws == 0);
+}
+
+TEST_CASE(
+    "Palette animation shares indices without recoloring the displayed plan",
+    "[native-renderer][gpu][field-palette]") {
+  GpuFixture fixture;
+  auto& gpu = fixture.renderer;
+  render::FieldGeometry field(gpu);
+  const auto target = Required(gpu.CreateTarget({{8, 8}, {8, 8}}));
+  auto image = std::make_shared<content::NativeImage>();
+  image->width = image->height = 8;
+  image->depth = content::ImageDepth::kIndexed8;
+  image->indices.assign(64, 255);
+  image->palettes.emplace_back(256, 0x001F);
+  auto source = std::make_shared<render::TextureInstance>(
+      Required(render::TextureInstance::Create(image)));
+  auto material =
+      ReferencePolygon(source, render::BlendMode::kAdd, true, false).material;
+  field.Begin(true);
+  const auto red = field.Bind(material, false);
+  REQUIRE(source->UpdatePalette(0, 255, std::array<std::uint16_t, 1>{0x83E0}));
+  field.Begin(true);
+  const auto green = field.Bind(material, false);
+  CHECK(gpu.Resources().textures == 1);
+  RequireSuccess(
+      gpu.BeginFrame(target, {.clear = render::NativeColor{0, 0, 255}}));
+  RequireSuccess(gpu.Submit(red, Quad(0, 0, 4, 8)));
+  RequireSuccess(gpu.Submit(green, Quad(4, 0, 4, 8)));
+  REQUIRE(gpu.EndFrame());
+  const auto pixels = Required(gpu.Readback(target));
+  CHECK(Pixel(pixels, 1, 1) == 0xFF0000FFU);
+  CHECK(Pixel(pixels, 6, 1) == 0xFFFFFF00U);
+  field.Reset();
+  CHECK(gpu.Resources().textures == 0);
 }
 
 TEST_CASE("Native GPU ordering uses layer depth sequence and stable ties",

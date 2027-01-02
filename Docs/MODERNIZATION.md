@@ -146,6 +146,9 @@ after session teardown. A failed target change must preserve the old output and 
 
 [Enhanced interpolation](https://github.com/JEschete/VS-NativePort/issues/89) uses the displayed and waiting
 field plans, joining projected vertices by room group and local position or model generation and vertex index.
+[Indexed field materials](https://github.com/JEschete/VS-NativePort/issues/784) retain their palette words
+with the plan. A palette change alone reuses the index texture; a texel change replaces it without
+altering a displayed plan's indices or colors.
 [Targeting wires](https://github.com/JEschete/VS-NativePort/issues/812) use a generation per active volume
 and shape, with corner indices from the original traversal rather than the surviving visible segments.
 During camera turns, a large actor or shadow displacement must agree with the travel of its unchanged

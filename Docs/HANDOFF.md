@@ -2,7 +2,7 @@
 
 ## Current state
 
-`main` through `8c361a25d` includes the unified Config menu and bounded
+`main` through `66b006bc7` includes the unified Config menu and bounded
 [translucent draws](https://github.com/JEschete/VS-NativePort/issues/813). The latest
 [public playtest](https://github.com/JEschete/VS-NativePort/releases/tag/0.2.0)
 is still **0.2.0**. Later commits are not in that download.
@@ -51,8 +51,8 @@ Enhanced settings remain dormant in Vanilla.
 ## Next steps and limits
 
 - [Frame pacing](https://github.com/JEschete/VS-NativePort/issues/784)
-  now limits completed pictures. Profile remaining room-entry spikes separately
-  from the software cap. The longer slow interval spanning menus and Heal
+  now limits completed pictures. Animated palettes reuse unchanged index
+  textures during room entry. The longer slow interval spanning menus and Heal
   was not reproduced. The local 120 Hz display is not the reported 60 Hz TV.
 - The [antialiasing](https://github.com/JEschete/VS-NativePort/issues/798),
   [anisotropy](https://github.com/JEschete/VS-NativePort/issues/799) and

@@ -51,6 +51,9 @@ cbuffer Material : register(b0, space3) {
     uint ditherOriginX;
     uint2 padding;
 };
+cbuffer Palette : register(b1, space3) {
+    uint4 words[64];
+};
 struct Input {
     float4 position : SV_Position;
     noperspective float3 uv : TEXCOORD0;
@@ -109,6 +112,13 @@ float4 main(Input input) : SV_Target0 {
         float4 sampleValue = image.SampleLevel(
             imageSampler, (float2(texel) + 0.5) / float2(imageSize), 0);
         uint4 sampleBits = uint4(floor(sampleValue * 255.0 + 0.5));
+        if (textured == 2) {
+            uint index = sampleBits.r;
+            uint word = words[index >> 2][index & 3];
+            sampleBits = uint4((word & 31) << 3, ((word >> 5) & 31) << 3,
+                               ((word >> 10) & 31) << 3,
+                               word == 0 ? 0 : (word & 0x8000) ? 128 : 255);
+        }
         empty = sampleBits.a == 0;
         if (empty && blend != 4) discard;
         composite = composite && (blendAll != 0 || sampleBits.a < 255);

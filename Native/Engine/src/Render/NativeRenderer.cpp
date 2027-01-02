@@ -45,6 +45,7 @@ constexpr unsigned kColorPrecisionShift =
     Content::kEditorChannelBits - Content::kChannelBits;
 constexpr std::uint32_t kRgbMask = (1U << kAlphaShift) - 1;
 constexpr std::uint32_t kMarkedAlpha = 128;
+constexpr std::uint32_t kIndexedTexture = 2;
 constexpr double kHalfPixel = 0.5;
 constexpr std::uint32_t kMinimumVertexBytes = 4096;
 constexpr std::size_t kLineEndpoints = 2;
@@ -825,6 +826,9 @@ struct NativeRenderer::Impl {
     auto* pass = SDL_BeginGPURenderPass(command, &color, 1, nullptr);
     if (pass == nullptr) return nullptr;
     SDL_BindGPUGraphicsPipeline(pass, pipeline.get());
+    static constexpr NativePalette kEmptyPalette{};
+    SDL_PushGPUFragmentUniformData(command, 1, kEmptyPalette.data(),
+                                   sizeof(kEmptyPalette));
     SetViewport(command, pass, target, pending.viewport);
     const SDL_GPUBufferBinding binding{.buffer = vertices.get(), .offset = 0};
     if (vertices) SDL_BindGPUVertexBuffers(pass, 0, &binding, 1);
@@ -873,8 +877,14 @@ struct NativeRenderer::Impl {
             sampler.get()}};
     SDL_BindGPUFragmentSamplers(pass, 0, bindings.data(),
                                 static_cast<Uint32>(bindings.size()));
+    if (material.palette) {
+      SDL_PushGPUFragmentUniformData(command, 1, material.palette->data(),
+                                     sizeof(NativePalette));
+    }
     MaterialUniforms uniforms{
-        .textured = material.texture != NativeTextureHandle::kNone ? 1U : 0U,
+        .textured = material.palette ? kIndexedTexture
+                    : material.texture != NativeTextureHandle::kNone ? 1U
+                                                                     : 0U,
         .raw_texture = material.raw_texture ? 1U : 0U,
         .translucent = material.translucent ? 1U : 0U,
         .blend = static_cast<std::uint32_t>(material.blend),
@@ -1093,6 +1103,9 @@ std::expected<NativeMaterialHandle, std::string> NativeRenderer::CreateMaterial(
   if (material.texture != NativeTextureHandle::kNone &&
       !impl_->textures.contains(material.texture)) {
     return std::unexpected("native material names a stale or foreign texture");
+  }
+  if (material.palette && material.texture == NativeTextureHandle::kNone) {
+    return std::unexpected("native palette requires an index texture");
   }
   if (material.opacity &&
       (!material.translucent || *material.opacity > kFullOpacity)) {
