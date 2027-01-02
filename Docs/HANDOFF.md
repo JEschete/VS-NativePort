@@ -2,7 +2,7 @@
 
 ## Current state
 
-`main` through `3c4bf06a2` includes the unified Config menu and bounded
+`main` through `8c361a25d` includes the unified Config menu and bounded
 [translucent draws](https://github.com/JEschete/VS-NativePort/issues/813). The latest
 [public playtest](https://github.com/JEschete/VS-NativePort/releases/tag/0.2.0)
 is still **0.2.0**. Later commits are not in that download.
@@ -54,14 +54,12 @@ Enhanced settings remain dormant in Vanilla.
   now limits completed pictures. Profile remaining room-entry spikes separately
   from the software cap. The longer slow interval spanning menus and Heal
   was not reproduced. The local 120 Hz display is not the reported 60 Hz TV.
-  Verify field fit on the intended display and check the HUD pointer in each
-  window mode. [DualSense rumble](https://github.com/JEschete/VS-NativePort/issues/779)
-  needs an approved physical controller observation.
 - The [antialiasing](https://github.com/JEschete/VS-NativePort/issues/798),
   [anisotropy](https://github.com/JEschete/VS-NativePort/issues/799) and
-  [CRT](https://github.com/JEschete/VS-NativePort/issues/802) evaluations
-  are not shipping filters. Keep the excluded effects and Phase 3 work separate.
+  [CRT](https://github.com/JEschete/VS-NativePort/issues/802) options are
+  authorized, as are the individual workflow changes #804–806 and HD text #810.
   Follow [individual gates](https://github.com/JEschete/VS-NativePort/issues/605).
+  [Linux](https://github.com/JEschete/VS-NativePort/issues/807) follows that work.
 - Wide scenes may expose unfinished scenery. Close zoom has no wall collision.
   Gear matching uses carried slots and part identities, not persistent unique
   IDs. Shield memory lasts one session. Raw card transfers support USA

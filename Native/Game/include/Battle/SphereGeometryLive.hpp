@@ -9,7 +9,7 @@
 #include "Battle/SphereDraw.hpp"
 #include "Battle/SphereGeometry.hpp"
 #include "Battle/TargetVolume.hpp"
-#include "Legacy/Psx.hpp"
+#include "Core/Math/Records.hpp"
 
 namespace VS::Battle {
 // The camera yaw basis: three rows of four halfwords.
