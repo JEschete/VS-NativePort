@@ -930,11 +930,9 @@ struct ExtraCommand {
   std::string_view label;
   std::string_view help;
 };
-constexpr std::array<ExtraCommand, 3> kExtraCommands{{
+constexpr std::array<ExtraCommand, 2> kExtraCommands{{
     {CommandPage::kConfig, "CONFIG",
-     "Adjust the display,\nHUD, loading and\nsave options."},
-    {CommandPage::kMods, "MODS",
-     "Customize controls,\ncamera movement and\nmouse input."},
+     "Adjust display, HUD,\ncontrols, camera and\nequipment settings."},
     {CommandPage::kExit, "EXIT",
      "Return to the title\nor quit the game.\nSave first."},
 }};
@@ -1049,9 +1047,23 @@ void MarkRestrictedEntries(Context& ctx) {
       static_cast<std::uint8_t>(ctx.host.CurrentSceneId() == 0);
 }
 
+bool SettingsList(CommandPage page) { return page == CommandPage::kConfig; }
+
+void LeaveSettingsScene(Context& ctx) {
+  if (!SettingsList(ctx.state.main_menu.panel.page) ||
+      !ctx.state.ashley.render) {
+    return;
+  }
+  DismissInformationBox(ctx);
+  RenderAshley(ctx, AshleyRenderMode::kRestore);
+  ctx.host.SetSettingsBackdrop(false);
+  SetBackgroundFade(ctx, 0);
+}
+
 // UpdateMainMenuSelection(1 or 2): the menu table cleared and the enabled
 // entries' slide steps set.
 void PrepareMainMenu(Context& ctx, int mode, const Settings& settings) {
+  LeaveSettingsScene(ctx);
   Battle::LiveHudEditor().Cancel();
   ctx.state.main_menu.panel = {};
   std::uint32_t selected = ctx.state.submenu_states[0];
@@ -1179,8 +1191,6 @@ PanelText CommandPanelText(CommandPage page) {
   switch (page) {
     case CommandPage::kConfig:
       return {"CONFIG", "No extra settings available."};
-    case CommandPage::kMods:
-      return {"MODS", "No mods available."};
     case CommandPage::kExit:
       return {"EXIT", "Where would you like to go?", "TITLE SCREEN", "DESKTOP"};
     case CommandPage::kConfirmTitle:
@@ -1203,13 +1213,17 @@ int FirstChoiceRow(CommandPage page) {
 
 void SlidePanelRow(Context& ctx, int line, int x, std::string_view label,
                    bool selected = false) {
+  const bool settings =
+      SettingsList(ctx.state.main_menu.panel.page) && ctx.state.controls;
+  const int spacing = settings ? kRowSpacing : kEnhancedRowSpacing;
+  const bool title = line == 0 || (settings && line == kPanelMessageRow);
   auto& row = PlaceNativeCommand(
       ctx,
       {.row = line,
        .x = kScreenWidth,
-       .y = kFirstRowY + line * kEnhancedRowSpacing,
+       .y = kFirstRowY + line * spacing,
        .w = kScreenWidth - x,
-       .background_width = line == 0 ? kEntryTitleBackground : 0},
+       .background_width = title ? kEntryTitleBackground : 0},
       label);
   row.state = RowState::kSlideX;
   row.target0 = static_cast<std::int16_t>(x);
@@ -1258,92 +1272,107 @@ struct SettingRow {
   std::string_view id;
   std::string_view help;
 };
-constexpr std::array<SettingRow, 21> kConfigFeatures{{
-    {"vsync",
-     "Match the display to\nreduce tearing. Turn\noff for unlocked FPS."},
-    {"frame-pacing",
-     "Limit display FPS.\nVRR caps just below\nrefresh. Game speed\ndoes not "
-     "change."},
-    {"loading-prefetch",
-     "Prepare the next room\nduring a fade to\nreduce loading time."},
-    {"aspect-ratio",
-     "Show more scenery\nat the sides. Movies\nand story scenes keep\ntheir "
-     "own framing."},
-    {"wide-scenes",
-     "Expand in-engine\nstory scenes. May\nreveal actors at\nthe edges. "
-     "Movies\nstay original."},
-    {"resolution-scale",
-     "Render more pixels.\nThe artwork and\nwindow size stay\nthe same."},
-    {"room-detail",
-     "High keeps the full\nroom textures even\nat a distance. Try\nOriginal if "
-     "fine\npatterns shimmer."},
-    {"texture-stability",
-     "Use subpixel motion\nand perspective\ncorrection on rooms\nand models."},
-    {"image-filtering",
-     "Nearest keeps pixels\nsharp. Linear blends\nthem. Auto blends "
-     "at\nfractional sizes."},
-    {"interface-scale",
-     "Inset the menus, HUD\nand text without\ncropping the scene."},
-    {"hud-layout",
-     "Use your saved HUD\nor the original one.\nNeither erases edits."},
-    {"edit-hud",
-     "Move and resize HUD\ngroups. Adjust grid,\nsnapping and labels."},
-    {"scene-edges",
-     "Keep a soft fade or\nuse plain black at\nthe sides of 4:3\nfield "
-     "scenes."},
-    {"room-loading",
-     "Show the loading\npicture or a black\nscreen between rooms."},
-    {"frame-stats",
-     "Display FPS, average\nand max ms. I counts\nSmooth samples, not\ngame "
-     "ticks."},
-    {"field-fit",
-     "Fill a 16:9 display\nwithout top or bottom\nbars. Shows a little\nless "
-     "at the sides."},
-    {"controller-notices",
-     "Show a brief notice\nwhen a controller\nconnects or leaves."},
-    {"device-prompts",
-     "Show the controls for\nyour active device\nand current bindings."},
-    {"control-help", "Show the shortcut to\na three-page guide\nin Config."},
-    {"window-mode",
-     "Play in a window,\nexclusive fullscreen\nor borderless mode."},
-    {"frame-interpolation",
-     "Smooth adds pictures\nbetween field frames.\nOriginal keeps the\nnative "
-     "cadence."},
-}};
-constexpr std::array<SettingRow, 10> kModFeatures{{
-    {"control-remapping",
-     "Use your saved custom\nbindings or return to\nthe original layout."},
-    {"edit-controls",
-     "Assign keys and pad\nbuttons. Conflicts\ncan be swapped."},
-    {"background-input",
-     "Keep playing by pad\nwhile another window\nhas focus. Keyboard\nand "
-     "mouse stay off."},
-    {"stick-dead-zone",
-     "Ignore small stick\nmovements to reduce\ndrift. Recenter both\nsticks "
-     "after a change."},
-    {"free-look",
-     "Turn and tilt with\nthe right stick.\nL3 zooms out, R3 in.\nWorks while "
-     "picking\na target too."},
-    {"camera-speed",
-     "Adjust how quickly\nthe camera turns and\ntilts with Modern\ncontrols or "
-     "mouse."},
-    {"camera-invert",
-     "Reverse horizontal,\nvertical or both\ncamera directions."},
-    {"mouse-controls",
-     "WASD moves. Space\njumps. Drag right to\norbit, left to turn.\nHold both "
-     "to move."},
-    {"weapon-shortcut",
-     "Pin with Select in\nItems - Equip. Use\nD-pad left / right\nfor weapons, "
-     "up /\ndown for shields."},
-    {"armor-shortcut",
-     "Hold R2 at rest to\nchoose an armor set.\nRelease to cancel.\nEdit "
-     "controls can\nrestore walking."},
-}};
+struct SettingsTab {
+  std::string_view title;
+  std::span<const SettingRow> rows;
+};
 
-std::span<const SettingRow> Features(CommandPage page) {
-  if (page == CommandPage::kMods) return kModFeatures;
-  return kConfigFeatures;
-}
+constexpr auto kDisplay = std::to_array<SettingRow>({
+    {"window-mode",
+     "Play in a window, exclusive fullscreen\nor borderless mode."},
+    {"aspect-ratio",
+     "Show more scenery on both sides.\nMovies keep their original framing."},
+    {"wide-scenes",
+     "Widen in-engine scenes. Actors may\nappear outside the original shot."},
+    {"scene-edges",
+     "Use a soft fade or plain black sides\nfor protected 4:3 scenes."},
+    {"field-fit",
+     "Fill a 16:9 screen without top and\nbottom bars. Shows less at the "
+     "sides."},
+});
+constexpr auto kGraphics = std::to_array<SettingRow>({
+    {"resolution-scale",
+     "Render more pixels without changing\nthe artwork or window size."},
+    {"room-detail",
+     "Keep full room textures at a distance.\nTry Original if fine patterns "
+     "shimmer."},
+    {"texture-stability",
+     "Use subpixel motion and perspective\ncorrection on rooms and models."},
+    {"image-filtering",
+     "Nearest keeps pixels sharp. Auto blends\nonly at fractional sizes."},
+});
+constexpr auto kPerformance = std::to_array<SettingRow>({
+    {"vsync",
+     "Match the display to reduce tearing.\nTurn off for unlocked FPS."},
+    {"frame-pacing",
+     "Limit display FPS without changing game\nspeed. VRR caps just below "
+     "refresh."},
+    {"frame-interpolation",
+     "Smooth adds pictures between field\nframes without changing game speed."},
+    {"loading-prefetch",
+     "Prepare the next room during the fade\nto reduce loading time."},
+    {"room-loading",
+     "Show the loading picture or a black\nscreen between rooms."},
+    {"frame-stats",
+     "Show FPS, average and maximum ms.\nI counts Smooth samples, not ticks."},
+});
+constexpr auto kInterface = std::to_array<SettingRow>({
+    {"interface-scale",
+     "Inset menus, HUD and text without\ncropping the scene."},
+    {"hud-layout",
+     "Choose your saved HUD or the original.\nNeither choice erases edits."},
+    {"edit-hud",
+     "Move and resize HUD groups. Adjust the\ngrid, snapping and text labels."},
+});
+constexpr auto kPrompts = std::to_array<SettingRow>({
+    {"device-prompts",
+     "Show prompts for your active device\nand current bindings."},
+    {"controller-notices",
+     "Show a brief notice when a controller\nconnects or leaves."},
+    {"control-help",
+     "Enable the three-page button guide.\nPress Square in Config to read it."},
+});
+constexpr auto kControls = std::to_array<SettingRow>({
+    {"control-remapping",
+     "Use your saved custom bindings or\nreturn to the original layout."},
+    {"edit-controls",
+     "Assign keys and pad buttons.\nConflicting bindings can be swapped."},
+    {"background-input",
+     "Keep playing by pad while unfocused.\nKeyboard and mouse stay off."},
+    {"stick-dead-zone",
+     "Ignore small stick movements. Recenter\nboth sticks after changing "
+     "this."},
+    {"mouse-controls",
+     "WASD moves. Space jumps. Drag right to\norbit, left to turn. Hold both "
+     "to move."},
+});
+constexpr auto kCamera = std::to_array<SettingRow>({
+    {"free-look",
+     "Turn and tilt with the right stick.\nL3 zooms out, R3 in. Works in "
+     "targeting."},
+    {"camera-speed",
+     "Set the turn and tilt speed for the\nModern camera and mouse."},
+    {"camera-invert",
+     "Reverse horizontal, vertical or both\ncamera directions."},
+});
+constexpr auto kEquipment = std::to_array<SettingRow>({
+    {"weapon-shortcut",
+     "Pin with Select in Items - Equip. Use\nleft/right for weapons, up/down "
+     "shields."},
+    {"armor-shortcut",
+     "Hold R2 at rest to choose an armor set.\nEdit controls can restore "
+     "walking."},
+});
+constexpr auto kConfigTabs = std::to_array<SettingsTab>({
+    {"DISPLAY", kDisplay},
+    {"GRAPHICS", kGraphics},
+    {"PERFORMANCE", kPerformance},
+    {"INTERFACE", kInterface},
+    {"PROMPTS", kPrompts},
+    {"CONTROLS", kControls},
+    {"CAMERA", kCamera},
+    {"EQUIPMENT", kEquipment},
+});
 
 constexpr int kConfigFirst = kPanelMessageRow + 1;
 constexpr int kConfigWidth = 162;
@@ -1354,7 +1383,7 @@ int SettingsOffset(int choice, int count) {
                     std::max(0, count + 1 - kVisibleSettings));
 }
 
-std::string ModLabel(std::string_view id, std::string_view mode) {
+std::string ControlLabel(std::string_view id, std::string_view mode) {
   if (id == "weapon-shortcut") {
     return mode == "on" ? "Gear pins: On" : "Gear pins: Off";
   }
@@ -1387,15 +1416,15 @@ std::string ModLabel(std::string_view id, std::string_view mode) {
   if (id == "background-input") {
     return mode == "on" ? "Background pad: On" : "Background pad: Off";
   }
-  return mode == "on" ? "Controls: Custom" : "Controls: Original";
+  if (id == "control-remapping") {
+    return mode == "on" ? "Controls: Custom" : "Controls: Original";
+  }
+  throw std::logic_error("Unknown Config setting");
 }
 
 std::string ConfigLabel(const Platform::EnhancementSettings& settings,
                         std::string_view id) {
   const auto mode = settings.Mode(id);
-  if (std::ranges::contains(kModFeatures, id, &SettingRow::id)) {
-    return ModLabel(id, mode);
-  }
   if (id == "edit-hud") return "Edit HUD";
   if (id == "hud-layout") {
     return mode == "on" ? "HUD layout: Custom" : "HUD layout: Original";
@@ -1458,6 +1487,7 @@ std::string ConfigLabel(const Platform::EnhancementSettings& settings,
            : mode == "auto" ? "Filter: Auto"
                             : "Filter: Linear";
   }
+  if (id != "frame-pacing") return ControlLabel(id, mode);
   if (mode == "vrr") return "Frame limit: VRR cap";
   if (mode == "off") {
     return settings.Mode("vsync") == "on" ? "Frame limit: Display"
@@ -1480,7 +1510,9 @@ void SettingsRow(Context& ctx, bool opening, int index, int width,
         ctx,
         {.row = index,
          .x = x,
-         .y = kFirstRowY + index * kEnhancedRowSpacing,
+         .y = kFirstRowY + index * (SettingsList(ctx.state.main_menu.panel.page)
+                                        ? kRowSpacing
+                                        : kEnhancedRowSpacing),
          .w = width,
          .background_width = index == 0 ? kEntryTitleBackground : 0},
         label);
@@ -1518,28 +1550,52 @@ std::string BoundLegend(std::string_view text) {
   return label;
 }
 
-void ConfigRows(Context& ctx, const Platform::EnhancementControls& controls,
+class SettingsIcons final : public CategoryIconWorld {
+ public:
+  explicit SettingsIcons(Context& ctx) : ctx_(ctx) {}
+  std::uint8_t CurrentCategory() override {
+    return static_cast<std::uint8_t>(ctx_.state.main_menu.panel.tab);
+  }
+  void DrawListTabNavigation() override { DrawTabNavigation(ctx_, 0); }
+  MenuRow& CategoryHeader() override {
+    return MenuItem(ctx_, kPanelMessageRow);
+  }
+  void DrawIcon(CategoryIcon icon) override {
+    icon.x -= CommandOffset(ctx_);
+    DrawCategoryIcon(ctx_, icon, 0);
+  }
+
+ private:
+  Context& ctx_;
+};
+
+void SettingInformation(Context& ctx, Platform::EnhancementControls& controls) {
+  const auto& panel = ctx.state.main_menu.panel;
+  const auto features = kConfigTabs.at(panel.tab).rows;
+  if (!controls.notice.empty()) {
+    ctx.host.ShowSettingHelp(std::exchange(controls.notice, {}));
+  } else if (panel.choice == static_cast<int>(features.size())) {
+    ctx.host.ShowSettingHelp(
+        "Return to the command menu.\nChanges are saved automatically.");
+  } else {
+    ctx.host.ShowSettingHelp(features[panel.choice].help);
+  }
+}
+
+void ConfigRows(Context& ctx, Platform::EnhancementControls& controls,
                 bool opening) {
-  const auto page = ctx.state.main_menu.panel.page;
-  const auto features = Features(page);
-  const auto help =
-      page == CommandPage::kMods || controls.settings.IsBase("control-help")
-          ? "Left / Right to change."
-          : "Square: Button guide";
-  SettingsRow(ctx, opening, kPanelMessageRow, kScreenWidth - kPanelX,
-              controls.notice.empty() ? BoundLegend(help) : controls.notice);
+  const auto& panel = ctx.state.main_menu.panel;
+  const auto& tab = kConfigTabs.at(panel.tab);
+  if (opening) {
+    SlidePanelRow(ctx, kPanelMessageRow, kEntryTitleX, tab.title, true);
+  }
+  if (opening || !controls.notice.empty()) SettingInformation(ctx, controls);
   int row = kConfigFirst;
-  const auto first = SettingsOffset(ctx.state.main_menu.panel.choice,
-                                    static_cast<int>(features.size()));
-  const auto visible = features.subspan(
-      first, std::min<std::size_t>(kVisibleSettings, features.size() - first));
-  for (const auto& feature : visible) {
+  for (const auto& feature : tab.rows) {
     SettingsRow(ctx, opening, row++, kConfigWidth,
                 ConfigLabel(controls.settings, feature.id));
   }
-  if (row < kConfigFirst + kVisibleSettings) {
-    SettingsRow(ctx, opening, row, kBackWidth, "BACK");
-  }
+  SettingsRow(ctx, opening, row, kBackWidth, "BACK");
 }
 
 template <typename Index>
@@ -1589,7 +1645,13 @@ constexpr std::array<std::array<std::string_view, 10>, 3> kGuidePages{{
 void ShowGuide(Context& ctx, int page, bool opening = true) {
   constexpr int kGuideX = 80;
   if (opening) {
-    ctx.state.main_menu.panel = {.page = CommandPage::kGuide, .choice = page};
+    auto& panel = ctx.state.main_menu.panel;
+    if (panel.page != CommandPage::kGuide) {
+      LeaveSettingsScene(ctx);
+      panel.guide_return = panel.choice;
+    }
+    panel.page = CommandPage::kGuide;
+    panel.choice = page;
     std::ranges::fill(ctx.host.Rows(), MenuRow{});
   }
   auto lines = kGuidePages.at(page);
@@ -1633,7 +1695,22 @@ void ShowGuide(Context& ctx, int page, bool opening = true) {
   line("Left / Right: Page    Cross: Back", true);
 }
 
-void OpenCommandPanel(Context& ctx, CommandPage page, int selected = 0);
+void OpenCommandPanel(Context& ctx, CommandPage page, int selected = 0,
+                      int tab = 0);
+
+void ReturnToSetting(Context& ctx, std::string_view id) {
+  int tab = 0;
+  for (const auto& group : kConfigTabs) {
+    const auto it = std::ranges::find(group.rows, id, &SettingRow::id);
+    if (it != group.rows.end()) {
+      OpenCommandPanel(ctx, CommandPage::kConfig,
+                       static_cast<int>(it - group.rows.begin()), tab);
+      return;
+    }
+    ++tab;
+  }
+  throw std::logic_error("Missing editor return setting");
+}
 
 void SelectSetting(Context& ctx, int last) {
   const int choice = ctx.state.main_menu.panel.choice;
@@ -1833,7 +1910,7 @@ std::string_view BindingHelp(const CommandPanel& panel) {
   if (panel.choice == kResetRow) {
     return "Reset both\nCustom layouts\nafter you\nconfirm.";
   }
-  if (panel.choice == kBindingsBack) return "Return to Mods.";
+  if (panel.choice == kBindingsBack) return "Return to\nConfig.";
   return "Active inputs.\nFirst is the\nprimary. Edit\nthe Custom\nlayout "
          "here.";
 }
@@ -1856,7 +1933,7 @@ void UpdateBindings(Context& ctx, Platform::EnhancementControls& controls) {
       (select && panel.choice == kBindingsBack)) {
     controls.notice = {};
     ctx.host.PlaySound(MenuSound::kLeave);
-    OpenCommandPanel(ctx, CommandPage::kMods, 1);
+    ReturnToSetting(ctx, "edit-controls");
     return;
   }
   const bool vertical = (buttons.pressed & (kPadLUp | kPadLDown)) != 0;
@@ -1970,21 +2047,17 @@ void UpdateHudEditor(Context& ctx, Platform::EnhancementControls& controls) {
     return;
   }
   ctx.host.PlaySound(MenuSound::kLeave);
-  const auto edit =
-      std::ranges::find(kConfigFeatures, "edit-hud", &SettingRow::id);
-  OpenCommandPanel(ctx, CommandPage::kConfig,
-                   static_cast<int>(edit - kConfigFeatures.begin()));
+  ReturnToSetting(ctx, "edit-hud");
 }
 
 void UpdateConfig(Context& ctx, const Settings& settings,
                   Platform::EnhancementControls& controls) {
-  auto& choice = ctx.state.main_menu.panel.choice;
-  const auto page = ctx.state.main_menu.panel.page;
-  const auto features = Features(page);
+  auto& panel = ctx.state.main_menu.panel;
+  auto& choice = panel.choice;
+  const auto features = kConfigTabs.at(panel.tab).rows;
   const auto back = static_cast<int>(features.size());
   const auto pressed = ctx.host.Input().pressed;
-  if (page == CommandPage::kConfig && (pressed & kPadRLeft) != 0 &&
-      !controls.settings.IsBase("control-help")) {
+  if ((pressed & kPadRLeft) != 0 && !controls.settings.IsBase("control-help")) {
     ctx.host.PlaySound(MenuSound::kSelect);
     ShowGuide(ctx, 0);
     return;
@@ -1995,9 +2068,22 @@ void UpdateConfig(Context& ctx, const Settings& settings,
     PrepareMainMenu(ctx, 1, settings);
     return;
   }
+  const auto shoulders = pressed & (Input::L1 | Input::R1);
+  if (shoulders == Input::L1 || shoulders == Input::R1) {
+    panel.tab = StepChoice(panel.tab, static_cast<int>(kConfigTabs.size()) - 1,
+                           shoulders == Input::L1);
+    choice = 0;
+    controls.notice = {};
+    ctx.host.PlaySound(MenuSound::kChange);
+    std::ranges::fill(ctx.host.Rows().subspan(1), MenuRow{});
+    ConfigRows(ctx, controls, true);
+    return;
+  }
   if ((pressed & (kPadLUp | kPadLDown)) != 0) {
+    controls.notice = {};
     choice = StepChoice(choice, back, (pressed & kPadLUp) != 0);
     ctx.host.PlaySound(MenuSound::kChange);
+    SettingInformation(ctx, controls);
   } else if (choice != back &&
              (select || (pressed & (kPadLLeft | kPadLRight)))) {
     const auto id = features[choice].id;
@@ -2005,8 +2091,10 @@ void UpdateConfig(Context& ctx, const Settings& settings,
       if (!Battle::LiveHudEditor().Begin()) {
         controls.notice = "Check hud-layout.json.";
         ctx.host.PlaySound(MenuSound::kInvalid);
+        SettingInformation(ctx, controls);
         return;
       }
+      LeaveSettingsScene(ctx);
       ctx.state.main_menu.panel = {.page = CommandPage::kHudLayout};
       std::ranges::fill(ctx.host.Rows(), MenuRow{});
       controls.notice = {};
@@ -2014,6 +2102,7 @@ void UpdateConfig(Context& ctx, const Settings& settings,
       return;
     }
     if (id == "edit-controls" && controls.bindings) {
+      LeaveSettingsScene(ctx);
       controls.notice = {};
       ctx.state.main_menu.panel = {
           .page = CommandPage::kBindings,
@@ -2023,24 +2112,25 @@ void UpdateConfig(Context& ctx, const Settings& settings,
       ctx.host.PlaySound(MenuSound::kSelect);
       return;
     }
+    controls.notice = {};
     ChangeConfig(ctx, controls, id, (pressed & kPadLLeft) != 0);
+    SettingInformation(ctx, controls);
   }
   ConfigRows(ctx, controls, false);
-  CommandInfo(
-      ctx, choice == back
-               ? "Return to the main\nmenu. Changes are\nsaved automatically."
-               : features[choice].help);
   SelectSetting(ctx, back);
 }
 
-void OpenCommandPanel(Context& ctx, CommandPage page, int selected) {
+void OpenCommandPanel(Context& ctx, CommandPage page, int selected, int tab) {
   const auto text = CommandPanelText(page);
-  ctx.state.main_menu.panel = {.page = page, .choice = selected};
+  ctx.state.main_menu.panel = {.page = page, .choice = selected, .tab = tab};
   std::ranges::fill(ctx.host.Rows(), MenuRow{});
   SetCommandLabel(ctx, MenuCommand::kMenu);
   SlidePanelRow(ctx, 0, kEntryTitleX, text.title, true);
-  if ((page == CommandPage::kConfig || page == CommandPage::kMods) &&
-      ctx.state.controls) {
+  if (SettingsList(page) && ctx.state.controls) {
+    SetBackgroundFade(ctx, 1);
+    ctx.host.SetSettingsBackdrop(true);
+    ctx.host.InitInformationBox(InformationHeader::kInformation);
+    RenderAshley(ctx, AshleyRenderMode::kInit);
     ConfigRows(ctx, *ctx.state.controls, true);
     return;
   }
@@ -2061,20 +2151,47 @@ void OpenCommandPanel(Context& ctx, CommandPage page, int selected) {
 }
 
 int CloseCommandMenu(Context& ctx) {
+  LeaveSettingsScene(ctx);
   ctx.state.main_menu.panel = {};
   ctx.host.PlaySound(MenuSound::kLeave);
   ctx.host.SetInformationBoxState(kInformationBoxHidden);
   return -1;
 }
 
+void DrawSettingsScene(Context& ctx) {
+  auto& panel = ctx.state.main_menu.panel;
+  RenderAshley(ctx, AshleyRenderMode::kRender);
+  SettingsIcons icons(ctx);
+  constexpr int kTabSteps = 4;
+  panel.tab_step = std::min(kTabSteps, panel.tab_step + 1);
+  DrawCategoryIconStrip(icons, panel.tab_step, 0);
+  if (!ctx.state.controls->settings.IsBase("control-help")) {
+    constexpr int kGuideIconY = 35;
+    constexpr int kGuideTextY = kGuideIconY + 4;
+    constexpr int kGuideTextOffset = kIconSize + 3;
+    const int left = 10 - CommandOffset(ctx);
+    if (Input::DevicePromptsEnabled()) {
+      ctx.host.DrawCompactText(
+          kOverlayFront, Input::CompactPrompt(Input::Action::kSquare),
+          PackXy(left, kGuideTextY), Render::kCompactTextGray);
+    } else {
+      DrawButtonIcon(ctx, ButtonIcon::kSquare, left, kGuideIconY,
+                     kOverlayFront);
+    }
+    ctx.host.DrawCompactText(kOverlayFront, "GUIDE",
+                             PackXy(left + kGuideTextOffset, kGuideTextY),
+                             Render::kCompactTextGray);
+  }
+}
+
 int UpdateCommandPanel(Context& ctx, const Settings& settings) {
   auto& panel = ctx.state.main_menu.panel;
   const auto page = panel.page;
-  const bool back_only =
-      page == CommandPage::kConfig || page == CommandPage::kMods;
+  const bool back_only = SettingsList(page);
   const bool confirm = ConfirmingExit(page);
   const auto buttons = ctx.host.Input();
   SetCommandLabel(ctx, MenuCommand::kMenu);
+  if (back_only && ctx.state.controls) DrawSettingsScene(ctx);
   if (!AreMenuRowsIdle(ctx)) return 0;
   if (back_only && (buttons.pressed & kPadRUp) != 0) {
     return CloseCommandMenu(ctx);
@@ -2087,10 +2204,8 @@ int UpdateCommandPanel(Context& ctx, const Settings& settings) {
     if ((buttons.pressed & (kPadRDown | kPadRUp | kPadRLeft | kPadRRight)) !=
         0) {
       ctx.host.PlaySound(MenuSound::kLeave);
-      const auto guide =
-          std::ranges::find(kConfigFeatures, "control-help", &SettingRow::id);
-      OpenCommandPanel(ctx, CommandPage::kConfig,
-                       static_cast<int>(guide - kConfigFeatures.begin()));
+      OpenCommandPanel(ctx, CommandPage::kConfig, panel.guide_return,
+                       panel.tab);
     } else if ((buttons.pressed & (kPadLLeft | kPadLRight)) != 0) {
       ctx.host.PlaySound(MenuSound::kChange);
       ShowGuide(ctx, StepChoice(panel.choice,
@@ -2946,6 +3061,7 @@ int OpenShortcutMenu(Context& ctx, int shortcut) {
 // func_800CB114)
 void ReleaseMenuRows(Context& ctx) {
   Battle::LiveHudEditor().Cancel();
+  LeaveSettingsScene(ctx);
   CancelPendingMenuOverlay(ctx);
   ctx.state.main_menu.panel = {};
   if (!ctx.host.Rows().empty()) {
@@ -4210,9 +4326,11 @@ void DrawTabNavigation(Context& ctx, int mode) {
   }
   const std::uint32_t bob = Word(step) >> kAnimationShift;
   const auto tab = [&](std::uint32_t position) {
-    return PackXy(
-        static_cast<std::int16_t>(position) - InventorySide(ctx.state),
-        static_cast<int>(position >> kHalfwordShift));
+    const int inset = SettingsList(ctx.state.main_menu.panel.page)
+                          ? CommandOffset(ctx)
+                          : InventorySide(ctx.state);
+    return PackXy(static_cast<std::int16_t>(position) - inset,
+                  static_cast<int>(position >> kHalfwordShift));
   };
   std::uint32_t left = tab(kTabArrowLeft);
   std::uint32_t right = tab(kTabArrowRight);

@@ -32,7 +32,7 @@ Enhanced settings remain dormant in Vanilla.
   [Map](https://github.com/JEschete/VS-NativePort/issues/788)
   no longer expose the field outside the backdrop.
 - Enhanced adds [Exit at the title](https://github.com/JEschete/VS-NativePort/issues/781).
-  Triangle closes Config and Mods to the field. Cross returns to commands.
+  Triangle closes Config to the field. Cross returns to commands.
   [Gear shortcuts](CONTROLS.md#gear-shortcuts-enhanced) still require a hold.
   [Card transfers](TESTER_RELEASE.md#transfer-saves) remain launcher-only.
 - Shared fixes cover [save directions](https://github.com/JEschete/VS-NativePort/issues/778)
@@ -41,10 +41,11 @@ Enhanced settings remain dormant in Vanilla.
 
 ## Next steps and limits
 
-- [Items-style review](https://github.com/JEschete/VS-NativePort/issues/764#issuecomment-8298878981)
-  is isolated on `experiment/764-items-style`. Do not merge without owner
-  approval. This replaces the custom-panel proposal, not the flat lists on
-  main. Reconcile settings added after the review build before integration.
+- [Config](https://github.com/JEschete/VS-NativePort/issues/764)
+  includes Controls, Camera and Equipment on the same Items-style strip.
+  Exit stays on the main command list. L1/R1 switches categories. Display
+  includes field fit and scene edges; Performance includes frame stats
+  and room loading. The HUD editor is under Interface.
 - [Frame pacing](https://github.com/JEschete/VS-NativePort/issues/784)
   now limits completed pictures. Profile remaining room-entry spikes separately
   from the software cap. The local 120 Hz display is not the reported 60 Hz TV.

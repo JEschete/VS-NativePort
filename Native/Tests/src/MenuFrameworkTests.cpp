@@ -432,6 +432,10 @@ class FakeHost final : public fw::Host {
   void SetMenuFlags(std::uint32_t /*flags*/) override {}
   void PlaySound(fw::MenuSound sound) override { sounds.push_back(sound); }
   void InitInformationBox(fw::InformationHeader /*header*/) override {}
+  std::string setting_help;
+  bool settings_backdrop = false;
+  void ShowSettingHelp(std::string_view text) override { setting_help = text; }
+  void SetSettingsBackdrop(bool active) override { settings_backdrop = active; }
   void SetInformationBoxState(std::uint8_t /*state*/) override {}
   void ShowCommandRestriction(std::size_t reason) override {
     restriction_reason = reason;
@@ -530,7 +534,10 @@ class FakeHost final : public fw::Host {
   bool TabArrowsFrozen() override { return false; }
   fw::AshleyPreviewState AshleyPreview() override { return {}; }
   void SetAshleyPreview(const fw::AshleyPreviewState& /*preview*/) override {}
-  std::optional<fw::AshleyMetrics> Ashley() override { return std::nullopt; }
+  std::optional<fw::AshleyMetrics> Ashley() override {
+    if (settings_backdrop) return fw::AshleyMetrics{};
+    return std::nullopt;
+  }
   void BeginAshleyPreview() override {}
   void LoadActorPreview() override {}
   void ReleaseActorPreview() override {}
@@ -1361,6 +1368,13 @@ struct CommandFixture : Fixture {
     host.buttons = {.pressed = button, .repeat = button, .held = button};
     fw::UpdateMenuOverlay(ctx);
   }
+
+  void CheckClosedWithTriangleHeld() {
+    host.buttons = {.held = Button::Triangle};
+    for (int i = 0; i < 6; ++i) fw::UpdateMenuOverlay(ctx);
+    CHECK(state.control.current_menu == fw::kMenuClosed);
+    CHECK(state.action_selection.menu_status == kMenuDone);
+  }
 };
 }  // namespace
 
@@ -1368,15 +1382,15 @@ TEST_CASE("Command wrapping follows the visible rows and their pixel positions",
           "[menu-framework][preset]") {
   const bool enhanced = GENERATE(false, true);
   CommandFixture f(enhanced);
-  const int last = enhanced ? 12 : 9;
-  CHECK(f.host.rows.at(last).y == (enhanced ? 198 : 162));
+  const int last = enhanced ? 11 : 9;
+  CHECK(f.host.rows.at(last).y == (enhanced ? 183 : 162));
   CHECK(f.host.rows.at(last + 1).state == fw::RowState::kInactive);
   f.host.buttons.repeat = Button::Up;
   fw::UpdateMainMenuSelection(f.ctx, 0);
   CHECK(f.state.submenu_states[0] == last);
   REQUIRE_FALSE(f.host.sprites.empty());
   CHECK(f.host.sprites.back().geometry.packed_position ==
-        fw::PackXy(180, enhanced ? 190 : 154));
+        fw::PackXy(180, enhanced ? 175 : 154));
   f.Press(Button::Down);
   CHECK(f.state.submenu_states[0] == 0);
   CHECK(f.host.refusals.empty());
@@ -1391,7 +1405,7 @@ TEST_CASE("Enhanced cursor follows visible commands even with locked entries",
     fw::UpdateMainMenuSelection(f.ctx, 0);
   }
   int y = 18;
-  for (int entry = 0; entry < 13; ++entry) {
+  for (int entry = 0; entry < 12; ++entry) {
     if (entry < 10 && !(f.host.settings.menu_flags & (1U << entry))) continue;
     CAPTURE(entry, y);
     f.host.sprites.clear();
@@ -1432,13 +1446,11 @@ void CheckCompactPanel(CommandFixture& f, int lines) {
 TEST_CASE("Enhanced commands never load event overlays or change unlocks",
           "[menu-framework][preset]") {
   CommandFixture f(true);
-  const auto page = GENERATE(CommandPage::kConfig, CommandPage::kMods);
   f.Press(Button::Up);
   f.Press(Button::Up);
-  if (page == CommandPage::kConfig) f.Press(Button::Up);
   const auto entry = f.state.submenu_states[0];
   f.Press(Button::Circle);
-  CHECK(f.state.main_menu.panel.page == page);
+  CHECK(f.state.main_menu.panel.page == CommandPage::kConfig);
   CheckCompactPanel(f, 3);
   f.Press(Button::Cross);
   CHECK(f.state.main_menu.panel.page == CommandPage::kRoot);
@@ -1470,7 +1482,8 @@ void OpenDisplayConfig(CommandFixture& f,
   REQUIRE(
       controls.settings.Attach("frame-pacing", {"off", "60", "120"}, accept));
   f.state.controls = &controls;
-  for (int i = 0; i < 3; ++i) f.Press(Button::Up);
+  f.Press(Button::Up);
+  f.Press(Button::Up);
   f.Press(Button::Circle);
   REQUIRE(f.state.main_menu.panel.page == CommandPage::kConfig);
 }
@@ -1482,14 +1495,22 @@ TEST_CASE("Enhanced command information follows the scrolling selection",
   VS::Platform::EnhancementControls controls{settings};
   CommandFixture f(true);
   OpenDisplayConfig(f, controls);
-  do {
-    f.host.compact_draws.clear();
-    f.Press(Button::Down);
-    CAPTURE(f.state.main_menu.panel.choice);
-    CHECK(f.host.refusals.empty());
-    REQUIRE_FALSE(f.host.compact_draws.empty());
-    CHECK(f.host.compact_draws.back().text == "INFORMATION");
-  } while (f.state.main_menu.panel.choice != 0);
+  REQUIRE(f.host.settings_backdrop);
+  const auto& panel = f.state.main_menu.panel;
+  for (int tab = 0; tab < 8; ++tab) {
+    REQUIRE(panel.tab == tab);
+    do {
+      const auto before = f.host.setting_help;
+      f.Press(Button::Down);
+      CHECK(f.host.setting_help != before);
+      CHECK(f.host.refusals.empty());
+    } while (panel.choice != 0);
+    f.Press(Button::R1);
+  }
+  CHECK(panel.tab == 0);
+  CHECK_FALSE(f.host.panel_brightness.empty());
+  f.Press(Button::Cross);
+  CHECK_FALSE(f.host.settings_backdrop);
 }
 
 TEST_CASE("Enhanced Config queues individual display changes",
@@ -1498,6 +1519,8 @@ TEST_CASE("Enhanced Config queues individual display changes",
   VS::Platform::EnhancementControls controls{settings};
   CommandFixture f(true);
   OpenDisplayConfig(f, controls);
+  f.Press(Button::R1);
+  f.Press(Button::R1);
   f.Press(Button::Right);
   CHECK(settings.Mode("vsync") == "on");
   REQUIRE(settings.ApplyPending().size() == 1);
@@ -1514,38 +1537,37 @@ TEST_CASE("Triangle closes a settings list to the field while Cross backs up",
   VS::Platform::EnhancementControls controls{settings};
   CommandFixture f(true);
   f.state.controls = &controls;
-  const bool mods = GENERATE(true, false);
   f.Press(Button::Up);
   f.Press(Button::Up);
-  if (!mods) f.Press(Button::Up);
   f.Press(Button::Circle);
-  REQUIRE(f.state.main_menu.panel.page ==
-          (mods ? CommandPage::kMods : CommandPage::kConfig));
+  REQUIRE(f.state.main_menu.panel.page == CommandPage::kConfig);
+  f.Press(Button::L1);
+  REQUIRE(f.state.main_menu.panel.tab == 7);
   const bool close = GENERATE(true, false);
   f.Press(close ? Button::Triangle : Button::Cross);
+  CHECK_FALSE(f.host.settings_backdrop);
   CHECK(f.state.main_menu.panel.page == CommandPage::kRoot);
   CHECK(f.state.control.current_menu == (close ? fw::kMenuClosing : 0));
-  if (close) {
-    f.host.buttons = {.held = Button::Triangle};
-    for (int i = 0; i < 6; ++i) fw::UpdateMenuOverlay(f.ctx);
-    CHECK(f.state.control.current_menu == fw::kMenuClosed);
-    CHECK(f.state.action_selection.menu_status == kMenuDone);
-  }
+  if (close) f.CheckClosedWithTriangleHeld();
   CHECK(f.host.refusals.empty());
 }
 
-TEST_CASE("Config scrolls Back into view without creating an off-screen row",
+TEST_CASE("Config tabs use the Items title and list spacing with a Back row",
           "[menu-framework][preset][controller-notices]") {
   VS::Platform::EnhancementSettings settings(false);
   VS::Platform::EnhancementControls controls{settings};
   CommandFixture f(true);
   OpenDisplayConfig(f, controls);
-  const auto& bottom = f.host.rows.at(12);
+  const auto& bottom = f.host.rows.at(7);
   const auto width = bottom.w;
+  CHECK(f.host.rows.at(0).y == 18);
+  CHECK(f.host.rows.at(1).y == 34);
+  CHECK(f.host.rows.at(2).y == 50);
+  CHECK(f.host.rows.at(1).selected != 0);
   f.Press(Button::Up);
   CHECK(bottom.selected != 0);
-  CHECK(bottom.w < width);
-  CHECK(f.host.rows.at(13).state == fw::RowState::kInactive);
+  CHECK(width < f.host.rows.at(2).w);
+  CHECK(f.host.rows.at(8).state == fw::RowState::kInactive);
   f.Press(Button::Down);
   CHECK(bottom.w == width);
   CHECK(f.state.main_menu.panel.choice == 0);
@@ -1570,7 +1592,9 @@ TEST_CASE("The optional button guide wraps and returns without a submenu load",
   OpenDisplayConfig(f, controls);
   f.Press(Button::Square);
   CHECK(f.state.main_menu.panel.page == CommandPage::kConfig);
-  for (int i = 0; i < 4; ++i) f.Press(Button::Up);
+  for (int i = 0; i < 4; ++i) f.Press(Button::R1);
+  f.Press(Button::Up);
+  f.Press(Button::Up);
   ChangeSetting(f, settings, Button::Right);
   f.Press(Button::Square);
   REQUIRE(f.state.main_menu.panel.page == CommandPage::kGuide);
@@ -1595,7 +1619,9 @@ TEST_CASE(
   CommandFixture f(true);
   OpenDisplayConfig(f, controls);
   input.EnableDevicePrompts(true);
-  for (int i = 0; i < 4; ++i) f.Press(Button::Up);
+  for (int i = 0; i < 4; ++i) f.Press(Button::R1);
+  f.Press(Button::Up);
+  f.Press(Button::Up);
   ChangeSetting(f, settings, Button::Right);
   f.Press(Button::Square);
   const auto jump = f.state.row_text.at(3).label;
@@ -1621,12 +1647,15 @@ TEST_CASE("Original cadence and window mode restore independently of the cap",
   VS::Platform::EnhancementControls controls{settings};
   CommandFixture f(true);
   OpenDisplayConfig(f, controls);
-  f.Press(Button::Up);
-  f.Press(Button::Up);
+  f.Press(Button::R1);
+  f.Press(Button::R1);
+  f.Press(Button::Down);
+  f.Press(Button::Down);
   ChangeSetting(f, settings, Button::Right);
   CHECK(settings.Mode("frame-interpolation") == "on");
   ChangeSetting(f, settings, Button::Left);
-  f.Press(Button::Up);
+  f.Press(Button::L1);
+  f.Press(Button::L1);
   ChangeSetting(f, settings, Button::Left);
   VS::Platform::EnhancementSettings restored(false);
   VS::Platform::EnhancementControls next{restored};
@@ -1639,9 +1668,15 @@ TEST_CASE("Original cadence and window mode restore independently of the cap",
   CHECK(restored.IsBase("frame-pacing"));
 }
 
-namespace {
-void EnableRoomPrefetch(CommandFixture& f,
-                        VS::Platform::EnhancementSettings& settings) {
+TEST_CASE("Room prefetch is independent of display modes and wraps to Back",
+          "[menu-framework][preset][prefetch]") {
+  VS::Platform::EnhancementSettings settings(false);
+  VS::Platform::EnhancementControls controls{settings};
+  CommandFixture f(true);
+  OpenDisplayConfig(f, controls);
+  f.Press(Button::R1);
+  f.Press(Button::R1);
+  f.Press(Button::Down);
   f.Press(Button::Down);
   f.Press(Button::Down);
   f.Press(Button::Circle);
@@ -1649,31 +1684,34 @@ void EnableRoomPrefetch(CommandFixture& f,
   CHECK(settings.Mode("loading-prefetch") == "on");
   CHECK(settings.IsBase("vsync"));
   CHECK(settings.IsBase("frame-pacing"));
+  f.Press(Button::L1);
+  f.Press(Button::L1);
   f.Press(Button::Down);
   ChangeSetting(f, settings, Button::Right);
   CHECK(settings.Mode("aspect-ratio") == "16:9");
-}
-}  // namespace
-
-TEST_CASE("Room prefetch is independent of display modes and wraps to Back",
-          "[menu-framework][preset][prefetch]") {
-  VS::Platform::EnhancementSettings settings(false);
-  VS::Platform::EnhancementControls controls{settings};
-  CommandFixture f(true);
-  OpenDisplayConfig(f, controls);
-  EnableRoomPrefetch(f, settings);
-  for (int i = 0; i < 10; ++i) f.Press(Button::Down);
-  ChangeSetting(f, settings, Button::Right);
-  CHECK(settings.Mode("room-loading") == "black");
-  CHECK(settings.Mode("loading-prefetch") == "on");
-  f.Press(Button::Down);
-  ChangeSetting(f, settings, Button::Right);
-  CHECK(settings.Mode("frame-stats") == "on");
-  for (int i = 0; i < 8; ++i) f.Press(Button::Down);
+  for (int i = 0; i < 5; ++i) f.Press(Button::Down);
   CHECK(f.state.main_menu.panel.choice == 0);
   f.Press(Button::Up);
   f.Press(Button::Circle);
   CHECK(f.state.main_menu.panel.page == CommandPage::kRoot);
+}
+
+TEST_CASE("Performance tab exposes room art and frame statistics",
+          "[menu-framework][preset][pacing]") {
+  VS::Platform::EnhancementSettings settings(false);
+  VS::Platform::EnhancementControls controls{settings};
+  CommandFixture f(true);
+  OpenDisplayConfig(f, controls);
+  f.Press(Button::R1);
+  f.Press(Button::R1);
+  for (int i = 0; i < 4; ++i) f.Press(Button::Down);
+  ChangeSetting(f, settings, Button::Right);
+  CHECK(settings.Mode("room-loading") == "black");
+  CHECK(settings.IsBase("loading-prefetch"));
+  f.Press(Button::Down);
+  ChangeSetting(f, settings, Button::Right);
+  CHECK(settings.Mode("frame-stats") == "on");
+  CHECK(settings.IsBase("frame-pacing"));
 }
 
 TEST_CASE("Wide scene choice is independent of the selected aspect",
@@ -1682,15 +1720,19 @@ TEST_CASE("Wide scene choice is independent of the selected aspect",
   VS::Platform::EnhancementControls controls{settings};
   CommandFixture f(true);
   OpenDisplayConfig(f, controls);
-  for (int i = 0; i < 4; ++i) f.Press(Button::Down);
+  f.Press(Button::Down);
+  f.Press(Button::Down);
   ChangeSetting(f, settings, Button::Right);
   CHECK(settings.Mode("wide-scenes") == "on");
   CHECK(settings.IsBase("aspect-ratio"));
   ChangeSetting(f, settings, Button::Left);
   CHECK(settings.IsBase("wide-scenes"));
-  for (int i = 0; i < 8; ++i) f.Press(Button::Down);
+  f.Press(Button::Down);
   ChangeSetting(f, settings, Button::Right);
   CHECK(settings.Mode("scene-edges") == "sharp");
+  f.Press(Button::Down);
+  ChangeSetting(f, settings, Button::Right);
+  CHECK(settings.Mode("field-fit") == "fill");
   CHECK(settings.IsBase("wide-scenes"));
   CHECK(settings.IsBase("aspect-ratio"));
 }
@@ -1715,12 +1757,35 @@ struct BindingFixture : CommandFixture {
     Press(Button::Up);
     Press(Button::Up);
     Press(Button::Circle);
+    for (int i = 0; i < 3; ++i) Press(Button::L1);
     Press(Button::Down);
     Press(Button::Circle);
     REQUIRE(state.main_menu.panel.page == CommandPage::kBindings);
   }
 };
 }  // namespace
+
+TEST_CASE("Edit controls returns to its row on the unified Config strip",
+          "[menu-framework][remap][preset]") {
+  BindingFixture f;
+  f.Press(Button::Cross);
+  const auto& panel = f.state.main_menu.panel;
+  REQUIRE(panel.page == CommandPage::kConfig);
+  CHECK(panel.tab == 5);
+  CHECK(panel.choice == 1);
+  f.Press(Button::R1);
+  ChangeSetting(f, f.settings, Button::Left);
+  CHECK(f.settings.IsBase("free-look"));
+  f.Press(Button::Cross);
+  CHECK(panel.page == CommandPage::kRoot);
+  f.host.buttons = {};
+  while (f.state.main_menu_cursor_animation < 0) {
+    fw::UpdateMainMenuSelection(f.ctx, 0);
+  }
+  f.Press(Button::Down);
+  f.Press(Button::Circle);
+  CHECK(panel.page == CommandPage::kExit);
+}
 
 TEST_CASE("Action list selects Jump directly, previews a WASD swap and cancels",
           "[menu-framework][remap]") {

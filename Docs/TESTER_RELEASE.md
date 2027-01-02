@@ -102,22 +102,20 @@ options in **Config** in game. Both use the same profile. Cancel leaves it
 unchanged; Vanilla hides the button without resetting it. Closing the game
 during preparation lets the current read finish before returning to Launcher.
 
-**Enhanced** adds **Config**, **Mods** and **Exit** below **Quick Manual**.
-At the Enhanced title screen, select **Exit** after **Sound** to quit to
-desktop. The prompt starts on **No**. Change to **Yes** and press Circle
-or Start again to quit; Cross cancels.
-In **Config**, use Up/Down to choose a row and Left/Right or Circle to
-change it. Changes apply immediately and the launcher profile remembers
-them. In the **Config** and **Mods** lists, Cross goes back to commands
-and Triangle closes the menu. **Mods** contains optional changes to how the game controls. The
-information panel explains the highlighted command or setting.
+**Enhanced** adds **Config** and **Exit** below **Quick Manual**.
+At the Enhanced title, **Exit** follows **Sound**. Choose **Yes** instead
+of **No** and press Circle or Start to quit; Cross cancels.
+In **Config**, L1/R1 switches categories as in Items:
+Display, Graphics, Performance, Interface, Prompts, Controls, Camera and Equipment.
+Up/Down selects a row. Left/Right or Circle changes it immediately and
+saves it to the profile. Cross returns to commands; Triangle closes the menu.
 
-**Mods > Background pad** lets the game continue with a controller when
+**Controls > Background pad** lets the game continue with a controller when
 the window is unfocused. Keyboard and mouse remain foreground-only. The
 default is Off. Unplugging the last pad while unfocused pauses the game.
-**Mods > WASD + mouse** enables desktop movement, jumping with Space and
+**Controls > WASD + mouse** enables desktop movement, jumping with Space and
 mouse gestures. See the [keyboard and mouse table](CONTROLS.md#keyboard-and-mouse-enhanced).
-**Mods > Gear pins** adds numbered weapon and shield rotations. **Mods >
+**Equipment > Gear pins** adds numbered weapon and shield rotations. **Equipment >
 Armor sets** adds a separate picker while you hold R2. Both default to Off. See
 [gear shortcuts](CONTROLS.md#gear-shortcuts-enhanced) for pinning and walking.
 
@@ -164,9 +162,8 @@ Armor sets** adds a separate picker while you hold R2. Both default to Off. See
   [current keyboard or controller bindings](CONTROLS.md#button-prompts-enhanced).
 - **Button guide** adds an optional reference in Config. Press Square to
   read the [original combinations](CONTROLS.md) and Left/Right to turn pages.
-- **Pad notices** briefly shows changes to the active controller. Reconnect
-  and automatic handover keep your bindings even with notices Off. Scroll
-  through Config with Up/Down to reach the last settings and Back.
+- **Pad notices** shows controller changes. Reconnection and automatic
+  handover keep your bindings even with notices Off.
 - **Edit HUD** previews a [custom field layout](CONTROLS.md#hud-editor-enhanced).
   **HUD layout** switches between Original and Custom without deleting edits.
 - **Window** starts **Windowed**. **Fullscreen** requests an exclusive mode

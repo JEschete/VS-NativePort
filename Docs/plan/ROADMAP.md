@@ -42,12 +42,13 @@ as one Enhanced control in Config and the launcher. Original 4:3 remains the def
 
 The [launcher experiment](https://github.com/JEschete/VS-NativePort/issues/753)
 uses one build. Vanilla is the default and hides the additional commands.
-Enhanced adds Config, Mods and Exit; choosing it does not approve any planned
-feature or replace individual live controls.
+Enhanced adds [Config](https://github.com/JEschete/VS-NativePort/issues/764)
+and Exit. Config groups presentation, controls, camera and equipment settings
+on one category strip. Choosing Enhanced does not approve any planned feature
+or replace individual live controls.
 
 [Simulation timing](../MODERNIZATION.md#game-and-display-clocks) is shared by
-both presets, not a switch. Presentation controls belong under Config; Mods
-is for changes to gameplay or interaction. [VSync and the presentation
+both presets, not a switch. [VSync and the presentation
 limit](https://github.com/JEschete/VS-NativePort/issues/94) are separately
 approved Enhanced controls.
 
