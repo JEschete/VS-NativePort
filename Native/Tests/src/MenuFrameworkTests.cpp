@@ -1457,7 +1457,7 @@ void OpenDisplayConfig(CommandFixture& f,
   for (const auto* id :
        {"vsync", "resolution-scale", "aspect-ratio", "room-detail",
         "wide-scenes", "interface-scale", "image-filtering", "window-mode",
-        "texture-stability"}) {
+        "texture-stability", "scene-edges"}) {
     REQUIRE(
         controls.settings.Attach(id, VS::Platform::DisplayModes(id), accept));
   }
@@ -1654,7 +1654,7 @@ TEST_CASE("Room prefetch is independent of display modes and wraps to Back",
   f.Press(Button::Down);
   ChangeSetting(f, settings, Button::Right);
   CHECK(settings.Mode("aspect-ratio") == "16:9");
-  for (int i = 0; i < 15; ++i) f.Press(Button::Down);
+  for (int i = 0; i < 16; ++i) f.Press(Button::Down);
   CHECK(f.state.main_menu.panel.choice == 0);
   f.Press(Button::Up);
   f.Press(Button::Circle);
@@ -1673,6 +1673,11 @@ TEST_CASE("Wide scene choice is independent of the selected aspect",
   CHECK(settings.IsBase("aspect-ratio"));
   ChangeSetting(f, settings, Button::Left);
   CHECK(settings.IsBase("wide-scenes"));
+  for (int i = 0; i < 8; ++i) f.Press(Button::Down);
+  ChangeSetting(f, settings, Button::Right);
+  CHECK(settings.Mode("scene-edges") == "sharp");
+  CHECK(settings.IsBase("wide-scenes"));
+  CHECK(settings.IsBase("aspect-ratio"));
 }
 
 namespace {

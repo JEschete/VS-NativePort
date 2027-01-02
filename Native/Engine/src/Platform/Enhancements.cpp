@@ -50,6 +50,7 @@ constexpr DisplayChoice kScale[]{
 };
 constexpr DisplayChoice kRoomDetail[]{{"off", "Original"}, {"high", "High"}};
 constexpr DisplayChoice kStability[]{{"off", "Original"}, {"on", "Stable"}};
+constexpr DisplayChoice kSceneEdges[]{{"off", "Soft"}, {"sharp", "Sharp"}};
 constexpr DisplayChoice kSceneModes[]{
     {"off", "Authored (4:3)"},
     {"on", "Wide"},
@@ -81,6 +82,7 @@ constexpr DisplaySetting kDisplay[]{
     {"window-mode", "Window", kWindow},
     {"aspect-ratio", "Aspect ratio", kAspect},
     {"wide-scenes", "In-engine scenes", kSceneModes},
+    {"scene-edges", "Scene edges", kSceneEdges},
     {"resolution-scale", "Resolution Scaling", kScale},
     {"room-detail", "Room detail", kRoomDetail},
     {"texture-stability", "Geometry Stability", kStability},
@@ -120,6 +122,7 @@ constexpr std::array kPhaseTwo{
     Improvement("texture-stability", 768, EnhancementAvailability::kApproved),
     Improvement("aspect-ratio", 92, EnhancementAvailability::kApproved),
     Improvement("wide-scenes", 767, EnhancementAvailability::kApproved),
+    Improvement("scene-edges", 795, EnhancementAvailability::kApproved),
     Improvement("image-filtering", 93, EnhancementAvailability::kApproved),
     Improvement("vsync", 94, EnhancementAvailability::kApproved),
     Improvement("frame-pacing", 94, EnhancementAvailability::kApproved),

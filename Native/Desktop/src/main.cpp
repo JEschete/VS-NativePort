@@ -1150,6 +1150,13 @@ class HostEnhancements {
                            return std::expected<void, std::string>{};
                          });
     if (!scenes) throw std::logic_error(scenes.error());
+    const auto edges =
+        settings_.Attach("scene-edges", Platform::DisplayModes("scene-edges"),
+                         [this](std::string_view, std::string_view to) {
+                           field_.SetSharpSceneEdges(to == "sharp");
+                           return std::expected<void, std::string>{};
+                         });
+    if (!edges) throw std::logic_error(edges.error());
     auto scale = settings_.Attach(
         "resolution-scale", Platform::DisplayModes("resolution-scale"),
         [&gpu](std::string_view, std::string_view to) {

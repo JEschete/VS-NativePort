@@ -46,6 +46,7 @@ namespace {
 constexpr int kWidth = 320;
 constexpr int kHeight = 224;
 constexpr int kMargin = 8;
+constexpr unsigned kSceneFeather = 16;
 constexpr std::size_t kPalettes = 4;
 constexpr std::size_t kPaletteStart = 8;
 constexpr std::uint32_t kOpaqueBlack = 0xFF000000U;
@@ -452,9 +453,8 @@ bool WithinProjectionRange(std::span<const NativeVertex> vertices) {
 // Shade only the outer bands of the completed picture. The same mask belongs
 // to its interpolated samples, not to the next frame being built.
 void Feather(Resources& assets, NativeTargetHandle target, unsigned side,
-             unsigned inset, NativeSortKey key) {
+             unsigned inset, unsigned feather, NativeSortKey key) {
   if (!inset) return;
-  constexpr unsigned kSoft = 16;
   const auto width = FieldView(side).width;
   const auto scale = TargetScale(assets.gpu, target);
   const auto fade =
@@ -468,7 +468,7 @@ void Feather(Resources& assets, NativeTargetHandle target, unsigned side,
     Checked(assets.gpu.Submit(fade, CaptureUVs(rect, scale), key));
     ++key.sequence;
   };
-  const auto solid = inset > kSoft ? inset - kSoft : 0U;
+  const auto solid = inset > feather ? inset - feather : 0U;
   const auto soft = inset - solid;
   band(0, solid, 0, 0);
   band(solid, soft, 0, TextModulation::kNeutral);
@@ -589,7 +589,12 @@ class Layers {
   }
 
   void Add(Feedback feedback) { draws_.emplace_back(std::move(feedback)); }
-  void SetInset(unsigned value) { inset_ = value; }
+  void SetInset(unsigned step, unsigned feather) {
+    feather_ = feather;
+    inset_ = (side_ + feather) * step / kSweepSteps;
+  }
+
+  static constexpr unsigned kSweepSteps = 12;
 
   void Shade(const UnderlayShade& shade) {
     if (!shade.rows) {
@@ -845,7 +850,7 @@ class Layers {
       }
       ++key.sequence;
     }
-    Feather(assets, target, side_, inset_, key);
+    Feather(assets, target, side_, inset_, feather_, key);
     Checked(gpu.EndFrame());
   }
 
@@ -893,6 +898,7 @@ class Layers {
   std::vector<std::unique_ptr<NativeScene>> captures_;
   unsigned side_ = 0;
   unsigned inset_ = 0;
+  unsigned feather_ = 0;
   bool isolated_ = false;
 };
 
@@ -920,6 +926,7 @@ struct FieldText::Impl {
   std::array<NativeTargetHandle, 2> targets{};
   std::shared_ptr<WideTargets> requested, at_begin, frame, active;
   bool authored = false;
+  bool sharp_edges = false;
   std::optional<unsigned> sweep;
   unsigned Side() const { return frame ? frame->side : 0; }
   auto& Targets() { return active ? active->targets : targets; }
@@ -1084,8 +1091,7 @@ struct FieldText::Impl {
       }
     }
     if (layers) {
-      constexpr unsigned kSteps = 12, kSoft = 16;
-      const auto goal = authored ? kSteps : 0U;
+      const auto goal = authored ? Layers::kSweepSteps : 0U;
       if (!frame) {
         sweep.reset();
       } else {
@@ -1095,7 +1101,7 @@ struct FieldText::Impl {
         } else if (*sweep > goal) {
           --*sweep;
         }
-        layers->SetInset((Side() + kSoft) * *sweep / kSteps);
+        layers->SetInset(*sweep, sharp_edges ? 0U : kSceneFeather);
       }
       waiting.emplace(index, std::move(layers), font, std::move(scene), frame);
     }
@@ -1158,6 +1164,10 @@ void BindLoadingPicture(ScreenRect area,
 void FieldText::SetTextureStability(bool enabled) {
   impl_->geometry.stable_textures = enabled;
   DiscardMotion();
+}
+
+void FieldText::SetSharpSceneEdges(bool enabled) {
+  impl_->sharp_edges = enabled;
 }
 
 std::expected<void, std::string> FieldText::SetInterpolation(bool enabled) {

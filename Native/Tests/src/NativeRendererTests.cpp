@@ -1275,6 +1275,53 @@ TEST_CASE("Authored camera masks sweep on a stable wide canvas",
   CHECK(fixture.Displayed().rgba == open.rgba);
 }
 
+TEST_CASE("Sharp authored edges stop exactly at the original picture",
+          "[native-renderer][gpu][aspect][scene-edges]") {
+  FieldFixture fixture;
+  render::FieldText field(fixture.gpu.renderer);
+  const auto aspect =
+      GENERATE(render::FieldAspect::kOriginal, render::FieldAspect::k16x9,
+               render::FieldAspect::k16x10, render::FieldAspect::k21x9);
+  RequireSuccess(field.SetAspect(aspect));
+  const auto side = static_cast<int>(aspect);
+  int index = 0;
+  const auto paint = [&](bool authored) {
+    field.Begin();
+    field.FrameScene(true, authored);
+    render::ComposeFieldText(index, [] {
+      const auto extra = render::LiveFieldSide();
+      render::VisitFieldPolygon(render::SolidRectangle(
+          {static_cast<std::int16_t>(-extra), 0,
+           static_cast<std::int16_t>(320 + 2 * extra), 224},
+          0xFFFFFF));
+    });
+    index = 1 - index;
+  };
+  field.SetSharpSceneEdges(true);
+  paint(false);
+  paint(true);
+  const auto open = fixture.Displayed();
+  for (int i = 0; i < 6; ++i) paint(true);
+  const auto midway = fixture.Displayed();
+  if (side) CHECK(Pixel(midway, 0, 60) == 0xFF000000U);
+  CHECK(Pixel(midway, side, 60) == Pixel(open, side, 60));
+  for (int i = 0; i < 6; ++i) paint(true);
+  field.SetSharpSceneEdges(false);
+  paint(true);
+  const auto closed = fixture.Displayed();
+  if (side) {
+    CHECK(Pixel(closed, side - 1, 60) == 0xFF000000U);
+    CHECK(Pixel(closed, side + 320, 60) == 0xFF000000U);
+  }
+  CHECK(Pixel(closed, side, 60) == Pixel(open, side, 60));
+  CHECK(Pixel(closed, side + 319, 60) == Pixel(open, side + 319, 60));
+  paint(false);
+  if (side)
+    CHECK(Pixel(fixture.Displayed(), side, 60) != Pixel(open, side, 60));
+  for (int i = 0; i < 12; ++i) paint(false);
+  CHECK(fixture.Displayed().rgba == open.rgba);
+}
+
 TEST_CASE("Room reset drops a wide presentation but keeps the requested aspect",
           "[native-renderer][gpu][aspect][loading-strip]") {
   FieldFixture fixture;

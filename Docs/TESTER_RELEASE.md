@@ -136,11 +136,10 @@ Armor sets** adds a separate picker while you hold R2. Both default to Off. See
   to see more of the room on both sides without changing the camera distance.
   The field, HUD, command list and inventory use the wider space. Room
   changes, chests and combat keep the selected aspect.
-- **Wide scenes** also opens up in-engine story cameras. It can reveal
-  actors and unfinished scenery outside the intended shot. Off uses a
-  softened 4:3 frame with a short sweep between views. Movies and painted
-  backgrounds keep their original framing. Smooth can interpolate matched
-  scene geometry; it does not change event timing or movie frame rates.
+- **Wide scenes** expands story cameras and may expose unfinished scenery.
+  **Scene edges** chooses Soft (default) or Sharp black sides for protected
+  4:3 field scenes. Both keep the short sweep. Movies and fixed artwork
+  keep their original framing.
 - **Resolution Scaling** starts at 1x. Choose 2x, 3x, 4x, 6x or 9x. At 9x
   the 16:9 field is 3834 by 2160 (the original center stays pixel aligned).
   That is 81 times the pixels of 1x. Lower the scale on slower GPUs.
