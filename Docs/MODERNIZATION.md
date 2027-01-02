@@ -146,6 +146,10 @@ after session teardown. A failed target change must preserve the old output and 
 
 [Enhanced interpolation](https://github.com/JEschete/VS-NativePort/issues/89) uses the displayed and waiting
 field plans, joining projected vertices by room group and local position or model generation and vertex index.
+[Targeting wires](https://github.com/JEschete/VS-NativePort/issues/812) use a generation per active volume
+and shape, with corner indices from the original traversal rather than the surviving visible segments.
+During camera turns, a large actor or shadow displacement must agree with the travel of its unchanged
+world anchor in both views. The teleport threshold still applies to unexplained motion.
 Only the displayed plan's geometry moves on a separate presentation target. The original draw order, materials,
 text and effects remain current. Do not feed that target to the simulation, logical captures or framebuffer history.
 Invalidate the pair on a successful mode change, target/epoch discontinuity, focus break, dropped backlog, scene

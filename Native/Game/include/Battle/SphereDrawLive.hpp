@@ -13,7 +13,8 @@ namespace VS::Battle {
 struct SphereWireJoint;
 void SubmitSphereWireLine(const TargetWirePoint& start,
                           const TargetWirePoint& end, TargetWireColor color,
-                          int intensity, SphereWireJoint* joint = nullptr);
+                          int intensity, SphereWireJoint* joint = nullptr,
+                          std::uint64_t first_corner = 0);
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
 void LiveDrawSphereWireLine(VS::Core::Math::SVECTOR* start,
                             VS::Core::Math::SVECTOR* end, std::uint32_t color,

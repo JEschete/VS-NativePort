@@ -396,6 +396,8 @@ void DrawLiveActorPolygons(const VS::Actors::ActorRecord& geometry,
   }
   FieldModelQueue queue(depth_bias);
   surface->motion_id = native->motion_id;
+  TrackActorMotion(native->motion_id,
+                   Math::PositionOf(geometry.instance.position));
   ReportDraw(DrawNativeModelMesh(
       {native->resource->mesh,
        LiveProjection({native->screens, native->depths, native->details})},
@@ -426,6 +428,7 @@ void DrawLiveActorGroundShadow(VS::Actors::ActorRecord& actor,
       .blend_color = static_cast<std::uint32_t>(actor.shadow_blend.color),
       .fade_red = static_cast<std::int8_t>(actor.fade_red),
       .motion_id = geometry ? geometry->shadow_motion_id : 0};
+  TrackActorMotion(source.motion_id, Math::PositionOf(instance.position));
   LiveShadowGround ground(actor.instance.position);
   LiveModelTransformer transformer;
   FieldModelQueue queue(depth_bias);

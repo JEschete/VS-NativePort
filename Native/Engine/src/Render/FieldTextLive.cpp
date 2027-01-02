@@ -34,6 +34,7 @@
 #include "Render/GameFont.hpp"
 #include "Render/ImmediateDisplay.hpp"
 #include "Render/InterfaceArt.hpp"
+#include "Render/ModelGeometryLive.hpp"
 #include "Render/NativeRenderer.hpp"
 #include "Render/NativeTextLayout.hpp"
 #include "Render/RoomDraw.hpp"
@@ -262,10 +263,22 @@ struct MotionPosition {
                          const MotionPosition&) = default;
 };
 
+struct ActorAnchor {
+  std::uint32_t generation;
+  Core::Math::Position3 position;
+};
+
 struct RoomMotion {
   RoomCamera camera;
   Core::Math::PerspectiveProjection projection;
   std::vector<RoomGroupState> groups;
+  std::vector<ActorAnchor> anchors;
+
+  Core::Math::PerspectiveVertex ProjectAnchor(
+      Core::Math::Position3 position) const {
+    return Core::Math::ProjectVertex(
+        {camera.view.rotation, camera.view.translation}, projection, position);
+  }
 
   // Reproject a corner that left the next draw list through culling or
   // subdivision, so it follows its neighbours instead of stretching the face.
@@ -286,6 +299,27 @@ struct MotionScene {
   int zone, room, mode, fields;
   Camera camera;
   RoomMotion geometry;
+
+  bool FollowsAnchor(const MotionScene& before, std::uint64_t key, float dx,
+                     float dy, float limit) const {
+    constexpr auto kVertexBits = std::numeric_limits<std::uint32_t>::digits;
+    const auto id = static_cast<std::uint32_t>(key >> kVertexBits);
+    const auto old = std::ranges::find(before.geometry.anchors, id,
+                                       &ActorAnchor::generation);
+    const auto current =
+        std::ranges::find(geometry.anchors, id, &ActorAnchor::generation);
+    if (old == before.geometry.anchors.end() ||
+        current == geometry.anchors.end() ||
+        old->position != current->position) {
+      return false;
+    }
+    const auto a = before.geometry.ProjectAnchor(old->position);
+    const auto b = geometry.ProjectAnchor(current->position);
+    return a.projectable && b.projectable &&
+           std::abs(dx - static_cast<float>(b.screen_x - a.screen_x)) <=
+               limit &&
+           std::abs(dy - static_cast<float>(b.screen_y - a.screen_y)) <= limit;
+  }
 
   bool TurningFrom(const MotionScene& before) const {
     return (camera.angles.vy != before.camera.angles.vy ||
@@ -514,8 +548,7 @@ class Layers {
     for (const auto& point : points_) {
       const auto& v =
           std::get<Geometry>(draws_.at(point.draw)).vertices.at(point.corner);
-      // Only a stationary room group can prove that a large displacement
-      // came from the camera, not a teleport.
+      // Stationary room geometry can be reprojected even after culling.
       const auto group = turning ? RoomMotionGroup(point.key) : 0;
       const bool scenery =
           group != 0 && group <= from.geometry.groups.size() &&
@@ -531,9 +564,14 @@ class Layers {
         match = positions.emplace(point.key, *projected).first;
       }
       const auto [x, y, depth] = match->second;
-      if (!scenery && ((depth == 0) != (v.view_depth == 0) ||
-                       std::abs(x - v.x) > kTeleportPixels ||
-                       std::abs(y - v.y) > kTeleportPixels)) {
+      if (!scenery && (depth == 0) != (v.view_depth == 0)) return false;
+      const float dx = x - v.x, dy = y - v.y;
+      // During a turn, measure a stationary actor's residual motion relative
+      // to its projected root. Shadows can move far even outside the view.
+      if (!scenery &&
+          (std::abs(dx) > kTeleportPixels || std::abs(dy) > kTeleportPixels) &&
+          !(turning &&
+            to.FollowsAnchor(from, point.key, dx, dy, kTeleportPixels))) {
         return false;
       }
       if (x != v.x || y != v.y || depth != v.view_depth) {
@@ -720,14 +758,9 @@ class Layers {
           detail.depth};
     }
     const auto vertices = std::span(draw.vertices);
-    if (IsFieldLine(polygon)) {
-      if (WithinProjectionRange(vertices.first<kFieldLineEndpoints>())) {
-        draws_.emplace_back(draw);
-      }
-      return;
-    }
-    const bool first =
-        WithinProjectionRange(vertices.first<kDrawTriangleCorners>());
+    const bool line = IsFieldLine(polygon);
+    const bool first = WithinProjectionRange(
+        vertices.first(line ? kFieldLineEndpoints : kDrawTriangleCorners));
     const bool second =
         draw.count == kDrawQuadCorners &&
         WithinProjectionRange(vertices.last<kDrawTriangleCorners>());
@@ -736,7 +769,7 @@ class Layers {
       if (!source.gouraud) draw.vertices[1].color = draw.vertices[0].color;
       std::shift_left(draw.vertices.begin(), draw.vertices.end(), 1);
     }
-    draw.count = first && second ? kDrawQuadCorners : kDrawTriangleCorners;
+    if (!line && !(first && second)) draw.count = kDrawTriangleCorners;
     if (assets.Tracking() && space == OverlaySpace::kScene && !source.picture) {
       for (std::size_t i = 0; i < draw.count; ++i) {
         const auto key = polygon.motion.at(first ? i : i + 1);
@@ -1025,6 +1058,7 @@ struct FieldText::Impl {
     frame.reset();
     scene.reset();
     room_motion.groups.clear();
+    room_motion.anchors.clear();
     pending.clear();
     overlay.clear();
     composing.reset();
@@ -1215,6 +1249,14 @@ void FieldText::DiscardMotion() {
   impl_->scene.reset();
   impl_->displayed.reset();
   if (impl_->waiting) impl_->waiting->scene.reset();
+}
+
+void TrackActorMotion(std::uint32_t generation,
+                      Core::Math::Position3 position) {
+  if (generation && session && session->building &&
+      session->intermediate != NativeTargetHandle::kNone) {
+    session->room_motion.anchors.push_back({generation, position});
+  }
 }
 
 void TrackRoomMotion(const RoomCamera& camera,

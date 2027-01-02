@@ -21,8 +21,8 @@ inline constexpr std::size_t kSphereBasisHalfwords = 12;
 // the original kept in the scratchpad at 0x1F800350-0x1F800400
 // (SphereGeometryLive.cpp). Each draw (func_800C0D78) rewrites every part
 // before reading it: the sine samples and staged volumes on entry, the volume
-// transform per volume and the basis per wire command, so nothing carries
-// between frames. The session reset only keeps a stray read deterministic.
+// transform per volume and the basis per wire command. Only the native wire
+// identities persist across frames of the same sphere.
 struct SphereWorkspace {
   // decomp: 0x1F800350, func_800C085C (src/BATTLE/BATTLE.PRG/57B1C.c:175):
   // the volume's scale-and-tilt matrix.
@@ -42,6 +42,13 @@ struct SphereWorkspace {
   std::array<std::int16_t, kSphereBasisHalfwords> basis;
   // decomp: 0x1F8003B0, func_800C0D78: Q12 sine of 0, 128, ... 4992.
   std::array<std::int16_t, kSphereSineSamples> sine_samples;
+
+  struct WireMotion {
+    SphereDrawVolume volume;
+    std::int16_t shape = 0;
+    std::uint32_t generation = 0;
+  };
+  std::array<WireMotion, kSphereDrawVolumes> wire_motion{};
 };
 
 [[nodiscard]] SphereWorkspace& LiveSphereWorkspace() noexcept;

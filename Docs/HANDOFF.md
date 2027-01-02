@@ -2,7 +2,8 @@
 
 ## Current state
 
-`main` through `a87af0a39` contains the playtest fixes below. The latest
+`main` through `3c4bf06a2` includes the unified Config menu and bounded
+[translucent draws](https://github.com/JEschete/VS-NativePort/issues/813). The latest
 [public playtest](https://github.com/JEschete/VS-NativePort/releases/tag/0.2.0)
 is still **0.2.0**. Later commits are not in that download.
 Versions earlier than 0.1.0 need a [clean installation](TESTER_RELEASE.md#upgrading-to-020).
@@ -21,8 +22,10 @@ Enhanced settings remain dormant in Vanilla.
 - [Movable boxes](https://github.com/JEschete/VS-NativePort/issues/783),
   the [minimap](https://github.com/JEschete/VS-NativePort/issues/785)
   and [sphere wires](https://github.com/JEschete/VS-NativePort/issues/786)
-  use the existing relevant display settings. Smooth does not change the
-  simulation clock. [Modern targeting](https://github.com/JEschete/VS-NativePort/issues/776)
+  use the existing relevant display settings. [Smooth targeting](https://github.com/JEschete/VS-NativePort/issues/812)
+  moves matching wires between frames and checks stationary actors and
+  shadows against camera motion without changing the simulation clock.
+  [Modern targeting](https://github.com/JEschete/VS-NativePort/issues/776)
   permits camera rotation and zoom before commitment.
 - The [HUD editor](CONTROLS.md#hud-editor-enhanced) previews Weapon Status.
   Commands and Options retain field placement. Fixed submenus use stock
@@ -39,16 +42,18 @@ Enhanced settings remain dormant in Vanilla.
   and [effect cleanup](https://github.com/JEschete/VS-NativePort/issues/777).
   The conditional leak was not established as the cause of long-session slowdown.
 
-## Next steps and limits
-
 - [Config](https://github.com/JEschete/VS-NativePort/issues/764)
   includes Controls, Camera and Equipment on the same Items-style strip.
   Exit stays on the main command list. L1/R1 switches categories. Display
   includes field fit and scene edges; Performance includes frame stats
   and room loading. The HUD editor is under Interface.
+
+## Next steps and limits
+
 - [Frame pacing](https://github.com/JEschete/VS-NativePort/issues/784)
   now limits completed pictures. Profile remaining room-entry spikes separately
-  from the software cap. The local 120 Hz display is not the reported 60 Hz TV.
+  from the software cap. The longer slow interval spanning menus and Heal
+  was not reproduced. The local 120 Hz display is not the reported 60 Hz TV.
   Verify field fit on the intended display and check the HUD pointer in each
   window mode. [DualSense rumble](https://github.com/JEschete/VS-NativePort/issues/779)
   needs an approved physical controller observation.

@@ -2,8 +2,10 @@
 // Hand-maintained (tools/port/owned.csv).
 
 #include <cstddef>
+#include <cstdint>
 #include <span>
 
+#include "Core/Math/Distance.hpp"
 #include "Core/Math/Records.hpp"
 #include "Render/ModelGeometry.hpp"
 
@@ -19,6 +21,9 @@ struct GimmickInstance;
 
 // Project owned meshes and bounded gimmick geometry into the field scene.
 namespace VS::Render {
+// Record the world anchor for a model or its shadow in this field plan.
+void TrackActorMotion(std::uint32_t generation, Core::Math::Position3 position);
+
 // Records that `model` holds `bytes` bytes of SHP data, replacing any
 // extent that overlaps it.
 void RecordLiveModelExtent(const void* model, std::size_t bytes);

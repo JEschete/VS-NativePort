@@ -50,6 +50,7 @@
 #include "Render/GameFont.hpp"
 #include "Render/ImmediateDisplay.hpp"
 #include "Render/InterfaceArt.hpp"
+#include "Render/ModelGeometryLive.hpp"
 #include "Render/NativeRenderer.hpp"
 #include "Render/NativeScene.hpp"
 #include "Render/NativeTextDraw.hpp"
@@ -1065,6 +1066,48 @@ TEST_CASE("Fast turns interpolate stationary scenery, not a moving group jump",
   CHECK(Pixel(image, moving ? 8 : 44, 28) == 0xFF0000FFU);
   CHECK(Pixel(image, moving ? 44 : 8, 28) == 0xFF000000U);
   CHECK(Pixel(image, 28, 28) == 0xFF000000U);
+}
+
+TEST_CASE("Fast turns compensate only camera travel at a stationary actor root",
+          "[native-renderer][gpu][interpolation][camera-turn]") {
+  FieldFixture fixture;
+  auto& gpu = fixture.gpu.renderer;
+  render::FieldText field(gpu);
+  RequireSuccess(field.SetInterpolation(true));
+  const auto id = render::NewModelMotionId();
+  const auto key = std::uint64_t{id} << 32;
+  const bool moved = GENERATE(false, true);
+  const bool jumped = GENERATE(false, true);
+  for (int i = 0; i < 2; ++i) {
+    field.Begin();
+    field.FrameScene(true);
+    render::RoomCamera camera{};
+    camera.view.rotation = VS::Core::Math::BuildRotationXyz({0, i * 144, 0});
+    camera.view.translation = {8 + i * 72, 20, 512};
+    const auto projection = render::LiveFrameProjection();
+    render::LiveFrameProjection() = {.distance = 512};
+    render::TrackRoomMotion(camera, {});
+    render::LiveFrameProjection() = projection;
+    render::TrackActorMotion(id,
+                             {static_cast<std::int16_t>(moved ? i : 0), 0, 0});
+    const auto saved = render::FrameScratchpad().camera;
+    render::FrameScratchpad().camera.angles.vy = i * 144;
+    field.TrackScene(1, 1, 2, 2);
+    render::FrameScratchpad().camera = saved;
+    render::ComposeFieldText(i, [&] {
+      const auto x = static_cast<std::int16_t>(8 + i * (jumped ? 144 : 72));
+      auto actor = render::SolidRectangle({x, 20, 8, 8}, 0xFF);
+      actor.motion = {key, key + 1, key + 2, key + 3};
+      render::VisitFieldPolygon(actor);
+    });
+  }
+  const auto shown = gpu.Presentation();
+  if (!shown) FAIL("missing actor turn source");
+  const auto sample = field.Sample(shown->target, 1.0f);
+  const auto image = Required(gpu.Readback(sample));
+  const bool cut = moved || jumped;
+  CHECK((sample == shown->target) == cut);
+  CHECK(Pixel(image, cut ? 8 : 44, 28) == 0xFF0000FFU);
 }
 
 TEST_CASE(

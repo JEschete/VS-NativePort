@@ -35,6 +35,7 @@
 #include "Render/FieldText.hpp"
 #include "Render/FrameProjection.hpp"
 #include "Render/InterfaceArt.hpp"
+#include "Render/ModelGeometry.hpp"
 #include "Render/Render.hpp"
 
 using VS::Core::Math::SVECTOR;
@@ -124,6 +125,13 @@ class LiveSphereDrawPort final : public SphereDrawPort {
   void StageVolume(std::size_t slot, const SphereDrawVolume& volume) override {
     if (TargetVolume* staged = StagedVolume(slot)) {
       *staged = RecordOf(volume);
+      // The opening animation changes the wire command list before the
+      // builder decrements wire_shape. Only pair identical source topology.
+      auto& motion = LiveSphereWorkspace().wire_motion.at(slot);
+      if (!motion.generation || motion.volume != volume ||
+          motion.shape != sphere_.wire_shape) {
+        motion = {volume, sphere_.wire_shape, Render::NewModelMotionId()};
+      }
     }
   }
 
@@ -165,7 +173,9 @@ class LiveSphereDrawPort final : public SphereDrawPort {
       return;
     }
     *staged = RecordOf(volume);
-    DrawLiveSphereVolumeWireframe(staged, static_cast<int>(color));
+    DrawLiveSphereVolumeWireframe(
+        staged, static_cast<int>(color),
+        LiveSphereWorkspace().wire_motion.at(slot).generation);
   }
 
   void UpdateTargetLabels() override { UpdateSphereTargetLabelsEntry(); }
@@ -271,10 +281,16 @@ void DrawCursor(const Render::InterfaceArt& art,
 
 void SubmitSphereWireLine(const TargetWirePoint& start,
                           const TargetWirePoint& end, TargetWireColor color,
-                          int intensity, SphereWireJoint* joint) {
-  const auto line = DrawSphereWireLine(start, end, color, intensity, joint);
-  if (line &&
-      !Render::SubmitSceneOverlay(line->depth, std::span(&line->geometry, 1),
+                          int intensity, SphereWireJoint* joint,
+                          std::uint64_t first_corner) {
+  auto line = DrawSphereWireLine(start, end, color, intensity, joint);
+  if (!line) return;
+  if (first_corner) {
+    for (std::size_t i = 0; i < line->geometry.corner_count; ++i) {
+      line->geometry.motion.at(i) = first_corner + i;
+    }
+  }
+  if (!Render::SubmitSceneOverlay(line->depth, std::span(&line->geometry, 1),
                                   Render::OverlaySpace::kScene)) {
     Refuse("wire line outside field capacity");
   }

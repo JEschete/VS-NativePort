@@ -33,12 +33,14 @@
 #include "Menu/Framework/Menus.hpp"
 #include "Render/Display.hpp"
 #include "Render/FieldDraws.hpp"
+#include "Render/FieldTextLive.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPackets.hpp"
 #include "TestSupport/ActionCategoryRoot.hpp"
 #include "TestSupport/CompactFontFixture.hpp"
 #include "TestSupport/LiveProjection.hpp"
+#include "TestSupport/NativeGpu.hpp"
 
 using VS::Core::Math::MATRIX;
 using VS::Core::Math::SVECTOR;
@@ -67,7 +69,7 @@ struct SliceFixture {
   SVECTOR center{64, -64, 64, 0};
   MATRIX shape{{{256, 0, 0}, {0, 256, 0}, {0, 0, 256}}, {0, 0, 0}};
 
-  SliceFixture() {
+  explicit SliceFixture(r::NativeRenderer* gpu = nullptr) : scene(gpu) {
     VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] =
         packets.data() + 1;
     VS::Battle::targetSphere = &storage;
@@ -156,7 +158,7 @@ struct SphereLabelFixture {
   void* saved_buffer =
       VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1];
 
-  SphereLabelFixture() {
+  explicit SphereLabelFixture(r::NativeRenderer* gpu = nullptr) : slice(gpu) {
     VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] =
         slice.packets.data() + 1;
     font.metrics.glyphs.fill({0, 76, 6, 10, 6, true});
@@ -595,6 +597,68 @@ TEST_CASE("Target page hints change inline at the link layer",
   CHECK_FALSE(std::ranges::equal(first, second, {},
                                  &render_tests::ListedItem::polygon,
                                  &render_tests::ListedItem::polygon));
+}
+
+namespace {
+struct WireCommands {
+  VS::Battle::SphereShapeCommandStartTable starts =
+      VS::Battle::sphereShapeCommandStarts;
+  VS::Battle::SphereWireframeCommandTable commands =
+      VS::Battle::sphereWireframeCommands;
+  WireCommands() {
+    VS::Battle::sphereShapeCommandStarts[0] = 0;
+    VS::Battle::sphereShapeCommandStarts[1] = 1;
+    VS::Battle::sphereWireframeCommands[0] = 0x5C00;
+  }
+  ~WireCommands() {
+    VS::Battle::sphereShapeCommandStarts = starts;
+    VS::Battle::sphereWireframeCommands = commands;
+  }
+};
+
+void DrawMovingWires(SphereLabelFixture& fixture, int frame) {
+  auto& scene = fixture.slice.scene;
+  scene.Open(fixture.ordering, 64);
+  scene.field.FrameScene(true);
+  scene.field.TrackScene(1, 1, 2, 2);
+  auto& volumes = fixture.slice.Sphere().volumes;
+  for (auto& volume : volumes) {
+    volume.kind = 1;
+    volume.scale.extents[0] = volume.scale.extents[1] =
+        volume.scale.extents[2] = 16;
+  }
+  volumes[1].position[0] = 256;
+  VS::Battle::LiveDrawSphere();
+  REQUIRE(r::GameFrameDrawList().ItemCount() > 0);
+  r::ComposeFieldText(frame);
+  REQUIRE(r::GameFrameDrawList().Close() == 0);
+}
+}  // namespace
+
+TEST_CASE("Smooth animates the wires alone but never joins reopened spheres",
+          "[sphere][gpu][target-motion]") {
+  const WireCommands wires;
+  VS::test_support::GpuFixture gpu;
+  const r::ScopedNativeRenderer live(gpu.renderer);
+  REQUIRE(gpu.renderer.SetResolutionScale(GENERATE(1U, 2U)));
+  SphereLabelFixture fixture(&gpu.renderer);
+  auto& field = fixture.slice.scene.field;
+  REQUIRE(field.SetInterpolation(true));
+  DrawMovingWires(fixture, 0);
+  const bool reopen = GENERATE(false, true);
+  if (reopen) {
+    VS::Battle::InitializeSphereEntry();
+    fixture.slice.Sphere().wire_phase_b = 128;
+  }
+  DrawMovingWires(fixture, 1);
+  const auto shown = gpu.renderer.Presentation();
+  if (!shown) FAIL("missing targeting frame");
+  const auto sample = field.Sample(shown->target, 1.0f);
+  CHECK((sample == shown->target) == reopen);
+  const auto base = gpu.renderer.Readback(shown->target);
+  const auto middle = gpu.renderer.Readback(sample);
+  if (!base || !middle) FAIL("missing wire pixels");
+  CHECK((middle->rgba == base->rgba) == reopen);
 }
 
 TEST_CASE("Sphere labels and wireframes preserve the native frame cursor",

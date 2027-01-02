@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <limits>
 #include <span>
 
 #include "Battle/BattleTypes.hpp"
@@ -35,6 +36,10 @@ static_assert(std::size(VS::Battle::TargetSphereRecord{}.wire_vertices) ==
 
 class LiveWireCanvas final : public TargetWireCanvas {
  public:
+  explicit LiveWireCanvas(std::uint32_t generation)
+      : first_corner_(std::uint64_t{generation}
+                      << std::numeric_limits<std::uint32_t>::digits) {}
+
   math::Mat3 VolumeTransform(const TargetVolumeExtents& extents,
                              std::int16_t angle) override {
     std::array<std::uint8_t, kTargetVolumeExtents> scale{};
@@ -52,6 +57,9 @@ class LiveWireCanvas final : public TargetWireCanvas {
   }
 
   TargetWirePoint Project(const TargetWorldPoint& world) override {
+    // Count source vertices, not visible segments: a collapsed or clipped
+    // line must not shift the identities of the remaining strip corners.
+    if (first_corner_) first_corner_ += Render::kDrawQuadCorners;
     const auto point = math::ProjectVertex(transform_, projection_,
                                            {world[0], world[1], world[2]});
     return {.x = point.screen_x,
@@ -62,10 +70,11 @@ class LiveWireCanvas final : public TargetWireCanvas {
   void DrawLine(const TargetWirePoint& start, const TargetWirePoint& end,
                 TargetWireColor color, int intensity) override {
     SubmitSphereWireLine(start, end, color, intensity,
-                         scaled_ ? &joint_ : nullptr);
+                         scaled_ ? &joint_ : nullptr, first_corner_);
   }
 
  private:
+  std::uint64_t first_corner_;
   bool scaled_ = false;
   SphereWireJoint joint_;
   math::Transform3 transform_{};
@@ -74,7 +83,8 @@ class LiveWireCanvas final : public TargetWireCanvas {
 }  // namespace
 
 // decomp: BATTLE.PRG func_800C0B50 (src/BATTLE/BATTLE.PRG/57B1C.c:294).
-void DrawLiveSphereVolumeWireframe(TargetVolume* shape, int color) {
+void DrawLiveSphereVolumeWireframe(TargetVolume* shape, int color,
+                                   std::uint32_t generation) {
   const auto* sphere = reinterpret_cast<VS::Battle::TargetSphereRecord*>(
       VS::Battle::targetSphere);
   if (sphere == nullptr || shape == nullptr || sphere->vertex_count < 2) return;
@@ -102,7 +112,7 @@ void DrawLiveSphereVolumeWireframe(TargetVolume* shape, int color) {
                   shape->scale.extents[2], shape->scale.extents[3]},
       .angle = shape->angle,
       .position = {shape->position[0], shape->position[1], shape->position[2]}};
-  LiveWireCanvas canvas;
+  LiveWireCanvas canvas(generation);
   DrawSphereVolumeWireframe(wire, volume, static_cast<std::uint32_t>(color),
                             canvas);
 }

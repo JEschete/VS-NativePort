@@ -10,6 +10,7 @@
 #include <span>
 
 #include "Battle/Sphere.hpp"
+#include "Battle/SphereGeometryLive.hpp"
 #include "Battle/SphereLifecycle.hpp"
 #include "Battle/TargetPages.hpp"
 #include "Core/Log.hpp"
@@ -227,6 +228,7 @@ int LiveSphereInteractionMode(const VS::Battle::TargetSphereSetupView* sphere,
 // decomp: BATTLE.PRG func_800C031C (src/BATTLE/BATTLE.PRG/57B1C.c:14).
 void InitializeSphereEntry() {
   ResetTargetPages();
+  LiveSphereWorkspace().wire_motion = {};
   if (VS::Battle::targetSphere == nullptr) {
     auto* allocated = static_cast<VS::Battle::TargetSphereSetupView*>(
         VS::Core::Memory::AllocateLiveFromLowEnd(
