@@ -229,6 +229,7 @@ int LiveSelectedRow();
 MenuRow* CreateLiveListRow(int row, int x);
 void UpdateLiveRowSelection();
 void DrawLiveBackground(int brightness);
+[[nodiscard]] bool DrawLiveMenuSides(std::int32_t depth);
 int DrawLiveFeatheredRowCharacter(std::uint32_t character, int x, MenuRow* row,
                                   Layer layer);
 void DrawLiveTabNavigation(int mode);

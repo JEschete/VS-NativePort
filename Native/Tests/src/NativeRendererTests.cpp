@@ -35,6 +35,7 @@
 #include "Effects/ScreenEffectState.hpp"
 #include "Input/Pad.hpp"
 #include "Legacy/Render/LibGpu.hpp"
+#include "Menu/Framework/FrameworkLive.hpp"
 #include "Platform/Enhancements.hpp"
 #include "Platform/GameFiber.hpp"
 #include "Platform/LogicalTicks.hpp"
@@ -869,6 +870,40 @@ void FrameEdges(render::FieldText& field, bool wide, int index) {
 }
 }  // namespace
 
+namespace {
+void DrawMaskedField(render::FieldText& field) {
+  auto& list = render::GameFrameDrawList();
+  REQUIRE(list.OpenField());
+  field.FrameScene(true);
+  REQUIRE(render::SubmitFieldDraw(
+      render::SolidRectangle({-120, 0, 560, 224}, 0xFF00), 0));
+  REQUIRE(VS::Menu::Framework::DrawLiveMenuSides(-4));
+  render::ComposeFieldText(0);
+  REQUIRE(list.Close() == 0);
+  FrameEdges(field, true, 1);
+}
+}  // namespace
+
+TEST_CASE("Opaque menu sides hide the field without covering the center",
+          "[native-renderer][gpu][menu-sides]") {
+  FieldFixture fixture;
+  auto& gpu = fixture.gpu.renderer;
+  render::FieldText field(gpu);
+  const auto mode =
+      GENERATE(render::FieldAspect::k16x10, render::FieldAspect::k16x9,
+               render::FieldAspect::k21x9);
+  RequireSuccess(field.SetAspect(mode));
+  RequireSuccess(gpu.SetInterfaceScale(render::InterfaceScale::kCompact));
+  DrawMaskedField(field);
+  const auto image = fixture.Displayed();
+  const auto side = static_cast<std::size_t>(mode);
+  REQUIRE(image.size.width == 320 + 2 * side);
+  CHECK(Pixel(image, side - 1, 8) == 0xFF000000U);
+  CHECK(Pixel(image, side, 8) == 0xFF00FF00U);
+  CHECK(Pixel(image, side + 319, 231) == 0xFF00FF00U);
+  CHECK(Pixel(image, side + 320, 231) == 0xFF000000U);
+}
+
 TEST_CASE(
     "Wide field exposes both sides without resizing the center or its clips",
     "[native-renderer][gpu][aspect]") {
@@ -1275,6 +1310,18 @@ TEST_CASE("Authored camera masks sweep on a stable wide canvas",
   CHECK(fixture.Displayed().rgba == open.rgba);
 }
 
+namespace {
+void CheckSharpEdge(const render::NativePixels& closed,
+                    const render::NativePixels& open, std::size_t side) {
+  if (side) {
+    CHECK(Pixel(closed, side - 1, 60) == 0xFF000000U);
+    CHECK(Pixel(closed, side + 320, 60) == 0xFF000000U);
+  }
+  CHECK(Pixel(closed, side, 60) == Pixel(open, side, 60));
+  CHECK(Pixel(closed, side + 319, 60) == Pixel(open, side + 319, 60));
+}
+}  // namespace
+
 TEST_CASE("Sharp authored edges stop exactly at the original picture",
           "[native-renderer][gpu][aspect][scene-edges]") {
   FieldFixture fixture;
@@ -1308,16 +1355,11 @@ TEST_CASE("Sharp authored edges stop exactly at the original picture",
   for (int i = 0; i < 6; ++i) paint(true);
   field.SetSharpSceneEdges(false);
   paint(true);
-  const auto closed = fixture.Displayed();
-  if (side) {
-    CHECK(Pixel(closed, side - 1, 60) == 0xFF000000U);
-    CHECK(Pixel(closed, side + 320, 60) == 0xFF000000U);
-  }
-  CHECK(Pixel(closed, side, 60) == Pixel(open, side, 60));
-  CHECK(Pixel(closed, side + 319, 60) == Pixel(open, side + 319, 60));
+  CheckSharpEdge(fixture.Displayed(), open, side);
   paint(false);
-  if (side)
+  if (side) {
     CHECK(Pixel(fixture.Displayed(), side, 60) != Pixel(open, side, 60));
+  }
   for (int i = 0; i < 12; ++i) paint(false);
   CHECK(fixture.Displayed().rgba == open.rgba);
 }
@@ -1346,6 +1388,25 @@ TEST_CASE("Room reset drops a wide presentation but keeps the requested aspect",
   CheckReleased(gpu);
 }
 
+namespace {
+void CheckHiddenReset(render::FieldText& field, FieldFixture& fixture) {
+  FrameEdges(field, true, 0);
+  FrameEdges(field, true, 1);
+  const auto picture = fixture.Displayed();
+  field.SetVisible(false);
+  render::ResetRoomPictures();
+  render::ResetRoomPictures();
+  field.SetVisible(true);
+  const auto loading = fixture.Displayed();
+  CHECK(loading.size == picture.size);
+  CHECK(std::ranges::all_of(loading.rgba,
+                            [](auto p) { return p == 0xFF000000U; }));
+  FrameEdges(field, true, 0);
+  FrameEdges(field, true, 1);
+  CHECK(fixture.Displayed().rgba == picture.rgba);
+}
+}  // namespace
+
 TEST_CASE("Black room loading retains the boot picture and the next field",
           "[native-renderer][gpu][loading-strip][room-loading]") {
   FieldFixture fixture;
@@ -1361,22 +1422,9 @@ TEST_CASE("Black room loading retains the boot picture and the next field",
   render::BindLoadingPicture(area, colors);
   render::ResetRoomPictures();
   CHECK(Pixel(fixture.Displayed(), x, 110) == 0xFF0000FFU);
-  FrameEdges(field, true, 0);
-  FrameEdges(field, true, 1);
-  const auto picture = fixture.Displayed();
-  field.SetVisible(false);
-  render::ResetRoomPictures();
-  render::ResetRoomPictures();
-  field.SetVisible(true);
-  const auto loading = fixture.Displayed();
-  CHECK(loading.size == picture.size);
-  CHECK(std::ranges::all_of(loading.rgba,
-                            [](auto p) { return p == 0xFF000000U; }));
+  CheckHiddenReset(field, fixture);
   CHECK_THROWS_AS(render::BindLoadingPicture(area, std::span(colors).first(1)),
                   std::invalid_argument);
-  FrameEdges(field, true, 0);
-  FrameEdges(field, true, 1);
-  CHECK(fixture.Displayed().rgba == picture.rgba);
   field.SetBlackRoomLoading(false);
   render::ResetRoomPictures();
   CHECK(Pixel(fixture.Displayed(), x, 110) == 0xFF0000FFU);

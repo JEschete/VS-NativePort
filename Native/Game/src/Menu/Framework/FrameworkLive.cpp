@@ -1226,7 +1226,10 @@ class LiveHost final : public Host {
       corner.u = static_cast<std::uint16_t>(corner.x);
       corner.v = static_cast<std::uint16_t>(corner.y);
     }
-    if (!Render::SubmitSceneOverlay(depth, std::span(&draw, 1),
+    // The fading underlay already covers the whole field. The opaque
+    // artwork that replaces it covers only the original center.
+    if ((!underlay && !DrawLiveMenuSides(depth)) ||
+        !Render::SubmitSceneOverlay(depth, std::span(&draw, 1),
                                     Render::OverlaySpace::kScene)) {
       Refuse("field refused menu background");
     }
@@ -1930,6 +1933,17 @@ MenuRow* CreateLiveListRow(int row, int x) {
 void UpdateLiveRowSelection() {
   LiveCall call;
   UpdateRowSelection(call.Ctx());
+}
+
+bool DrawLiveMenuSides(std::int32_t depth) {
+  const auto side = static_cast<std::int16_t>(Render::LiveFieldSide());
+  if (!side) return true;
+  constexpr std::int16_t kWidth = 320, kHeight = 224;
+  const std::array sides{
+      Render::SolidRectangle(
+          {static_cast<std::int16_t>(-side), 0, side, kHeight}, 0),
+      Render::SolidRectangle({kWidth, 0, side, kHeight}, 0)};
+  return Render::SubmitSceneOverlay(depth, sides, Render::OverlaySpace::kScene);
 }
 
 void DrawLiveBackground(int brightness) {
