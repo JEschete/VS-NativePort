@@ -1,7 +1,10 @@
 # Original controls and combinations
 
 These are logical pad buttons. The optional `input.json` file maps physical
-inputs to them. In Enhanced, enable **Config > Button guide** and press
+inputs to them. In Enhanced, L1/R1 switches categories in Config and Mods.
+Up/Down selects a setting, Left/Right or Circle changes it, Cross returns
+to the command list and Triangle closes the menu. Enable **Config > Prompts >
+Button guide** and press
 **Square** in Config for the short reference. Left/Right changes pages;
 Cross returns. This does not replace Quick Manual.
 

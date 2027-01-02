@@ -31,6 +31,7 @@
 #include "Battle/ActionFlow.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Hud.hpp"
+#include "Battle/HudStateLive.hpp"
 #include "Battle/Sphere.hpp"
 #include "Battle/TargetingState.hpp"
 #include "Boot/SessionLive.hpp"
@@ -50,6 +51,7 @@
 #include "Effects/ScreenDistortion/ScreenOverlaysLive.hpp"
 #include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
+#include "Field/RoomRenderingLive.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
@@ -685,6 +687,22 @@ class LiveHost final : public Host {
     }
     textBoxes[kInformationBox].flags.speaker_texture = kInformationPortrait;
     VS::Menu::SetLiveTextBoxText(kInformationBox, Mutable(text));
+  }
+
+  void ShowSettingHelp(std::string_view text) override {
+    const auto tokens = Content::ParseNativeText(text, text);
+    if (!tokens) {
+      Refuse(tokens.error());
+      return;
+    }
+    if (auto result = ShowLiveInformationText(text, *tokens); !result) {
+      Refuse(result.error());
+    }
+  }
+
+  void SetSettingsBackdrop(bool active) override {
+    Field::LiveSetFieldRenderingEnabled(active ? 0 : 1);
+    Battle::SetLiveHudHidden(active ? 1 : 0);
   }
 
   const Content::NativeTextCatalog* TextCatalog() const override {

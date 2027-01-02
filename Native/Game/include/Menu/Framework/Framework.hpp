@@ -327,6 +327,9 @@ enum class CommandPage : std::uint8_t {
 struct CommandPanel {
   CommandPage page = CommandPage::kRoot;
   int choice = 0;
+  int tab = 0;
+  int tab_step = 0;
+  int guide_return = 0;
   bool gamepad = false;
   std::string_view candidate{};
   bool reset_pending = false;
@@ -545,6 +548,8 @@ class Host {
   virtual void ShowCommandRestriction(std::size_t reason) = 0;
   // The text with the information portrait (speaker texture 32).
   virtual void ShowInformationMessage(std::span<const std::uint8_t> text) = 0;
+  virtual void ShowSettingHelp(std::string_view text) = 0;
+  virtual void SetSettingsBackdrop(bool active) = 0;
   [[nodiscard]] virtual const Content::NativeTextCatalog* TextCatalog()
       const = 0;
   virtual void ShowItemHelp(std::string_view id,

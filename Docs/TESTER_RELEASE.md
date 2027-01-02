@@ -107,11 +107,14 @@ the data. Closing it during preparation skips the game and lets the current
 read finish before the launcher becomes available again.
 
 **Enhanced** adds **Config**, **Mods** and **Exit** below **Quick Manual**.
-In **Config**, use Up/Down to choose a row and Left/Right or Circle to
+**Config** and **Mods** use the Items menu layout. L1/R1 cycles through
+categories. Use Up/Down to choose a row and Left/Right or Circle to
 change it. Changes apply immediately and the launcher profile remembers
-them. In the **Config** and **Mods** lists, Cross goes back to commands
-and Triangle closes the menu. **Mods** contains optional changes to how the game controls. The
-information panel explains the highlighted command or setting.
+them. Cross goes back to commands and Triangle closes the menu.
+The Information panel explains the highlighted setting.
+
+- **Config:** Display, Graphics, Performance, Interface and Prompts.
+- **Mods:** Controls, Camera and Equipment.
 
 **Mods > Background pad** lets the game continue with a controller when
 the window is unfocused. Keyboard and mouse remain foreground-only. The
