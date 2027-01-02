@@ -1161,6 +1161,14 @@ class HostEnhancements {
   }
 
   void AttachFilters(Render::Device& gpu) {
+    const auto text =
+        settings_.Attach("hd-text", Platform::DisplayModes("hd-text"),
+                         [this, &gpu](std::string_view, std::string_view to) {
+                           auto result = gpu.Native().SetHdText(to == "on");
+                           if (result) field_.DiscardMotion();
+                           return result;
+                         });
+    if (!text) throw std::logic_error(text.error());
     auto filter = settings_.Attach(
         "image-filtering", Platform::DisplayModes("image-filtering"),
         [&gpu](std::string_view,

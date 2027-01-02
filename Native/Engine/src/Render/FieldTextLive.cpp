@@ -807,7 +807,8 @@ class Layers {
                              .blend_coverage = NativeBlendCoverage::kAll,
                              .translucent = true,
                              .raw_texture = true,
-                             .opacity = text->alpha}));
+                             .opacity = text->alpha,
+                             .variable_glyph = true}));
       } else if (const auto* item = std::get_if<Geometry>(&draw);
                  item && item->picture == Picture::kDisplayed) {
         auto& material =
@@ -1344,6 +1345,12 @@ void FieldText::Begin() {
   // draw list and swapping it. Never change the projection under that list.
   impl_->at_begin = impl_->requested;
   impl_->RefreshPrompts();
+  if (impl_->original_art) {
+    impl_->geometry.variable_font =
+        impl_->art
+            .Material(InterfaceSheet::kVariable, InterfacePalette::kDigits)
+            .texture;
+  }
   impl_->building = true;
 }
 
@@ -1545,8 +1552,10 @@ std::shared_ptr<Font> MakeFieldFont(NativeRenderer& gpu,
         next->assets.Material({.texture = texture,
                                .blend = BlendMode::kAdd,
                                .shading = NativeShading::kGouraud,
-                               .translucent = true});
-    next->help.at(slot) = next->assets.Material({.texture = texture});
+                               .translucent = true,
+                               .variable_glyph = true});
+    next->help.at(slot) =
+        next->assets.Material({.texture = texture, .variable_glyph = true});
   }
   atlas.palettes.clear();
   atlas.palettes.push_back(std::move(coverage));

@@ -46,6 +46,7 @@ constexpr unsigned kColorPrecisionShift =
 constexpr std::uint32_t kRgbMask = (1U << kAlphaShift) - 1;
 constexpr std::uint32_t kMarkedAlpha = 128;
 constexpr std::uint32_t kIndexedTexture = 2;
+constexpr std::uint32_t kHdGlyph = 4;
 constexpr double kHalfPixel = 0.5;
 constexpr std::uint32_t kMinimumVertexBytes = 4096;
 constexpr std::size_t kLineEndpoints = 2;
@@ -761,6 +762,7 @@ struct NativeRenderer::Impl {
   Pipeline crt{};
   Sampler linear{};
   unsigned anisotropy = 0;
+  bool hd_text = false;
   Sampler sampler{};
   Texture blank{};
   Buffer vertices{};
@@ -793,6 +795,10 @@ struct NativeRenderer::Impl {
       return std::unexpected("native resource change while a frame is open");
     }
     return {};
+  }
+
+  bool HdGlyph(const NativeMaterial& material) const {
+    return hd_text && resolution_scale > 1 && material.variable_glyph;
   }
 
   std::expected<void, std::string> VertexBuffers(std::uint32_t bytes) {
@@ -830,7 +836,7 @@ struct NativeRenderer::Impl {
       const bool unit_scale = logical.width == draw.viewport.width &&
                               logical.height == draw.viewport.height;
       const auto& material = materials.at(draw.material);
-      blends.Prepare(draw, material.translucent, logical);
+      blends.Prepare(draw, material.translucent || HdGlyph(material), logical);
       if (draw.count == kLineEndpoints) {
         const auto bounds = LineBounds(draw);
         for (const auto index : kQuadIndices) {
@@ -923,10 +929,11 @@ struct NativeRenderer::Impl {
       texture = resource.texture.get();
       size = resource.size;
     }
+    const bool glyph = HdGlyph(material);
     const std::array bindings{
         SDL_GPUTextureSamplerBinding{texture, sampler.get()},
         SDL_GPUTextureSamplerBinding{
-            material.translucent ? target.previous.get() : blank.get(),
+            material.translucent || glyph ? target.previous.get() : blank.get(),
             sampler.get()}};
     SDL_BindGPUFragmentSamplers(pass, 0, bindings.data(),
                                 static_cast<Uint32>(bindings.size()));
@@ -958,6 +965,9 @@ struct NativeRenderer::Impl {
                          ? 1U
                          : 0U,
         .taps = draw.surface == NativeSurface::kRoom ? anisotropy : 0U};
+    if (glyph) {
+      uniforms.textured |= kHdGlyph;
+    }
     for (std::size_t i = 0; i < draw.count; ++i) {
       const auto& vertex = draw.vertices.at(i);
       const auto color = material.shading == NativeShading::kFlat
@@ -1062,6 +1072,7 @@ void NativeRenderer::Shutdown() noexcept {
   impl_->crt.reset();
   impl_->linear.reset();
   impl_->anisotropy = 0;
+  impl_->hd_text = false;
   impl_->sampler.reset();
   impl_->pipeline.reset();
   impl_->device = nullptr;
@@ -1166,8 +1177,9 @@ std::expected<NativeMaterialHandle, std::string> NativeRenderer::CreateMaterial(
       !impl_->textures.contains(material.texture)) {
     return std::unexpected("native material names a stale or foreign texture");
   }
-  if (material.palette && material.texture == NativeTextureHandle::kNone) {
-    return std::unexpected("native palette requires an index texture");
+  if ((material.palette || material.variable_glyph) &&
+      material.texture == NativeTextureHandle::kNone) {
+    return std::unexpected("native palette or glyph requires a texture");
   }
   if (material.opacity &&
       (!material.translucent || *material.opacity > kFullOpacity)) {
@@ -1210,6 +1222,14 @@ std::expected<void, std::string> NativeRenderer::SetAntialiasing(bool enabled) {
 
 bool NativeRenderer::Antialiasing() const noexcept {
   return impl_->edges != nullptr;
+}
+
+std::expected<void, std::string> NativeRenderer::SetHdText(bool enabled) {
+  if (auto idle = impl_->Idle(); !idle) {
+    return idle;
+  }
+  impl_->hd_text = enabled;
+  return {};
 }
 
 std::expected<void, std::string> NativeRenderer::SetAnisotropy(unsigned taps) {

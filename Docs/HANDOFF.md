@@ -2,12 +2,12 @@
 
 ## Current state
 
-`main` through `a1c0dc740` includes the unified Config menu and bounded
+`main` through `556322624` includes the unified Config menu and bounded
 [translucent draws](https://github.com/JEschete/VS-NativePort/issues/813). The latest
 [public playtest](https://github.com/JEschete/VS-NativePort/releases/tag/0.2.0)
 is still **0.2.0**. Later commits are not in that download.
-Versions earlier than 0.1.0 need a [clean installation](TESTER_RELEASE.md#upgrading-to-020).
-The 0.1.0 launcher can update in place. Vanilla is the default.
+Versions earlier than 0.1.0 need a [clean installation](TESTER_RELEASE.md#upgrading-to-021).
+The 0.1.0 and 0.2.0 launchers can update in place. Vanilla is the default.
 Enhanced settings remain dormant in Vanilla.
 
 - [Display settings](TESTER_RELEASE.md#game-mode) use Resolution Scaling and
@@ -61,9 +61,11 @@ Enhanced settings remain dormant in Vanilla.
 - [Boss intro skip](https://github.com/JEschete/VS-NativePort/issues/804)
   runs verified noninteractive introductions without pacing after a Start hold.
   It does not bypass event logic or replace authored skips.
-- The owner authorized the individual save shortcuts #805–806 and HD text #810.
-  Follow [individual gates](https://github.com/JEschete/VS-NativePort/issues/605).
-  Publish Windows 0.2.1 with release notes after those changes, before starting
+- [Data shortcut](https://github.com/JEschete/VS-NativePort/issues/805) and
+  [Quick files](https://github.com/JEschete/VS-NativePort/issues/806) require an
+  enabled save point. [HD text](https://github.com/JEschete/VS-NativePort/issues/810)
+  reconstructs the imported glyphs, not an external font pack.
+- Publish Windows 0.2.1 with release notes before starting
   [Linux](https://github.com/JEschete/VS-NativePort/issues/807).
 - Wide scenes may expose unfinished scenery. Close zoom has no wall collision.
   Gear matching uses carried slots and part identities, not persistent unique

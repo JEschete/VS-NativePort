@@ -41,6 +41,7 @@ void FieldGeometry::Begin(bool retain_displayed) {
 }
 
 void FieldGeometry::Reset() {
+  variable_font.reset();
   displayed_.clear();
   images_.clear();
   retain_ = false;
@@ -110,14 +111,15 @@ NativeMaterialHandle FieldGeometry::Bind(const DrawMaterial& source,
   if (auto it = entry.materials.find(style); it != entry.materials.end()) {
     return it->second;
   }
-  const auto handle =
-      entry.resources->Material({.texture = entry.texture,
-                                 .blend = material.blend,
-                                 .shading = shading,
-                                 .translucent = source.semi_transparent,
-                                 .raw_texture = source.raw_texture,
-                                 .dither = dither,
-                                 .palette = entry.palette});
+  const auto handle = entry.resources->Material(
+      {.texture = entry.texture,
+       .blend = material.blend,
+       .shading = shading,
+       .translucent = source.semi_transparent,
+       .raw_texture = source.raw_texture,
+       .dither = dither,
+       .palette = entry.palette,
+       .variable_glyph = source.textured && material.texture == variable_font});
   entry.materials.emplace(style, handle);
   return handle;
 }

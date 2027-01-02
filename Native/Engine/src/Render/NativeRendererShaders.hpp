@@ -67,7 +67,7 @@ int edgeWeight(int2 a, int2 b) {
 uint4 readTexel(int2 p) {
     float4 value = image.SampleLevel(imageSampler, (float2(p) + 0.5) / float2(imageSize), 0);
     uint4 bits = uint4(floor(value * 255.0 + 0.5));
-    if (textured == 2) {
+    if ((textured & 2) != 0) {
         uint index = bits.r;
         uint word = words[index >> 2][index & 3];
         bits = uint4((word & 31) << 3, ((word >> 5) & 31) << 3,
@@ -75,6 +75,39 @@ uint4 readTexel(int2 p) {
                      word == 0 ? 0 : (word & 0x8000) ? 128 : 255);
     }
     return bits;
+}
+float4 cubicWeights(float t) {
+    float t2 = t * t, t3 = t2 * t;
+    return 0.5 * float4(-t + 2*t2 - t3, 2 - 5*t2 + 3*t3,
+                        t + 4*t2 - 3*t3, -t2 + t3);
+}
+uint4 glyphColor(float2 uv, int2 texel, out float coverage) {
+    // The two variable-width banks have 12x12 cells. Reconstruct the
+    // original ink at the output sample, never across a cell boundary.
+    int2 lo = texel / 12 * 12;
+    int2 hi = min(lo + 11, int2(imageSize) - 1);
+    int2 base = int2(floor(uv)) - 1;
+    float4 wx = cubicWeights(frac(uv.x)), wy = cubicWeights(frac(uv.y));
+    float4 ink = 0;
+    float strongest = 0;
+    uint marking = 0;
+    for (int y = 0; y < 4; ++y) {
+        for (int x = 0; x < 4; ++x) {
+            uint4 s = readTexel(clamp(base + int2(x, y), lo, hi));
+            if (!s.a) continue;
+            float weight = wx[x] * wy[y];
+            ink += float4(s.rgb, 1.0) * weight;
+            if (weight > strongest) {
+                strongest = weight;
+                marking = s.a;
+            }
+        }
+    }
+    // Transparent atlas texels are missing ink, not black outline pixels.
+    // Apply fractional coverage only after the original palette blend.
+    coverage = saturate(ink.a);
+    if (coverage == 0) return 0;
+    return uint4(round(clamp(ink.rgb / ink.a, 0.0, 255.0)), marking);
 }
 int3 roomColor(float2 uv, int first, uint4 center, float2 dx, float2 dy) {
     float2 major = dot(dx, dx) >= dot(dy, dy) ? dx : dy;
@@ -145,12 +178,15 @@ float4 main(Input input) : SV_Target0 {
         texel = (a.zw * x + b.zw * y + c.zw * z + area / 2) / area;
     }
     bool composite = translucent != 0;
+    float coverage = 1;
     int fade = color.r;
     bool empty = textured == 0;
     if (textured != 0) {
         float2 dx = ddx(uv), dy = ddy(uv);
         if (any(texel < 0) || any(texel >= int2(imageSize))) discard;
-        uint4 sampleBits = readTexel(texel);
+        uint4 sampleBits;
+        if ((textured & 4) != 0) sampleBits = glyphColor(uv, texel, coverage);
+        else sampleBits = readTexel(texel);
         empty = sampleBits.a == 0;
         if (empty && blend != 4) discard;
         composite = composite && (blendAll != 0 || sampleBits.a < 255);
@@ -168,10 +204,14 @@ float4 main(Input input) : SV_Target0 {
         color += offsets[(pixel.y & 3) * 4 + ((pixel.x - ditherOriginX) & 3)];
     }
     color = clamp(color, 0, 255) >> 3;
-    if (composite) {
-        float4 old = previous.SampleLevel(
+    float4 old = 0;
+    int3 destination = 0;
+    if (composite || coverage < 1) {
+        old = previous.SampleLevel(
             previousSampler, input.position.xy / targetSize, 0);
-        int3 destination = int3(floor(old.rgb * 255.0 + 0.5)) >> 3;
+        destination = int3(floor(old.rgb * 255.0 + 0.5)) >> 3;
+    }
+    if (composite) {
         if (opacity >= 0) color = (destination * (65536 - opacity) + color * opacity) >> 16;
         else if (blend == 0) color = (destination + color) >> 1;
         else if (blend == 1) color = min(31, destination + color);
@@ -188,6 +228,7 @@ float4 main(Input input) : SV_Target0 {
             color = min(31, ((destination * inverse) >> 7) + ((color * ((fade + 7) & 255)) >> 7));
         }
     }
+    if (coverage < 1) color = int3(round(lerp(float3(destination), float3(color), coverage)));
     int3 expanded = (color << 3) | (color >> 2);
     float alpha = blend == 4 && composite ? 128.0 : (edgeMask ? 254.0 : 255.0);
     return float4(float3(expanded), alpha) / 255.0;

@@ -8,7 +8,7 @@ dump**, as a BIN, a CUE/BIN or a CHD.
 No BIOS is required. This unsigned experimental build may trigger a Windows
 publisher warning; only run packages you trust. Do not disable antivirus.
 
-## Upgrading to 0.2.0
+## Upgrading to 0.2.1
 
 **Earlier than 0.1.0: a clean install is required.** Skip the old launcher's
 update prompt. If you already accepted it, follow these same steps.
@@ -27,7 +27,7 @@ update prompt. If you already accepted it, follow these same steps.
    to prepare the game from your disc. Check **Continue** and try saving
    and reloading an unused slot before removing your backup.
 
-**Already on 0.1.0?** No clean install is needed. Back up your saves, close
+**On 0.1.0 or 0.2.0?** No clean install is needed. Back up your saves, close
 the game and use **Check for updates** in the launcher. See [Updates](#updates).
 
 ## Required disc identity
@@ -118,6 +118,8 @@ mouse gestures. See the [keyboard and mouse table](CONTROLS.md#keyboard-and-mous
 **Equipment > Gear pins** adds numbered weapon and shield rotations. **Equipment >
 Armor sets** adds a separate picker while you hold R2. Both default to Off. See
 [gear shortcuts](CONTROLS.md#gear-shortcuts-enhanced) for pinning and walking.
+**Controls** also offers [Data and Quick files](CONTROLS.md#shortcuts-while-exploring)
+at save points and [Boss intro skip](CONTROLS.md#combat-and-screens). All start Off.
 
 - **VSync** starts On. Off requests immediate presentation; some displays
   do not support it and tearing is possible without variable refresh.
@@ -151,6 +153,10 @@ Armor sets** adds a separate picker while you hold R2. Both default to Off. See
 - **Anisotropy** takes up to 2 or 4 samples along angled room surfaces.
 - **CRT display** adds subtle scanlines and a color mask to gameplay, menus
   and movies at 480 output lines or more. These three effects start Off.
+- **Interface > HD text** (Off by default) smooths dialogue and menu strokes at 2x
+  Resolution Scaling or higher. Visual reference:
+  [diodiogod's HD dialogue font](https://github.com/diodiogod/vagrant-story-hd-dialogue-font).
+  No replacement pack is included or required.
 - **UI size** starts at **Original**. **Safe** gives menus, text and the HUD
   extra space at the edges. **Compact** leaves a larger margin. Use 2x
   resolution or higher for finer text at reduced sizes. Neither mode zooms

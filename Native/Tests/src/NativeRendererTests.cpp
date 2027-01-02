@@ -523,6 +523,62 @@ TEST_CASE("Controller notices draw separate complete banners and release them",
   CHECK(gpu.Resources().textures == before.textures);
 }
 
+TEST_CASE(
+    "HD glyphs reconstruct scaled strokes without importing the next cell",
+    "[native-renderer][gpu][hd-text]") {
+  GpuFixture fixture;
+  auto& gpu = fixture.renderer;
+  const auto scale = GENERATE(1U, 4U);
+  RequireSuccess(gpu.SetResolutionScale(scale));
+  const auto target = Required(gpu.CreateTarget({{12, 12}, {12, 12}}));
+  std::vector<std::uint32_t> pixels(std::size_t{24} * 12, 0xFF00FF00U);
+  for (std::size_t i = 0; i < pixels.size(); ++i) {
+    if (i % 24 < 12) pixels.at(i) = i % 24 < 6 ? 0xFF000020U : 0xFF0000FFU;
+  }
+  const auto texture = Required(gpu.CreateTexture({{24, 12}, pixels, {}}));
+  const auto text = Required(gpu.CreateMaterial(
+      {.texture = texture, .raw_texture = true, .variable_glyph = true}));
+  const auto art =
+      Required(gpu.CreateMaterial({.texture = texture, .raw_texture = true}));
+  const auto raster = [&](render::NativeMaterialHandle handle) {
+    Paint(gpu, target, handle, Quad(0, 0, 12, 12));
+    return Required(gpu.Readback(target)).rgba;
+  };
+  const auto off = raster(text);
+  RequireSuccess(gpu.SetHdText(true));
+  const auto hd = raster(text);
+  CHECK((hd == off) == (scale == 1));
+  CHECK(std::ranges::none_of(
+      hd, [](auto pixel) { return (pixel & 0xFF00U) != 0; }));
+  CHECK(raster(art) == off);
+  RequireSuccess(gpu.SetHdText(false));
+  CHECK(raster(text) == off);
+}
+
+TEST_CASE("HD dialogue silhouettes mix ink with paper, not transparent black",
+          "[native-renderer][gpu][hd-text]") {
+  GpuFixture fixture;
+  auto& gpu = fixture.renderer;
+  RequireSuccess(gpu.SetResolutionScale(4));
+  RequireSuccess(gpu.SetHdText(true));
+  const auto target = Required(gpu.CreateTarget({{12, 12}, {12, 12}}));
+  std::array<std::uint32_t, std::size_t{12} * 12> pixels{};
+  std::fill_n(pixels.begin(), pixels.size() / 2, 0xFF808080U);
+  const auto texture = Required(gpu.CreateTexture({{12, 12}, pixels, {}}));
+  const auto glyph = Required(gpu.CreateMaterial(
+      {.texture = texture, .raw_texture = true, .variable_glyph = true}));
+  RequireSuccess(
+      gpu.BeginFrame(target, {.clear = render::NativeColor{255, 255, 255}}));
+  RequireSuccess(gpu.Submit(glyph, Quad(0, 0, 12, 12)));
+  REQUIRE(gpu.EndFrame());
+  const auto image = Required(gpu.Readback(target));
+  const auto ink = Pixel(image, 8, 8);
+  const auto paper = Pixel(image, 8, 32);
+  CHECK(ink < Pixel(image, 8, 23));
+  CHECK(Pixel(image, 8, 23) < Pixel(image, 8, 24));
+  CHECK(Pixel(image, 8, 24) < paper);
+}
+
 TEST_CASE("CRT pipeline can be switched live without changing native targets",
           "[native-renderer][gpu][display-effects]") {
   VS::test_support::NativeVideo video;

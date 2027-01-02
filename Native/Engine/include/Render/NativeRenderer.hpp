@@ -88,6 +88,7 @@ struct NativeMaterial {
   // Optional 16.16 source weight instead of a fixed blend mode.
   std::optional<std::uint32_t> opacity = std::nullopt;
   std::shared_ptr<const NativePalette> palette{};
+  bool variable_glyph = false;
 };
 
 struct NativeVertex {
@@ -167,6 +168,7 @@ class NativeRenderer {
   std::expected<void, std::string> SetInterfaceScale(InterfaceScale scale);
   std::expected<void, std::string> SetAntialiasing(bool enabled);
   std::expected<void, std::string> SetAnisotropy(unsigned taps);
+  std::expected<void, std::string> SetHdText(bool enabled);
   [[nodiscard]] bool Antialiasing() const noexcept;
   [[nodiscard]] NativeRect InterfaceViewport(NativeRect field) const;
 

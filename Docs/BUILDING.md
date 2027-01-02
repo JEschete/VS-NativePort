@@ -102,7 +102,7 @@ and the game mode selector.
 Build Release, then create the local ZIP:
 
 ```powershell
-.\tools\release\package-release.ps1 -Version '0.2.0'
+.\tools\release\package-release.ps1 -Version '0.2.1'
 ```
 
 The packager refuses existing output names, uses an explicit binary whitelist

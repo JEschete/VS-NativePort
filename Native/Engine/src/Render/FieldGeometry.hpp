@@ -20,6 +20,7 @@ class FieldGeometry {
   void Begin(bool retain_displayed = false);
   [[nodiscard]] bool Tracking() const { return retain_; }
   bool stable_textures = false;
+  std::shared_ptr<const TextureInstance> variable_font;
   void Reset();
   [[nodiscard]] NativeMaterialHandle Bind(const DrawMaterial& source,
                                           bool dither);

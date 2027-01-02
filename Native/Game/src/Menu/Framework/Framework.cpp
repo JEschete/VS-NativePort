@@ -1329,6 +1329,9 @@ constexpr auto kInterface = std::to_array<SettingRow>({
      "Choose your saved HUD or the original.\nNeither choice erases edits."},
     {"edit-hud",
      "Move and resize HUD groups. Adjust the\ngrid, snapping and text labels."},
+    {"hd-text",
+     "Reconstruct menu and dialogue letters\nat Resolution Scaling 2x or "
+     "higher."},
 });
 constexpr auto kPrompts = std::to_array<SettingRow>({
     {"device-prompts",
@@ -1444,10 +1447,21 @@ std::string ControlLabel(std::string_view id, std::string_view mode) {
   throw std::logic_error("Unknown Config setting");
 }
 
+std::string FrameLimitLabel(const Platform::EnhancementSettings& settings,
+                            std::string_view mode) {
+  if (mode == "vrr") return "Frame limit: VRR cap";
+  if (mode == "off") {
+    return settings.Mode("vsync") == "on" ? "Frame limit: Display"
+                                          : "Frame limit: Unlocked";
+  }
+  return std::format("Frame limit: {} FPS", mode);
+}
+
 std::string ConfigLabel(const Platform::EnhancementSettings& settings,
                         std::string_view id) {
   const auto mode = settings.Mode(id);
   if (id == "edit-hud") return "Edit HUD";
+  if (id == "hd-text") return mode == "on" ? "HD text: On" : "HD text: Off";
   if (id == "hud-layout") {
     return mode == "on" ? "HUD layout: Custom" : "HUD layout: Original";
   }
@@ -1516,13 +1530,8 @@ std::string ConfigLabel(const Platform::EnhancementSettings& settings,
     return std::format("Anisotropy: {}", mode == "off" ? "Off" : mode);
   }
   if (id == "crt") return mode == "on" ? "CRT display: On" : "CRT display: Off";
-  if (id != "frame-pacing") return ControlLabel(id, mode);
-  if (mode == "vrr") return "Frame limit: VRR cap";
-  if (mode == "off") {
-    return settings.Mode("vsync") == "on" ? "Frame limit: Display"
-                                          : "Frame limit: Unlocked";
-  }
-  return std::format("Frame limit: {} FPS", mode);
+  if (id == "frame-pacing") return FrameLimitLabel(settings, mode);
+  return ControlLabel(id, mode);
 }
 
 void SettingsRow(Context& ctx, bool opening, int index, int width,

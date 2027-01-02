@@ -1470,7 +1470,7 @@ void OpenDisplayConfig(CommandFixture& f,
        {"vsync", "resolution-scale", "aspect-ratio", "room-detail",
         "wide-scenes", "interface-scale", "image-filtering", "window-mode",
         "texture-stability", "scene-edges", "room-loading", "frame-stats",
-        "field-fit", "edge-smoothing", "anisotropy", "crt"}) {
+        "field-fit", "edge-smoothing", "anisotropy", "crt", "hd-text"}) {
     REQUIRE(
         controls.settings.Attach(id, VS::Platform::DisplayModes(id), accept));
   }
