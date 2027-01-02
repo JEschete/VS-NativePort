@@ -43,7 +43,8 @@ enum class MenuItemId : std::int8_t {
   kMono = 4,
   kVibrationOff = 5,
   kVibrationOn = 6,
-  kStereo = 7
+  kStereo = 7,
+  kExitDesktop = 8
 };
 
 // decomp: TITLE.PRG _menuItemState (src/TITLE/TITLE.PRG/22C.c:3989). The
@@ -319,10 +320,14 @@ class Host {
   virtual void ApplyExit(const ExitPlan& plan) = 0;
 };
 
+enum class ExitChoice { kClosed, kNo, kYes };
+
 struct Context {
   State& state;
   Host& host;
   bool direct_menu = false;
+  bool enhanced = false;
+  ExitChoice exit_choice = ExitChoice::kClosed;
 };
 
 // decomp: TITLE.PRG playNewGameSfx (src/TITLE/TITLE.PRG/22C.c:18; was

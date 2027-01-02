@@ -1837,6 +1837,35 @@ TEST_CASE("Title run continues from a loaded game", "[title][title-menu]") {
   CHECK(fixture.state.items[2].is_enabled == 1);
 }
 
+TEST_CASE("Enhanced title exit needs a fresh confirmation after choosing Yes",
+          "[title-menu][title-exit]") {
+  Fixture fixture;
+  auto& host = fixture.host;
+  PrepareRun(host);
+  fixture.context.enhanced = true;
+  fixture.context.direct_menu = GENERATE(false, true);
+  host.initial_selection = GENERATE(0, 1);
+  for (int up = 0; up <= host.initial_selection; ++up) {
+    host.script.push_back(Pressed(Action::kUp));
+    Repeat(host.script, 10);
+  }
+  host.script.push_back(Pressed(Action::kCircle));
+  Repeat(host.script, 5, Held(Action::kCircle));
+  host.script.push_back(Pressed(Action::kCircle));  // Default No.
+  host.script.push_back(Pressed(Action::kCircle));
+  host.script.push_back(Pressed(Action::kDown));
+  host.script.push_back(Pressed(Action::kCross));
+  host.script.push_back(Pressed(Action::kStart));
+  host.script.push_back(Pressed(Action::kUp));
+  host.script.push_back(Pressed(Action::kCircle));
+  CHECK(title::Run(fixture.context) ==
+        static_cast<int>(title::MenuItemId::kExitDesktop));
+  CHECK(host.script.empty());
+  CHECK(host.exits.empty());
+  CHECK(host.load_menu_calls.empty());
+  CHECK(host.save_menu_calls.empty());
+}
+
 TEST_CASE("Title run uploads its images before continuing a loaded game",
           "[title][title-menu]") {
   constexpr std::size_t kDebugFontUpload = 6;

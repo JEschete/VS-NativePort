@@ -97,16 +97,15 @@ Both modes use the same game, assets and saves. The launcher remembers your
 choice. **Vanilla** keeps the original command menu and leaves your Enhanced
 preferences untouched. Running `VS.Desktop.exe` directly defaults to Vanilla.
 
-Select **Enhanced > Display settings...** in the launcher to set the window
-mode, aspect ratio, in-engine scenes, Resolution Scaling, room detail,
-Geometry Stability, filter, UI size, VSync, frame limit and frame rate
-before the first **Play**. Save and in-game Config use the same preferences.
-Cancel leaves them unchanged. Selecting Vanilla hides this button without
-resetting the profile. The game window remains responsive while it prepares
-the data. Closing it during preparation skips the game and lets the current
-read finish before the launcher becomes available again.
+Use **Enhanced > Display settings...** before **Play** or change display
+options in **Config** in game. Both use the same profile. Cancel leaves it
+unchanged; Vanilla hides the button without resetting it. Closing the game
+during preparation lets the current read finish before returning to Launcher.
 
 **Enhanced** adds **Config**, **Mods** and **Exit** below **Quick Manual**.
+At the Enhanced title screen, select **Exit** after **Sound** to quit to
+desktop. The prompt starts on **No**. Change to **Yes** and press Circle
+or Start again to quit; Cross cancels.
 In **Config**, use Up/Down to choose a row and Left/Right or Circle to
 change it. Changes apply immediately and the launcher profile remembers
 them. In the **Config** and **Mods** lists, Cross goes back to commands

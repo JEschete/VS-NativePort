@@ -140,7 +140,7 @@ class TitleSessionHost {
   virtual ~TitleSessionHost() = default;
   virtual void InitializeTitleSession() = 0;
   // Runs the title module with the clear save it offers, if any; returns the
-  // game entry mode it chose.
+  // game entry mode it chose or the Enhanced desktop exit.
   virtual int RunTitle(std::optional<ClearSaveOffer> clear_save) = 0;
   virtual void SetGameEntryMode(int mode) = 0;
   virtual void ShowLoadingScreen() = 0;
@@ -151,8 +151,9 @@ class TitleSessionHost {
 // loop: the title, then the battle overlays the game loop runs from. The
 // title takes the session's clear-save offer, so it is offered once. The
 // title is native code over converted assets, so no TITLE.PRG image is loaded
-// (#62).
-[[nodiscard]] Mode RunTitleMode(SessionState& state, TitleSessionHost& host);
+// (#62). Confirming desktop exit ends the session before loading overlays.
+[[nodiscard]] std::optional<Mode> RunTitleMode(SessionState& state,
+                                               TitleSessionHost& host);
 
 // SLUS_010.40 vs_overlay_wait (overlay.c:23): the original spins 4096 NOPs
 // for the instruction cache after an overlay load; native code needs none.

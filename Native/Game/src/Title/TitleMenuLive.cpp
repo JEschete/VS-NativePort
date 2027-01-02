@@ -37,6 +37,7 @@
 #include "Items/InventoryLive.hpp"
 #include "Menu/FilesLive.hpp"
 #include "Menu/FilesLiveState.hpp"
+#include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Sounds.hpp"
 #include "Movie/Intro/Playback.hpp"
 #include "Movie/IntroPlayerLive.hpp"
@@ -143,7 +144,9 @@ class LiveHost final : public Host {
     if (!renderer || menu_ || logos_) {
       throw std::runtime_error("title menu requires an idle native renderer");
     }
-    menu_ = std::make_unique<MenuScene>(*renderer, StoreTitleImageLoader());
+    menu_ =
+        std::make_unique<MenuScene>(*renderer, StoreTitleImageLoader(),
+                                    Menu::Framework::SessionState().enhanced);
   }
   void SetPalette(std::size_t slot, const MenuPalette& colors) override {
     Scene().SetPalette(slot, colors);
@@ -421,7 +424,8 @@ int RunLive(std::optional<VS::Boot::ClearSaveOffer> clear_save) {
   Context context{.state = screen.menu,
                   .host = screen.host,
                   .direct_menu = std::exchange(
-                      Boot::LiveSessionState().return_to_title_menu, false)};
+                      Boot::LiveSessionState().return_to_title_menu, false),
+                  .enhanced = Menu::Framework::SessionState().enhanced};
   const int result = Run(context);
   screen.host.ResetFileMenuResources();
   screen.host.ReleaseArt();

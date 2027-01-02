@@ -11,7 +11,8 @@
 namespace VS::Title {
 class MenuScene {
  public:
-  MenuScene(Render::NativeRenderer& renderer, const TitleImageLoader& load);
+  MenuScene(Render::NativeRenderer& renderer, const TitleImageLoader& load,
+            bool enhanced = false);
   void Present(bool visible);
   void Read(MenuPlane plane, std::span<std::uint16_t> pixels) const;
   void Update(MenuPlane plane, std::span<const std::uint16_t> pixels);

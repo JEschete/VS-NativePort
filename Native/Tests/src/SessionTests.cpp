@@ -14,6 +14,7 @@
 
 #include "Boot/Session.hpp"
 #include "Platform/GameFiber.hpp"
+#include "Title/TitleMenu.hpp"
 
 namespace {
 using VS::Boot::ClearSaveOffer;
@@ -127,13 +128,14 @@ class RecordingTitleHost final : public VS::Boot::TitleSessionHost {
  public:
   Calls calls;
   int entry_mode = -1;
+  int choice = 3;
   std::optional<ClearSaveOffer> offered;
 
   void InitializeTitleSession() override { calls.emplace_back("init"); }
   int RunTitle(std::optional<ClearSaveOffer> clear_save) override {
     calls.emplace_back("title");
     offered = clear_save;
-    return 3;
+    return choice;
   }
   void SetGameEntryMode(int mode) override {
     calls.emplace_back("mode");
@@ -537,6 +539,15 @@ TEST_CASE("title mode runs in the original order", "[session]") {
   CHECK(host.entry_mode == 3);
   CHECK_FALSE(host.offered);
   CHECK(host.calls == Calls{"init", "title", "mode", "loading", "battle"});
+}
+
+TEST_CASE("Title Exit ends the session without loading gameplay",
+          "[session][title-exit]") {
+  SessionState state;
+  RecordingTitleHost host;
+  host.choice = static_cast<int>(VS::Title::MenuItemId::kExitDesktop);
+  CHECK_FALSE(VS::Boot::RunTitleMode(state, host));
+  CHECK(host.calls == Calls{"init", "title"});
 }
 
 TEST_CASE("the title takes the clear-save offer once", "[session]") {

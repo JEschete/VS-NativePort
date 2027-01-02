@@ -3,6 +3,8 @@
 
 #include <utility>
 
+#include "Title/TitleMenu.hpp"
+
 namespace VS::Boot {
 namespace {
 constexpr int kSoftResetWaitTicks = 10;
@@ -130,10 +132,14 @@ Mode RunBootMode(BootHost& host) {
   return Mode::kTitle;
 }
 
-Mode RunTitleMode(SessionState& state, TitleSessionHost& host) {
+std::optional<Mode> RunTitleMode(SessionState& state, TitleSessionHost& host) {
   host.InitializeTitleSession();
-  host.SetGameEntryMode(
-      host.RunTitle(std::exchange(state.clear_save, std::nullopt)));
+  const int choice =
+      host.RunTitle(std::exchange(state.clear_save, std::nullopt));
+  if (choice == static_cast<int>(Title::MenuItemId::kExitDesktop)) {
+    return std::nullopt;
+  }
+  host.SetGameEntryMode(choice);
   host.ShowLoadingScreen();
   host.LoadBattleOverlays();
   return Mode::kGameplay;

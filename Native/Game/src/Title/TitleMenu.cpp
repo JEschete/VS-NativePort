@@ -150,7 +150,20 @@ constexpr int kScrollStep = 4;
 constexpr int kOutlineScrollStep = 2;
 constexpr int kMenuSlotSpacing = 32;
 constexpr int kMainItems = 4;
-constexpr int kMainItemMask = 3;
+constexpr int kDesktop = static_cast<int>(MenuItemId::kExitDesktop);
+constexpr std::array<int, kMainItems + 1> kMenuOrder{0, 1, 2, 3, kDesktop};
+
+std::span<const int> MainItems(const Context& context) {
+  return std::span(kMenuOrder)
+      .first(context.enhanced ? kMenuOrder.size() : kMainItems);
+}
+
+int AdjacentItem(const Context& context, int item, int direction) {
+  const auto items = MainItems(context);
+  const int count = static_cast<int>(items.size());
+  const int index = item == kDesktop ? kMainItems : item;
+  return items[(index + direction + count) % count];
+}
 constexpr int kNavigationFrames = 10;
 constexpr int kSettleFrames = 8;
 
@@ -462,7 +475,7 @@ void OpenSettingsMenu(Context& context, const SettingsMenu& menu, int choice) {
     item.text_position = Byte(item.text_position - kScrollStep);
     DrawMenuAndPollInput(context);
   }
-  for (int item = 0; item < kMainItems; ++item) {
+  for (const int item : MainItems(context)) {
     if (item != parent) {
       state.items[static_cast<std::size_t>(item)].motion =
           MenuItemMotion::kStationary;
@@ -688,13 +701,13 @@ std::optional<int> ChooseMenuItem(Context& context, int menu_item) {
 // Scrolls the main items one place in `direction` (1 down the list, -1 up).
 void MoveMenu(Context& context, int& menu_item, int direction) {
   State& state = context.state;
-  menu_item = (menu_item + direction) & kMainItemMask;
+  menu_item = AdjacentItem(context, menu_item, direction);
   PlayMenuChangeSound(context.host);
   const bool forward = direction == 1;
   InitializeMenuItem(
-      state, (menu_item + (forward ? 1 : -1)) & kMainItemMask,
+      state, AdjacentItem(context, menu_item, direction),
       Byte(forward ? kEnteringBelowPosition : kOpeningAbovePosition));
-  for (int index = 0; index < kMainItems; ++index) {
+  for (const int index : MainItems(context)) {
     MenuItem& item = state.items[static_cast<std::size_t>(index)];
     item.motion =
         forward ? MenuItemMotion::kMovingUp : MenuItemMotion::kMovingDown;
@@ -704,6 +717,39 @@ void MoveMenu(Context& context, int& menu_item, int direction) {
   for (int frame = 0; frame < kNavigationFrames; ++frame) {
     DrawMenuAndPollInput(context);
   }
+  // The strip wraps after four rows. Retire its outgoing item before a
+  // fifth label can scroll into the same band.
+  if (context.enhanced) {
+    const int outgoing = AdjacentItem(
+        context, AdjacentItem(context, menu_item, -direction), -direction);
+    state.items.at(outgoing).is_enabled = 0;
+  }
+}
+
+bool ConfirmDesktopExit(Context& context) {
+  using Input::Action;
+  const auto actions = context.host.Actions();
+  const bool confirm =
+      actions.pressed.ContainsAny({Action::kCircle, Action::kStart});
+  auto& choice = context.exit_choice;
+  if (choice == ExitChoice::kClosed) {
+    if (confirm) {
+      choice = ExitChoice::kNo;
+      PlayMenuSelectSound(context.host);
+    }
+  } else if (actions.pressed.Contains(Action::kCross) || confirm) {
+    const bool leave = confirm && choice == ExitChoice::kYes &&
+                       !actions.pressed.Contains(Action::kCross);
+    choice = ExitChoice::kClosed;
+    PlayMenuLeaveSound(context.host);
+    return leave;
+  } else if (actions.pressed.ContainsAny({Action::kUp, Action::kDown,
+                                          Action::kLeft, Action::kRight,
+                                          Action::kSelect})) {
+    choice = choice == ExitChoice::kNo ? ExitChoice::kYes : ExitChoice::kNo;
+    PlayMenuChangeSound(context.host);
+  }
+  return false;
 }
 
 // vs_title_exec's menu loop: the chosen item, or kTimeout after 1000 idle
@@ -726,7 +772,14 @@ int WaitForSelection(Context& context, int& menu_item) {
         host.ElapsedTicks() - last_movie_frame > kMovieIdleFrames) {
       return static_cast<int>(MenuItemId::kTimeout);
     }
-    if (MenuCommandsFor(host.Actions()).confirm) {
+    const auto commands = MenuCommandsFor(host.Actions());
+    if (menu_item == kDesktop &&
+        (commands.confirm || context.exit_choice != ExitChoice::kClosed)) {
+      if (ConfirmDesktopExit(context)) return kDesktop;
+      DrawMenu(context);
+      continue;
+    }
+    if (commands.confirm) {
       const std::optional<int> choice = ChooseMenuItem(context, menu_item);
       if (choice.has_value()) {
         return *choice;
@@ -757,6 +810,7 @@ void LeaveMenu(Host& host) {
 int RunMenu(Context& context, int& menu_item) {
   State& state = context.state;
   Host& host = context.host;
+  context.exit_choice = ExitChoice::kClosed;
   for (int index = kMainItems * 2 - 1; index >= 0; --index) {
     state.items[static_cast<std::size_t>(index)].is_enabled = 0;
   }
@@ -776,6 +830,10 @@ int RunMenu(Context& context, int& menu_item) {
   if (selection >= static_cast<int>(MenuItemId::kNewGame)) {
     if (host.IntroMoviePlaying()) {
       host.StopIntroMovie();
+    }
+    if (selection == kDesktop) {
+      LeaveMenu(host);
+      return selection;
     }
     if (selection == static_cast<int>(MenuItemId::kContinue)) {
       PlayMenuSelectSound(host);
@@ -942,8 +1000,9 @@ std::span<std::uint16_t> InitializeMenu(Context& context, int item) {
     entry.is_enabled = 0;
   }
   InitializeMenuItem(state, item, Byte(kSelectedPosition));
-  InitializeMenuItem(state, (item + 1) & kMainItemMask, Byte(kBelowPosition));
-  InitializeMenuItem(state, (item + kMainItemMask) & kMainItemMask,
+  InitializeMenuItem(state, AdjacentItem(context, item, 1),
+                     Byte(kBelowPosition));
+  InitializeMenuItem(state, AdjacentItem(context, item, -1),
                      Byte(kAbovePosition));
   const std::span<std::uint16_t> capture = host.AllocateLow(kCaptureHalfwords);
   if (!ValidCapture(capture)) {
@@ -1053,17 +1112,22 @@ void DrawMenuItems(Context& context) {
   const State& state = context.state;
   for (std::size_t index = kMenuItemCount; index-- > 0;) {
     const MenuItem& item = state.items.at(index);
-    if (item.is_enabled != 0 && item.outline_saturation != 0) {
+    if (item.is_enabled != 0 && item.outline_saturation != 0 &&
+        index != kDesktop && context.exit_choice == ExitChoice::kClosed) {
       context.host.Submit(OutlineSprite(item, index));
     }
   }
   for (std::size_t index = kMenuItemCount; index-- > 0;) {
     const MenuItem& item = state.items.at(index);
-    if (item.is_enabled == 0) {
+    if (item.is_enabled == 0 ||
+        (index != kDesktop && context.exit_choice != ExitChoice::kClosed)) {
       continue;
     }
     for (int line = 0; line < kTextLines; ++line) {
       if (auto sprite = TextLineSprite(item, index, line)) {
+        if (index == kDesktop) {
+          sprite->v += kTextLines * static_cast<int>(context.exit_choice);
+        }
         context.host.Submit(*sprite);
       }
     }
@@ -1114,7 +1178,9 @@ void ShowSoundSettings(Context& context) {
       context.host.Settings().sound_output == Input::SoundOutput::kMono
           ? MenuItemId::kMono
           : MenuItemId::kStereo;
-  ShowSettingsMenu(context, kSoundMenu, static_cast<int>(choice));
+  auto menu = kSoundMenu;
+  if (context.enhanced) menu.below = MenuItemId::kExitDesktop;
+  ShowSettingsMenu(context, menu, static_cast<int>(choice));
 }
 
 // decomp: TITLE.PRG noop (src/TITLE/TITLE.PRG/22C.c:1466; was _nop)

@@ -11,8 +11,11 @@
 #include <utility>
 #include <vector>
 
+#include "Content/CompactFont.hpp"
 #include "Content/NativeImage.hpp"
 #include "Content/TitleImages.hpp"
+#include "Render/GameFont.hpp"
+#include "Render/UiLayout.hpp"
 
 namespace VS::Title {
 namespace {
@@ -59,6 +62,59 @@ constexpr std::array<Origin, kMenuItemCount> kOutlines{{
 constexpr std::array<std::size_t, kMenuItemCount> kLabels{
     64, 96, 128, 160, 288, 224, 192, 256, 320, 352,
 };
+
+// Use the same menu palette and moving scanlines as the authored labels.
+constexpr std::array<std::string_view, 3> kExitLines{
+    "$EXIT",
+    "$EXIT? NO",
+    "$EXIT? YES",
+};
+constexpr std::size_t kLabelPixels = std::size_t{kTextWidth} * kTextHeight;
+constexpr int kExitScale = 2;
+constexpr int kExitTop = 3;
+
+void DrawExitGlyph(const Content::NativeImage& atlas,
+                   const Render::CompactPlacement& glyph,
+                   std::span<std::uint8_t> line) {
+  constexpr int kUvShift = 8;
+  const auto size = static_cast<std::uint32_t>(glyph.sprite.packed_size);
+  const int left = static_cast<std::int16_t>(glyph.sprite.packed_position);
+  const int width = static_cast<int>(size & Render::kPackedWordLowMask);
+  const int height = static_cast<int>(size >> Render::kPackedWordHighShift);
+  if (left < 0 || (left + width) * kExitScale > kTextWidth ||
+      (kExitTop + height) * kExitScale > kTextHeight) {
+    throw std::runtime_error("Exit label exceeds the title menu strip");
+  }
+  for (int y = 0; y < height * kExitScale; ++y) {
+    const auto source =
+        ((glyph.uv >> kUvShift) + y / kExitScale) * atlas.width +
+        (glyph.uv & UINT8_MAX);
+    const int dest =
+        (kExitTop * kExitScale + y) * kTextWidth + left * kExitScale;
+    for (int x = 0; x < width * kExitScale; ++x) {
+      // Retain the compact font's antialiasing and dark outline.
+      line[dest + x] =
+          std::max(line[dest + x], atlas.indices.at(source + x / kExitScale));
+    }
+  }
+}
+
+std::vector<std::uint8_t> ExitLabels() {
+  const auto font = Content::LoadLiveCompactFont();
+  if (!font) throw std::runtime_error(font.error());
+  constexpr int kCenter = kTextWidth / (2 * kExitScale);
+  std::vector<std::uint8_t> pixels(kLabelPixels * kExitLines.size());
+  for (std::size_t row = 0; row < kExitLines.size(); ++row) {
+    const auto glyphs =
+        Render::LayoutCompactText(font->metrics, kExitLines.at(row),
+                                  Render::PackScreenWord(kCenter, kExitTop));
+    auto line = std::span(pixels).subspan(row * kLabelPixels, kLabelPixels);
+    for (const auto& glyph : glyphs) {
+      DrawExitGlyph(font->atlas, glyph, line);
+    }
+  }
+  return pixels;
+}
 
 Content::NativeImage Load(const TitleImageLoader& load, std::string_view id) {
   const auto* spec = Content::TitleImageById(id);
@@ -115,7 +171,7 @@ std::span<std::uint16_t> Half(std::span<std::uint16_t> strip, MenuPlane plane) {
 }  // namespace
 
 MenuScene::MenuScene(Render::NativeRenderer& renderer,
-                     const TitleImageLoader& load)
+                     const TitleImageLoader& load, bool enhanced)
     : scene_(renderer) {
   auto background = Load(load, "image.title.background");
   const auto strip = Load(load, "image.title.menu-strip");
@@ -127,6 +183,11 @@ MenuScene::MenuScene(Render::NativeRenderer& renderer,
     outline.indices =
         Indices(origin.strip ? strip : background, origin, outline.size);
     auto& label = text_.at(i);
+    if (enhanced && i == static_cast<std::size_t>(MenuItemId::kExitDesktop)) {
+      label.size = {kTextWidth, kTextHeight * kExitLines.size()};
+      label.indices = ExitLabels();
+      continue;
+    }
     label.size = {kTextWidth, kTextHeight};
     label.indices =
         Indices(background, {false, kLabels.at(i), kLabelRow}, label.size);
