@@ -46,6 +46,7 @@ constexpr DisplayChoice kScale[]{
     {"3x", "3x"},
     {"4x", "4x"},
     {"6x", "6x"},
+    {"9x", "9x (2160p)"},
 };
 constexpr DisplayChoice kRoomDetail[]{{"off", "Original"}, {"high", "High"}};
 constexpr DisplayChoice kStability[]{{"off", "Original"}, {"on", "Stable"}};

@@ -141,10 +141,10 @@ Armor sets** adds a separate picker while you hold R2. Both default to Off. See
   softened 4:3 frame with a short sweep between views. Movies and painted
   backgrounds keep their original framing. Smooth can interpolate matched
   scene geometry; it does not change event timing or movie frame rates.
-- **Resolution Scaling** starts at 1x. Try 2x, 3x, 4x or 6x to render geometry at
-  higher internal resolution. At 6x the 4:3 field is 1920 by 1440 and uses
-  36 times as many pixels. Reduce the scale if performance drops. The
-  original textures and movie frames are unchanged.
+- **Resolution Scaling** starts at 1x. Choose 2x, 3x, 4x, 6x or 9x. At 9x
+  the 16:9 field is 3834 by 2160 (the original center stays pixel aligned).
+  That is 81 times the pixels of 1x. Lower the scale on slower GPUs.
+  Textures and movie frames are unchanged.
 - **Room detail** starts at **Original**. **High** keeps the full room textures
   at a distance instead of switching to smaller copies. It does not add new
   artwork or change which walls are visible. If fine patterns shimmer in

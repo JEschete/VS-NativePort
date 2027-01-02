@@ -515,7 +515,7 @@ TEST_CASE(
   };
   const auto base = draw();
   RequireSuccess(renderer.SelectPresentation(target));
-  for (const unsigned factor : {2U, 3U, 4U, 6U, 1U, 2U}) {
+  for (const unsigned factor : {2U, 3U, 4U, 6U, 9U, 1U, 2U}) {
     RequireSuccess(renderer.SetResolutionScale(factor));
     const auto image = draw();
     CHECK(image.size == render::NativeExtent{8 * factor, 8 * factor});
@@ -1281,6 +1281,30 @@ TEST_CASE("Room reset drops a wide presentation but keeps the requested aspect",
   CHECK_FALSE(gpu.Presentation());
   RequireSuccess(field.SetAspect(render::FieldAspect::kOriginal));
   CheckReleased(gpu);
+}
+
+TEST_CASE("A live 2160-line field preserves wide logical layout and rolls back",
+          "[resolution-scale][high-resolution][gpu]") {
+  FieldFixture fixture;
+  auto& gpu = fixture.gpu.renderer;
+  render::FieldText field(gpu);
+  RequireSuccess(field.SetAspect(render::FieldAspect::k16x9));
+  FrameEdges(field, true, 0);
+  FrameEdges(field, true, 1);
+  const auto base = fixture.Displayed();
+  RequireSuccess(gpu.SetResolutionScale(9));
+  FrameEdges(field, true, 0);
+  FrameEdges(field, true, 1);
+  const auto high = fixture.Displayed();
+  REQUIRE(high.size == render::NativeExtent{3834, 2160});
+  constexpr std::size_t kScale = 9;
+  CHECK(Pixel(high, 33 * kScale, 26 * kScale) == 0xFF0000FFU);
+  CHECK_FALSE(gpu.SetResolutionScale(10));
+  CHECK(gpu.ResolutionScale() == 9);
+  RequireSuccess(gpu.SetResolutionScale(1));
+  FrameEdges(field, true, 0);
+  FrameEdges(field, true, 1);
+  CHECK(fixture.Displayed().rgba == base.rgba);
 }
 
 TEST_CASE(

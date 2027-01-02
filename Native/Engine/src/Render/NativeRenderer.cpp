@@ -1070,9 +1070,9 @@ std::expected<void, std::string> NativeRenderer::SetResolutionScale(
   if (auto idle = impl_->Idle(); !idle) {
     return idle;
   }
-  constexpr std::uint32_t kMaximumScale = 6;
+  constexpr std::uint32_t kMaximumScale = 9;
   if (scale == 0 || scale > kMaximumScale) {
-    return std::unexpected("resolution scale must be between 1 and 6");
+    return std::unexpected("resolution scale must be between 1 and 9");
   }
   if (scale == ResolutionScale()) return {};
   // Stage every swap partner, loading picture and live scene before the
