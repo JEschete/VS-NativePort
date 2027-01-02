@@ -160,9 +160,11 @@ std::span<const int> MainItems(const Context& context) {
 
 int AdjacentItem(const Context& context, int item, int direction) {
   const auto items = MainItems(context);
-  const int count = static_cast<int>(items.size());
   const int index = item == kDesktop ? kMainItems : item;
-  return items[(index + direction + count) % count];
+  const int next = index + direction;
+  if (next < 0) return items.back();
+  if (next >= static_cast<int>(items.size())) return items.front();
+  return items[next];
 }
 constexpr int kNavigationFrames = 10;
 constexpr int kSettleFrames = 8;

@@ -102,7 +102,7 @@ void DrawExitGlyph(const Content::NativeImage& atlas,
 std::vector<std::uint8_t> ExitLabels() {
   const auto font = Content::LoadLiveCompactFont();
   if (!font) throw std::runtime_error(font.error());
-  constexpr int kCenter = kTextWidth / (2 * kExitScale);
+  constexpr int kCenter = kTextWidth / kExitScale / 2;
   std::vector<std::uint8_t> pixels(kLabelPixels * kExitLines.size());
   for (std::size_t row = 0; row < kExitLines.size(); ++row) {
     const auto glyphs =
