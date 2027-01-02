@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "Battle/FloatingLabelPlacementLive.hpp"
 #include "Battle/HudLayout.hpp"
 #include "Content/BattleNotices.hpp"
 #include "Content/MenuImages.hpp"
@@ -1895,7 +1896,11 @@ void HudLegend(Context& ctx, const Battle::HudEditor& editor,
   const auto& layout = editor.Layout();
   const auto box = editor.Bounds(editor.Selection());
   constexpr int kLegendWidth = 240, kTop = 38, kBottom = 143;
-  const int y = box.y + box.height / 2 < 112 ? kBottom : kTop;
+  const auto sample = editor.Sample();
+  constexpr int kAboveSample = 86;
+  const int y = box.y + box.height / 2 >= 112       ? kTop
+                : sample == Battle::HudSample::kOff ? kBottom
+                                                    : kAboveSample;
   int row = 0;
   const auto line = [&](std::string_view text) {
     const int index = row++;
@@ -1907,8 +1912,7 @@ void HudLegend(Context& ctx, const Battle::HudEditor& editor,
                        BoundLegend(text));
   };
   line(editor.Heading());
-  line(Input::DevicePromptsEnabled() ? "L1/R1: Item   Move or drag"
-                                     : "L1/R1: Item   D-pad or drag to move");
+  line("L1/R1: Item   Move/drag   L3: Sample");
   line(std::format("L2/R2: Scale   Triangle: Labels {}",
                    layout.labels ? "On" : "Off"));
   line(std::format("Square: Grid {}   Select: {}",
@@ -1921,6 +1925,9 @@ void HudLegend(Context& ctx, const Battle::HudEditor& editor,
                                : "Circle Save  Cross Undo  Start Reset");
   }
   editor.DrawGuides();
+  if (sample != Battle::HudSample::kOff) {
+    Battle::DrawWeaponStatusSample(sample == Battle::HudSample::kLong);
+  }
 }
 
 void UpdateHudEditor(Context& ctx, Platform::EnhancementControls& controls) {

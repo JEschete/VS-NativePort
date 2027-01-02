@@ -9,6 +9,7 @@
 // logged (throttled) and the entry stops without further changes.
 namespace VS::Battle {
 struct FloatingLabel;
+void DrawWeaponStatusSample(bool long_caption);
 // decomp: F00719 func_800941FC (src/BATTLE/BATTLE.PRG/2842C.c:1757).
 void LiveUpdateAndDrawFloatingLabels();
 // decomp: F00720 func_80094844 (src/BATTLE/BATTLE.PRG/2842C.c:1971).

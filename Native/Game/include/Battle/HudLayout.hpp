@@ -51,6 +51,7 @@ struct HudLayout {
 };
 
 enum class HudView { kField, kMenu, kOptions };
+enum class HudSample { kOff, kShort, kLong };
 
 class HudEditor {
  public:
@@ -67,6 +68,7 @@ class HudEditor {
   void Release();
   void Resize(bool grow);
   [[nodiscard]] bool Editing() const { return editing_; }
+  [[nodiscard]] HudSample Sample() const { return sample_; }
   [[nodiscard]] bool ResetPending() const { return reset_pending_; }
   [[nodiscard]] const HudLayout& Layout() const {
     return editing_ ? draft_ : saved_;
@@ -87,6 +89,7 @@ class HudEditor {
   std::string error_;
   HudLayout saved_, draft_;
   HudView view_ = HudView::kField;
+  HudSample sample_ = HudSample::kOff;
   int side_ = 0;
   std::array<bool, kHudItems> drawn_{};
   bool enabled_ = false;

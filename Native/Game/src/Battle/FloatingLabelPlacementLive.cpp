@@ -354,6 +354,21 @@ int LiveQueueEquipmentStatChange(int equipment_kind, int stat_label_kind,
   return result.value();
 }
 
+void DrawWeaponStatusSample(bool long_caption) {
+  const FloatingLabelRecord sample =
+      long_caption
+          ? FloatingLabelRecord{.limb = 3,
+                                .value = 100,
+                                .text_length = 3,
+                                .text = {'1', '0', '0'}}
+          : FloatingLabelRecord{
+                .limb = 7, .value = 1, .text_length = 1, .text = {'1'}};
+  if (!DrawFeedbackLeaf(FloatingLabelLeaf::kEquipmentStatChange,
+                        kEquipmentOrigin, sample)) {
+    Refuse("weapon status preview");
+  }
+}
+
 // decomp: F00739 func_8009695C (src/BATTLE/BATTLE.PRG/2842C.c:2765).
 void LiveDrawEquipmentStatChange(int x, int y,
                                  VS::Battle::FloatingLabel* label) {

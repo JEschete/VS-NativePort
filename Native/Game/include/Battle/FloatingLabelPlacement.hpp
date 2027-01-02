@@ -32,6 +32,7 @@ inline constexpr std::int32_t kPlacedLabelCapacity = 32;
 inline constexpr std::size_t kStatusLabelCaptions = 2;
 // The equipment kind the weapon stat-change setting covers.
 inline constexpr std::int32_t kWeaponStatChange = 240;
+inline constexpr FloatingLabelScreenPoint kEquipmentOrigin{8, 172};
 
 // One kStatusLabelLayouts entry (Feedback.hpp): up to two caption rectangles
 // of kLabelCaptionRects and the kStatusLabelColors index.

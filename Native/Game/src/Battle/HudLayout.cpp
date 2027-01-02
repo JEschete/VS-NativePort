@@ -192,6 +192,7 @@ bool HudEditor::Begin() {
   draft_ = saved_;
   FitLayout(draft_, kHudWidth + 2 * side_);
   selected_ = HudItem::kHealth;
+  sample_ = HudSample::kOff;
   editing_ = true;
   reset_pending_ = false;
   Release();
@@ -209,6 +210,7 @@ void HudEditor::BeginFrame(int side, HudView view) {
 
 void HudEditor::Cancel() {
   editing_ = false;
+  sample_ = HudSample::kOff;
   reset_pending_ = false;
   Release();
 }
@@ -307,6 +309,7 @@ void HudEditor::Release() { grab_.reset(); }
 void HudEditor::Process(std::uint32_t pressed, std::uint32_t repeat) {
   if (!editing_) return;
   if (pressed & Input::Start) {
+    sample_ = HudSample::kOff;
     if (reset_pending_) {
       draft_ = HudLayout{};
       FitLayout(draft_, kHudWidth + 2 * side_);
@@ -316,6 +319,11 @@ void HudEditor::Process(std::uint32_t pressed, std::uint32_t repeat) {
     return;
   }
   if (pressed != 0) reset_pending_ = false;
+  if (pressed & Input::L3) {
+    sample_ = sample_ == HudSample::kOff     ? HudSample::kShort
+              : sample_ == HudSample::kShort ? HudSample::kLong
+                                             : HudSample::kOff;
+  }
   if (pressed & Input::Triangle) draft_.labels = !draft_.labels;
   if (pressed & Input::Select) {
     if (!draft_.grid) draft_.grid = kHudDefaultGrid;

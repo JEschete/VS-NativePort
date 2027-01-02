@@ -173,6 +173,7 @@ fits a saved layout on screen without overwriting it.
 | L1 / R1 | Select previous / next, including hidden or overlapping items. |
 | D-pad or left mouse drag | Move within the active UI area. Free movement is one pixel per step. |
 | L2 / R2 or wheel | Shrink / enlarge the selection (75% to 200%). |
+| L3 | Cycle short, long and hidden Weapon Status samples at the in-game position. Samples are not saved. |
 | Square | Cycle the grid through 4, 8, 16 pixels and Off. |
 | Select | Switch between snapping and free placement. Turning off the grid disables snapping. |
 | Triangle | Show or hide gauge text labels. Numeric values stay visible. |

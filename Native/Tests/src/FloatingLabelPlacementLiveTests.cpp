@@ -477,6 +477,24 @@ TEST_CASE("F00725 Live matches the generated status captions digest",
         kStatusCaptionsDigest);
 }
 
+TEST_CASE("The HUD sample draws the live weapon row without reserving a label",
+          "[floating-placement-live][hud-sample]") {
+  f::LiveFrame frame;
+  const bool wide = GENERATE(false, true);
+  auto& label = frame.labels.front();
+  label.limb = wide ? 3 : 7;
+  label.value = wide ? 100 : 1;
+  SetDigits(label, wide ? "100" : "1");
+  const auto before = f::Words(label);
+  const auto count = b::floatingLabelCount;
+  const auto expected =
+      Run(frame, [&] { b::LiveDrawEquipmentStatChange(8, 172, &label); });
+  REQUIRE_FALSE(expected.equipment.empty());
+  CHECK(Run(frame, [&] { b::DrawWeaponStatusSample(wide); }) == expected);
+  CHECK(f::Words(label) == before);
+  CHECK(b::floatingLabelCount == count);
+}
+
 TEST_CASE("F00739 Live matches the generated stat-change rows digest",
           "[floating-placement-live][F00739]") {
   CHECK(StatChangeRowsDigest(b::LiveDrawEquipmentStatChange) ==

@@ -139,6 +139,22 @@ TEST_CASE("Menu gauges borrow stock positions without modifying field edits",
   CHECK_FALSE(editor.ShowLabels());
 }
 
+TEST_CASE("Weapon samples never enter a saved HUD draft",
+          "[hud-layout][hud-sample]") {
+  b::HudEditor editor;
+  const auto stock = editor.Layout();
+  REQUIRE(editor.Begin());
+  editor.Process(VS::Input::L3, 0);
+  CHECK(editor.Sample() == b::HudSample::kShort);
+  editor.Process(0, VS::Input::L3);
+  CHECK(editor.Sample() == b::HudSample::kShort);
+  editor.Process(VS::Input::L3, 0);
+  CHECK(editor.Sample() == b::HudSample::kLong);
+  REQUIRE(editor.Save());
+  CHECK(editor.Layout() == stock);
+  CHECK(editor.Sample() == b::HudSample::kOff);
+}
+
 TEST_CASE("Buff icons and counts move as a group", "[hud-layout]") {
   b::HudEditor editor;
   REQUIRE(editor.Begin());

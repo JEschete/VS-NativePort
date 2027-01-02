@@ -40,7 +40,6 @@ constexpr std::int16_t kStackLift = 10;
 constexpr std::int16_t kFinishedWaiting = -1;
 constexpr FloatingLabelScreenPoint kTimingOrigin{44, 48};
 constexpr FloatingLabelScreenPoint kChainOrigin{44, 64};
-constexpr FloatingLabelScreenPoint kEquipmentOrigin{8, 172};
 
 // The placement search (2842C.c:1971-2065).
 constexpr std::int32_t kOverlapWidth = 24;
