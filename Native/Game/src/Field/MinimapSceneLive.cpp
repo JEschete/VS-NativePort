@@ -60,7 +60,10 @@ class LiveMinimapRenderer final : public MinimapRenderer {
   MinimapScreenPoint Project(const MinimapVertex& vertex) override {
     const auto projected = Core::Math::ProjectVertex(
         view_, projection_, {vertex.x, vertex.y, vertex.z});
-    return {projected.screen_x, projected.screen_y};
+    const auto detail = Render::LiveTextureStability()
+                            ? Render::ProjectedDetail(projected)
+                            : Render::ProjectionDetail{};
+    return {projected.screen_x, projected.screen_y, detail.dx, detail.dy};
   }
 
   bool IsDoorGateLocked(std::uint8_t gate) override {
@@ -86,6 +89,7 @@ class LiveMinimapRenderer final : public MinimapRenderer {
     markers_.push_back(field->Art().Rectangle(
         {.palette = Render::InterfacePalette::kStatus, .uv = kLockUv},
         {position.x, position.y, kLockSize, kLockSize}));
+    markers_.back().projection.fill({position.dx, position.dy, 0});
   }
   void DrawDoorCross(MinimapScreenPoint position, MinimapColor color) override {
     constexpr unsigned kGreenShift = 8;
@@ -96,10 +100,12 @@ class LiveMinimapRenderer final : public MinimapRenderer {
         {position.x, static_cast<std::int16_t>(position.y - 1), 1,
          kCrossLength},
         rgb));
+    markers_.back().projection.fill({position.dx, position.dy, 0});
     markers_.push_back(
         Render::SolidRectangle({static_cast<std::int16_t>(position.x - 1),
                                 position.y, kCrossLength, 1},
                                rgb));
+    markers_.back().projection.fill({position.dx, position.dy, 0});
   }
   void Finish() override {
     // Only the room shapes shared the map scissor. Doors draw after the
@@ -125,6 +131,7 @@ class LiveMinimapRenderer final : public MinimapRenderer {
       const auto& point = points[i];
       draw.corners.at(i) = {point.x, point.y, color.red, color.green,
                             color.blue};
+      draw.projection.at(i) = {point.dx, point.dy, 0};
     }
   }
 

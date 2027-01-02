@@ -30,6 +30,8 @@ struct MinimapVertex {
 struct MinimapScreenPoint {
   std::int16_t x = 0;
   std::int16_t y = 0;
+  float dx = 0;
+  float dy = 0;
 
   friend bool operator==(const MinimapScreenPoint&,
                          const MinimapScreenPoint&) = default;

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -445,8 +446,8 @@ static_assert(sizeof(MaterialUniforms) == kMaterialUniformBytes);
 
 // At unit scale integer vertices have exact pixel weights. Bound the signed
 // shader numerator by (max attribute + 1/2) * the bounding rectangle area.
+constexpr float kMaxSpan = 1024;
 bool IntegralDraw(const Draw& draw) {
-  constexpr float kMaxSpan = 1024;
   constexpr float kMaxTexel = 2047;
   auto left = draw.vertices.front().x, right = left;
   auto top = draw.vertices.front().y, bottom = top;
@@ -817,6 +818,13 @@ struct NativeRenderer::Impl {
       uniforms.corners[kLineEndpoints] = {
           static_cast<int>(logical.width), static_cast<int>(logical.height),
           static_cast<int>(viewport.width), static_cast<int>(viewport.height)};
+      // Only lines have a spare fourth corner. Keep their exact endpoints
+      // alongside the original integral samples for the scaled line shader.
+      const auto& a = draw.vertices.front();
+      const auto& b = draw.vertices[1];
+      uniforms.corners.back() =
+          std::bit_cast<std::array<std::int32_t, kQuadCorners>>(
+              std::array{a.x, a.y, b.x, b.y});
     }
     SDL_PushGPUFragmentUniformData(command, 0, &uniforms, sizeof(uniforms));
     SDL_DrawGPUPrimitives(pass, count, 1, first, 0);
@@ -1229,9 +1237,11 @@ std::expected<void, std::string> NativeRenderer::Submit(
             .count = vertices.size()};
   std::ranges::copy(vertices, draw.vertices.begin());
   if (draw.count == kLineEndpoints) {
-    if (texture != NativeTextureHandle::kNone || !IntegralDraw(draw)) {
+    if (texture != NativeTextureHandle::kNone ||
+        std::abs(vertices.front().x - vertices.back().x) > kMaxSpan ||
+        std::abs(vertices.front().y - vertices.back().y) > kMaxSpan) {
       return std::unexpected(
-          "native line needs bounded integral endpoints and no texture");
+          "native line needs bounded endpoints and no texture");
     }
     draw.rectangle = true;
   } else if (draw.count == kQuadCorners) {

@@ -14,6 +14,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Battle/HudLayout.hpp"
 #include "Battle/HudRenderingLiveFixture.hpp"
 #include "Content/ModuleData.hpp"
 #include "Content/MpdFile.hpp"
@@ -510,6 +511,45 @@ TEST_CASE("Scene native marking preserves records and halfword store semantics",
     CHECK(VS::Field::EnteredDoorReloadByte(VS::Field::enteredDoorId) ==
           static_cast<std::uint8_t>((bits & UINT8_MAX) + 1));
   }
+}
+
+TEST_CASE(
+    "Geometry Stability retains minimap fractions through lines and doors",
+    "[minimap][minimap-stability]") {
+  RenderFixture fixture;
+  const SceneDoorFixture scene;
+  const bool stable = GENERATE(false, true);
+  fixture.scene.field.SetTextureStability(stable);
+  fixture.projection.offset_x += 1 << (math::kScreenOffsetShift - 1);
+  fixture.projection.offset_y += 1 << (math::kScreenOffsetShift - 2);
+  fixture.DrawScene();
+  const auto draws = fixture.Draws();
+  REQUIRE(draws.size() == 7);
+  for (const auto& item : draws) {
+    const auto& draw = item.polygon;
+    for (const auto& detail :
+         std::span(draw.projection).first(draw.corner_count)) {
+      CHECK(detail.dx == (stable ? 0.5f : 0.0f));
+      CHECK(detail.dy == (stable ? 0.25f : 0.0f));
+    }
+  }
+}
+
+TEST_CASE("Resizing the HUD map scales the projected fraction with the map",
+          "[minimap][minimap-stability][hud-layout]") {
+  RenderFixture fixture;
+  fixture.scene.field.SetTextureStability(true);
+  VS::Battle::HudEditor editor;
+  REQUIRE(editor.Begin());
+  editor.Grab(220, 160);
+  editor.Resize(1);
+  auto marker = r::SolidRectangle({216, 156, 1, 1}, 0xFFFFFF);
+  marker.projection.fill({0.5f, 0.25f, 0});
+  editor.Transform(VS::Battle::HudItem::kMap, marker);
+  const auto bounds = editor.Bounds(VS::Battle::HudItem::kMap);
+  const auto& at = marker.corners.front();
+  CHECK(at.x + marker.projection.front().dx == bounds.x + 1.875f);
+  CHECK(at.y + marker.projection.front().dy == bounds.y + 1.5625f);
 }
 
 TEST_CASE("Minimap geometry and visited connections draw behind door markers",

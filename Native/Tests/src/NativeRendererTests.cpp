@@ -672,6 +672,22 @@ TEST_CASE("A scaled diagonal follows the sloping face between logical pixels",
   CHECK(Pixel(image, 12, 16) == 0xFF000000U);
 }
 
+TEST_CASE("Fractional minimap lines follow both endpoints at internal scale",
+          "[native-renderer][gpu][field-lines][minimap-stability]") {
+  GpuFixture fixture;
+  auto& gpu = fixture.renderer;
+  RequireSuccess(gpu.SetResolutionScale(6));
+  const auto target = Required(gpu.CreateTarget({{12, 8}, {12, 8}}));
+  const auto material = Required(gpu.CreateMaterial({}));
+  const std::array<render::NativeVertex, 2> line{
+      {{1.5f, 2.5f, 0, 0, {255, 0, 0}}, {9.5f, 2.5f, 0, 0, {255, 0, 0}}}};
+  Paint(gpu, target, material, line);
+  const auto image = Required(gpu.Readback(target));
+  CHECK(Pixel(image, 9, 16) == 0xFF0000FFU);
+  CHECK(Pixel(image, 57, 16) == 0xFF0000FFU);
+  CHECK(Pixel(image, 28, 10) == 0xFF000000U);
+}
+
 void CheckOrderedPalette(const render::NativePixels& pixels) {
   CHECK(Pixel(pixels, 1, 1) == 0xFF000000U);
   CHECK(Pixel(pixels, 2, 1) == 0xFF0000FFU);

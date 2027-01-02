@@ -149,10 +149,9 @@ Armor sets** adds a separate picker while you hold R2. Both default to Off. See
   at a distance instead of switching to smaller copies. It does not add new
   artwork or change which walls are visible. If fine patterns shimmer in
   motion, try higher Resolution Scaling or switch back to **Original**.
-- **Geometry Stability** uses subpixel placement
-  and perspective correction on rooms and models. It checks model visibility
-  at the same precision so small faces stay visible as the camera moves.
-  It starts off and does not change sprites, text or original artwork.
+- **Geometry Stability** keeps subpixel positions on rooms, models and
+  the HUD minimap. It also corrects texture perspective and model visibility
+  without replacing artwork. It starts off.
 - **Filter** controls the final image. **Nearest** keeps hard pixel edges.
   **Auto** uses Nearest at whole-number enlargement and smooths fractional
   resizing or downscaling. **Linear** always smooths resizing. These options

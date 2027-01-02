@@ -66,17 +66,21 @@ float4 main(Input input) : SV_Target0 {
     int i = input.firstCorner;
     if (i == -2) {
         int2 pixel = int2(input.position.xy) - origin;
-        int2 delta = corners[1].xy - corners[0].xy;
-        bool horizontal = abs(delta.x) >= abs(delta.y);
-        if (any(corners[2].xy != corners[2].zw)) {
+        float4 endpoints = asfloat(corners[3]);
+        if (any(corners[2].xy != corners[2].zw) ||
+            any(endpoints != float4(corners[0].xy, corners[1].xy))) {
             // Follow the actual polygon edge, not a staircase of enlarged pixels.
-            float2 offset = float2(pixel) * corners[2].xy / corners[2].zw - corners[0].xy;
-            int span = horizontal ? delta.x : delta.y;
+            float2 delta = endpoints.zw - endpoints.xy;
+            bool horizontal = abs(delta.x) >= abs(delta.y);
+            float2 offset = float2(pixel) * corners[2].xy / corners[2].zw - endpoints.xy;
+            float span = horizontal ? delta.x : delta.y;
             float t = span == 0 ? 0 : saturate((horizontal ? offset.x : offset.y) / span);
             float2 distance = offset - t * delta;
             if (any(distance < -0.5) || any(distance >= 0.5)) discard;
             color = int3(lerp(float3(tints[0].rgb), float3(tints[1].rgb), t));
         } else {
+            int2 delta = corners[1].xy - corners[0].xy;
+            bool horizontal = abs(delta.x) >= abs(delta.y);
             int2 traveled = abs(pixel - corners[0].xy);
             int steps = max(abs(delta.x), abs(delta.y));
             int progress = horizontal ? traveled.x : traveled.y;

@@ -177,8 +177,9 @@ class NativeRenderer {
       NativeTargetHandle target, const NativeFrameOptions& options = {});
   // Subsequent submissions use this viewport and scissor until changed.
   std::expected<void, std::string> SetDrawViewport(NativeRect view);
-  // Two integral vertices describe an inclusive untextured line. Three or
-  // four describe a triangle or a quad.
+  // Two vertices describe an inclusive untextured line. Integral endpoints
+  // at unit scale keep the original pixel steps. Three or four describe a
+  // triangle or a quad.
   std::expected<void, std::string> Submit(
       NativeMaterialHandle material, std::span<const NativeVertex> vertices,
       NativeSortKey order = {}, std::optional<NativeRect> clip = {});

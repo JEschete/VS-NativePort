@@ -367,9 +367,22 @@ void HudEditor::Transform(HudItem item, Render::DrawPolygon& draw) const {
     return p.x - side_ + Scaled(old - origin.x, p.scale);
   };
   const auto y = [&](int old) { return p.y + Scaled(old - origin.y, p.scale); };
-  for (auto& v : std::span(draw.corners).first(draw.corner_count)) {
-    v.x = static_cast<std::int16_t>(x(v.x));
-    v.y = static_cast<std::int16_t>(y(v.y));
+  const bool precise_map = item == HudItem::kMap && p.scale != kBase &&
+                           Render::LiveTextureStability();
+  for (std::size_t corner = 0; corner < draw.corner_count; ++corner) {
+    auto& v = draw.corners.at(corner);
+    const auto old_x = v.x;
+    const auto old_y = v.y;
+    v.x = static_cast<std::int16_t>(x(old_x));
+    v.y = static_cast<std::int16_t>(y(old_y));
+    if (precise_map) {
+      auto& detail = draw.projection.at(corner);
+      const float scale = static_cast<float>(p.scale) / kBase;
+      detail.dx = (static_cast<float>(old_x - origin.x) + detail.dx) * scale -
+                  static_cast<float>(v.x - p.x + side_);
+      detail.dy = (static_cast<float>(old_y - origin.y) + detail.dy) * scale -
+                  static_cast<float>(v.y - p.y);
+    }
   }
   if (draw.clip) {
     const auto area = *draw.clip;
