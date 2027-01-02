@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -233,14 +234,55 @@ Render::DrawPolygon SphereLine(
       .corners = {corner(start), corner(end)}};
 }
 
+namespace {
+bool JoinWire(Render::DrawPolygon& draw, const TargetWirePoint& start,
+              const TargetWirePoint& end, SphereWireJoint& joint) {
+  const float dx = static_cast<float>(start.x - end.x);
+  const float dy = static_cast<float>(start.y - end.y);
+  const float length = std::hypot(dx, dy);
+  if (length == 0) return false;
+  constexpr float kRadius = 0.5f;
+  const Render::ProjectionDetail normal{-dy * kRadius / length,
+                                        dx * kRadius / length};
+  auto shared = normal;
+  // Traversal emits (new point, previous point). Reuse the exact previous
+  // cross-section so the two triangles own opposite sides of the same edge.
+  if (end.x == joint.point.x && end.y == joint.point.y &&
+      end.depth == joint.point.depth &&
+      normal.dx * joint.offset.dx + normal.dy * joint.offset.dy > 0) {
+    shared = joint.offset;
+  }
+  joint = {start, normal};
+  draw.corner_count = Render::kDrawQuadCorners;
+  draw.corners[2] = draw.corners[0];
+  draw.corners.back() = draw.corners[1];
+  draw.projection = {normal, shared,
+                     Render::ProjectionDetail{-normal.dx, -normal.dy},
+                     Render::ProjectionDetail{-shared.dx, -shared.dy}};
+  return true;
+}
+}  // namespace
+
 // decomp: BATTLE.PRG func_800C0990 (src/BATTLE/BATTLE.PRG/57B1C.c:204).
 std::optional<SphereWireLine> DrawSphereWireLine(
     const TargetWirePoint& start, const TargetWirePoint& end,
-    TargetWireColor color, std::int32_t intensity) noexcept {
+    TargetWireColor color, std::int32_t intensity,
+    SphereWireJoint* joint) noexcept {
   const std::int32_t depth =
       (std::int32_t{start.depth} + std::int32_t{end.depth}) >> 1;
   if (static_cast<std::uint32_t>(depth) >= kSphereWireLineSlots) {
     return std::nullopt;
+  }
+  const auto scale =
+      static_cast<std::uint32_t>(std::clamp(intensity, 0, kMaxIntensity));
+  const auto rgb = (color.rgb & kRgbMask) * scale;
+  const auto blend = color.translucent
+                         ? std::optional{Render::BlendMode::kAverage}
+                         : std::nullopt;
+  if (joint) {
+    auto draw = SphereLine({start.x, start.y}, {end.x, end.y}, rgb, blend);
+    if (!JoinWire(draw, start, end, *joint)) return std::nullopt;
+    return SphereWireLine{depth, draw};
   }
   // ratan2 of the line's direction, from the same D_80040A14 octant table.
   const std::int32_t angle =
@@ -250,12 +292,6 @@ std::optional<SphereWireLine> DrawSphereWireLine(
       kNudgeBits - (((angle + kOctantRounding) >> kOctantShift) & kOctantMask);
   const std::int32_t start_x = start.x + OctantNudge(kNudgeX, shift);
   const std::int32_t start_y = start.y + OctantNudge(kNudgeY, shift);
-  const auto scale =
-      static_cast<std::uint32_t>(std::clamp(intensity, 0, kMaxIntensity));
-  const auto rgb = (color.rgb & kRgbMask) * scale;
-  const auto blend = color.translucent
-                         ? std::optional{Render::BlendMode::kAverage}
-                         : std::nullopt;
   return SphereWireLine{
       .depth = depth,
       .geometry =

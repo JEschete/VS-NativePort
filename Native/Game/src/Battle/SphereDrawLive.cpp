@@ -271,8 +271,8 @@ void DrawCursor(const Render::InterfaceArt& art,
 
 void SubmitSphereWireLine(const TargetWirePoint& start,
                           const TargetWirePoint& end, TargetWireColor color,
-                          int intensity) {
-  const auto line = DrawSphereWireLine(start, end, color, intensity);
+                          int intensity, SphereWireJoint* joint) {
+  const auto line = DrawSphereWireLine(start, end, color, intensity, joint);
   if (line &&
       !Render::SubmitSceneOverlay(line->depth, std::span(&line->geometry, 1),
                                   Render::OverlaySpace::kScene)) {

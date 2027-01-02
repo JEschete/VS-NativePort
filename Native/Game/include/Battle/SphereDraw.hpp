@@ -29,14 +29,20 @@ struct SphereWireLine {
   Render::DrawPolygon geometry;
 };
 
+struct SphereWireJoint {
+  TargetWirePoint point{};
+  Render::ProjectionDetail offset{};
+};
+
 [[nodiscard]] Render::DrawPolygon SphereLine(
     LabelScreenPoint start, LabelScreenPoint end, std::uint32_t rgb,
     std::optional<Render::BlendMode> blend) noexcept;
 
-// Nudge the start by the line's octant and scale RGB by intensity (0..63).
+// Integral wires skip the shared pixel. Scaled strips share a complete edge.
 [[nodiscard]] std::optional<SphereWireLine> DrawSphereWireLine(
     const TargetWirePoint& start, const TargetWirePoint& end,
-    TargetWireColor color, std::int32_t intensity) noexcept;
+    TargetWireColor color, std::int32_t intensity,
+    SphereWireJoint* joint = nullptr) noexcept;
 
 // ---- Sphere traversal (func_800C0D78) -------------------------------------
 

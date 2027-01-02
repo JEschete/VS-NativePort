@@ -10,9 +10,10 @@
 // over the live target sphere, its working copies (SphereWorkspace), the
 // field scene and the room's collision map.
 namespace VS::Battle {
+struct SphereWireJoint;
 void SubmitSphereWireLine(const TargetWirePoint& start,
                           const TargetWirePoint& end, TargetWireColor color,
-                          int intensity);
+                          int intensity, SphereWireJoint* joint = nullptr);
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
 void LiveDrawSphereWireLine(VS::Core::Math::SVECTOR* start,
                             VS::Core::Math::SVECTOR* end, std::uint32_t color,

@@ -180,6 +180,28 @@ TEST_CASE("Sphere wire line nudges a downward line along y",
   }
 }
 
+TEST_CASE("Scaled sphere segments share both subpixel corners at a bend",
+          "[battle][sphere-draw][sphere-joints]") {
+  battle::SphereWireJoint joint;
+  constexpr battle::TargetWirePoint kA{10, 20, 80}, kB{23, 26, 84},
+      kC{35, 35, 88};
+  constexpr battle::TargetWireColor kTint{0x000100U, true};
+  const auto first = battle::DrawSphereWireLine(kB, kA, kTint, 48, &joint);
+  const auto next = battle::DrawSphereWireLine(kC, kB, kTint, 48, &joint);
+  if (!first || !next) FAIL("Visible wire was culled");
+  const auto& left = first->geometry;
+  const auto& right = next->geometry;
+  REQUIRE(left.corner_count == 4);
+  REQUIRE(right.corner_count == 4);
+  for (const auto i : {0U, 2U}) {
+    CHECK(left.corners.at(i) == right.corners.at(i + 1));
+    CHECK(left.projection.at(i) == right.projection.at(i + 1));
+  }
+  CHECK(left.projection[0] != left.projection[2]);
+  CHECK(right.material.semi_transparent);
+  CHECK_FALSE(battle::DrawSphereWireLine(kC, kC, kTint, 48, &joint));
+}
+
 TEST_CASE("Sphere wire line culls midpoints outside the ordering table",
           "[battle][sphere-draw]") {
   CHECK_FALSE(

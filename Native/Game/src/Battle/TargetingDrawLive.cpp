@@ -10,6 +10,7 @@
 
 #include "Battle/BattleTypes.hpp"
 #include "Battle/Sphere.hpp"
+#include "Battle/SphereDraw.hpp"
 #include "Battle/SphereDrawLive.hpp"
 #include "Battle/SphereGeometryLive.hpp"
 #include "Battle/TargetVolume.hpp"
@@ -19,6 +20,7 @@
 #include "Core/Math/Projection.hpp"
 #include "Core/Math/Records.hpp"
 #include "Render/FrameProjection.hpp"
+#include "Render/NativeRenderer.hpp"
 #include "Render/Render.hpp"
 
 using VS::Battle::ShapeVertex;
@@ -42,6 +44,9 @@ class LiveWireCanvas final : public TargetWireCanvas {
   }
 
   void BeginProjection() override {
+    const auto* gpu = Render::LiveNativeRenderer();
+    scaled_ = gpu && gpu->ResolutionScale() > 1;
+    joint_ = {};
     transform_ = math::TransformOf(Render::FrameScratchpad().view_matrix);
     projection_ = VS::Render::LiveFrameProjection();
   }
@@ -56,10 +61,13 @@ class LiveWireCanvas final : public TargetWireCanvas {
 
   void DrawLine(const TargetWirePoint& start, const TargetWirePoint& end,
                 TargetWireColor color, int intensity) override {
-    SubmitSphereWireLine(start, end, color, intensity);
+    SubmitSphereWireLine(start, end, color, intensity,
+                         scaled_ ? &joint_ : nullptr);
   }
 
  private:
+  bool scaled_ = false;
+  SphereWireJoint joint_;
   math::Transform3 transform_{};
   math::PerspectiveProjection projection_{};
 };
