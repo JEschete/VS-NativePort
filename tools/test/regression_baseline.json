@@ -9952,7 +9952,7 @@
       "Second ring instances of PLG129 and PLG161 draw upright quads",
       "Secondary body bindings require validated character models",
       "Secondary combat effects carry their action into every target",
-      "Secondary destruction releases the token and keeps the renderers",
+      "Secondary destruction stops unfinished renderers before the token",
       "Secondary phases are the three the runtime sets",
       "Secondary sphere volume setup copies the volume and ends transition",
       "Seeded FAR cold-read edits load and draw as their documents say",
