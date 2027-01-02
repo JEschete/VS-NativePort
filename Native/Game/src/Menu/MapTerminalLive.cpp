@@ -31,6 +31,7 @@
 #include "Menu/TextBoxStateLive.hpp"
 #include "Render/DepthCueLive.hpp"
 #include "Render/FieldDraws.hpp"
+#include "Render/FieldText.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomDrawLive.hpp"
 #include "State/StateFlags.hpp"
@@ -105,9 +106,11 @@ bool ShowRoomText(std::int32_t room, AreaScene* scene) {
 
 class LiveFramebuffer final : public FramebufferHost {
  public:
+  int FieldSide() const override { return Render::LiveFieldSide(); }
   bool Composite(std::int32_t depth,
                  std::span<const Render::DrawPolygon> draws) override {
-    return Render::SubmitSceneOverlay(depth, draws);
+    return Render::SubmitSceneOverlay(depth, draws,
+                                      Render::OverlaySpace::kScene);
   }
 };
 

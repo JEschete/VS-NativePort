@@ -297,17 +297,20 @@ MapCamera ApplyCamera(MapAngles angles, std::int32_t distance,
 
 namespace {
 Render::DrawPolygon DisplayedBand(std::int16_t offset, std::int16_t y,
-                                  std::int16_t height) {
-  auto band = Render::SolidRectangle({offset, y, kScreenWidth, height},
+                                  std::int16_t height, int side) {
+  const auto left = static_cast<std::int16_t>(offset - side);
+  const auto width = static_cast<std::int16_t>(kScreenWidth + 2 * side);
+  auto band = Render::SolidRectangle({left, y, width, height},
                                      Render::kInterfaceNeutralTint);
   band.material = {
       .gouraud = true,
       .textured = true,
       .semi_transparent = true,
       .dither = false,
-      .picture = Render::PictureSample{Render::Picture::kDisplayed}};
+      .picture = Render::PictureSample{Render::Picture::kDisplayed,
+                                       static_cast<std::int16_t>(-side)}};
   for (auto& corner : band.corners) {
-    corner.u = static_cast<std::uint16_t>(corner.x - offset);
+    corner.u = static_cast<std::uint16_t>(corner.x - left);
     corner.v = static_cast<std::uint16_t>(corner.y);
   }
   return band;
@@ -316,7 +319,7 @@ Render::DrawPolygon DisplayedBand(std::int16_t offset, std::int16_t y,
 
 // F02699: _darkenBackground, MENU5.PRG 0x8010625C..0x80106570.
 bool DarkenBackground(FramebufferHost& host) {
-  const auto picture = DisplayedBand(0, 0, kScreenHeight);
+  const auto picture = DisplayedBand(0, 0, kScreenHeight, host.FieldSide());
   return host.Composite(kBackgroundSlot, std::span(&picture, 1));
 }
 
@@ -324,6 +327,7 @@ bool DarkenBackground(FramebufferHost& host) {
 bool DrawPalingDistortion(FramebufferHost& host, std::int32_t frame_counter) {
   std::vector<Render::DrawPolygon> rows;
   rows.reserve(kDistortionRows);
+  const int side = host.FieldSide();
   for (std::int32_t row = 0; row < kDistortionRows; ++row) {
     const auto phase = static_cast<std::int32_t>(
         static_cast<std::uint32_t>(math::WrappingAdd(frame_counter, row))
@@ -331,7 +335,7 @@ bool DrawPalingDistortion(FramebufferHost& host, std::int32_t frame_counter) {
     const auto displacement = math::Sine(phase) / kDistortionDivisor;
     const auto offset = (row & 1) != 0 ? displacement : -displacement;
     rows.push_back(DisplayedBand(static_cast<std::int16_t>(offset),
-                                 static_cast<std::int16_t>(row), 1));
+                                 static_cast<std::int16_t>(row), 1, side));
   }
   return host.Composite(kDistortionSlot, rows);
 }

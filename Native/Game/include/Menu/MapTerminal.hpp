@@ -21,6 +21,7 @@ struct MapCamera {
 class FramebufferHost {
  public:
   virtual ~FramebufferHost() = default;
+  [[nodiscard]] virtual int FieldSide() const = 0;
   virtual bool Composite(std::int32_t depth,
                          std::span<const Render::DrawPolygon> draws) = 0;
 };

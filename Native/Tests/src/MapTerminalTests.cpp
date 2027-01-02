@@ -41,6 +41,8 @@ class FrameHost final : public map::MapFrameHost {
 
 class FramebufferHost final : public map::FramebufferHost {
  public:
+  int side = 0;
+  int FieldSide() const override { return side; }
   std::int32_t depth = 0;
   std::vector<VS::Render::DrawPolygon> draws;
   std::size_t capacity = std::numeric_limits<std::size_t>::max();
@@ -345,6 +347,26 @@ TEST_CASE("F02699 averages the displayed picture across the former strip seam",
         VS::Render::DrawCorner{0, 0, 128, 128, 128, 0, 0});
   CHECK(draw.corners.back() ==
         VS::Render::DrawCorner{320, 240, 128, 128, 128, 320, 240});
+}
+
+TEST_CASE("Map feedback extends both sides without stretching the center",
+          "[map-terminal][wide-map]") {
+  FramebufferHost host;
+  host.side = GENERATE(32, 53, 120);
+  REQUIRE(map::DarkenBackground(host));
+  REQUIRE(map::DrawPalingDistortion(host, 0));
+  REQUIRE(host.draws.size() == 240);
+  for (const auto i : {0U, 2U, 3U}) {
+    const int displacement = i == 0 ? 0 : i == 2 ? 3 : -6;
+    const auto& draw = host.draws.at(i);
+    const auto& start = draw.corners.front();
+    const auto& end = draw.corners.back();
+    if (!draw.material.picture) FAIL("Missing map feedback source");
+    CHECK(start.x == displacement - host.side);
+    CHECK(end.x == 320 + displacement + host.side);
+    CHECK(start.u + draw.material.picture->origin_x == -host.side);
+    CHECK(end.u + draw.material.picture->origin_x == 320 + host.side);
+  }
 }
 
 TEST_CASE("F02699 refuses darkening when the field is full",
