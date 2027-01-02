@@ -1063,6 +1063,9 @@ class FakeSpawner final : public fx::SecondaryEffectSpawner {
     log_->emplace_back("token");
     return token;
   }
+  void ReleaseToken(std::uint8_t released) override {
+    log_->push_back("release token " + std::to_string(released));
+  }
   void StoreRequest() override { log_->emplace_back("store request"); }
   std::uint16_t TargetType(std::size_t target) override {
     return static_cast<std::uint16_t>(kFirstType + target);
@@ -1168,7 +1171,7 @@ TEST_CASE("F01435 the spawn stops at the request's targets",
   const auto count = GENERATE(std::uint8_t{0}, std::uint8_t{16},
                               std::uint8_t{17}, std::uint8_t{255});
   CHECK(fx::SpawnSecondaryEffects({.effect_id = 1, .target_count = count}, 0,
-                                  spawner) == 9);
+                                  spawner) == (count == 0 ? 0 : 9));
   CHECK(spawner.spawns.size() ==
         std::min<std::size_t>(count, fx::kActionEffectTargets));
 }
@@ -1340,8 +1343,9 @@ TEST_CASE("F01437 the Live spawn starts each target's secondary instance",
           "[effect-runtime][F01435][F01437]") {
   const LiveSecondaryScope scope;
   VS::Effects::LiveActionEffectRequest request = TwoTargetRequest();
+  fx::tokenBitmaps[0] = 0;
   const int token = fx::LiveSpawnSecondaryEffectRequest(&request, 0, 0x1234);
-  CHECK(token != 0);
+  REQUIRE(token == 1);
   CHECK(fx::secondaryRequest.effect_id == 23);
 
   const std::vector<Instance*> spawned = SecondaryInstances();
@@ -1350,8 +1354,24 @@ TEST_CASE("F01437 the Live spawn starts each target's secondary instance",
     CheckTowardSourceEndpoints(*instance);
     CheckStartedInstance(*instance, scope.Script(), token);
     fx::LiveDestroySecondaryEffectInstance(instance);
+    const bool reserved = (fx::tokenBitmaps[0] & (1 << token)) != 0;
+    CHECK(reserved == (fx::secondaryInstances != nullptr));
   }
   CHECK(VS::Core::Memory::GameHeap().Empty());
+}
+
+TEST_CASE("Ownerless secondary requests do not consume effect tokens",
+          "[effect-runtime][secondary-cleanup]") {
+  const LiveSecondaryScope scope;
+  namespace memory = VS::Core::Memory;
+  alignas(memory::kHeapUnitBytes) std::array<std::byte, 128> arena{};
+  const memory::ScopedLiveGameHeap heap(arena);
+  auto request = TwoTargetRequest();
+  request.count = GENERATE(0, 2);
+  const auto before = std::to_array(fx::tokenBitmaps);
+  CHECK(fx::LiveSpawnSecondaryEffects(&request, 0, 0) == 0);
+  CHECK(fx::secondaryInstances == nullptr);
+  CHECK(std::to_array(fx::tokenBitmaps) == before);
 }
 
 TEST_CASE("F01435 the Live secondary spawns refuse a missing request",

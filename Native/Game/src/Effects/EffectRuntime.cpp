@@ -448,13 +448,14 @@ std::uint8_t SecondaryBusyBits(std::uint16_t effect_id) {
 std::uint8_t SpawnSecondaryEffects(const SecondaryEffectRequest& request,
                                    std::int32_t parameter,
                                    SecondaryEffectSpawner& spawner) {
-  if (!spawner.HasPackage()) {
+  if (!spawner.HasPackage() || request.target_count == 0) {
     return 0;
   }
   const std::uint8_t token = spawner.AllocateToken();
   spawner.StoreRequest();
   const std::size_t targets =
       std::min<std::size_t>(request.target_count, kActionEffectTargets);
+  bool started = false;
   for (std::size_t target = 0; target < targets; ++target) {
     LiveEffectInstance* instance = spawner.CreateSecondary(
         {.target = target,
@@ -468,6 +469,11 @@ std::uint8_t SpawnSecondaryEffects(const SecondaryEffectRequest& request,
     spawner.StartSecondary(*instance, parameter, request.effect_id,
                            SecondaryBusyBits(request.effect_id));
     spawner.SetPhase(*instance, SecondaryEffectPhase::kStarting);
+    started = true;
+  }
+  if (!started) {
+    if (token != 0) spawner.ReleaseToken(token);
+    return 0;
   }
   return token;
 }

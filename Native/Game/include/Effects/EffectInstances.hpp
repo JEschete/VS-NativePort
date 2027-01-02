@@ -180,7 +180,7 @@ class EffectInstanceChain : public RecordChain<LiveEffectInstance> {
   // The instance's renderers.
   [[nodiscard]] virtual RendererChain& Renderers(
       LiveEffectInstance& instance) = 0;
-  // Returns the instance's effect token to the pool.
+  // Returns the request's effect token when its last instance ends.
   virtual void ReleaseToken(LiveEffectInstance& instance) = 0;
   virtual void Free(LiveEffectInstance& instance) = 0;
 };
@@ -204,8 +204,8 @@ void DestroyPrimaryEffectInstance(LiveEffectInstance& instance,
                                   EffectInstanceChain& primaries);
 
 // func_800CF614 (5BF94.c:5617): unlinks the instance, releases its particles
-// and token and frees it. Its renderers stay attached, as in the original;
-// the secondary update detaches each one as it finishes.
+// and token and frees it. The update normally detaches finished renderers;
+// an early script end must stop and detach any still owned by this instance.
 void DestroySecondaryEffectInstance(LiveEffectInstance& instance,
                                     EffectInstanceChain& secondaries);
 

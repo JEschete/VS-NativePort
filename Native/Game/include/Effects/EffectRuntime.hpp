@@ -333,6 +333,7 @@ class SecondaryEffectSpawner {
   [[nodiscard]] virtual bool HasPackage() = 0;
   // A free effect token; 0 when the pool is full.
   [[nodiscard]] virtual std::uint8_t AllocateToken() = 0;
+  virtual void ReleaseToken(std::uint8_t token) = 0;
   // Copies the request into the runtime's secondary request.
   virtual void StoreRequest() = 0;
   // The type of the request's `target`.
@@ -364,7 +365,8 @@ class SecondaryEffectSpawner {
 
 // func_800CF218 (5BF94.c:5479): takes a token, stores the request and starts
 // a secondary instance of its effect for each target, with `parameter` and
-// the effect's busy bits. Returns the token. A request without a package is
+// the effect's busy bits. Returns 0 without reserving a token if no target
+// starts, otherwise the shared token. A request without a package is
 // refused before the token (0); the original read the script through the
 // null package. Targets past kActionEffectTargets are not spawned, and a
 // refused instance is skipped; the original read past the request and wrote

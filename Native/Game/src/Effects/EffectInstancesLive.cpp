@@ -179,9 +179,15 @@ class LiveInstanceChain final : public EffectInstanceChain {
     return renderers_;
   }
   void ReleaseToken(Instance& instance) override {
+    // All successfully spawned targets of one request share a single token.
+    if (instance.token == 0) return;
+    for (const Instance* other = First(); other; other = other->next) {
+      if (other->token == instance.token) return;
+    }
     LiveReleaseEffectToken(static_cast<int>(instance.token));
   }
   void Free(Instance& instance) override {
+    if (currentInstance == &instance) currentInstance = nullptr;
     Core::Memory::FreeLiveFromHighEnd(&instance);
   }
 

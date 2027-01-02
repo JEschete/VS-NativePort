@@ -350,15 +350,16 @@ TEST_CASE("Primary destruction stops and detaches each renderer, newest first",
   CHECK(chain.renderers.links.first == nullptr);
 }
 
-TEST_CASE("Secondary destruction releases the token and keeps the renderers",
+TEST_CASE("Secondary destruction stops unfinished renderers before the token",
           "[effect-instances]") {
   FakeInstances chain;
   chain.Link({0, 0});
   chain.renderers.links.Link({0});
   fx::DestroySecondaryEffectInstance(chain.Record(0), chain);
   CHECK(chain.links.Order() == std::vector<std::size_t>{1});
-  CHECK(chain.log == Log{"particles 0", "token 0", "free instance 0"});
-  CHECK(chain.renderers.links.Order() == std::vector<std::size_t>{0});
+  CHECK(chain.log ==
+        Log{"particles 0", "stop 0 0", "free 0", "token 0", "free instance 0"});
+  CHECK(chain.renderers.links.first == nullptr);
 }
 
 TEST_CASE("Destruction still ends an instance missing from its chain",
@@ -599,6 +600,23 @@ TEST_CASE("Live secondary instances take known phases and return their token",
   CHECK(fx::secondaryInstances == nullptr);
   CHECK((fx::tokenBitmaps[0] & (1 << kToken)) == 0);
   CHECK(Memory::GameHeap().Empty());
+}
+
+TEST_CASE("Secondary teardown stops only renderers still owning live state",
+          "[effect-instances][secondary-cleanup]") {
+  LiveInstances live;
+  for (int repeat = 0; repeat < 64; ++repeat) {
+    auto* instance = fx::LiveCreateSecondaryEffectInstance(live.Spawn(0));
+    REQUIRE(instance);
+    auto* active = fx::LiveAttachEffectRenderer(instance, kRecording, 1);
+    REQUIRE(active);
+    REQUIRE(fx::LiveAttachEffectRenderer(instance, kFinishing, 2));
+    fx::LiveUpdateEffectRenderers(instance);
+    RendererCalls().clear();
+    fx::LiveDestroySecondaryEffectInstance(instance);
+    CHECK(RendererCalls() == std::vector<RendererCall>{{active, 4, 0}});
+    REQUIRE(Memory::GameHeap().Empty());
+  }
 }
 
 TEST_CASE("The behavior catalog resolves every behavior by its name",

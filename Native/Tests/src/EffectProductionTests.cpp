@@ -35,8 +35,10 @@
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/ActionRequest.hpp"
 #include "Effects/Behaviors.hpp"
+#include "Effects/BoneTrail.hpp"
 #include "Effects/CameraLiveState.hpp"
 #include "Effects/EffectInstances.hpp"
+#include "Effects/EffectInstancesLive.hpp"
 #include "Effects/EffectResourcesLive.hpp"
 #include "Effects/EffectRuntimeLive.hpp"
 #include "Effects/Instance.hpp"
@@ -45,6 +47,7 @@
 #include "Effects/PrimaryEffect.hpp"
 #include "Effects/PrimaryEffectLive.hpp"
 #include "Effects/Runtime.hpp"
+#include "Effects/SpawnRequest.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Legacy/Psx.hpp"
 #include "Platform/Paths.hpp"
@@ -350,6 +353,7 @@ class ProductionScope {
     CHECK(fx::LivePrimaryEffectState().phase == PrimaryEffectPhase::kIdle);
     CHECK(fx::primaryInstances == nullptr);
     CHECK(fx::secondaryInstances == nullptr);
+    CHECK(fx::currentInstance == nullptr);
     CHECK(fx::menuReloadSlot == nullptr);
     CHECK(fx::primaryToken == 0);
     for (std::size_t word = 0; word < fx::kEffectTokenWords; ++word) {
@@ -641,6 +645,54 @@ TEST_CASE("Abandoning an action effect in any phase frees all it took",
   }
   CheckPlayedToIdle(Play(scope, SwallowSlashRequest()));
   scope.CheckReleased();
+}
+
+namespace {
+void CheckSecondaryTrail(ProductionScope& scope,
+                         const fx::LiveEffectScript& script, bool waiting) {
+  fx::LiveActionEffectTarget point{};
+  for (int repeat = 0; repeat < 3; ++repeat) {
+    fx::LiveEffectSpawnRequest spawn{};
+    spawn.source = spawn.emit_from = spawn.target = spawn.emit_to = &point;
+    spawn.script = &script;
+    spawn.token = static_cast<std::uint8_t>(fx::LiveAllocateEffectToken());
+    auto* instance = fx::LiveCreateSecondaryEffectInstance(&spawn);
+    REQUIRE(instance);
+    fx::LiveSetSecondaryEffectPhase(
+        std::to_underlying(fx::SecondaryEffectPhase::kStarting), instance);
+    static_cast<void>(scope.Frame());
+    REQUIRE(fx::particlePoolReferences == 1);
+    static_cast<void>(scope.Frame());
+    if (waiting) {
+      REQUIRE(fx::secondaryInstances == instance);
+      REQUIRE(instance->context.renderer != nullptr);
+      CHECK_FALSE(instance->context.renderer->state.Empty());
+      static_cast<void>(scope.Frame());
+    }
+    scope.CheckReleased();
+  }
+}
+}  // namespace
+
+TEST_CASE(
+    "Secondary trail scripts release their owners on wait, end or refusal",
+    "[effect-production][extract][secondary-cleanup]") {
+  const auto effect = ReadExtractedEffect();
+  if (!effect) SKIP("Extracted Native/data is unavailable");
+  const VS::test_support::ScratchDataRoot root("effect-production");
+  PublishEffects(root, *effect, effect->swallow_slash);
+  ProductionScope scope{effect->battle_module};
+  const auto trail = fx::BoneTrailConfig{.life = 1}.Pack();
+  const content::EffectInstruction attach{.opcode = 5, .operands = {0, trail}};
+  const content::EffectInstruction end{.opcode = 3};
+  CheckSecondaryTrail(scope,
+                      {attach,
+                       {.opcode = 6, .operands = {3}},
+                       {.opcode = 0, .operands = {1}},
+                       end},
+                      true);
+  CheckSecondaryTrail(scope, {attach, end}, false);
+  CheckSecondaryTrail(scope, {attach}, false);
 }
 
 // Played three times in a row, then begun again while playing (a new action

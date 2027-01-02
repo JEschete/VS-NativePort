@@ -313,6 +313,9 @@ class LiveSecondarySpawner final : public SecondaryEffectSpawner {
   std::uint8_t AllocateToken() override {
     return static_cast<std::uint8_t>(LiveAllocateEffectToken());
   }
+  void ReleaseToken(std::uint8_t token) override {
+    LiveReleaseEffectToken(token);
+  }
   void StoreRequest() override { secondaryRequest = *request_; }
   std::uint16_t TargetType(std::size_t target) override {
     return std::span(request_->targets)[target].type;

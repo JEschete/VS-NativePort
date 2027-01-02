@@ -28,6 +28,16 @@ template <typename Record>
   return false;
 }
 
+void StopRenderers(RendererChain& renderers) {
+  LiveRendererSlot* slot = renderers.First();
+  while (slot != nullptr) {
+    LiveRendererSlot* next = renderers.Next(*slot);
+    renderers.Run(*slot, RendererCommand::kStop, 0);
+    static_cast<void>(DetachEffectRenderer(renderers, *slot));
+    slot = next;
+  }
+}
+
 // func_800CE83C and func_800CF55C (5BF94.c:5114, 5593): the two chains'
 // creation, which only the chain head differs in.
 [[nodiscard]] LiveEffectInstance* CreateEffectInstance(
@@ -100,14 +110,7 @@ void DestroyPrimaryEffectInstance(LiveEffectInstance& instance,
                                   EffectInstanceChain& primaries) {
   static_cast<void>(Unlink(primaries, instance));
   primaries.ReleaseParticles(instance);
-  RendererChain& renderers = primaries.Renderers(instance);
-  LiveRendererSlot* slot = renderers.First();
-  while (slot != nullptr) {
-    LiveRendererSlot* next = renderers.Next(*slot);
-    renderers.Run(*slot, RendererCommand::kStop, 0);
-    static_cast<void>(DetachEffectRenderer(renderers, *slot));
-    slot = next;
-  }
+  StopRenderers(primaries.Renderers(instance));
   primaries.Free(instance);
 }
 
@@ -116,6 +119,7 @@ void DestroySecondaryEffectInstance(LiveEffectInstance& instance,
                                     EffectInstanceChain& secondaries) {
   static_cast<void>(Unlink(secondaries, instance));
   secondaries.ReleaseParticles(instance);
+  StopRenderers(secondaries.Renderers(instance));
   secondaries.ReleaseToken(instance);
   secondaries.Free(instance);
 }
