@@ -66,11 +66,18 @@ static_assert(std::is_same_v<decltype(VS::Actors::ModelRenderContext::
 struct ModelExtent {
   std::uintptr_t begin = 0;
   std::size_t bytes = 0;
+  std::uint32_t motion_id = 0;
 };
 
 std::vector<ModelExtent>& Extents() {
   static std::vector<ModelExtent> extents;
   return extents;
+}
+
+ModelExtent ExtentOf(const void* model) {
+  const auto begin = reinterpret_cast<std::uintptr_t>(model);
+  const auto found = std::ranges::find(Extents(), begin, &ModelExtent::begin);
+  return found == Extents().end() ? ModelExtent{} : *found;
 }
 
 std::uint64_t unrecordedModels = 0;
@@ -247,8 +254,10 @@ void ReportDraw(ModelDrawStatus status) {
 
 void DrawGimmickLive(const Field::GimmickInstance& object,
                      const ModelOverrides& overrides, int depth_bias) {
-  const auto bytes = LiveModelBytes(object.model);
-  if (bytes.empty()) return;
+  const auto extent = ExtentOf(object.model);
+  if (!extent.bytes) return;
+  const std::span bytes{reinterpret_cast<const std::byte*>(object.model),
+                        extent.bytes};
   const bool pulse = Actors::GimmickUsesPulse(object.palette_pulse.kind != 0,
                                               object.motion_state);
   constexpr auto kColors = Field::kGimmickPaletteColorCount;
@@ -272,7 +281,8 @@ void DrawGimmickLive(const Field::GimmickInstance& object,
   }
   FieldModelQueue queue(depth_bias);
   const NativeModelSurface surface{.texture = *texture,
-                                   .pulsed_palette_row = texture->palette_row};
+                                   .pulsed_palette_row = texture->palette_row,
+                                   .motion_id = extent.motion_id};
   ReportDraw(
       DrawNativeGimmickPolygons({CountsOf(object), bytes, ProjectedVertices()},
                                 static_cast<std::uint32_t>(object.base_color),
@@ -291,7 +301,8 @@ void RecordLiveModelExtent(const void* model, std::size_t bytes) {
     return known.begin == begin ||
            (known.begin < end && begin < known.begin + known.bytes);
   });
-  Extents().push_back({begin, bytes});
+  // Gimmicks can reuse both the room slot and heap address after removal.
+  Extents().push_back({begin, bytes, NewModelMotionId()});
 }
 
 void RecordLiveModelCopy(const void* destination, const void* source,
@@ -314,12 +325,9 @@ void ForgetLiveModelExtent(const void* model) {
 }
 
 std::span<const std::byte> LiveModelBytes(const void* model) {
-  const auto begin = reinterpret_cast<std::uintptr_t>(model);
-  const auto found = std::ranges::find(Extents(), begin, &ModelExtent::begin);
-  if (model == nullptr || found == Extents().end()) {
-    return {};
-  }
-  return {static_cast<const std::byte*>(model), found->bytes};
+  const auto extent = ExtentOf(model);
+  if (!extent.bytes) return {};
+  return {static_cast<const std::byte*>(model), extent.bytes};
 }
 
 bool ValidateLiveActorModel(const VS::Actors::ActorRecord& geometry) {

@@ -46,6 +46,7 @@
 #include "Content/DataStore.hpp"
 #include "Diagnostics/CharacterInspection.hpp"
 #include "Field/Gimmicks.hpp"
+#include "Field/RoomLoadingLive.hpp"
 #include "Render/Display.hpp"
 #include "Render/DrawList.hpp"
 #include "Render/FieldTextLive.hpp"
@@ -60,6 +61,7 @@
 #include "Render/PageSpace.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
+#include "Render/RoomTextures.hpp"
 #include "Render/TextureInstance.hpp"
 #include "Render/Textures.hpp"
 #include "State/Timers.hpp"
@@ -4133,6 +4135,49 @@ TEST_CASE("Live model extents follow loads, copies and releases",
   // A copy of an unrecorded model loses its own extent.
   Render::RecordLiveModelCopy(copy.data(), loaded.data(), copy.size());
   CHECK(Render::LiveModelBytes(copy.data()).empty());
+}
+
+TEST_CASE(
+    "A moving box keeps its vertex identities until its model is replaced",
+    "[model-geometry][gimmick-motion]") {
+  LiveBodyGeometryWorld world;
+  auto model = NativeTriangleModel();
+  model.colored = true;
+  auto encoded = VS::test_support::Required(VS::Content::EncodeShpModel(model));
+  VS::Field::GimmickInstance object{};
+  const Counts counts{.bones = 2, .groups = 1, .triangles = 1};
+  std::memcpy(&object, &counts, sizeof(counts));
+  object.model = reinterpret_cast<VS::Actors::ShpModel*>(encoded.model.data());
+  const VS::Content::TimBlock image{
+      {384, 0, 16, 64},
+      std::vector<std::uint16_t>(std::size_t{16} * 64, 0x1111)};
+  auto textures = VS::test_support::Required(
+      Render::RoomTextures::Create(std::span(&image, 1)));
+  std::swap(textures, VS::Field::LiveRoomTextures());
+  auto& context = VS::Actors::modelRenderContext;
+  const auto saved = context;
+  context.projected_vertex_count = 3;
+  std::fill_n(context.vertex_depths.begin(), 3, 1024);
+  for (int offset : {0, 8, 16}) {
+    if (offset != 8) {
+      Render::RecordLiveModelExtent(object.model, encoded.model.size());
+    }
+    context.projected_vertices[0] = Pack(10 + offset, 10);
+    context.projected_vertices[1] = Pack(50 + offset, 10);
+    context.projected_vertices[2] = Pack(10 + offset, 50);
+    Render::DrawLiveGimmickGouraudPolygons(object, 0);
+  }
+  Render::ForgetLiveModelExtent(object.model);
+  context = saved;
+  std::swap(textures, VS::Field::LiveRoomTextures());
+  std::vector<Render::DrawPolygon> draws;
+  Render::GameFrameDrawList().ForEachItem(
+      0, 3, [&](const auto& draw, auto) { draws.push_back(draw); });
+  REQUIRE(draws.size() == 3);
+  CHECK(draws[0].motion[0] != 0);
+  CHECK(draws[0].motion[0] != draws[0].motion[1]);
+  CHECK(draws[0].motion == draws[1].motion);
+  CHECK(draws[0].motion != draws[2].motion);
 }
 
 TEST_CASE("Live gimmick and weapon projection refuse unrecorded models",
