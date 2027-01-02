@@ -214,15 +214,17 @@ TEST_CASE("DrawFooterBackground fades from its top then fills to the bottom",
 TEST_CASE("DrawViewerEdgeFade fades both screen edges in its slot",
           "[gazette-camera]") {
   RecordingPanelTarget target;
-  score::DrawViewerEdgeFade(target);
+  const bool wide = GENERATE(false, true);
+  const auto edge = wide ? PanelColor{255, 255, 255} : kGray;
+  score::DrawViewerEdgeFade(target, wide);
   const std::vector<PanelCall> expected{
       ShadedCall{8,
                  {Corners(0, 0, 64, 0, 0, 240, 64, 240),
-                  {kGray, kBlack, kGray, kBlack},
+                  {edge, kBlack, edge, kBlack},
                   true}},
       ShadedCall{8,
                  {Corners(256, 0, 320, 0, 256, 240, 320, 240),
-                  {kBlack, kGray, kBlack, kGray},
+                  {kBlack, edge, kBlack, edge},
                   true}},
   };
   CHECK(target.calls == expected);

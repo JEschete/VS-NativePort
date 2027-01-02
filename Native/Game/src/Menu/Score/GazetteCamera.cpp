@@ -204,20 +204,22 @@ void DrawFooterBackground(std::int32_t top, PanelTarget& target) {
 
 // decomp: MENU9.PRG renderScreenEdgeFade (src/MENU/MENU9.PRG/238.c:2151; was
 // _renderScreenEdgeFade)
-void DrawViewerEdgeFade(PanelTarget& target) {
+void DrawViewerEdgeFade(PanelTarget& target, bool wide) {
+  // The subtractive ramp must reach black where it meets the wide surround.
+  const auto edge = wide ? PanelColor{255, 255, 255} : kHalfWhite;
   target.DrawShadedQuad(
       kEdgeFadeSlot,
       {.corners = {PanelPoint{0, 0}, PanelPoint{kEdgeFadeWidth, 0},
                    PanelPoint{0, kScreenHeight},
                    PanelPoint{kEdgeFadeWidth, kScreenHeight}},
-       .colors = {kHalfWhite, kBlack, kHalfWhite, kBlack},
+       .colors = {edge, kBlack, edge, kBlack},
        .semi_transparent = true});
   target.DrawShadedQuad(
       kEdgeFadeSlot,
       {.corners = {PanelPoint{kRightFadeLeft, 0}, PanelPoint{kScreenWidth, 0},
                    PanelPoint{kRightFadeLeft, kScreenHeight},
                    PanelPoint{kScreenWidth, kScreenHeight}},
-       .colors = {kBlack, kHalfWhite, kBlack, kHalfWhite},
+       .colors = {kBlack, edge, kBlack, edge},
        .semi_transparent = true});
 }
 

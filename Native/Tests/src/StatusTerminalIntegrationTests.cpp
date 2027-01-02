@@ -11,6 +11,7 @@
 #include "Input/ControllerLive.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
 #include "Menu/StatusTerminalLiveFixture.hpp"
+#include "Render/DrawList.hpp"
 #include "Render/Frame.hpp"
 
 using VS::Content::disc::Locate;
@@ -424,16 +425,27 @@ TEST_CASE("Status terminal module entries drive real detail and list rows",
   CHECK(st::RefusedLiveTerminalControllerCount() == refused);
 }
 
-TEST_CASE(
-    "Status terminal module renderers consume current frame owners",
-    "[status-terminal][status-terminal-production][F02677][F02678][F02679]") {
-  Fixture fixture;
-  const auto refused = st::RefusedLiveTerminalControllerCount();
+namespace {
+void CheckStatusBackdrop() {
   st::StatusScreen().fade_screen = 1;
   ModuleEntry(0x80105E94, &st::LiveDrawModelSlideFade)();
   CHECK(render_tests::ListedItems().size() == 1);
   ModuleEntry(0x80105F60, &st::LiveDrawBackground)();
   CHECK(render_tests::ListedItems().size() == 5);
+  int scene = 0;
+  VS::Render::GameFrameDrawList().Draw(
+      [&](const auto&) { ++scene; },
+      [](const auto&) { FAIL("Status backdrop cannot follow the inset UI"); });
+  CHECK(scene == 5);
+}
+}  // namespace
+
+TEST_CASE(
+    "Status terminal module renderers consume current frame owners",
+    "[status-terminal][status-terminal-production][F02677][F02678][F02679]") {
+  Fixture fixture;
+  const auto refused = st::RefusedLiveTerminalControllerCount();
+  CheckStatusBackdrop();
   fixture.BindFrame();
   st::StatusScreen().fade_screen = 0;
   st::StatusScreen().delay_screen_update = 2;

@@ -18,6 +18,7 @@
 #include "Core/Math/Matrix.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
+#include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Score/GazetteCamera.hpp"
 #include "Menu/Score/Records.hpp"
 #include "Menu/Score/ScoreScreen.hpp"
@@ -55,7 +56,12 @@ class LivePanelTarget final : public PanelTarget {
   void DrawShadedQuad(std::int32_t slot, const PanelShadedQuad& quad) override {
     Append(slot, PanelGeometry(quad));
   }
-  bool Submit() const { return Render::SubmitSceneOverlay(slot_, draws_); }
+  bool Submit() const {
+    const auto space = slot_ == kEdgeFadeSlot
+                           ? Render::OverlaySpace::kScene
+                           : Render::OverlaySpace::kInterface;
+    return Render::SubmitSceneOverlay(slot_, draws_, space);
+  }
 
  private:
   void Append(std::int32_t slot, const Render::DrawPolygon& draw) {
@@ -96,7 +102,10 @@ void DrawFooter(std::int32_t top) {
 
 void DrawEdgeFade() {
   DrawChecked("edge fade", [](PanelTarget& target) {
-    DrawViewerEdgeFade(target);
+    if (!Framework::DrawLiveMenuSides(kEdgeFadeSlot)) {
+      return PanelDrawResult::kRefused;
+    }
+    DrawViewerEdgeFade(target, Render::LiveFieldSide() != 0);
     return PanelDrawResult::kDrawn;
   });
 }

@@ -152,7 +152,7 @@ void DrawFooterBackground(std::int32_t top, PanelTarget& target);
 // decomp: MENU9.PRG renderScreenEdgeFade (src/MENU/MENU9.PRG/238.c:2151; was
 // _renderScreenEdgeFade). Additive 64-pixel fades in from the screen's left and
 // right edges, and the additive page, in the edge fade slot.
-void DrawViewerEdgeFade(PanelTarget& target);
+void DrawViewerEdgeFade(PanelTarget& target, bool wide = false);
 
 // VS::Render::Camera's position and angles VECTORs: x, y, z and the pad word.
 inline constexpr std::size_t kCameraVectorWords = 4;

@@ -17,6 +17,7 @@
 #include "Input/Settings.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
 #include "Menu/Framework/EquipmentDetailsLiveState.hpp"
+#include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/ItemRows.hpp"
 #include "Menu/Framework/ItemRowsLive.hpp"
@@ -274,14 +275,17 @@ std::span<const std::uint8_t> Encoded(std::span<const std::uint8_t> bytes) {
 }
 bool DrawFadeChecked() {
   const auto fade = DrawModelSlideFade(StatusScreen().fade_screen != 0);
-  return !fade || Render::SubmitSceneOverlay(kForeground, std::span(&*fade, 1));
+  return !fade || (Framework::DrawLiveMenuSides(kForeground) &&
+                   Render::SubmitSceneOverlay(kForeground, std::span(&*fade, 1),
+                                              Render::OverlaySpace::kScene));
 }
 bool DrawBackgroundChecked() {
   const auto draws = DrawBackground(Framework::SessionWorkspace().backdrop);
   const auto depth = StatusScreen().draw_background_first != 0
                          ? kForeground
                          : kBackgroundEntry;
-  return draws && Render::SubmitSceneOverlay(depth, *draws);
+  return draws && Render::SubmitSceneOverlay(depth, *draws,
+                                             Render::OverlaySpace::kScene);
 }
 bool VitalsChecked() {
   const StatusScreenState& screen = StatusScreen();
