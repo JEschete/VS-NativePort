@@ -5030,7 +5030,11 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
         self.assertNotIn("Battle_DrawSphereVolumeWireframe(", text)
         live = (root / "Native/Game/src/Battle/SphereDrawLive.cpp").read_text(encoding="utf-8")
         self.assertNotIn("Battle_DrawSphereVolumeWireframe(", live)
-        self.assertIn("DrawLiveSphereVolumeWireframe(staged, static_cast<int>(color));", live)
+        self.assertRegex(
+            live,
+            r"DrawLiveSphereVolumeWireframe\(\s*staged,\s*static_cast<int>\(color\),\s*"
+            r"LiveSphereWorkspace\(\)\.wire_motion\.at\(slot\)\.generation\);",
+        )
         self.assertIn('#include "Battle/TargetingDrawLive.hpp"', live)
         core = (root / "Native/Game/src/Battle/TargetingDraw.cpp").read_text(encoding="utf-8")
         self.assertNotIn("Legacy/", core)
